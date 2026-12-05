@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hybridFrom, mergeMarket, parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
-import { cardToCar, collectHref, collectSource, LISTING_LINK, mergeCollected, readCollectHash } from "./collect";
+import { cardToCar, collectHref, collectSource, freshCollected, LISTING_LINK, mergeCollected, readCollectHash } from "./collect";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "./offer";
 import { parseBase } from "@/lib/cars/draft";
 import { parseDetails } from "@/lib/workspace/local";
@@ -218,5 +218,15 @@ describe("misspelt model names from private sellers", () => {
   it("'Camary' is a Camry, 'Corrola' a Corolla", () => {
     expect(cardToCar({ u: "https://www.craigslist.org/view/d/a/b", t: "2022 Toyota Camary SE Hybrid\n36k mi\n$24,000" }, "craigslist.org")).toMatchObject({ model: "Camry", hybrid: true });
     expect(cardToCar({ u: "https://www.craigslist.org/view/d/a/c", t: "2019 Toyota Corrola LE\n60k mi\n$14,500" }, "craigslist.org")).toMatchObject({ model: "Corolla" });
+  });
+});
+
+describe("collected listings go stale", () => {
+  it("each carries when it was collected; older than 21 days is dropped", () => {
+    const now = new Date("2026-12-05T12:00:00Z");
+    const fresh = cardToCar({ u: "https://www.cars.com/vehicledetail/a/", t: "2023 Toyota Camry Hybrid LE\n$19,000\n80,000 mi" }, "cars.com", now)!;
+    expect(fresh.seenAt).toBe("2026-12-05T12:00:00.000Z");
+    const old = { ...fresh, url: "https://www.cars.com/vehicledetail/b/", seenAt: "2026-11-01T12:00:00.000Z" };
+    expect(freshCollected([fresh, old], now).map((c) => c.url)).toEqual(["https://www.cars.com/vehicledetail/a/"]);
   });
 });

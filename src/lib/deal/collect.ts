@@ -82,7 +82,7 @@ export function trimFrom(text: string): string | null {
 }
 
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
-export function cardToCar(card: { u: string; t: string }, from: string): MarketCar | null {
+export function cardToCar(card: { u: string; t: string }, from: string, now = new Date()): MarketCar | null {
   // Photo-gallery dots and other lines with no letters or digits (Craigslist cards start with a row of "•").
   const text = card.t.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
   const l = parseListing(text);
@@ -119,6 +119,7 @@ export function cardToCar(card: { u: string; t: string }, from: string): MarketC
     accident: l.accident === "reported" ? "reported" : l.accident === "none" ? "none" : null,
     daysListed: null,
     seller: privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
+    seenAt: now.toISOString(),
   };
 }
 
@@ -133,10 +134,19 @@ export function mergeCollected(old: MarketCar[], added: MarketCar[]): MarketCar[
   }).slice(0, 300);
 }
 
+/** Collected listings older than this are dropped: by then many have sold or changed price. */
+export const COLLECTED_MAX_DAYS = 21;
+
+/** Collected cars still fresh enough to compare (collected within COLLECTED_MAX_DAYS). */
+export function freshCollected(cars: MarketCar[], now = new Date()): MarketCar[] {
+  const cutoff = now.getTime() - COLLECTED_MAX_DAYS * 86_400_000;
+  return cars.filter((c) => c && typeof c.price === "number" && typeof c.url === "string" && (!c.seenAt || Date.parse(c.seenAt) >= cutoff));
+}
+
 export function loadCollected(): MarketCar[] {
   try {
     const raw = JSON.parse(localStorage.getItem(COLLECTED_KEY) ?? "[]");
-    return Array.isArray(raw) ? (raw as MarketCar[]).filter((c) => c && typeof c.price === "number" && typeof c.url === "string") : [];
+    return Array.isArray(raw) ? freshCollected(raw as MarketCar[]) : [];
   } catch {
     return [];
   }

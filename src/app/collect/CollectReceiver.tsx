@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ExternalLink } from "@/components/ExternalLink";
-import { cardToCar, loadCollected, mergeCollected, readCollectHash, saveCollected } from "@/lib/deal/collect";
+import { cardToCar, COLLECTED_MAX_DAYS, loadCollected, mergeCollected, readCollectHash, saveCollected } from "@/lib/deal/collect";
 import type { MarketCar } from "@/lib/deal/market";
 import { mi, usd } from "@/lib/format";
 
@@ -11,6 +11,11 @@ import { mi, usd } from "@/lib/format";
  * Receives what the Collect bookmark gathered (in the URL fragment, which no server sees), reads each card, keeps
  * them on this device, and lists everything collected so far.
  */
+const ageText = (iso: string) => {
+  const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+};
+
 export function CollectReceiver() {
   const [cars, setCars] = useState<MarketCar[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -42,7 +47,7 @@ export function CollectReceiver() {
       {cars.length ? (
         <>
           <p className="mb-3 text-muted">
-            {cars.length} collected on this device. Check a car and open its <strong>Deal finder</strong>: the similar ones are compared with it and listed as
+            {cars.length} collected on this device (each is kept {COLLECTED_MAX_DAYS} days: after that many have sold). Check a car and open its <strong>Deal finder</strong>: the similar ones are compared with it and listed as
             evidence. <button type="button" className="link" onClick={() => { saveCollected([]); setCars([]); setNote("Cleared."); }}>Clear all</button>
           </p>
           <ul className="divide-y divide-border border-y border-border">
@@ -56,6 +61,7 @@ export function CollectReceiver() {
                 <span className="nums">
                   {usd(c.price)}
                   {c.miles != null ? ` · ${mi(c.miles)}` : ""}{" "}
+                  {c.seenAt ? <span className="text-sm text-muted">collected {ageText(c.seenAt)} </span> : null}
                   {c.url && <ExternalLink href={c.url} className="link text-sm">Open listing</ExternalLink>}
                 </span>
               </li>

@@ -38,6 +38,8 @@ export type MarketCar = {
   accident: "none" | "reported" | null;
   daysListed: number | null;
   seller: "dealer" | "private" | null;
+  /** When the buyer collected it (Collect bookmark only), ISO date: collected listings go stale as cars sell. */
+  seenAt?: string;
 };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
