@@ -1,0 +1,146 @@
+/**
+ * The "Collect" bookmark: on a search results page the buyer has open (Facebook Marketplace, Craigslist, CarGurus,
+ * Cars.com, Autotrader, CarMax, Carvana…), one click reads every listing card on the page, in the buyer's own
+ * browser, and hands them to VinVerdict's Deal finder in the URL fragment (never sent to any server). It's the same
+ * as the buyer copying each card by hand: no server visits those sites, nothing runs automatically, and it reads
+ * only the page the buyer is looking at.
+ *
+ * Pure and browser-safe, apart from the bookmark's own code (a string).
+ */
+
+import { parseListing } from "@/lib/listing/parse";
+import { hybridFrom, type MarketCar } from "./market";
+
+export const COLLECT_HASH = "#collect=";
+export const COLLECT_MAX = 80;
+export const COLLECTED_KEY = "vv-collected-v1";
+
+// A listing's own page on each site (a card links to it).
+const LISTING_LINK = String.raw`facebook\.com\/marketplace\/item\/|craigslist\.org\/.+\/\d{6,}\.html|cargurus\.com\/.*(?:listing|details|inventorylisting)|cars\.com\/vehicledetail\/|autotrader\.com\/cars-for-sale\/(?:vehicle|vehicledetails)|carmax\.com\/car\/|carvana\.com\/vehicle\/|truecar\.com\/used-cars-for-sale\/listing\/|edmunds\.com\/.+\/vin\/|offerup\.com\/item\/`;
+
+// Plain ES5, one statement per line (the lines are joined when it's turned into a javascript: URL).
+const SOURCE = String.raw`(function(){
+  var O = __ORIGIN__, MAX = __MAX__, RE = new RegExp(__RE__, "i"), seen = {}, out = [];
+  var links = document.querySelectorAll("a[href]");
+  for (var i = 0; i < links.length && out.length < MAX; i++) {
+    var a = links[i], u = a.href.split("#")[0];
+    if (!RE.test(u) || seen[u]) continue;
+    var el = a, t = "";
+    for (var up = 0; up < 6 && el; up++) { t = (el.innerText || "").replace(/\s+\n/g, "\n").trim(); if (/\$\s?\d/.test(t) && t.length > 15) break; el = el.parentElement; }
+    if (!/\$\s?\d/.test(t)) continue;
+    seen[u] = 1;
+    out.push({ u: u, t: t.slice(0, 400) });
+  }
+  if (!out.length) { alert("VinVerdict: no car listings with a price found on this page. Open a search results page (a list of cars) and try again."); return; }
+  window.open(O + "/collect#collect=" + encodeURIComponent(JSON.stringify({ from: location.hostname, items: out })), "_blank", "noopener,noreferrer");
+})();`;
+
+export function collectSource(origin: string): string {
+  const safeOrigin = new URL(origin).origin;
+  return SOURCE.replace("__ORIGIN__", JSON.stringify(safeOrigin)).replace("__MAX__", String(COLLECT_MAX)).replace("__RE__", JSON.stringify(LISTING_LINK));
+}
+
+export function collectHref(origin: string): string {
+  return `javascript:${encodeURIComponent(collectSource(origin).split("\n").map((l) => l.trim()).join(""))}`;
+}
+
+export type CollectedPage = { from: string; items: { u: string; t: string }[] };
+
+/** The fragment the bookmark sends, checked: at most COLLECT_MAX cards, http(s) links, text only. */
+export function readCollectHash(hash: string): CollectedPage | null {
+  if (!hash.startsWith(COLLECT_HASH)) return null;
+  try {
+    const raw = JSON.parse(decodeURIComponent(hash.slice(COLLECT_HASH.length))) as { from?: unknown; items?: unknown };
+    const from = typeof raw.from === "string" ? raw.from.slice(0, 80) : "";
+    const items = Array.isArray(raw.items) ? raw.items : [];
+    const ok = items.slice(0, COLLECT_MAX).flatMap((x) => {
+      const it = x as { u?: unknown; t?: unknown };
+      if (typeof it.u !== "string" || typeof it.t !== "string") return [];
+      try {
+        const url = new URL(it.u);
+        if (url.protocol !== "https:" && url.protocol !== "http:") return [];
+        return [{ u: url.toString(), t: it.t.slice(0, 400) }];
+      } catch {
+        return [];
+      }
+    });
+    return { from, items: ok };
+  } catch {
+    return null;
+  }
+}
+
+/** The trim in a card's title ("2023 Toyota Camry Hybrid LE" → "LE"), when it's a common trim name. */
+export function trimFrom(text: string): string | null {
+  const title = text.split("\n").find((l) => /\b(?:19|20)\d\d\b/.test(l)) ?? text;
+  return /\b(XLE|XSE|LE|SE|LX|EX-L|EX|Sport|Touring|Limited|Platinum|Premium|SR5|SR|TRD(?: [A-Z][a-z]+)?|Nightshade|SEL|SXT|LTZ|LT|RS|Premier|SV|SL)\b/.exec(title)?.[1] ?? null;
+}
+
+/** One collected card as a market car: year, make, model, price and miles read from its text. */
+export function cardToCar(card: { u: string; t: string }, from: string): MarketCar | null {
+  const l = parseListing(card.t);
+  if (!l.price || !l.year) return null;
+  const host = (() => {
+    try {
+      return new URL(card.u).hostname.replace(/^www\./, "");
+    } catch {
+      return from;
+    }
+  })();
+  const privateSite = /facebook\.com|craigslist\.org|offerup\.com/.test(host);
+  return {
+    id: `you:${card.u}`,
+    source: "you",
+    vin: l.vin,
+    year: l.year,
+    make: l.make,
+    model: l.model,
+    trim: trimFrom(card.t),
+    hybrid: hybridFrom(card.t),
+    price: l.price,
+    miles: l.miles,
+    feesIncluded: null,
+    color: l.exteriorColor,
+    dealer: host,
+    city: null,
+    state: null,
+    lat: null,
+    lng: null,
+    url: card.u,
+    carfaxUrl: null,
+    cleanTitle: l.titleStatus === "clean" ? true : null,
+    accident: l.accident === "reported" ? "reported" : l.accident === "none" ? "none" : null,
+    daysListed: null,
+    seller: privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
+  };
+}
+
+/** Collected cars kept on this device: the newest page first, the same link once, at most 300. */
+export function mergeCollected(old: MarketCar[], added: MarketCar[]): MarketCar[] {
+  const seen = new Set<string>();
+  return [...added, ...old].filter((c) => {
+    const k = c.url ?? c.id;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 300);
+}
+
+export function loadCollected(): MarketCar[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COLLECTED_KEY) ?? "[]");
+    return Array.isArray(raw) ? (raw as MarketCar[]).filter((c) => c && typeof c.price === "number" && typeof c.url === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCollected(cars: MarketCar[]): boolean {
+  try {
+    localStorage.setItem(COLLECTED_KEY, JSON.stringify(cars));
+    window.dispatchEvent(new Event("vv-collected"));
+    return true;
+  } catch {
+    return false;
+  }
+}

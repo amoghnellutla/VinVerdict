@@ -1,0 +1,179 @@
+/**
+ * The Deal finder's market: similar cars for sale anywhere in the US, from MarketCheck and Auto.dev, plus any the
+ * buyer collected themselves (Facebook Marketplace, Craigslist, CarGurus… through the Collect bookmark). Pure and
+ * browser-safe: the fetching is in ./client.ts.
+ *
+ * Accuracy: a feed's "clean title: false" means "not stated", never "not clean" (MarketCheck sends false for most
+ * ordinary dealer cars), so only a stated clean title counts as clean; an accident counts only when a source says
+ * so. Placeholder prices ($250,000 on a Camry, $1) are dropped before anything is compared.
+ */
+
+export type MarketSource = "marketcheck" | "autodev" | "you";
+
+export type MarketCar = {
+  id: string;
+  source: MarketSource;
+  vin: string | null;
+  year: number | null;
+  make: string | null;
+  model: string | null;
+  trim: string | null;
+  /** true = hybrid / plug-in / electric drive, false = engine only, null = not known. */
+  hybrid: boolean | null;
+  price: number;
+  miles: number | null;
+  /** The listed price already includes the dealer's fees (true), doesn't (false), or the listing doesn't say (null). */
+  feesIncluded: boolean | null;
+  color: string | null;
+  dealer: string | null;
+  city: string | null;
+  state: string | null;
+  lat: number | null;
+  lng: number | null;
+  url: string | null;
+  carfaxUrl: string | null;
+  /** true only when a source says clean title; null = not stated. */
+  cleanTitle: true | null;
+  /** "reported" only when a source says so; null = not known. */
+  accident: "none" | "reported" | null;
+  daysListed: number | null;
+  seller: "dealer" | "private" | null;
+};
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
+const httpUrl = (v: unknown): string | null => {
+  const s = str(v);
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+};
+const VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
+const ELECTRIFIED = /\b(hybrid|hev|phev|plug-?in|electric|ev)\b/i;
+
+/** Hybrid from the feed's own words: a powertrain code, a fuel type, or "Hybrid" in the model, trim or series. */
+export function hybridFrom(...words: (string | null | undefined)[]): boolean | null {
+  const text = words.filter(Boolean).join(" ");
+  if (!text) return null;
+  if (/\b(HEV|PHEV|BEV|MHEV)\b/.test(text) || ELECTRIFIED.test(text)) return true;
+  if (/\b(combustion|gasoline|unleaded|diesel|gas)\b/i.test(text)) return false;
+  return null;
+}
+
+/** MarketCheck's powertrain code ("HEV", "PHEV", "BEV", "Combustion"), else the listing's heading. */
+function mcHybrid(powertrain: string | null, heading: string | null): boolean | null {
+  if (powertrain) {
+    if (/^(?:HEV|PHEV|BEV|MHEV|FCEV)$/i.test(powertrain)) return true;
+    if (/combustion/i.test(powertrain)) return false;
+  }
+  return heading && ELECTRIFIED.test(heading) ? true : null;
+}
+
+/** MarketCheck /v2/search/car/active (and fsbo) listings. */
+export function parseMarketCheck(body: unknown): MarketCar[] {
+  const rows = (body as { listings?: unknown[] })?.listings;
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((raw, i) => {
+    const x = raw as Record<string, unknown>;
+    const b = (x.build ?? {}) as Record<string, unknown>;
+    const d = (x.dealer ?? {}) as Record<string, unknown>;
+    const price = num(x.price);
+    if (!price) return [];
+    const vin = str(x.vin)?.toUpperCase() ?? null;
+    return [{
+      id: `mc:${str(x.id) ?? vin ?? i}`,
+      source: "marketcheck" as const,
+      vin: vin && VIN.test(vin) ? vin : null,
+      year: num(b.year),
+      make: str(b.make),
+      model: str(b.model),
+      trim: str(b.trim),
+      hybrid: mcHybrid(str(b.powertrain_type), str(x.heading)),
+      price,
+      miles: num(x.miles),
+      feesIncluded: x.price_includes_fees === true ? true : null,
+      color: str(x.base_ext_color) ?? str(x.exterior_color),
+      dealer: str(d.name),
+      city: str(d.city),
+      state: str(d.state),
+      lat: num(d.latitude),
+      lng: num(d.longitude),
+      url: httpUrl(x.vdp_url),
+      carfaxUrl: null,
+      cleanTitle: x.carfax_clean_title === true ? true : null,
+      accident: null,
+      daysListed: num(x.dom_active) ?? num(x.dom),
+      seller: str(x.seller_type) === "private" || str(x.seller_type) === "fsbo" ? "private" : "dealer",
+    }];
+  });
+}
+
+/** Auto.dev /listings. */
+export function parseAutoDev(body: unknown): MarketCar[] {
+  const rows = (body as { data?: unknown[] })?.data;
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((raw, i) => {
+    const x = raw as Record<string, unknown>;
+    const v = (x.vehicle ?? {}) as Record<string, unknown>;
+    const r = (x.retailListing ?? {}) as Record<string, unknown>;
+    const price = num(r.price);
+    if (!price || r.used === false) return [];
+    const vin = (str(x.vin) ?? str(v.vin))?.toUpperCase() ?? null;
+    const loc = Array.isArray(x.location) && x.location.length === 2 ? (x.location as unknown[]) : null;
+    return [{
+      id: `ad:${vin ?? i}`,
+      source: "autodev" as const,
+      vin: vin && VIN.test(vin) ? vin : null,
+      year: num(v.year),
+      make: str(v.make),
+      model: str(v.model),
+      trim: str(v.trim),
+      hybrid: hybridFrom(str(v.fuel), str(v.model), str(v.trim), str(v.series)),
+      price,
+      miles: num(r.miles),
+      feesIncluded: null,
+      color: str(v.exteriorColor),
+      dealer: str(r.dealer),
+      city: str(r.city),
+      state: str(r.state),
+      lat: loc ? num(loc[1]) : null,
+      lng: loc ? num(loc[0]) : null,
+      url: httpUrl(r.vdp),
+      carfaxUrl: httpUrl(r.carfaxUrl),
+      cleanTitle: null,
+      accident: null,
+      daysListed: null,
+      seller: "dealer",
+    }];
+  });
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? (s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 0;
+};
+
+/**
+ * One list: duplicates merged (the same VIN from two feeds keeps the richer row), the car being checked left out,
+ * and impossible prices dropped (under $1,000, over $250,000, or far from the others: below 40% or above 250% of
+ * the middle price, which is where placeholders like "$250,000" and "$1" land).
+ */
+export function mergeMarket(lists: MarketCar[][], exclude: { vin: string | null }): { cars: MarketCar[]; dropped: number } {
+  const byKey = new Map<string, MarketCar>();
+  const score = (c: MarketCar) => (c.url ? 2 : 0) + (c.carfaxUrl ? 1 : 0) + (c.miles != null ? 1 : 0) + (c.daysListed != null ? 1 : 0);
+  for (const c of lists.flat()) {
+    if (exclude.vin && c.vin === exclude.vin) continue;
+    const key = c.vin ?? c.url ?? c.id;
+    const had = byKey.get(key);
+    if (!had) byKey.set(key, c);
+    else byKey.set(key, score(c) > score(had) ? { ...had, ...c, carfaxUrl: c.carfaxUrl ?? had.carfaxUrl, daysListed: c.daysListed ?? had.daysListed } : { ...c, ...had, carfaxUrl: had.carfaxUrl ?? c.carfaxUrl });
+  }
+  const all = [...byKey.values()];
+  const mid = median(all.map((c) => c.price));
+  const cars = all.filter((c) => c.price >= 1_000 && c.price <= 250_000 && (!mid || (c.price >= 0.4 * mid && c.price <= 2.5 * mid)));
+  return { cars, dropped: all.length - cars.length };
+}

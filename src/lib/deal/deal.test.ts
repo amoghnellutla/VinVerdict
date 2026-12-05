@@ -1,0 +1,146 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { hybridFrom, mergeMarket, parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
+import { cardToCar, collectHref, collectSource, mergeCollected, readCollectHash } from "./collect";
+import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage } from "./offer";
+import { evidence, rankDeal } from "./rank";
+
+const mc = parseMarketCheck(JSON.parse(readFileSync("src/lib/deal/fixtures/mc-camry-hybrid-70k-100k.json", "utf8")));
+const ad = parseAutoDev(JSON.parse(readFileSync("src/lib/deal/fixtures/ad-camry-2023.json", "utf8")));
+// The owner's real car: 2023 Camry Hybrid LE, 85,515 mi, $18,790 including fees (CarGurus, Dec 2026).
+const target = { price: 18_790, miles: 85_515, year: 2023, hybrid: true, model: "Camry" };
+
+describe("the market feeds, read honestly", () => {
+  it("MarketCheck: hybrids by their powertrain code, links kept, 'clean title: false' is 'not stated'", () => {
+    expect(mc.length).toBeGreaterThan(30);
+    expect(mc.every((c) => c.hybrid === true)).toBe(true);
+    expect(mc.filter((c) => c.url).length).toBeGreaterThan(30);
+    expect(mc.some((c) => c.cleanTitle === true)).toBe(true);
+    expect(mc.every((c) => c.cleanTitle === true || c.cleanTitle === null)).toBe(true);
+  });
+  it("Auto.dev: gas Camrys are not hybrids, Carfax links kept, a $250,000 placeholder is dropped", () => {
+    expect(ad.every((c) => c.hybrid === false)).toBe(true);
+    expect(ad.some((c) => c.carfaxUrl?.startsWith("https://www.carfax.com/"))).toBe(true);
+    const { cars, dropped } = mergeMarket([ad], { vin: null });
+    expect(cars.some((c) => c.price === 250_000)).toBe(false);
+    expect(dropped).toBeGreaterThan(0);
+  });
+  it("words: HEV / Hybrid / plug-in are electrified; Gasoline isn't; nothing said is unknown", () => {
+    expect(hybridFrom("HEV")).toBe(true);
+    expect(hybridFrom("Camry Hybrid LE")).toBe(true);
+    expect(hybridFrom("Gasoline")).toBe(false);
+    expect(hybridFrom(null, "")).toBeNull();
+  });
+  it("the same VIN from two feeds is one car; the car being checked is left out", () => {
+    const a = { ...mc[0] };
+    const b = { ...mc[0], id: "ad:x", source: "autodev" as const, carfaxUrl: "https://www.carfax.com/x" };
+    const { cars } = mergeMarket([[a], [b], [mc[1]]], { vin: mc[1].vin });
+    expect(cars).toHaveLength(1);
+    expect(cars[0].carfaxUrl).toBe("https://www.carfax.com/x");
+  });
+});
+
+describe("ranking the owner's real Camry Hybrid against real listings", () => {
+  const { cars } = mergeMarket([mc, ad], { vin: "4T1C31AK7PU053724" });
+  const r = rankDeal(target, cars)!;
+  it("compares it only with 2023 hybrids near its miles (gas Camrys never)", () => {
+    expect(r.n).toBeGreaterThanOrEqual(8);
+    expect(r.cars.every((c) => c.hybrid === true)).toBe(true);
+    expect(r.cars.every((c) => c.miles! >= r.rule.miles[0] && c.miles! <= r.rule.miles[1])).toBe(true);
+    expect(r.cars.every((c) => c.year! >= r.rule.years[0] && c.year! <= r.rule.years[1])).toBe(true);
+  });
+  it("a label from its exact rank, and offers never above the asking price, cheapest first", () => {
+    expect(["great", "good", "fair", "overpay"]).toContain(r.tier);
+    expect(r.rank).toBeGreaterThanOrEqual(1);
+    expect(r.offers.opening).toBeLessThanOrEqual(r.offers.target);
+    expect(r.offers.target).toBeLessThanOrEqual(r.offers.walkAway);
+    expect(r.offers.walkAway).toBeLessThanOrEqual(target.price);
+    const ev = evidence(r);
+    expect(ev.length).toBeGreaterThan(0);
+    expect(ev.every((c) => c.url)).toBe(true);
+    for (let i = 1; i < ev.length; i++) expect(ev[i].adjusted).toBeGreaterThanOrEqual(ev[i - 1].adjusted);
+  });
+});
+
+describe("labels follow Amogh's lines (top 1% / top 25% / middle / avoid)", () => {
+  const car = (price: number, i: number): MarketCar => ({
+    id: `t${i}`, source: "marketcheck", vin: null, year: 2023, make: "Toyota", model: "Camry", trim: "LE", hybrid: true, price, miles: 85_000,
+    feesIncluded: null, color: null, dealer: null, city: null, state: null, lat: null, lng: null, url: `https://example.com/${i}`, carfaxUrl: null,
+    cleanTitle: null, accident: null, daysListed: null, seller: "dealer",
+  });
+  const market = (n: number) => Array.from({ length: n }, (_, i) => car(20_000 + i * 100, i));
+  it("cheapest of 100 is Great; top quarter Good; middle Fair; top quarter priciest Overpay", () => {
+    expect(rankDeal({ ...target, price: 19_000, miles: 85_000 }, market(100))!.tier).toBe("great");
+    expect(rankDeal({ ...target, price: 21_500, miles: 85_000 }, market(100))!.tier).toBe("good");
+    expect(rankDeal({ ...target, price: 24_000, miles: 85_000 }, market(100))!.tier).toBe("fair");
+    expect(rankDeal({ ...target, price: 29_000, miles: 85_000 }, market(100))!.tier).toBe("overpay");
+  });
+  it("cheapest of only 10 is Good, with the reason, never Great", () => {
+    const r = rankDeal({ ...target, price: 19_000, miles: 85_000 }, market(10))!;
+    expect(r.tier).toBe("good");
+    expect(r.tierNote).toMatch(/at least 20/);
+  });
+  it("accidents reported are never compared; widening is said", () => {
+    const m = market(12).map((c, i) => (i < 6 ? { ...c, accident: "reported" as const } : c));
+    const r = rankDeal({ ...target, price: 20_500, miles: 85_000 }, m)!;
+    expect(r.cars.every((c) => c.accident !== "reported")).toBe(true);
+    expect(r.rule.widened.length).toBeGreaterThan(0);
+  });
+  it("already the cheapest: every offer is its own price, and it says so", () => {
+    const r = rankDeal({ ...target, price: 19_000, miles: 85_000 }, market(30))!;
+    expect(r.offers).toMatchObject({ opening: 19_000, target: 19_000, walkAway: 19_000, alreadyCheapest: true, targetIsMidpoint: false });
+  });
+});
+
+describe("the Collect bookmark", () => {
+  it("is valid JavaScript for this site only, and its link pattern catches listing pages", () => {
+    const src = collectSource("https://vinverdict.vercel.app/some/path");
+    expect(() => new Function(src)).not.toThrow();
+    expect(src).toContain('"https://vinverdict.vercel.app"');
+    expect(collectHref("https://vinverdict.vercel.app")).toMatch(/^javascript:/);
+  });
+  it("reads what it sends, keeps only http(s) links, caps the count", () => {
+    const page = { from: "www.facebook.com", items: [{ u: "https://www.facebook.com/marketplace/item/123/", t: "$17,500\n2023 Toyota Camry Hybrid LE\nNewark, NJ\n88K miles" }, { u: "javascript:alert(1)", t: "$1" }] };
+    const r = readCollectHash(`#collect=${encodeURIComponent(JSON.stringify(page))}`)!;
+    expect(r.items).toHaveLength(1);
+    expect(readCollectHash("#collect=%7Bbad")).toBeNull();
+    expect(readCollectHash("#listing=x")).toBeNull();
+  });
+  it("a Facebook card and a Craigslist card become comparable cars with their links", () => {
+    const fb = cardToCar({ u: "https://www.facebook.com/marketplace/item/123/", t: "$17,500\n2023 Toyota Camry Hybrid LE\nNewark, NJ\n88K miles" }, "facebook.com")!;
+    expect(fb).toMatchObject({ year: 2023, make: "Toyota", model: "Camry", hybrid: true, price: 17_500, miles: 88_000, seller: "private", source: "you" });
+    const cl = cardToCar({ u: "https://newjersey.craigslist.org/cto/d/clifton-2023-toyota-camry-hybrid/7801234567.html", t: "2023 Toyota Camry Hybrid LE - clean title 79k miles\n$18,200\nClifton" }, "craigslist.org")!;
+    expect(cl).toMatchObject({ year: 2023, price: 18_200, miles: 79_000, hybrid: true, cleanTitle: true });
+    expect(cardToCar({ u: "https://x.com/1", t: "Nice car, call me" }, "x.com")).toBeNull();
+  });
+  it("collected cars: newest first, one per link", () => {
+    const a = cardToCar({ u: "https://www.facebook.com/marketplace/item/1/", t: "$17,500 2023 Toyota Camry Hybrid 88K miles" }, "f")!;
+    const b = { ...a, price: 17_000 };
+    expect(mergeCollected([a], [b]).map((c) => c.price)).toEqual([17_000]);
+  });
+});
+
+describe("negotiation, from the ad's own words (the owner's CarGurus page)", () => {
+  const text = readFileSync("src/lib/listing/corpus/cases/72-cargurus-dealer-recommended.txt", "utf8");
+  it("price includes fees; theft protection is left out of the price; 71 days and a $504 drop", () => {
+    expect(feesIncluded(text)).toBe(true);
+    expect(excludedAddOns(text)).toEqual(["theft protection / VIN etching"]);
+    expect(leverage(text)).toEqual({ days: 71, dropped: 504 });
+    expect(feesIncluded("Price $18,990 plus doc fee")).toBe(false);
+  });
+  it("the message: an out-the-door offer with no add-ons, similar cars with links, and the time on the lot", () => {
+    const { cars } = mergeMarket([mc], { vin: null });
+    const r = rankDeal(target, cars)!;
+    const msg = dealerMessage({ car: "2023 Toyota Camry Hybrid LE", vinTail: "053724", offerOtd: 19_600, offerPrice: 18_300, evidence: evidence(r), addOns: ["theft protection / VIN etching"], days: 71, dropped: 504 });
+    expect(msg).toContain("$19,600 out the door");
+    expect(msg).toContain("no theft protection / VIN etching");
+    expect(msg).toMatch(/https?:\/\//);
+    expect(msg).toContain("listed 71 days and already dropped $504");
+  });
+  it("search links carry the year, miles and price", () => {
+    const links = findLinks({ year: 2023, make: "Toyota", model: "Camry", hybrid: true, miles: 85_515, maxPrice: 18_790 });
+    const fb = new URL(links.find((x) => x.site === "Facebook Marketplace")!.href);
+    expect(Object.fromEntries(fb.searchParams)).toMatchObject({ query: "2023 Toyota Camry Hybrid", minYear: "2023", maxMileage: "100515", maxPrice: "18790" });
+    expect(links.every((x) => x.href.startsWith("https://"))).toBe(true);
+  });
+});

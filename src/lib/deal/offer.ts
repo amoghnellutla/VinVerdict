@@ -1,0 +1,97 @@
+/**
+ * The Deal finder's negotiation side, read from the ad's own words: whether the price already includes the dealer's
+ * fees, which extras the ad leaves out of the price (to refuse), how long it has sat and how far it has dropped
+ * (leverage), the searches to find more cars like it, and a message to the dealer. Pure.
+ */
+
+import type { RankedCar } from "./rank";
+
+/** "Price includes fees" (CarGurus), "includes all dealer fees", "price includes all costs … except …". */
+export function feesIncluded(text: string): boolean {
+  return /\bprice includes (?:all )?(?:dealer |doc(?:umentation)? )?fees\b|\bincludes all (?:dealer |doc(?:umentation)? )?fees\b|\bprice includes all costs\b/i.test(text);
+}
+
+// Extras dealers add at signing that a buyer can refuse (not taxes or the state's own fees).
+const ADD_ONS: [RegExp, string][] = [
+  [/theft (?:protection|deterrent|package)|anti-?theft|etch(?:ing)?/i, "theft protection / VIN etching"],
+  [/nitrogen/i, "nitrogen-filled tires"],
+  [/paint (?:protection|sealant)|fabric protection|interior protection|ceramic coating|appearance (?:package|protection)/i, "paint or fabric protection"],
+  [/reconditioning|recon fee|certification fee|dealer prep|prep fee/i, "reconditioning or prep fee"],
+  [/gap\b|service contract|extended warranty|maintenance plan|tire (?:and|&) wheel/i, "warranty, GAP or service plans"],
+  [/market adjustment|addendum|add-?ons?/i, "dealer add-ons or market adjustment"],
+];
+
+/** Extras the ad names as not included in its price ("except for licensing costs, registration fees, theft protection…"). */
+export function excludedAddOns(text: string): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(/\b(?:except(?: for)?|excludes?|excluding|not included:?|plus)\b([^.]{0,220})/gi)) {
+    for (const [re, name] of ADD_ONS) if (re.test(m[1])) found.add(name);
+  }
+  return [...found];
+}
+
+/** How long it has been listed and how much it has dropped, in the ad's own words. */
+export function leverage(text: string): { days: number | null; dropped: number | null } {
+  const days = [...text.matchAll(/\b(\d{1,4}) days? (?:at this dealership|on (?:cargurus|the market|market|the lot|lot|cars\.com|autotrader)|listed)\b|\blisted (\d{1,4}) days? ago\b/gi)].map((m) => Number(m[1] ?? m[2]));
+  const drop = /\bprice (?:went down|dropped|decreased|reduced|cut)(?: by)?:? \$\s?(\d{1,3}(?:,\d{3})*)/i.exec(text) ?? /\$\s?(\d{1,3}(?:,\d{3})*) price (?:drop|cut|reduction)\b/i.exec(text);
+  return { days: days.length ? Math.max(...days) : null, dropped: drop ? Number(drop[1].replace(/,/g, "")) : null };
+}
+
+export type FindLinks = { site: string; href: string; note: string }[];
+
+/** Searches for more cars like it, already filtered (nationwide where the site allows it). */
+export function findLinks(c: { year: number; make: string; model: string; hybrid: boolean | null; miles: number; maxPrice: number }): FindLinks {
+  const model = `${c.model}${c.hybrid ? " Hybrid" : ""}`;
+  const lowMiles = Math.max(0, c.miles - 15_000);
+  const highMiles = c.miles + 15_000;
+  const at = new URL("https://www.autotempest.com/results");
+  at.searchParams.set("make", c.make.toLowerCase());
+  at.searchParams.set("model", c.model.toLowerCase());
+  at.searchParams.set("minyear", String(c.year));
+  at.searchParams.set("maxyear", String(c.year));
+  at.searchParams.set("maxmiles", String(highMiles));
+  at.searchParams.set("maxprice", String(c.maxPrice));
+  if (c.hybrid) at.searchParams.set("keywords", "hybrid");
+  const fb = new URL("https://www.facebook.com/marketplace/search/");
+  fb.searchParams.set("query", `${c.year} ${c.make} ${model}`);
+  fb.searchParams.set("minYear", String(c.year));
+  fb.searchParams.set("maxYear", String(c.year));
+  fb.searchParams.set("minMileage", String(lowMiles));
+  fb.searchParams.set("maxMileage", String(highMiles));
+  fb.searchParams.set("maxPrice", String(c.maxPrice));
+  const sq = encodeURIComponent(`${c.year} ${c.make} ${model}`);
+  return [
+    { site: "AutoTempest", href: at.toString(), note: "Searches Autotrader, Cars.com, eBay, CarMax, Carvana, TrueCar and more at once" },
+    { site: "Facebook Marketplace", href: fb.toString(), note: "Near your Facebook location; widen the distance on Facebook for more" },
+    { site: "Craigslist (pick your area)", href: "https://www.craigslist.org/about/sites#US", note: "Then search cars+trucks for the same words, with title status: clean" },
+    // CarGurus's search addresses use its own model codes (a keyword address returns raw data, checked 2026-12-05).
+    { site: "CarGurus", href: "https://www.cargurus.com/", note: `Search "${c.year} ${c.make} ${model}": dealer deal ratings and price history` },
+    { site: "Cars.com", href: `https://www.cars.com/shopping/results/?stock_type=used&keyword=${sq}&mileage_max=${highMiles}&maximum_distance=all`, note: "Nationwide dealer listings" },
+  ];
+}
+
+const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+
+/** A message to the dealer: the offer as an out-the-door number, backed by similar cars and the ad's own history. */
+export function dealerMessage(o: {
+  car: string;
+  vinTail: string | null;
+  offerOtd: number;
+  offerPrice: number;
+  evidence: RankedCar[];
+  addOns: string[];
+  days: number | null;
+  dropped: number | null;
+}): string {
+  const lines = [
+    `Hi, I'm interested in the ${o.car}${o.vinTail ? ` (VIN ending ${o.vinTail})` : ""} and ready to buy this week.`,
+    `I can do ${money(o.offerOtd)} out the door: that's ${money(o.offerPrice)} for the car plus the state's tax, title and registration, with no add-ons${o.addOns.length ? ` (no ${o.addOns.join(", ")})` : ""}.`,
+  ];
+  if (o.evidence.length) {
+    lines.push("Similar cars listed right now:");
+    for (const c of o.evidence.slice(0, 3)) lines.push(`- ${[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}, ${c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "miles not listed"}, ${money(c.price)}${c.city ? ` (${c.city}${c.state ? `, ${c.state}` : ""})` : ""}: ${c.url}`);
+  }
+  if (o.days && o.days >= 30) lines.push(`It's been listed ${o.days} days${o.dropped ? ` and already dropped ${money(o.dropped)}` : ""}.`);
+  lines.push("If that works, please send a buyer's order with the out-the-door total and I'll come in to sign.");
+  return lines.join("\n");
+}

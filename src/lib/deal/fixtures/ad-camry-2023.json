@@ -1,0 +1,584 @@
+{
+ "data": [
+  {
+   "vin": "4T1KZ1AK6PU083534",
+   "location": [
+    0,
+    0
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "XSE",
+    "series": "XSE 4dr Sedan (3.5L 6cyl 8A)",
+    "exteriorColor": "Midnight Black Metallic",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 34966,
+    "miles": 20788,
+    "dealer": "Central Maine Chrysler Dodge Jeep Ram Fiat",
+    "city": "Waterville",
+    "state": "ME",
+    "zip": "04901",
+    "vdp": "https://www.centralmainechryslerdodgejeep.com/inventory/used-2023-toyota-camry-trd-v6-fwd-4dr-car-4t1kz1ak6pu083534/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1KZ1AK6PU083534&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1S11AK9PU786875",
+   "location": [
+    -77.987754,
+    39.458233
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE",
+    "series": "SE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Ice Cap",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 250000,
+    "miles": 70999,
+    "dealer": "Cma's Toyota of Martinsburg",
+    "city": "Martinsburg",
+    "state": "WV",
+    "zip": "25401",
+    "vdp": "https://www.cmasvalleynissan.com/viewdetails/cpo/4t1s11ak9pu786875/2023-toyota-camry-4dr-car",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1S11AK9PU786875&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1F11AK6PU755875",
+   "location": [
+    -90.277175,
+    38.794743
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "XLE",
+    "series": "XLE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Silver",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 23721,
+    "miles": 97069,
+    "dealer": "Clement Chrysler Dodge Jeep Ram Florissant",
+    "city": "Florissant",
+    "state": "MO",
+    "zip": "63033",
+    "vdp": "https://www.clementchryslerdodgejeepramflorissant.com/inventory/used-2023-toyota-camry-xle-fwd-4d-sedan-4t1f11ak6pu755875/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1F11AK6PU755875&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1T11AK9PU170176",
+   "location": [
+    -90.312452,
+    38.802134
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE",
+    "series": "SE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "White",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 22871,
+    "miles": 76580,
+    "dealer": "Clement Chrysler Dodge Jeep Ram Florissant",
+    "city": "Florissant",
+    "state": "MO",
+    "zip": "63033",
+    "vdp": "https://www.clementchryslerdodgejeepramflorissant.com/inventory/used-2023-toyota-camry-se-fwd-4d-sedan-4t1t11ak9pu170176/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1T11AK9PU170176&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1R11AK6PU795967",
+   "location": [
+    -76.416421,
+    36.865373
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "LE",
+    "series": "LE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Black",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 25285,
+    "miles": 38466,
+    "dealer": "Southern Chrysler Dodge Jeep Ram Chesapeake",
+    "city": "Chesapeake",
+    "state": "VA",
+    "zip": "23321",
+    "vdp": "https://www.southernkiavirginiabeach.com/inventory/used-2023-toyota-camry-le-fwd-4d-sedan-4t1r11ak6pu795967/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1R11AK6PU795967&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1R11AKXPU787614",
+   "location": [
+    -76.23496,
+    36.7969
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "LE",
+    "series": "LE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Gray",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 27064,
+    "miles": 15716,
+    "dealer": "Southern Kia Greenbrier",
+    "city": "Chesapeake",
+    "state": "VA",
+    "zip": "23320",
+    "vdp": "https://www.southernkiavirginiabeach.com/inventory/used-2023-toyota-camry-le-fwd-4d-sedan-4t1r11akxpu787614/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1R11AKXPU787614&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1FZ1AK9PU071752",
+   "location": [
+    -78.346738,
+    33.991713
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "XLE",
+    "series": "XLE 4dr Sedan (3.5L 6cyl 8A)",
+    "exteriorColor": "Red",
+    "fuel": "Gasoline",
+    "drivetrain": "Na"
+   },
+   "retailListing": {
+    "price": 29232,
+    "miles": 32239,
+    "dealer": "Capital Chevrolet of Shallotte",
+    "city": "Shallotte",
+    "state": "NC",
+    "zip": "28470",
+    "vdp": "https://www.capitalchevroletgmcoflexington.net/inventory/used-2023-toyota-camry-xle-v6-na-sedan-4t1fz1ak9pu071752/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1FZ1AK9PU071752&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1G11AK6PU097334",
+   "location": [
+    -80.5216,
+    35.085
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE",
+    "series": "SE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "White",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 22085,
+    "miles": 82216,
+    "dealer": "Capital Chrysler Dodge Jeep Ram of Indian Trail",
+    "city": "Indian Trail",
+    "state": "NC",
+    "zip": "28110",
+    "vdp": "https://www.capitalchevroletgmcoflexington.net/inventory/used-2023-toyota-camry-se-fwd-4d-sedan-4t1g11ak6pu097334/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1G11AK6PU097334&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1T11AKXPU127644",
+   "location": [
+    -80.120043,
+    26.144595
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE",
+    "series": "SE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "White",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 17231,
+    "miles": 134006,
+    "dealer": "Grieco Ford of Ft. Lauderdale",
+    "city": "Fort Lauderdale",
+    "state": "FL",
+    "zip": "33304",
+    "vdp": "https://www.griecochevroletdelray.com/inventory/used-2023-toyota-camry-se-fwd-4d-sedan-4t1t11akxpu127644/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1T11AKXPU127644&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1C11AK8PU175594",
+   "location": [
+    -80.5216,
+    35.085
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "LE",
+    "series": "LE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Silver",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 21538,
+    "miles": 80377,
+    "dealer": "Capital Chrysler Dodge Jeep Ram of Indian Trail",
+    "city": "Indian Trail",
+    "state": "NC",
+    "zip": "28110",
+    "vdp": "https://www.capitalhondaofsalisbury.com/inventory/used-2023-toyota-camry-le-fwd-4d-sedan-4t1c11ak8pu175594/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1C11AK8PU175594&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1G11AK7PU084432",
+   "location": [
+    -81.402475,
+    35.724135
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE",
+    "series": "SE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "White",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 21214,
+    "miles": 95744,
+    "dealer": "Capital Ford of Hickory",
+    "city": "Hickory",
+    "state": "NC",
+    "zip": "28602",
+    "vdp": "https://www.capitalhondaofsalisbury.com/inventory/used-2023-toyota-camry-se-fwd-4d-sedan-4t1g11ak7pu084432/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1G11AK7PU084432&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1G11BK6PU073274",
+   "location": [
+    -82.344474,
+    34.824872
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE Nightshade Edition",
+    "series": "SE Nightshade Edition 4dr Sedan AWD (2.5L 4cyl 8A)",
+    "exteriorColor": "Predawn Gray Mica",
+    "fuel": "Gasoline",
+    "drivetrain": "AWD"
+   },
+   "retailListing": {
+    "price": 21940,
+    "miles": 84347,
+    "dealer": "INFINITI of Greenville",
+    "city": "GREENVILLE",
+    "state": "SC",
+    "zip": "29607",
+    "vdp": "https://www.greensboroineosgrenadier.com/inventory/used-2023-toyota-camry-se-all-wheel-drive-sedan-4t1g11bk6pu073274/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1G11BK6PU073274&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1K61AKXPU152704",
+   "location": [
+    -78.35663,
+    35.494034
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "XSE",
+    "series": "XSE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Midnight Black Metallic",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 26494,
+    "miles": 58189,
+    "dealer": "Classic Ford of Smithfield",
+    "city": "SMITHFIELD",
+    "state": "NC",
+    "zip": "27577",
+    "vdp": "https://www.greensboroineosgrenadier.com/inventory/used-2023-toyota-camry-xse-front-wheel-drive-sedan-4t1k61akxpu152704/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1K61AKXPU152704&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1G11AK3PU735894",
+   "location": [
+    -80.678444,
+    28.066492
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE",
+    "series": "SE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Ice",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 253010,
+    "miles": 24986,
+    "dealer": "Volvo Cars Melbourne",
+    "city": "Melbourne",
+    "state": "FL",
+    "zip": "32904",
+    "vdp": "https://www.subaruofdaytona.com/viewdetails/used/4t1g11ak3pu735894/2023-toyota-camry-4dr-car",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1G11AK3PU735894&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1KZ1AK3PU080090",
+   "location": [
+    -80.767641,
+    34.732906
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "TRD",
+    "series": "TRD 4dr Sedan (3.5L 6cyl 8A)",
+    "exteriorColor": "Midnight Black Metallic",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 31117,
+    "miles": 41725,
+    "dealer": "Classic CDJR Lancaster",
+    "city": "LANCASTER",
+    "state": "SC",
+    "zip": "29720",
+    "vdp": "https://www.greensboroineosgrenadier.com/inventory/used-2023-toyota-camry-xse-v6-front-wheel-drive-sedan-4t1kz1ak3pu080090/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1KZ1AK3PU080090&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1G11AK9PU131928",
+   "location": [
+    -90.235751,
+    30.006445
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE",
+    "series": "SE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Ice Edge",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 24904,
+    "miles": 66932,
+    "dealer": "Toyota of Kenner",
+    "city": "KENNER",
+    "state": "LA",
+    "zip": "70062",
+    "vdp": "https://www.greensboroineosgrenadier.com/inventory/used-2023-toyota-camry-se-front-wheel-drive-sedan-4t1g11ak9pu131928/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1G11AK9PU131928&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1R11AKXPU125127",
+   "location": [
+    -81.730443,
+    30.288694
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "LE",
+    "series": "LE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Gray",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 21385,
+    "miles": 63599,
+    "dealer": "Westside Hyundai",
+    "city": "Jacksonville",
+    "state": "FL",
+    "zip": "32210",
+    "vdp": "https://www.hananiaacuraoforangepark.com/inventory/used-2023-toyota-camry-le-fwd-jacksonville-fl-4t1r11akxpu125127/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1R11AKXPU125127&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1G11AK0PU177423",
+   "location": [
+    -81.497386,
+    35.272536
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "SE",
+    "series": "SE 4dr Sedan (2.5L 4cyl 8A)",
+    "exteriorColor": "Ice Cap",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 24928,
+    "miles": 48698,
+    "dealer": "Classic Ford Lincoln of Shelby",
+    "city": "Shelby",
+    "state": "NC",
+    "zip": "28152",
+    "vdp": "https://www.greensboroineosgrenadier.com/inventory/used-2023-toyota-camry-se-nightshade-front-wheel-drive-sedan-4t1g11ak0pu177423/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1G11AK0PU177423&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1KZ1AK9PU079624",
+   "location": [
+    -84.442132,
+    37.997474
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "TRD",
+    "series": "TRD 4dr Sedan (3.5L 6cyl 8A)",
+    "exteriorColor": "Gray",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 36389,
+    "miles": 11284,
+    "dealer": "Don Franklin Lexington Buick GMC",
+    "city": "Lexington",
+    "state": "KY",
+    "zip": "40509",
+    "vdp": "http://www.donfranklinsomersetbuickgmc.com/inventory/used-2023-toyota-camry-xse-v6-fwd-4d-sedan-4t1kz1ak9pu079624/",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1KZ1AK9PU079624&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  },
+  {
+   "vin": "4T1KZ1AK6PU079452",
+   "location": [
+    -117.411112,
+    33.931259
+   ],
+   "vehicle": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "trim": "TRD",
+    "series": "TRD 4dr Sedan (3.5L 6cyl 8A)",
+    "exteriorColor": "Midnight Black Metallic",
+    "fuel": "Gasoline",
+    "drivetrain": "FWD"
+   },
+   "retailListing": {
+    "price": 284100,
+    "miles": 79672,
+    "dealer": "Riverside Auto Center",
+    "city": "Riverside",
+    "state": "CA",
+    "zip": "92504",
+    "vdp": "https://riversideautocenter.com/viewdetails/cpo/4t1kz1ak6pu079452/2023-toyota-camry-sedan",
+    "carfaxUrl": "https://www.carfax.com/VehicleHistory/p/Report.cfx?vin=4T1KZ1AK6PU079452&partner=FRD_2",
+    "used": true,
+    "cpo": false
+   }
+  }
+ ]
+}

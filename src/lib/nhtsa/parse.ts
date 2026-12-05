@@ -91,9 +91,9 @@ export function parseVinDecode(vin: string, body: unknown): DecodedVin {
  */
 export function powertrainText(d: Pick<DecodedVin, "fuel" | "electrification"> | null): string | null {
   const e = d?.electrification ?? "";
-  if (/PHEV|plug-?in/i.test(e)) return "Plug-in hybrid (gas + electric)";
-  if (/BEV|battery electric/i.test(e)) return "Electric";
-  if (/FCEV|fuel cell/i.test(e)) return "Fuel cell (hydrogen)";
+  if (/\bPHEV\b|plug-?in/i.test(e)) return "Plug-in hybrid (gas + electric)";
+  if (/\bBEV\b|battery electric/i.test(e)) return "Electric";
+  if (/\bFCEV\b|fuel cell/i.test(e)) return "Fuel cell (hydrogen)";
   if (/HEV|hybrid/i.test(e)) return "Hybrid (gas + electric)";
   return d?.fuel ?? null;
 }

@@ -118,3 +118,11 @@ describe("hybrid or not, from NHTSA's own fields", () => {
     expect(powertrainText(null)).toBeNull();
   });
 });
+
+describe("hybrid codes alone (no words after them)", () => {
+  it("PHEV, BEV and FCEV are read from the code itself", () => {
+    expect(powertrainText({ fuel: "Gasoline", electrification: "PHEV" })).toBe("Plug-in hybrid (gas + electric)");
+    expect(powertrainText({ fuel: "Electric", electrification: "BEV" })).toBe("Electric");
+    expect(powertrainText({ fuel: "Hydrogen", electrification: "FCEV" })).toBe("Fuel cell (hydrogen)");
+  });
+});

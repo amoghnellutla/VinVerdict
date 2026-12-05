@@ -60,6 +60,7 @@ import { ListingHistory } from "./ListingHistory";
 import { OutTheDoor } from "./OutTheDoor";
 import { PriceCheck, type Details } from "./PriceCheck";
 import { ReportSources } from "./ReportSources";
+import { DealFinder } from "./DealFinder";
 import { SectionNav } from "./SectionNav";
 import { RunningCost } from "./RunningCost";
 import { Safety } from "./Safety";
@@ -538,6 +539,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         { id: "verdict", label: "Verdict" },
         { id: "history-report", label: "History report" },
         { id: "price-check", label: "Price" },
+        { id: "deal-finder", label: "Deal finder" },
         { id: "check-yourself", label: "Check it yourself" },
         { id: "photo-check", label: "Photos" },
         { id: "safety", label: "Safety" },
@@ -694,6 +696,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
 
       {historyReport}
       {priceCheck}
+      {!selling && <DealFinder m={m} owner={!guest} />}
       {history && <ListingHistory h={history} />}
       {AI_MODE && goodVin && dealerUrls(live, history).length > 0 && <DealerCheckAi urls={dealerUrls(live, history)} vin={goodVin} guest={guest} />}
 
