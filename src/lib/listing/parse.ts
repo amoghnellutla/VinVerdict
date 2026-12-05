@@ -549,7 +549,8 @@ const PAINT_NAMES = Object.keys(PAINT).sort((a, b) => b.length - a.length); // "
 const CAR_PART = String.raw`(?:grille|trim|mirrors?|accents?|bumpers?|wheels?|rims?|roof|rub|tailpipes?|exhaust|surround|badg\w*|stripes?|handles?|leather|cloth|seats?|upholstery|headliner|carpet|windows?|calipers?|lights?)`;
 
 /** The colour in a label's value: "Lunar Silver Metallic" → silver, "Black · Interior color: Gray" → black, "Black Grille" → null. */
-function colorIn(value: string): string | null {
+/** The plain colour of a paint name ("Midnight Black Metallic" → "black", "Celestial Silver" → "silver"), or null. */
+export function colorIn(value: string): string | null {
   const v = normalizeText(value).split(/\s*(?:[·|,;(]| \/ | - |\binterior\b)\s*/)[0];
   const head = v.split(" ").slice(0, 5).join(" ");
   if (!head) return null;

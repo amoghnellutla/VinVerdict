@@ -126,6 +126,9 @@ def main() -> int:
     ap.add_argument("--listing", required=True, help="a text file with a pasted listing page")
     ap.add_argument("--attach", action="append", default=[], help="a Carfax / AutoCheck file to add in Check it yourself (PDF, .docx, image)")
     ap.add_argument("--save", action="store_true", help="also save the car to the test account's My cars")
+    ap.add_argument("--zip", default="", help="the buyer's home ZIP to save first (e.g. 08540)")
+    ap.add_argument("--state", default="NJ", help="that ZIP's state")
+    ap.add_argument("--deal", action="store_true", help="run the Deal finder's nationwide search (spends 1-2 MarketCheck + 1 Auto.dev)")
     ap.add_argument("--price", action="store_true", help="press the price lookup (spends API quota: only with Amogh's go-ahead)")
     ap.add_argument("--shots", default=str(ROOT / ".tmp"), help="where screenshots go")
     args = ap.parse_args()
@@ -151,6 +154,10 @@ def main() -> int:
         print("Logged in as the test owner.")
 
         page.goto(args.base + "/", wait_until="load")
+        if args.zip:
+            # The buyer's home ZIP, as the price check saves it (sets the tax state and the distances).
+            page.evaluate("([z, s]) => localStorage.setItem('vinverdict.buyerZip', JSON.stringify({ zip: z, state: s }))", [args.zip, args.state])
+            page.reload(wait_until="load")
         page.wait_for_timeout(2500)
         page.fill("#listing", listing)
         for _ in range(10):
@@ -185,6 +192,22 @@ def main() -> int:
             areas = page.locator("#verdict").inner_text()
             i = areas.find("Verify")
             print("--- verdict after the report ---\n" + areas[max(0, i - 40) : max(0, i - 40) + 700])
+        if args.deal:
+            page.locator("nav[aria-label='Result sections'] a", has_text="Deal finder").first.click()
+            btn = page.locator("#deal-finder button", has_text="nationwide")
+            if btn.count():
+                btn.first.click()
+                try:
+                    page.wait_for_function("() => /deal|No similar cars|didn't answer|quota|Log in/i.test(document.querySelector('#deal-finder')?.innerText || '') && !/Searching the whole US/.test(document.querySelector('#deal-finder')?.innerText || '')", timeout=90000)
+                except Exception:
+                    problems.append("the nationwide search didn't finish")
+                page.wait_for_timeout(1500)
+            else:
+                problems.append("no nationwide search button for the owner")
+            print("--- Deal finder ---\n" + page.locator("#deal-finder").inner_text()[:5000])
+            links = page.locator("#deal-finder a[href^='http']").evaluate_all("as => as.map(a => a.href)")
+            print("links:", len(links), links[:8])
+            page.locator("#deal-finder").screenshot(path=str(Path(args.shots) / "owner_deal.png"))
         if args.price:
             page.locator("#price-check button", has_text="Look it up").first.click()
             page.wait_for_timeout(30000)

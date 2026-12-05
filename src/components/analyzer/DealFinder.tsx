@@ -12,7 +12,9 @@ import type { MarketCar } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage } from "@/lib/deal/offer";
 import { evidence, rankDeal, TIER_MEANS, TIER_TEXT, type DealTier } from "@/lib/deal/rank";
 import { mi, usd } from "@/lib/format";
+import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES } from "@/lib/geo/zip";
+import { colorIn } from "@/lib/listing/parse";
 
 const TIER_TONE: Record<DealTier, string> = { great: "bg-good-soft text-good", good: "bg-good-soft text-good", fair: "bg-warn-soft text-warn", overpay: "bg-bad-soft text-bad" };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -75,6 +77,12 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
   if (price == null) return null;
   const carName = [year, make, model, hybrid ? "Hybrid" : null, d?.trim].filter(Boolean).join(" ");
   const ev = rank ? evidence(rank) : [];
+  // How far each car is from the buyer (their saved ZIP's area; rough, said as "about"), and whether it's this car's colour.
+  const home = buyer?.zip ? zipPoint(buyer.zip) : null;
+  const away = (c: MarketCar) => (home && c.lat != null && c.lng != null ? milesBetween(home, { lat: c.lat, lng: c.lng }) : null);
+  const myColor = l.exteriorColor;
+  const sameColor = (c: MarketCar) => !!myColor && !!c.color && colorIn(c.color) === myColor;
+  const near = rank && home ? rank.cars.filter((c) => c.url && (away(c) ?? Infinity) <= 200).slice(0, 3) : [];
   const offerOtd = rank ? otd(rank.offers.target) : null;
   const message = rank && offerOtd
     ? dealerMessage({ car: carName, vinTail: l.vin ? l.vin.slice(-6) : null, offerOtd: offerOtd.total, offerPrice: rank.offers.target, evidence: ev, addOns, days: lev.days, dropped: lev.dropped })
@@ -165,7 +173,7 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
               ) : (
                 <div className="overflow-x-auto"><table className="nums mt-2 w-full max-w-lg text-left">
                   <tbody>
-                    {([["Open with", rank.offers.opening, "the cheapest similar car, adjusted to this one's miles"], ["Aim for", rank.offers.target, rank.offers.targetIsMidpoint ? "halfway between the two" : "the top-10% line"], ["Walk away above", rank.offers.walkAway, "the top-quarter line (a Good deal)"]] as const).map(([k, p, why]) => (
+                    {([["Open with", rank.offers.opening, "the cheapest similar car, adjusted to this one's miles"], ["Aim for", rank.offers.target, rank.offers.targetIsMidpoint ? "halfway between the two" : "the top-10% line"], ["Walk away above", rank.offers.walkAway, rank.offers.walkAway >= price ? "its asking price, already below the top-quarter line" : "the top-quarter line (a Good deal)"]] as const).map(([k, p, why]) => (
                       <tr key={k} className="border-t border-border">
                         <th className="py-1.5 pr-3 font-semibold">{k}</th>
                         <td className="py-1.5 pr-3">{usd(otd(p)?.total ?? p)}</td>
@@ -198,7 +206,9 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
                         <span className="nums font-semibold">{usd(c.price)}</span>
                       </div>
                       <p className="nums text-sm text-muted">
-                        {c.miles != null ? mi(c.miles) : "miles not listed"} · {[c.city, c.state].filter(Boolean).join(", ") || c.dealer} · {c.source === "you" ? "you collected it" : c.source === "marketcheck" ? "MarketCheck" : "Auto.dev"}
+                        {c.miles != null ? mi(c.miles) : "miles not listed"} · {[c.city, c.state].filter(Boolean).join(", ") || c.dealer}
+                        {away(c) != null ? ` (${aboutMiles(away(c)!)} from you)` : ""}
+                        {sameColor(c) ? ` · same colour (${myColor})` : ""} · {c.source === "you" ? "you collected it" : c.source === "marketcheck" ? "MarketCheck" : "Auto.dev"}
                         {c.daysListed != null ? ` · listed ${c.daysListed} days` : ""} · {c.cleanTitle ? "clean title" : "title not stated"}, accidents {c.accident === "none" ? "none reported" : "not known"} · about {usd(c.adjusted)} at this car&apos;s miles
                       </p>
                       <p className="text-sm">
@@ -210,6 +220,28 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
                 </ul>
                 <p className="mt-1 text-sm text-muted">Open each before you quote it: check it&apos;s still for sale, the miles, and its Carfax for accidents.</p>
               </div>
+            )}
+
+            {home ? (
+              near.length > 0 ? (
+                <div>
+                  <h3 className="font-semibold">Closest similar cars (within 200 miles of ZIP {buyer?.zip})</h3>
+                  <p className="text-sm text-muted">A dealer can wave off a car across the country; these are close enough to go and see.</p>
+                  <ul className="mt-2 space-y-1.5">
+                    {near.map((c) => (
+                      <li key={c.id} className="text-[0.95rem]">
+                        <span className="nums font-semibold">{usd(c.price)}</span> {[c.year, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}, {c.miles != null ? mi(c.miles) : "miles not listed"},{" "}
+                        {[c.city, c.state].filter(Boolean).join(", ")} ({aboutMiles(away(c)!)}){sameColor(c) ? `, same colour` : ""}{" "}
+                        {c.url && <ExternalLink href={c.url} className="link">Open</ExternalLink>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-sm text-muted">No similar car found within 200 miles of ZIP {buyer?.zip}: the ones above are farther away.</p>
+              )
+            ) : (
+              <p className="text-sm text-muted">Save your ZIP in the price check above to see how far each car is and the closest ones.</p>
             )}
 
             {message && (
@@ -225,7 +257,7 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
               <div className="overflow-x-auto">
               <table className="nums mt-2 w-full text-left text-sm">
                 <thead>
-                  <tr className="text-muted"><th className="py-1">Car</th><th>Miles</th><th>Price</th><th>At this car&apos;s miles</th><th>Where</th><th></th></tr>
+                  <tr className="text-muted"><th className="py-1">Car</th><th>Miles</th><th>Price</th><th>At this car&apos;s miles</th><th>Colour</th><th>Where</th><th></th></tr>
                 </thead>
                 <tbody>
                   {rank.cars.map((c) => (
@@ -234,7 +266,8 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
                       <td className="pr-2">{c.miles != null ? c.miles.toLocaleString("en-US") : "?"}</td>
                       <td className="pr-2">{usd(c.price)}</td>
                       <td className="pr-2">{usd(c.adjusted)}</td>
-                      <td className="pr-2">{c.state ?? c.dealer}</td>
+                      <td className="pr-2">{c.color ?? ""}</td>
+                      <td className="pr-2">{c.state ?? c.dealer}{away(c) != null ? ` · ${Math.round(away(c)! / 10) * 10} mi` : ""}</td>
                       <td>{c.url && <ExternalLink href={c.url} className="link">Open</ExternalLink>}</td>
                     </tr>
                   ))}
