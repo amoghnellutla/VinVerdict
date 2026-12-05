@@ -334,7 +334,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
             <p className="font-semibold">Collect a whole results page in one click</p>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-[0.95rem]">
               <li>Drag this to your bookmarks bar (Ctrl+Shift+B shows it): <a ref={collectRef} onClick={(e) => e.preventDefault()} title="Drag me to your bookmarks bar" className="btn btn-secondary ml-1 cursor-grab py-1">Collect for VinVerdict</a></li>
-              <li>Open a search above (Facebook Marketplace, Craigslist, Cars.com, Autotrader…) and scroll so the cars load.</li>
+              <li>Open a search above and scroll to the bottom so the cars load. AutoTempest is the quickest: one page shows Carvana, Cars.com, Autotrader and more (75 cars in one click when tested). Facebook Marketplace and Craigslist work too.</li>
               <li>Click the bookmark. Every car on the page, with its link, joins this comparison (kept on this device). Repeat for more pages or sites.</li>
             </ol>
             <p className="mt-2 text-sm text-muted">

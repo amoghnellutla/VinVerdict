@@ -79,7 +79,7 @@ export function findLinks(c: { year: number; make: string; model: string; hybrid
   fb.searchParams.set("maxMileage", String(highMiles));
   fb.searchParams.set("maxPrice", String(c.maxPrice));
   return [
-    { site: "AutoTempest", href: at.toString(), note: "Searches Autotrader, Cars.com, eBay, CarMax, Carvana, TrueCar and more at once" },
+    { site: "AutoTempest", href: at.toString(), note: "Many sites at once (Carvana, Cars.com, Autotrader, eBay…): the fastest page to Collect from" },
     { site: "Facebook Marketplace", href: fb.toString(), note: "Near your Facebook location; widen the distance on Facebook for more" },
     { site: "Craigslist (pick your area)", href: "https://www.craigslist.org/about/sites#US", note: "Then search cars+trucks for the same words, with title status: clean" },
     // CarGurus's search addresses use its own model codes (a keyword address returns raw data, checked 2026-12-05).
