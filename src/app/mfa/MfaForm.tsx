@@ -2,6 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { cancelMfaAction, startEnrollAction, verifyMfaAction, type EnrollState, type VerifyState } from "@/app/actions/mfa";
+import { CopyButton } from "@/components/CopyButton";
 
 const initial: VerifyState = { error: null };
 
@@ -29,7 +30,8 @@ export function MfaForm({ factorId, next }: { factorId: string | null; next: str
                 <img src={enroll.qr} alt="QR code to add VinVerdict to your authenticator app" width={200} height={200} className="mt-2 rounded bg-white p-2" />
                 <span className="mt-2 block text-sm text-muted">
                   Can&apos;t scan? Type this key into the app instead:{" "}
-                  <code className="font-mono break-all text-foreground">{enroll.secret}</code>
+                  <code className="font-mono break-all text-foreground select-all">{enroll.secret}</code>
+                  <CopyButton text={enroll.secret} label="Copy key" className="btn btn-secondary mt-2 block text-sm" />
                 </span>
               </>
             ) : (

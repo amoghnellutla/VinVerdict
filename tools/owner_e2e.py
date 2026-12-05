@@ -57,13 +57,33 @@ def log_in(page, base: str, email: str, password: str, secret: str) -> None:
     page.fill("input[name=email]", email)
     page.fill("input[name=password]", password)
     page.locator("form button[type=submit]").first.click()
-    page.wait_for_url("**/mfa**", timeout=30000)
+    try:
+        page.wait_for_url("**/mfa**", timeout=30000)
+    except Exception:
+        alert = page.locator("[role=alert]").all_inner_texts()
+        raise SystemExit(f"Password step failed: {alert or 'no message'}")
+    page.wait_for_timeout(1500)
+    # Two-step setup not finished yet (the code was never entered): start it, take the new key from the page,
+    # and keep it in .env.local for next time.
+    show = page.get_by_role("button", name="Show my QR code")
+    if show.count():
+        show.click()
+        page.wait_for_selector("code", timeout=30000)
+        secret = page.locator("code").first.inner_text().replace(" ", "").strip()
+        env = ROOT / ".env.local"
+        lines = [l for l in env.read_text(encoding="utf-8").splitlines() if not l.startswith("E2E_OWNER_TOTP_SECRET=")]
+        env.write_text("\n".join(lines + [f"E2E_OWNER_TOTP_SECRET={secret}"]) + "\n", encoding="utf-8")
+        print("Two-step setup finished for the test account; its new key is saved in .env.local.")
     # A fresh code, not one about to expire.
     if time.time() % 30 > 25:
         time.sleep(31 - time.time() % 30)
     page.fill("input[name=code]", totp(secret))
     page.locator("form button[type=submit]").first.click()
-    page.wait_for_url(lambda u: "/mfa" not in u and "/login" not in u, timeout=30000)
+    try:
+        page.wait_for_url(lambda u: "/mfa" not in u and "/login" not in u, timeout=30000)
+    except Exception:
+        alert = page.locator("[role=alert]").all_inner_texts()
+        raise SystemExit(f"Code step failed: {alert or 'no message'}")
 
 
 def main() -> int:
