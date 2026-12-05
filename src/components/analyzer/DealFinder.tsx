@@ -12,6 +12,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "@/lib/deal/offer";
 import { rankDeal, TIER_MEANS, TIER_TEXT, type DealTier } from "@/lib/deal/rank";
 import type { DealSummary } from "@/lib/deal/summary";
+import { DealChart } from "./DealChart";
 import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES } from "@/lib/geo/zip";
@@ -200,6 +201,8 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
                 {included ? " This car's price includes its dealer fees and most others' don't, so if anything it's ranked a little worse than it is." : ""}
               </p>
             </div>
+
+            {price != null && miles != null && <DealChart cars={rank.cars} price={price} miles={miles} median={rank.lines.p50} per10k={rank.per10kMiles} />}
 
             <div className="card">
               <h3 className="font-semibold">What to offer (out the door{buyer ? `, ${STATES[buyer.state]}` : ""})</h3>
