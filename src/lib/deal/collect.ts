@@ -77,8 +77,14 @@ export function readCollectHash(hash: string): CollectedPage | null {
 
 /** The trim in a card's title ("2023 Toyota Camry Hybrid LE" → "LE"), when it's a common trim name. */
 export function trimFrom(text: string): string | null {
-  const title = text.split("\n").find((l) => /\b(?:19|20)\d\d\b/.test(l)) ?? text;
-  return /\b(XLE|XSE|LE|SE|LX|EX-L|EX|Sport|Touring|Limited|Platinum|Premium|SR5|SR|TRD(?: [A-Z][a-z]+)?|Nightshade|SEL|SXT|LTZ|LT|RS|Premier|SV|SL)\b/.exec(title)?.[1] ?? null;
+  const lines = text.split("\n").map((l) => l.trim());
+  const at = lines.findIndex((l) => /\b(?:19|20)\d\d\b/.test(l));
+  const TRIM = /\b(XLE|XSE|LE|SE|LX|EX-L|EX|Sport|Touring|Limited|Platinum|Premium|SR5|SR|TRD(?: [A-Z][a-z]+)?|Nightshade|SEL|SXT|LTZ|LT|RS|Premier|SV|SL)\b/;
+  // The title line, then (CarMax, Autotrader) a short line of its own right after it.
+  const own = TRIM.exec(at >= 0 ? lines[at] : text)?.[1];
+  if (own) return own;
+  const next = at >= 0 ? lines[at + 1] ?? "" : "";
+  return next.length <= 24 ? TRIM.exec(next)?.[1] ?? null : null;
 }
 
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
@@ -92,6 +98,11 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     const bare = text.split("\n").map((x) => x.trim()).find((x) => /^\d{1,3},\d{3}$/.test(x));
     const n = bare ? Number(bare.replace(",", "")) : 0;
     if (n >= 1_000 && n <= 250_000 && n !== l.miles) l.price = n;
+  }
+  // A "Price drop" card showing the new and the old price ("$20,998 / $21,998", CarMax): the lower is the price now.
+  if (!l.price && /\bprice (?:drop|cut|reduced)\b|\breduced\b/i.test(text)) {
+    const two = l.unsure?.find((u) => u.field === "price")?.values.filter((v): v is number => typeof v === "number");
+    if (two?.length === 2) l.price = Math.min(...two);
   }
   if (!l.price || !l.year) return null;
   const host = (() => {

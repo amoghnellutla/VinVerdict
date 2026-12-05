@@ -237,3 +237,10 @@ describe("real Autotrader search cards (price without '$')", () => {
     expect(c).toMatchObject({ year: 2022, model: "Camry", price: 21_591, miles: 82_000, hybrid: true });
   });
 });
+
+describe("real CarMax 'Price drop' cards", () => {
+  it("new and old price together: the lower one is the price now", () => {
+    const c = cardToCar({ u: "https://www.carmax.com/car/27000000", t: "Price drop\nView more\nCompare\n2021 Toyota Camry Hybrid\nLE\n27K mi\n$149 shipping · Dec 7-10\nEst. $386/mo\n$24,998\n$25,998" }, "carmax.com")!;
+    expect(c).toMatchObject({ year: 2021, model: "Camry", hybrid: true, price: 24_998, miles: 27_000, trim: "LE" });
+  });
+});
