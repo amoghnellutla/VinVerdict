@@ -89,6 +89,21 @@ describe("labels follow Amogh's lines (top 1% / top 25% / middle / avoid)", () =
     expect(r.cars.every((c) => c.accident !== "reported")).toBe(true);
     expect(r.rule.widened.length).toBeGreaterThan(0);
   });
+  it("30% or more below the middle is 'Too cheap to trust', never a Great deal (the scam-bait price)", () => {
+    // Real Craigslist scam ad (Dec 2026): a 2017 Accord with 73k miles for $3,409 among cars around $20,000.
+    const bait = rankDeal({ ...target, price: 3_409, miles: 85_000 }, market(100))!;
+    expect(bait.tier).toBe("suspect");
+    expect(bait.belowMiddle).toBeGreaterThan(0.8);
+    expect(bait.tierNote).toMatch(/below the middle price of the 100 similar cars/);
+    // Even among only 3 cars; not with 2.
+    expect(rankDeal({ ...target, price: 9_000, miles: 85_000 }, market(3))!.tier).toBe("suspect");
+    expect(rankDeal({ ...target, price: 9_000, miles: 85_000 }, market(2))!.tier).not.toBe("suspect");
+    // Just under 30% below is still ranked as a deal.
+    const p50 = rankDeal({ ...target, price: 20_000, miles: 85_000 }, market(100))!.lines.p50;
+    expect(rankDeal({ ...target, price: Math.ceil(p50 * 0.71), miles: 85_000 }, market(100))!.tier).toBe("great");
+    expect(rankDeal({ ...target, price: Math.floor(p50 * 0.7), miles: 85_000 }, market(100))!.tier).toBe("suspect");
+  });
+
   it("already the cheapest: every offer is its own price, and it says so", () => {
     const r = rankDeal({ ...target, price: 19_000, miles: 85_000 }, market(30))!;
     expect(r.offers).toMatchObject({ opening: 19_000, target: 19_000, walkAway: 19_000, alreadyCheapest: true, targetIsMidpoint: false });
@@ -162,6 +177,12 @@ describe("the deal summary kept with a saved car", () => {
     const d = parseDealSummary(good)!;
     expect(d).toEqual(good);
     expect(dealSummaryText(d)).toBe("Good deal: cheaper than 98% of 58 similar cars · aim for $19,619 out the door");
+  });
+  it("keeps a 'Too cheap to trust' answer and how far below the middle it was", () => {
+    const d = parseDealSummary({ ...good, tier: "suspect", cheaperThan: 100, belowMiddle: 0.8291 })!;
+    expect(d).toMatchObject({ tier: "suspect", belowMiddle: 0.829 });
+    expect(dealSummaryText(d)).toMatch(/^Too cheap to trust: cheaper than 100% of 58 similar cars/);
+    expect(parseDealSummary({ ...good, belowMiddle: 7 })!.belowMiddle).toBeUndefined();
   });
   it("anything tampered with is dropped, never stored", () => {
     for (const bad of [{ tier: "amazing" }, { cheaperThan: 140 }, { n: 0 }, { at: "yesterday" }]) expect(parseDealSummary({ ...good, ...bad }), JSON.stringify(bad)).toBeUndefined();

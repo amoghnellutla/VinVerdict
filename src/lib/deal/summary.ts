@@ -12,6 +12,8 @@ export type DealSummary = {
   /** Percent of the similar cars this one is cheaper than (0–100). */
   cheaperThan: number;
   n: number;
+  /** How far below the middle price of the similar cars (0.3 = 30% below; negative = above). */
+  belowMiddle?: number;
   /** Out the door at the asking price, and the offers (the buyer's state; null when not worked out). */
   otd: number | null;
   openOtd: number | null;
@@ -22,7 +24,7 @@ export type DealSummary = {
   at: string;
 };
 
-const TIERS: DealTier[] = ["great", "good", "fair", "overpay"];
+const TIERS: DealTier[] = ["great", "good", "fair", "overpay", "suspect"];
 const money = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 2_000_000 ? Math.round(v) : null);
 
 export function parseDealSummary(raw: unknown): DealSummary | undefined {
@@ -35,6 +37,7 @@ export function parseDealSummary(raw: unknown): DealSummary | undefined {
   if (!tier || cheaperThan == null || !n || !at) return undefined;
   return {
     tier, cheaperThan, n, at,
+    ...(typeof r.belowMiddle === "number" && r.belowMiddle >= -5 && r.belowMiddle <= 1 ? { belowMiddle: Math.round(r.belowMiddle * 1000) / 1000 } : {}),
     otd: money(r.otd), openOtd: money(r.openOtd), aimOtd: money(r.aimOtd), walkOtd: money(r.walkOtd),
     state: typeof r.state === "string" && /^[A-Z]{2}$/.test(r.state) ? r.state : null,
   };

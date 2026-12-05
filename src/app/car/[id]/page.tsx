@@ -8,7 +8,7 @@ import { mpgText, powertrainText } from "@/lib/cars/display";
 import { getCars, priceChange } from "@/lib/cars/store";
 import { mi, shortDate, usd, usdWithFee, VERDICT_TAG, VERDICT_TEXT } from "@/lib/format";
 import { dealSummaryText } from "@/lib/deal/summary";
-import { DEAL_TEXT } from "@/lib/value/estimate";
+import { savedDealText } from "@/lib/value/estimate";
 
 export const metadata: Metadata = { title: "Car" };
 
@@ -60,7 +60,7 @@ async function Car({ id }: { id: number }) {
         <div className="nums mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-lg">
           <span className={`tag ${VERDICT_TAG[c.verdict]}`}>{VERDICT_TEXT[c.verdict]}</span>
           <strong>{usdWithFee(c.price, c.facts.docFee)}</strong>
-          {c.dealLabel && <span>{DEAL_TEXT[c.dealLabel]}{c.fairLow && c.fairHigh ? ` (fair ${usd(c.fairLow)}–${usd(c.fairHigh)})` : ""}</span>}
+          {c.dealLabel && <span>{savedDealText(c)}{c.fairLow && c.fairHigh ? ` (fair ${usd(c.fairLow)}–${usd(c.fairHigh)})` : ""}</span>}
         </div>
         {c.sourceUrl && (
           <p className="mt-2">

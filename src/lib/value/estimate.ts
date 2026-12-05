@@ -33,6 +33,21 @@ export const DEAL_TEXT: Record<DealLabel, string> = {
   over: "Overpriced",
 };
 
+/** 30% or more under the estimate: the scam rules' "far below market", and never shown as a Great deal. */
+export const TOO_CHEAP_PCT = 0.3;
+
+/** A saved car's price label: worked out again from its saved price and estimate, so a far-too-cheap one never shows as a Great deal. */
+export function savedDealText(c: { dealLabel: DealLabel | null; price: number | null; fairLow: number | null; fairHigh: number | null; facts?: { fair?: number | null } }): string | null {
+  const fair = c.facts?.fair ?? (c.fairLow != null && c.fairHigh != null ? (c.fairLow + c.fairHigh) / 2 : null);
+  return dealText({ label: c.dealLabel, pctUnder: c.price != null && fair ? 1 - c.price / fair : null });
+}
+
+/** The label to show for a price: "Too cheap to trust" when it's far below the estimate, else the deal label. */
+export function dealText(v: { label: DealLabel | null; pctUnder: number | null }): string | null {
+  if (v.pctUnder != null && v.pctUnder >= TOO_CHEAP_PCT) return "Too cheap to trust";
+  return v.label ? DEAL_TEXT[v.label] : null;
+}
+
 /** Raw data from the price check (server), before this car's history is applied. */
 export type PriceSources = {
   /** MarketCheck Price for this VIN/miles/ZIP (dealer retail, clean history). */

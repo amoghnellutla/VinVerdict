@@ -8,7 +8,7 @@ import { accidentText, cleanRecord, mpgText, powertrainText, titleText } from "@
 import { listCars, priceChange } from "@/lib/cars/store";
 import { mi, shortDate, usd, usdWithFee, VERDICT_TAG, VERDICT_TEXT } from "@/lib/format";
 import { dealSummaryText } from "@/lib/deal/summary";
-import { DEAL_TEXT } from "@/lib/value/estimate";
+import { savedDealText } from "@/lib/value/estimate";
 
 export const metadata: Metadata = { title: "My cars" };
 
@@ -49,7 +49,7 @@ async function CarList() {
                 </div>
                 <div className="nums mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.95rem] text-muted">
                   <span className={`tag ${VERDICT_TAG[c.verdict]}`}>{VERDICT_TEXT[c.verdict]}</span>
-                  {c.dealLabel && <span className="font-semibold text-foreground">{DEAL_TEXT[c.dealLabel]}</span>}
+                  {c.dealLabel && <span className="font-semibold text-foreground">{savedDealText(c)}</span>}
                   {c.facts.deal && <span>{dealSummaryText(c.facts.deal)}</span>}
                   <span>{mi(c.miles)}</span>
                   {mpgText(c.facts) && <span>{mpgText(c.facts)}</span>}

@@ -14,14 +14,23 @@
 
 import type { MarketCar } from "./market";
 
-export type DealTier = "great" | "good" | "fair" | "overpay";
-export const TIER_TEXT: Record<DealTier, string> = { great: "Great deal", good: "Good deal", fair: "Fair deal", overpay: "Overpay: avoid" };
+export type DealTier = "great" | "good" | "fair" | "overpay" | "suspect";
+export const TIER_TEXT: Record<DealTier, string> = { great: "Great deal", good: "Good deal", fair: "Fair deal", overpay: "Overpay: avoid", suspect: "Too cheap to trust" };
 export const TIER_MEANS: Record<DealTier, string> = {
   great: "cheaper than 99% of similar cars for sale (top 1%)",
   good: "cheaper than at least 75% of similar cars for sale (top quarter)",
   fair: "priced where most similar cars are (the middle half)",
   overpay: "pricier than 75% of similar cars for sale",
+  suspect: "30% or more below the middle price of similar cars for sale, the price scam ads use as bait",
 };
+
+/**
+ * A price this far below the middle of similar cars is a warning, not a deal (the same 30% as the scam rules' "far below
+ * market"): it can be real (damage, a seller in a hurry), but it's the bait fake listings use.
+ */
+export const TOO_CHEAP = 0.3;
+/** Fewest similar cars to call a price too cheap. */
+export const TOO_CHEAP_MIN_CARS = 3;
 
 export type DealTarget = { price: number; miles: number; year: number; hybrid: boolean | null; model: string };
 
@@ -37,8 +46,10 @@ export type DealRank = {
   /** 1 = the cheapest. */
   rank: number;
   tier: DealTier;
-  /** Why the label isn't stronger (too few cars to call a top 1%). */
+  /** Why the label isn't stronger (too few cars to call a top 1%), or why it's a warning. */
   tierNote: string | null;
+  /** How far the asking price is below the middle (adjusted) price of the similar cars: 0.3 = 30% below; negative = above. */
+  belowMiddle: number;
   /** Price change per 10,000 miles, as a share (−0.04 = 4% less), and per model year newer; null when not measurable. */
   per10kMiles: number | null;
   perYear: number | null;
@@ -147,6 +158,11 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
   }
   const lines = { cheapest: adj[0], p01: Math.round(quantile(adj, 0.01)), p10: Math.round(quantile(adj, 0.1)), p25: Math.round(quantile(adj, 0.25)), p50: Math.round(quantile(adj, 0.5)), p75: Math.round(quantile(adj, 0.75)) };
   const alreadyCheapest = t.price <= lines.cheapest;
+  const belowMiddle = lines.p50 > 0 ? 1 - t.price / lines.p50 : 0;
+  if (n >= TOO_CHEAP_MIN_CARS && belowMiddle >= TOO_CHEAP) {
+    tier = "suspect";
+    tierNote = `${Math.round(belowMiddle * 100)}% below the middle price of the ${n} similar cars. That can be real (damage, a seller in a hurry), but it's the bait fake listings use: see the car, the title and the seller's ID in person before any money changes hands.`;
+  }
   // Opening: the cheapest similar car. Walk away above the top-quarter line (or the asking price if it's already
   // below that). Target: the top-10% line, or halfway between opening and walk-away when the car is already there.
   const opening = Math.min(t.price, down100(lines.cheapest));
@@ -166,6 +182,7 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
     rank: adj.filter((a) => a < t.price).length + 1,
     tier,
     tierNote,
+    belowMiddle,
     per10kMiles: b ? Math.exp(b) - 1 : null,
     perYear: c ? Math.exp(c) - 1 : null,
     lines,

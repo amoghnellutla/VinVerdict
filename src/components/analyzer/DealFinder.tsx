@@ -19,7 +19,7 @@ import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES } from "@/lib/geo/zip";
 import { colorIn } from "@/lib/listing/parse";
 
-const TIER_TONE: Record<DealTier, string> = { great: "bg-good-soft text-good", good: "bg-good-soft text-good", fair: "bg-warn-soft text-warn", overpay: "bg-bad-soft text-bad" };
+const TIER_TONE: Record<DealTier, string> = { great: "bg-good-soft text-good", good: "bg-good-soft text-good", fair: "bg-warn-soft text-warn", overpay: "bg-bad-soft text-bad", suspect: "bg-bad-soft text-bad" };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
 /**
@@ -98,7 +98,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
     if (!onSummary) return;
     if (!rank) return onSummary(null);
     onSummary({
-      tier: rank.tier, cheaperThan: Math.round((1 - rank.cheaperShare) * 100), n: rank.n,
+      tier: rank.tier, cheaperThan: Math.round((1 - rank.cheaperShare) * 100), n: rank.n, belowMiddle: Math.round(rank.belowMiddle * 1000) / 1000,
       otd: price != null ? otd(price)?.total ?? null : null, openOtd: otd(rank.offers.opening)?.total ?? null,
       aimOtd: otd(rank.offers.target)?.total ?? null, walkOtd: otd(rank.offers.walkAway)?.total ?? null,
       state: buyer?.state ?? null, at: new Date().toISOString(),
@@ -193,7 +193,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
                   {rank.cheaperShare <= 0 ? "Cheaper than all" : `Cheaper than ${pct(1 - rank.cheaperShare)}`} of the {rank.n} similar cars for sale. {TIER_TEXT[rank.tier].replace(": avoid", "")} means {TIER_MEANS[rank.tier]}.
                 </span>
               </p>
-              {rank.tierNote && <p className="mt-1 text-sm text-muted">{rank.tierNote}</p>}
+              {rank.tierNote && <p className={rank.tier === "suspect" ? "mt-2 font-semibold text-bad" : "mt-1 text-sm text-muted"}>{rank.tierNote}</p>}
               <p className="mt-1 text-sm text-muted">
                 Similar: {rank.rule.years[0] === rank.rule.years[1] ? rank.rule.years[0] : `${rank.rule.years[0]}–${rank.rule.years[1]}`} {model}
                 {hybrid ? " hybrids" : ""}, {mi(rank.rule.miles[0])} to {mi(rank.rule.miles[1])}, {owner && market ? "anywhere in the US" : "from your collected listings"}
@@ -208,7 +208,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
             <div className="card">
               <h3 className="font-semibold">What to offer (out the door{buyer ? `, ${STATES[buyer.state]}` : ""})</h3>
               {rank.offers.alreadyCheapest ? (
-                <p className="mt-2">It&apos;s already the cheapest similar car found. Pay no more than {usd(otd(price)?.total ?? price)} out the door, with no add-ons.</p>
+                <p className="mt-2">{rank.tier === "suspect" ? "First make sure the car is real: see it, the title and the seller's ID in person, and pay nothing before that. If it all checks out, pay" : "It's already the cheapest similar car found. Pay"} no more than {usd(otd(price)?.total ?? price)} out the door, with no add-ons.</p>
               ) : (
                 <div className="overflow-x-auto"><table className="nums mt-2 w-full max-w-lg text-left">
                   <tbody>

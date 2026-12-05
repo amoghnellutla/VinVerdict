@@ -42,7 +42,7 @@ import { liveSeller, type LiveListing as Live } from "@/lib/live/parse";
 import type { SellerChecklist } from "@/lib/scam/rules";
 import { decide, EVIDENCE_LABEL, SEVERITY_LABEL, type Finding, type Level, type Severity } from "@/lib/decision";
 import { ON_PAGE, raw, RULE_SOURCE, verifyLinks } from "@/lib/sources";
-import { ASKING_GAP, DEAL_TEXT, fmt, revalue, valueCar, type ValueInput, type Valuation } from "@/lib/value/estimate";
+import { ASKING_GAP, dealText, fmt, revalue, valueCar, type ValueInput, type Valuation } from "@/lib/value/estimate";
 import { buildVerdict } from "@/lib/verdict";
 import { Bookmarklet } from "./Bookmarklet";
 import { BuyerProtection } from "./BuyerProtection";
@@ -62,6 +62,7 @@ import { PriceCheck, type Details } from "./PriceCheck";
 import { ReportSources } from "./ReportSources";
 import { DealFinder } from "./DealFinder";
 import type { DealSummary } from "@/lib/deal/summary";
+import { TOO_CHEAP_MIN_CARS } from "@/lib/deal/rank";
 import { SectionNav } from "./SectionNav";
 import { RunningCost } from "./RunningCost";
 import { Safety } from "./Safety";
@@ -306,8 +307,12 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   }, [original, live, auction, proofs, dash]);
 
   const { result, valuation, sellV } = useMemo(() => {
-    const first = buildVerdict({ ...a, live, phoneMatches, history, report: answers, proofHits: [...proofSum.hits, ...replyHits, ...auctionHits(auction, m.listing.miles), ...milesHit, ...atCarHits] }, checklist);
-    if (!sources && !guide) return { result: first, valuation: null, sellV: null };
+    const verdictInput = { ...a, live, phoneMatches, history, report: answers, proofHits: [...proofSum.hits, ...replyHits, ...auctionHits(auction, m.listing.miles), ...milesHit, ...atCarHits] };
+    const first = buildVerdict(verdictInput, checklist);
+    // The Deal finder's middle price of similar cars for sale (free: collected listings or the owner's search), when
+    // there's no price check: enough for the "far below market" scam rules.
+    const dealPct = deal?.belowMiddle != null && deal.n >= TOO_CHEAP_MIN_CARS ? deal.belowMiddle : null;
+    if (!sources && !guide) return { result: dealPct != null ? buildVerdict({ ...verdictInput, valuePct: dealPct }, checklist) : first, valuation: null, sellV: null };
     const l = m.listing;
     const year = a.decoded?.year ?? l.year ?? done?.car?.year ?? null;
     const read = sources ? revalue(sources, { year, miles: milesUsed, trim: trimUsed }) : { predicted: null, sold: null, active: null, zip: readBuyerZip().zip || l.zip || "" };
@@ -330,10 +335,11 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           active: srcs.active,
         }
       : null;
-    // A real market value lets the "far below market" scam rules run.
-    const result = valuation?.pctUnder != null ? buildVerdict({ ...a, live, phoneMatches, history, report: answers, proofHits: [...proofSum.hits, ...replyHits, ...auctionHits(auction, m.listing.miles), ...milesHit, ...atCarHits], valuePct: valuation.pctUnder }, checklist) : first;
+    // A real market value lets the "far below market" scam rules run: the price check's, or else the Deal finder's.
+    const valuePct = valuation?.pctUnder ?? dealPct;
+    const result = valuePct != null ? buildVerdict({ ...verdictInput, valuePct }, checklist) : first;
     return { result, valuation, sellV };
-  }, [a, m, live, sources, history, checklist, phoneMatches, answers, proofSum, replyHits, milesUsed, trimUsed, done, vinOnly, auction, milesHit, guide, atCarHits]);
+  }, [a, m, live, sources, history, checklist, phoneMatches, answers, proofSum, replyHits, milesUsed, trimUsed, done, vinOnly, auction, milesHit, guide, atCarHits, deal]);
 
   // What the cost panels currently show, for the downloadable report (a ref: no re-renders).
   const parts = useRef<CostParts>({});
@@ -406,7 +412,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     unknowns: decision.areas.flatMap((x) => x.unknown),
     price: m.listing.price,
     dealerFee: dealerFee(m.listing),
-    estimate: valuation && !valuation.unpriced ? { low: valuation.low, high: valuation.high, label: valuation.label ? DEAL_TEXT[valuation.label] : null, open: valuation.offer?.open ?? null, walk: valuation.offer?.max ?? null, basis: sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` } : null,
+    estimate: valuation && !valuation.unpriced ? { low: valuation.low, high: valuation.high, label: dealText(valuation), open: valuation.offer?.open ?? null, walk: valuation.offer?.max ?? null, basis: sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` } : null,
     auctionSold: auction?.soldPrice ?? null,
     auctionDate: auction?.record?.saleDate ?? null,
     // The cheapest other dealer listing this VIN now (not the ad's own dealer).

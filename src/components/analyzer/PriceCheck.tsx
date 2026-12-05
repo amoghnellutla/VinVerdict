@@ -10,7 +10,7 @@ import { readBuyerZip } from "@/lib/buyer-zip";
 import type { HistoryRecord } from "@/lib/history/parse";
 import type { LiveListing } from "@/lib/live/parse";
 import type { Comp, CompEstimate } from "@/lib/value/comps";
-import { DEAL_TEXT, fmt, type DealLabel, type PriceSources, type Valuation } from "@/lib/value/estimate";
+import { dealText, fmt, TOO_CHEAP_PCT, type DealLabel, type PriceSources, type Valuation } from "@/lib/value/estimate";
 import { basisText, priceBasis } from "@/lib/value/basis";
 import { dealerFee } from "@/lib/format";
 import { LiveFacts } from "./LiveListing";
@@ -304,7 +304,12 @@ function ValueSummary({ v, price, fee = 0 }: { v: Valuation; price: number | nul
   return (
     <div className="space-y-5">
       <div>
-        {v.label && <p className={`font-serif text-3xl font-semibold ${TONE[v.label]}`}>{DEAL_TEXT[v.label]}</p>}
+        {v.label && <p className={`font-serif text-3xl font-semibold ${v.pctUnder != null && v.pctUnder >= TOO_CHEAP_PCT ? "text-bad" : TONE[v.label]}`}>{dealText(v)}</p>}
+        {v.pctUnder != null && v.pctUnder >= TOO_CHEAP_PCT && (
+          <p className="mt-1 font-semibold text-bad">
+            {Math.round(v.pctUnder * 100)}% under the most likely price. That can be real (damage, a seller in a hurry), but it&apos;s the bait fake listings use: see the car, the title and the seller&apos;s ID in person before any money changes hands.
+          </p>
+        )}
         <p className="nums mt-1 text-lg">
           Fair price for this car: <strong>{fmt(v.low)}–{fmt(v.high)}</strong>
           <span className="text-muted">, most likely {fmt(v.fair)}</span>

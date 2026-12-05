@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { estimateFromComps, type Comp } from "./comps";
-import { dealLabel, revalue, valueCar, type PriceSources, type ValueInput } from "./estimate";
+import { dealLabel, dealText, revalue, savedDealText, valueCar, type PriceSources, type ValueInput } from "./estimate";
 import { parseAutoDevComps, parseMarketCheckComps } from "./parse";
 
 const comp = (price: number, miles: number, year = 2021, extra: Partial<Comp> = {}): Comp => ({
@@ -116,6 +116,16 @@ describe("valueCar", () => {
 
   it("labels deals on a CarGurus-like scale", () => {
     expect([0.2, 0.1, 0, -0.08, -0.2].map(dealLabel)).toEqual(["great", "good", "fair", "high", "over"]);
+  });
+
+  it("never calls a price 30% or more under the estimate a Great deal, live or saved", () => {
+    expect(dealText({ label: "great", pctUnder: 0.29 })).toBe("Great deal");
+    expect(dealText({ label: "great", pctUnder: 0.3 })).toBe("Too cheap to trust");
+    expect(dealText({ label: null, pctUnder: null })).toBeNull();
+    // A saved car: its saved price against its saved estimate.
+    expect(savedDealText({ dealLabel: "great", price: 3_409, fairLow: 14_000, fairHigh: 16_000 })).toBe("Too cheap to trust");
+    expect(savedDealText({ dealLabel: "great", price: 3_409, fairLow: 14_000, fairHigh: 16_000, facts: { fair: 15_200 } })).toBe("Too cheap to trust");
+    expect(savedDealText({ dealLabel: "good", price: 13_900, fairLow: 14_000, fairHigh: 16_000 })).toBe("Good deal");
   });
 });
 
