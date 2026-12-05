@@ -198,6 +198,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
                 Similar: {rank.rule.years[0] === rank.rule.years[1] ? rank.rule.years[0] : `${rank.rule.years[0]}–${rank.rule.years[1]}`} {model}
                 {hybrid ? " hybrids" : ""}, {mi(rank.rule.miles[0])} to {mi(rank.rule.miles[1])}, {owner && market ? "anywhere in the US" : "from your collected listings"}
                 {rank.rule.widened.length ? ` (widened to ${rank.rule.widened.join(" and ")}: too few closer matches)` : ""}. Reported accidents left out.
+                {rank.leftOut ? ` ${rank.leftOut === 1 ? "One listing" : `${rank.leftOut} listings`} priced 30% or more below the rest left out too (possible scam bait, or damage the ad doesn't mention): not a price to compare with or quote.` : ""}
                 {rank.per10kMiles != null ? ` Prices moved to this car's miles: about ${pct(Math.abs(rank.per10kMiles))} per 10,000 miles, measured on these cars.` : ""}
                 {included ? " This car's price includes its dealer fees and most others' don't, so if anything it's ranked a little worse than it is." : ""}
               </p>

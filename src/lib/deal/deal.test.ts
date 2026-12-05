@@ -104,6 +104,19 @@ describe("labels follow Amogh's lines (top 1% / top 25% / middle / avoid)", () =
     expect(rankDeal({ ...target, price: Math.floor(p50 * 0.7), miles: 85_000 }, market(100))!.tier).toBe("suspect");
   });
 
+  it("another listing priced like bait is left out: never the opening offer or evidence for the dealer", () => {
+    const bait = { ...car(3_409, 999), url: "https://craigslist.org/view/d/bait/1" };
+    const r = rankDeal({ ...target, price: 21_000, miles: 85_000 }, [...market(20), bait])!;
+    expect(r.leftOut).toBe(1);
+    expect(r.cars.some((c) => c.price === 3_409)).toBe(false);
+    expect(r.offers.opening).toBeGreaterThanOrEqual(20_000);
+    expect(evidence(r).some((c) => c.price === 3_409)).toBe(false);
+    // Too few cars to know the middle: nothing is left out.
+    expect(rankDeal({ ...target, price: 21_000, miles: 85_000 }, [...market(3), bait])!.leftOut).toBe(0);
+    // A normal spread loses nothing.
+    expect(rankDeal({ ...target, price: 21_000, miles: 85_000 }, market(100))!.leftOut).toBe(0);
+  });
+
   it("already the cheapest: every offer is its own price, and it says so", () => {
     const r = rankDeal({ ...target, price: 19_000, miles: 85_000 }, market(30))!;
     expect(r.offers).toMatchObject({ opening: 19_000, target: 19_000, walkAway: 19_000, alreadyCheapest: true, targetIsMidpoint: false });

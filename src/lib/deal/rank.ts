@@ -31,6 +31,8 @@ export const TIER_MEANS: Record<DealTier, string> = {
 export const TOO_CHEAP = 0.3;
 /** Fewest similar cars to call a price too cheap. */
 export const TOO_CHEAP_MIN_CARS = 3;
+/** Fewest similar cars before one of them can be left out as priced like bait (its middle needs a few cars). */
+const TOO_CHEAP_LEFT_OUT_MIN = 5;
 
 export type DealTarget = { price: number; miles: number; year: number; hybrid: boolean | null; model: string };
 
@@ -39,6 +41,8 @@ export type RankedCar = MarketCar & { adjusted: number; adjustment: number };
 export type DealRank = {
   /** Similar cars compared (after leaving out accidents, branded titles and impossible prices). */
   n: number;
+  /** Similar listings left out for being priced like bait (30%+ below the middle of the others). */
+  leftOut: number;
   /** How "similar" ended up (widened when too few matched). */
   rule: { years: [number, number]; miles: [number, number]; widened: string[] };
   /** Share of similar cars cheaper than this one, after adjusting them to its miles and year (0–1). */
@@ -138,13 +142,26 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
   }
   if (!cohort.length) return null;
 
-  const { b, c } = fit(cohort, t);
-  const cars: RankedCar[] = cohort
-    .map((x) => {
-      const adjustment = Math.exp(b * ((t.miles - x.miles!) / 10_000) + c * (t.year - x.year!));
-      return { ...x, adjusted: Math.round(x.price * adjustment), adjustment };
-    })
-    .sort((p, q) => p.adjusted - q.adjusted);
+  const adjust = (group: MarketCar[]): { cars: RankedCar[]; b: number; c: number } => {
+    const { b, c } = fit(group, t);
+    const out = group
+      .map((x) => {
+        const adjustment = Math.exp(b * ((t.miles - x.miles!) / 10_000) + c * (t.year - x.year!));
+        return { ...x, adjusted: Math.round(x.price * adjustment), adjustment };
+      })
+      .sort((p, q) => p.adjusted - q.adjusted);
+    return { cars: out, b, c };
+  };
+  let { cars, b, c } = adjust(cohort);
+  // Another listing priced like bait (30%+ below the middle of the others, adjusted) isn't a price to compare with
+  // or to quote to a dealer: it may be a scam, or damage the listing doesn't say. Left out, and said.
+  let leftOut = 0;
+  if (cars.length >= TOO_CHEAP_LEFT_OUT_MIN) {
+    const mid = quantile(cars.map((x) => x.adjusted), 0.5);
+    const kept = cars.filter((x) => x.adjusted >= (1 - TOO_CHEAP) * mid);
+    leftOut = cars.length - kept.length;
+    if (leftOut) ({ cars, b, c } = adjust(kept));
+  }
   const adj = cars.map((x) => x.adjusted);
   const cheaper = adj.filter((a) => a < t.price).length + adj.filter((a) => a === t.price).length / 2;
   const n = cars.length;
@@ -177,6 +194,7 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
   const offers = { opening, target, walkAway, alreadyCheapest, targetIsMidpoint };
   return {
     n,
+    leftOut,
     rule: { years, miles, widened },
     cheaperShare,
     rank: adj.filter((a) => a < t.price).length + 1,
