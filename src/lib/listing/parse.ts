@@ -278,7 +278,7 @@ function priceAdjustments(text: string): { fees: { n: number; dealer: boolean }[
     if (n > 0 && n <= 5_000) fees.push({ n, dealer: !new RegExp(`\\b${STATE_FEE_WORDS}\\b`).test(m[2]) });
   }
   const discounts: number[] = [];
-  for (const m of text.matchAll(/\b(?:discount|savings?|you save|save|rebate|price (?:drop|cut|reduction)(?:ped)?|dropped|reduced(?: by)?|dealer cash|incentives?|bonus cash|markdown)\b[^$\d]{0,12}-?\$\s?(\d{1,3}(?:,\d{3})+|\d+)/g)) {
+  for (const m of text.matchAll(/\b(?:discount|savings?|you save|save|rebate|price (?:drop|cut|reduction)(?:ped)?|dropped|reduced(?: by)?|(?:went|gone) down by|decreased by|lowered by|dealer cash|incentives?|bonus cash|markdown)\b[^$\d]{0,12}-?\$\s?(\d{1,3}(?:,\d{3})+|\d+)/g)) {
     discounts.push(parseNumber(m[1]));
   }
   for (const m of text.matchAll(/\$\s?(\d{1,3}(?:,\d{3})+|\d+)\s*(?:off|price (?:drop|cut)|discount|savings|rebate|markdown)\b/g)) {
@@ -513,13 +513,14 @@ const SAFETY_FEATURE = /\bpre-?collision\b|\b(?:forward|front|rear|cross[- ]traf
 //   AutoTrader (AutoCheck)  "Accident or Damage Reported"
 //   CarGurus / CarMax / Carvana  "No accidents reported" / "1 accident reported"
 const HISTORY_ACCIDENT = /\bat least (?:1|one) accident\b|\b[1-9] (?:accidents?|damage events?)(?: or damage)? reported\b|\baccidents? or damage:? (?:at least )?[1-9]\b|\baccidents? (?:or damage )?reported\b|\bdamage reported\b/;
-const HISTORY_NONE = /\baccidents? or damage:? none reported\b|\bno accidents? (?:or damage )?reported\b|\bno accidents? or damage\b|\b0 accidents\b|\bno reported accidents\b|\bclean carfax\b/;
+const HISTORY_NONE = /\b(?:0|zero|no) accidents? (?:or damage )?reported\b|\baccidents? or damage:? none reported\b|\bno accidents? (?:or damage )?reported\b|\bno accidents? or damage\b|\b0 accidents\b|\bno reported accidents\b|\bclean carfax\b/;
 const SAID_NONE = /\bno accidents?\b|\baccidents?\s*[?:\-–—]+\s*(?:no|none|nope|zero|0)\b(?![- ]?(?:injur|one (?:was )?hurt))|\baccident[- ]free\b|never (?:been )?in an accident|\bzero accidents\b|\bno damage\b|\bno significant damage\b|\bnever (?:been )?wrecked\b|\bno wrecks?\b/;
 const SAID_ACCIDENT = /\baccidents?\b|\bcollision\b|fender[- ]bender|\b(?:frame|structural|front[- ]end|rear[- ]end|body|hail) damage\b|airbags? (?:deployed|popped)|\bwas hit\b|got hit|been hit|rear[- ]ended|\btotaled\b|\bwreck(?:ed|s)?\b|\bhit (?:a |by a )?(?:deer|pole|curb|car|truck|guardrail)\b/;
 
 function findAccident(text: string): AccidentStatus {
   const t = text.replace(SAFETY_FEATURE, " ");
-  if (hasUnnegated(t, HISTORY_ACCIDENT)) return "reported";
+  // "0 accidents reported" (CarGurus) contains "accidents reported": "none" phrases come out first.
+  if (hasUnnegated(t.replace(new RegExp(HISTORY_NONE.source, "g"), " "), HISTORY_ACCIDENT)) return "reported";
   if (HISTORY_NONE.test(t)) return "none";
   // Free text: remove "no accidents"-style phrases first so their words don't count as a report.
   const rest = t.replace(new RegExp(HISTORY_NONE.source, "g"), " ").replace(new RegExp(SAID_NONE.source, "g"), " ");
@@ -710,7 +711,7 @@ function isOnlyVin(raw: string, vin: string): boolean {
 
 // Headings that start a list of other cars on a listing page ("Similar Vehicles", "You may also like",
 // "SPONSORED"). What follows them is about other cars. (Autotrader's "More from the seller" is this car's description.)
-const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?: match(?:es)?)?|you (?:may|might) also like|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)?|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
+const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?: match(?:es)?)?|you (?:may|might) also like|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)|recommended from (?:this|the) (?:dealer|seller|dealership)|more (?:cars|vehicles|listings) from (?:this|the) (?:dealer|seller|dealership)|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
 
 // A car card in a list of other cars: a short "2016 MAZDA CX-5" line with a lone "85K mi" or "$14,995" line just below.
 const CARD_TITLE = /^(?:(?:used|new|certified|cpo|pre-owned)\s+)?(?:19[89]\d|20[0-4]\d)\s+[A-Za-z][\w-]*(?:\s+\S+){0,6}$/i;

@@ -1,0 +1,19 @@
+{
+  "note": "Real CarGurus page (owner's check, Dec 2026). Was read as 'not sure' for year, make, price and miles, and as an accident: the 'Sponsored' badge on this car's own photos was taken for an other-cars heading, 'Recommended from this dealer' (a Versa, Malibus, a C 300\u2026) wasn't one, '0 accidents reported' read as an accident, and 'Price went down by $504' didn't explain the crossed-out $19,294. Phone replaced.",
+  "expect": {
+    "vin": "4T1C31AK7PU053724",
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 18790,
+    "miles": 85515,
+    "accident": "none",
+    "titleStatus": "clean",
+    "exteriorColor": "black",
+    "ownerCount": 1,
+    "sellerType": "dealer"
+  },
+  "mustNotHit": [
+    "accident-reported"
+  ]
+}
