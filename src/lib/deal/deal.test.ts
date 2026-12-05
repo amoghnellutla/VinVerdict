@@ -144,3 +144,11 @@ describe("negotiation, from the ad's own words (the owner's CarGurus page)", () 
     expect(links.every((x) => x.href.startsWith("https://"))).toBe(true);
   });
 });
+
+describe("the message when nothing listed is cheaper", () => {
+  it("says it's already one of the cheapest and asks only for the out-the-door total with nothing added", () => {
+    const msg = dealerMessage({ car: "2023 Toyota Camry Hybrid LE", vinTail: null, offerOtd: 20_141, offerPrice: 18_790, evidence: [], addOns: [], days: null, dropped: null });
+    expect(msg).toContain("already one of the cheapest");
+    expect(msg).not.toContain("Similar cars listed right now");
+  });
+});

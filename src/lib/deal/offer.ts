@@ -87,8 +87,10 @@ export function dealerMessage(o: {
     `Hi, I'm interested in the ${o.car}${o.vinTail ? ` (VIN ending ${o.vinTail})` : ""} and ready to buy this week.`,
     `I can do ${money(o.offerOtd)} out the door: that's ${money(o.offerPrice)} for the car plus the state's tax, title and registration, with no add-ons${o.addOns.length ? ` (no ${o.addOns.join(", ")})` : ""}.`,
   ];
-  if (o.evidence.length) {
-    lines.push("Similar cars listed right now:");
+  if (!o.evidence.length) {
+    lines.push("From what's listed across the US, yours is already one of the cheapest, so I'm not asking for a lower price: just that out-the-door total, with nothing added.");
+  } else {
+    lines.push("Similar cars listed right now, for less:");
     for (const c of o.evidence.slice(0, 3)) lines.push(`- ${[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}, ${c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "miles not listed"}, ${money(c.price)}${c.city ? ` (${c.city}${c.state ? `, ${c.state}` : ""})` : ""}: ${c.url}`);
   }
   if (o.days && o.days >= 30) lines.push(`It's been listed ${o.days} days${o.dropped ? ` and already dropped ${money(o.dropped)}` : ""}.`);

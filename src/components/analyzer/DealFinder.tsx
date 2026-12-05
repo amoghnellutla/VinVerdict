@@ -10,7 +10,7 @@ import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { collectHref, loadCollected } from "@/lib/deal/collect";
 import type { MarketCar } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage } from "@/lib/deal/offer";
-import { evidence, rankDeal, TIER_MEANS, TIER_TEXT, type DealTier } from "@/lib/deal/rank";
+import { rankDeal, TIER_MEANS, TIER_TEXT, type DealTier } from "@/lib/deal/rank";
 import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES } from "@/lib/geo/zip";
@@ -76,7 +76,8 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
 
   if (price == null) return null;
   const carName = [year, make, model, hybrid ? "Hybrid" : null, d?.trim].filter(Boolean).join(" ");
-  const ev = rank ? evidence(rank) : [];
+  // Evidence is only ever a car that's cheaper than this one after adjusting for miles: a pricier one helps the dealer.
+  const ev = rank ? rank.cars.filter((c) => c.url && c.adjusted < price).slice(0, 5) : [];
   // How far each car is from the buyer (their saved ZIP's area; rough, said as "about"), and whether it's this car's colour.
   const home = buyer?.zip ? zipPoint(buyer.zip) : null;
   const away = (c: MarketCar) => (home && c.lat != null && c.lng != null ? milesBetween(home, { lat: c.lat, lng: c.lng }) : null);
@@ -85,7 +86,8 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
   const near = rank && home ? rank.cars.filter((c) => c.url && (away(c) ?? Infinity) <= 200).slice(0, 3) : [];
   const offerOtd = rank ? otd(rank.offers.target) : null;
   const message = rank && offerOtd
-    ? dealerMessage({ car: carName, vinTail: l.vin ? l.vin.slice(-6) : null, offerOtd: offerOtd.total, offerPrice: rank.offers.target, evidence: ev, addOns, days: lev.days, dropped: lev.dropped })
+    // Nearby cheaper cars first in the message (a dealer can't wave those off), then the cheapest anywhere.
+    ? dealerMessage({ car: carName, vinTail: l.vin ? l.vin.slice(-6) : null, offerOtd: offerOtd.total, offerPrice: rank.offers.target, evidence: [...ev.filter((c) => (away(c) ?? Infinity) <= 200), ...ev.filter((c) => !((away(c) ?? Infinity) <= 200))], addOns, days: lev.days, dropped: lev.dropped })
     : null;
 
   return (
@@ -192,6 +194,9 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
               )}
             </div>
 
+            {ev.length === 0 && (
+              <p>No similar car is cheaper than this one once miles are taken into account: it&apos;s among the cheapest listed. Negotiate the add-ons and fees, not the price.</p>
+            )}
             {ev.length > 0 && (
               <div>
                 <h3 className="font-semibold">Similar cars to show the dealer</h3>
