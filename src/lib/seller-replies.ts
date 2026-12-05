@@ -27,6 +27,7 @@ const REPLY: Record<string, string> = {
   "deposit-first": NO_DEPOSIT,
   "pay-app": "I'd rather pay at a bank, once the title is signed over to me.",
   "shipping-only": IN_PERSON,
+  "email-hidden": "I'll keep our messages here on the site. When can I see the car and the title in person?",
   "seller-remote": IN_PERSON,
   "no-inspection": "I'll need my mechanic to inspect it before I buy. Is that OK?",
   rushed: "I'm interested, but I need a day to check the title and history. If it's still available after that, I'll come see it.",

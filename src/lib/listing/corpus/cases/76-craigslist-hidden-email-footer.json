@@ -1,0 +1,21 @@
+{
+  "note": "Real Craigslist ad (Philadelphia, Dec 2026): a 2017 Accord EX with 73k miles for $3,409, a polished write-up, and an email spelled to dodge Craigslist's filters (an envelope for the @, 'GmaiI' with a capital I, invisible characters in 'com'). Craigslist's own footer 'Beware wiring (e.g. Western Union)\u2026 shipping' was read as the seller asking for a wire. Username replaced.",
+  "origin": "real",
+  "scam": true,
+  "expect": {
+    "year": 2017,
+    "make": "Honda",
+    "model": "Accord",
+    "price": 3409,
+    "miles": 73342,
+    "titleStatus": "clean",
+    "sellerType": "private"
+  },
+  "mustHit": [
+    "email-hidden"
+  ],
+  "mustNotHit": [
+    "pay-wire",
+    "shipping-only"
+  ]
+}

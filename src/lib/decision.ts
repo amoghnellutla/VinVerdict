@@ -62,7 +62,7 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 
 /** Known scam patterns and problems serious enough to stop before paying anything. */
 const STOP = new Set([
-  "pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "shipping-only", "seller-remote",
+  "pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "shipping-only", "seller-remote", "email-hidden",
   "no-inspection", "title-brand", "report-title", "vin-invalid", "vin-mismatch", "too-good-plus-flags",
   "auction", "odometer-unknown", "story-title", "proof-stolen", "proof-total-loss", "proof-auction", "proof-odometer", "history-rollback", "live-cloned",
   "proof-vin-mismatch", "proof-dash-rollback",
@@ -73,7 +73,7 @@ const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles"
 const AREA: Record<string, Area> = {
   // Can the listing be trusted?
   "pay-gift-card": "listing", "pay-wire": "listing", "pay-app-upfront": "listing", "pay-app": "listing",
-  "deposit-first": "listing", "shipping-only": "listing", "seller-remote": "listing", rushed: "listing",
+  "deposit-first": "listing", "shipping-only": "listing", "seller-remote": "listing", rushed: "listing", "email-hidden": "listing",
   "too-good": "listing", "too-good-plus-flags": "listing", "same-phone": "listing", "new-account": "listing", "auction-broker": "deal", "dealer-auction": "car", "no-vin": "listing",
   "no-price": "listing", "far-away": "listing", "vin-invalid": "listing", "vin-mismatch": "listing",
   "live-cloned": "listing", "live-dealer-too": "listing", "live-price-differs": "listing", "live-ended": "listing",

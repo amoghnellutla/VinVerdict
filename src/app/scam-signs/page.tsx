@@ -30,6 +30,14 @@ const SIGNS: Sign[] = [
     checks: "the ad and the seller's messages",
   },
   {
+    title: "An email hidden from the site",
+    looks: "\"Clean title in hand. seller96🖂GmaiI• com\": an envelope for the @, a capital I for the l, invisible characters in between.",
+    why: "Written that way so the site's filters can't spot it: the ad wants you writing outside the site, where its mail relay and scam warnings can't help. Honest sellers who share an email just write it.",
+    todo: "Keep talking through the site's messages, and see the car, the title and the seller's ID in person before paying anything.",
+    sources: [REF.craigslistScams],
+    checks: "the ad",
+  },
+  {
     title: "A price far below similar cars",
     looks: "A 2019 Civic with 31,000 miles for $4,500 when similar ones ask $15,000 or more.",
     why: "Bait. On its own it isn't proof of a scam (some sellers need money fast), but a big discount next to any other warning sign is the classic pattern.",

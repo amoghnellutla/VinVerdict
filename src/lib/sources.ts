@@ -16,6 +16,7 @@ export const SOURCES_CHECKED = "2026-11-09";
 
 export const REF = {
   ic3: { name: "FBI IC3: fraudulent online vehicle sales", href: "https://www.ic3.gov/PSA/2018/PSA180117" },
+  craigslistScams: { name: "Craigslist: avoiding scams", href: "https://www.craigslist.org/about/help/safety/scams/avoiding" },
   ftcPay: { name: "FTC: spot a scam by how they ask you to pay", href: "https://consumer.ftc.gov/consumer-alerts/2026/07/way-spot-scams-how-someone-asks-you-pay" },
   ftcWire: { name: "FTC: wire transfer scams", href: "https://consumer.ftc.gov/all-scams/wire-transfer-scams" },
   ftcApps: { name: "FTC: payment apps like Venmo, Cash App and Zelle", href: "https://consumer.ftc.gov/consumer-alerts/2023/08/do-you-use-payment-apps-venmo-cashapp-or-zelle-read" },
@@ -109,6 +110,7 @@ export const RULE_SOURCE: Record<string, SourceRef> = {
   "same-phone": REF.curbstoning,
   "title-washing": REF.nicb,
   rushed: REF.ic3,
+  "email-hidden": REF.craigslistScams,
   "mileage-low": REF.odometer,
   "odometer-unknown": REF.odometer,
   "model-conflict": REF.nicb,

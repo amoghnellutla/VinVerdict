@@ -69,6 +69,40 @@ const sentences = (t: string) => t.split(/(?<=[.!?])\s+|\n+/);
 const CAN_SEE =
   /come (and |by )?see|see it (in person|first|any)|test drive|bring (a |your )?mechanic|(after|once) you('ve| have)? (seen|inspected|test)|welcome to come|for a viewing|come by/;
 
+// Characters that show nothing (zero-width spaces, joiners, the combining grapheme joiner): inside an email they're
+// there to break the site's filters.
+const INVISIBLE = /[­͏᠎​-‏⁠-⁤﻿]/;
+// An email address written with symbols: "name@gmail.com", "name🖂GmaiI• co͏m". ("(at)" and "[dot]" are left out:
+// honest sellers write them against spam bots.)
+const ANY_EMAIL = /([a-z0-9._+-]{3,})\s*(@|＠|🖂|✉️?|📧|📩)\s*(g\s?m\s?a\s?[il1|]\s?[il1|]|y\s?a\s?h\s?o\s?o|outlook|hotmail|icloud|aol|proton(?:mail)?)\s*(\.|•|·|,)?\s*(c\s?o\s?m|net)\b/i;
+const PROVIDERS = /^(?:gmail|yahoo|outlook|hotmail|icloud|aol|proton(?:mail)?)$/;
+
+/**
+ * An email in the ad written so the site's filters can't see it: hidden characters in it, an envelope for the @, a
+ * misspelt provider ("GmaiI" with a capital I), a bullet for the dot. Honest sellers don't do these; scam ads do, to
+ * move buyers off the site. A plain address isn't, nor one with stray spaces, nor "john at gmail dot com" in words.
+ */
+export function hiddenEmail(raw: string): boolean {
+  // The text without its invisible characters, and where each visible character was in the original.
+  const where: number[] = [];
+  let visible = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (INVISIBLE.test(raw[i])) continue;
+    where.push(i);
+    visible += raw[i];
+  }
+  const m = ANY_EMAIL.exec(visible);
+  if (!m) return false;
+  const [, , at, provider, dot] = m;
+  if (at !== "@" && at !== "＠") return true;
+  if (!PROVIDERS.test(provider.replace(/\s+/g, "").toLowerCase())) return true;
+  if (dot && dot !== ".") return true;
+  // Hidden characters inside the address as the ad wrote it (or right after it).
+  const start = where[m.index];
+  const end = where[m.index + m[0].length - 1];
+  return INVISIBLE.test(raw.slice(start, end + 2));
+}
+
 /** Chat shorthand spelled out, so "pay w/ zelle 1st" reads like "pay with zelle first". */
 function expandShorthand(t: string): string {
   return t
@@ -150,6 +184,10 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
   const wireAsked = /\bwire (transfer|the money|payment)/.test(t) && (l.sellerType !== "dealer" || /\b(before|in advance|upfront|up front)\b/.test(t));
   if (wireAsked || /western union|moneygram\b/.test(t)) {
     add("pay-wire", "hide", "Wire transfer", "Wired money can't be recovered. Pay only in person, at a bank, after seeing the car and title.");
+  }
+  if (hiddenEmail(thisCarPart(input.text).raw)) {
+    add("email-hidden", "hide", "Email written to dodge the site's filters",
+      "The ad spells its email so the site's filters miss it (hidden characters, a symbol for the @, a misspelt provider): it wants you writing outside the site, where its mail relay and scam warnings can't help. Craigslist's own advice is to beware of requests to email and to deal locally, face to face. Keep talking through the site, and see the car, the title and the seller's ID in person before paying anything.");
   }
   // Dealers routinely ship cars and take refundable deposits through their own
   // site; from a private seller the same words are the classic scam.

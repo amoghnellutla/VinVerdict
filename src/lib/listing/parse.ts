@@ -735,12 +735,18 @@ const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?:
 const CARD_TITLE = /^(?:(?:used|new|certified|cpo|pre-owned)\s+)?(?:19[89]\d|20[0-4]\d)\s+[A-Za-z][\w-]*(?:\s+\S+){0,6}$/i;
 const CARD_FACT = /^(?:\$\s?\d{1,3}(?:,\d{3})+|\d{1,3}(?:,\d{3})*(?:\.\d)?k?\s*(?:mi|miles)\.?)$/i;
 
+// The site's own safety notice printed on every listing, not the seller's words: Craigslist's footer "Avoid scams,
+// deal locally Beware wiring (e.g. Western Union), cashier checks, money orders, shipping." would otherwise read as
+// this seller asking for a wire and offering shipping.
+const SITE_NOTICES = /avoid scams,? deal locally\.?\s*beware (?:of )?wiring \(e\.g\.,? western union\),? cashier checks,? money orders,? (?:and )?shipping\.?/gi;
+
 /**
  * The part of a pasted page about this car: everything before the first other-cars heading or list of car
  * cards, when this car's facts come first. A "Recently viewed" strip at the top doesn't count: then the whole
  * page is read, and two cars' facts make those facts unsure instead of mixing them.
  */
-export function thisCarPart(raw: string): { raw: string; mixed: boolean } {
+export function thisCarPart(page: string): { raw: string; mixed: boolean } {
+  const raw = page.replace(SITE_NOTICES, "\n");
   const lines = raw.split(/\r?\n/);
   const at: number[] = [];
   let chars = 0;

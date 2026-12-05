@@ -72,6 +72,25 @@ describe("evaluateScamRules", () => {
     expect(ids(run("priced below market, auction pricing"))).toContain("auction");
   });
 
+  it("Craigslist's own footer ('Beware wiring (e.g. Western Union)… shipping') isn't the seller asking for a wire (real pages, Dec 2026)", () => {
+    const page = `${GOOD_TEXT}\n\npost id: 8010703260\n\nposted: a day ago\n\n♥ best of [?]\n\nAvoid scams, deal locally Beware wiring (e.g. Western Union), cashier checks, money orders, shipping.\n\nhelp\nsafety\nprivacy\nterms\n© 2026 craigslist`;
+    expect(ids(run(page))).not.toContain("pay-wire");
+    expect(ids(run(page))).not.toContain("shipping-only");
+    // The seller's own words still count.
+    expect(ids(run(`${page}\nPayment by Western Union only.`))).toContain("pay-wire");
+  });
+
+  it("flags an email written to dodge the site's filters, not a plain or spelled-out one", () => {
+    // Real scam ad (Dec 2026): an envelope for the @, a capital I for the l in gmail, invisible characters in "com".
+    expect(ids(run(`${GOOD_TEXT} Clean title in hand. Seller96+bit\u{1F582}GmaiI• co͏m͏`))).toContain("email-hidden");
+    expect(ids(run(`${GOOD_TEXT} Email me: seller​@gmail.com`))).toContain("email-hidden");
+    expect(ids(run(`${GOOD_TEXT} Email me: sel​ler@gmail.com`))).toContain("email-hidden");
+    expect(run(`${GOOD_TEXT} Email: Seller96\u{1F582}GmaiI• com`).hits.find((h) => h.id === "email-hidden")?.action).toBe("hide");
+    for (const s of ["Email me at seller96@gmail.com", "Email Seller96@Gmail.com", "seller96@gmail .com", "Write to seller at gmail dot com", "seller96 (at) yahoo (dot) com", "Text 555-0100"]) {
+      expect(ids(run(`${GOOD_TEXT} ${s}`)), s).not.toContain("email-hidden");
+    }
+  });
+
   it("only flags a payment app with no upfront ask", () => {
     const r = run(GOOD_TEXT + " Zelle or cash at pickup.", { decoded: DECODED });
     expect(r.hits.map((h) => [h.id, h.action])).toEqual([["pay-app", "flag"]]);
