@@ -55,6 +55,9 @@ export function siteRating(text: string, price: number | null): { label: string 
 
 export type FindLinks = { site: string; href: string; note: string }[];
 
+/** A make or model as Cars.com writes it in a search address ("CR-V" → "cr_v", "Land Rover" → "land_rover"). */
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+
 /** Searches for more cars like it, already filtered (nationwide where the site allows it). */
 export function findLinks(c: { year: number; make: string; model: string; hybrid: boolean | null; miles: number; maxPrice: number }): FindLinks {
   const model = `${c.model}${c.hybrid ? " Hybrid" : ""}`;
@@ -75,14 +78,15 @@ export function findLinks(c: { year: number; make: string; model: string; hybrid
   fb.searchParams.set("minMileage", String(lowMiles));
   fb.searchParams.set("maxMileage", String(highMiles));
   fb.searchParams.set("maxPrice", String(c.maxPrice));
-  const sq = encodeURIComponent(`${c.year} ${c.make} ${model}`);
   return [
     { site: "AutoTempest", href: at.toString(), note: "Searches Autotrader, Cars.com, eBay, CarMax, Carvana, TrueCar and more at once" },
     { site: "Facebook Marketplace", href: fb.toString(), note: "Near your Facebook location; widen the distance on Facebook for more" },
     { site: "Craigslist (pick your area)", href: "https://www.craigslist.org/about/sites#US", note: "Then search cars+trucks for the same words, with title status: clean" },
     // CarGurus's search addresses use its own model codes (a keyword address returns raw data, checked 2026-12-05).
     { site: "CarGurus", href: "https://www.cargurus.com/", note: `Search "${c.year} ${c.make} ${model}": dealer deal ratings and price history` },
-    { site: "Cars.com", href: `https://www.cars.com/shopping/results/?stock_type=used&keyword=${sq}&mileage_max=${highMiles}&maximum_distance=all`, note: "Nationwide dealer listings" },
+    // Cars.com's keyword search shows almost nothing; its make/model codes work ("toyota-camry_hybrid", "honda-cr_v"),
+    // checked in a browser 2026-12-05. Scroll the page so the cars load before using the Collect bookmark.
+    { site: "Cars.com", href: `https://www.cars.com/shopping/results/?stock_type=used&makes[]=${slug(c.make)}&models[]=${slug(c.make)}-${slug(c.model)}${c.hybrid ? "_hybrid" : ""}&year_min=${c.year}&year_max=${c.year}&mileage_max=${highMiles}&maximum_distance=all`, note: "Every dealer in the US; scroll so all the cars load" },
   ];
 }
 

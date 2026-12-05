@@ -15,23 +15,28 @@ export const COLLECT_HASH = "#collect=";
 export const COLLECT_MAX = 80;
 export const COLLECTED_KEY = "vv-collected-v1";
 
-// A listing's own page on each site (a card links to it).
-const LISTING_LINK = String.raw`facebook\.com\/marketplace\/item\/|craigslist\.org\/.+\/\d{6,}\.html|cargurus\.com\/.*(?:listing|details|inventorylisting)|cars\.com\/vehicledetail\/|autotrader\.com\/cars-for-sale\/(?:vehicle|vehicledetails)|carmax\.com\/car\/|carvana\.com\/vehicle\/|truecar\.com\/used-cars-for-sale\/listing\/|edmunds\.com\/.+\/vin\/|offerup\.com\/item\/`;
+// A listing's own page on each site (a card links to it). Craigslist moved to "/view/d/<slug>/<id>" in 2026.
+export const LISTING_LINK = String.raw`facebook\.com\/marketplace\/item\/\d+|craigslist\.org\/(?:view\/)?d\/|craigslist\.org\/.+\/\d{6,}\.html|cargurus\.com\/.*(?:listing|details|inventorylisting)|cars\.com\/vehicledetail\/|autotrader\.com\/cars-for-sale\/(?:vehicle|vehicledetails)|carmax\.com\/car\/|carvana\.com\/vehicle\/|truecar\.com\/used-cars-for-sale\/listing\/|edmunds\.com\/.+\/vin\/|offerup\.com\/item\/`;
 
-// Plain ES5, one statement per line (the lines are joined when it's turned into a javascript: URL).
+// Plain ES5, one statement per line (the lines are joined when it's turned into a javascript: URL). A listing is
+// kept by its address without the query (tracking codes like "?sid=…" dropped, and the same car linked twice
+// counted once). Its card is the nearest box around the link that has a price and holds no other listing.
 const SOURCE = String.raw`(function(){
   var O = __ORIGIN__, MAX = __MAX__, RE = new RegExp(__RE__, "i"), seen = {}, out = [];
+  function key(a){ return a.origin + a.pathname; }
+  function many(el){ var n = {}, c = 0, as = el.querySelectorAll("a[href]"); for (var j = 0; j < as.length; j++) { var k = key(as[j]); if (RE.test(as[j].href) && !n[k]) { n[k] = 1; c++; if (c > 1) return true; } } return false; }
   var links = document.querySelectorAll("a[href]");
   for (var i = 0; i < links.length && out.length < MAX; i++) {
-    var a = links[i], u = a.href.split("#")[0];
-    if (!RE.test(u) || seen[u]) continue;
+    var a = links[i], u = key(a);
+    if (!RE.test(a.href) || seen[u]) continue;
     var el = a, t = "";
-    for (var up = 0; up < 6 && el; up++) { t = (el.innerText || "").replace(/\s+\n/g, "\n").trim(); if (/\$\s?\d/.test(t) && t.length > 15) break; el = el.parentElement; }
+    for (var up = 0; up < 8 && el; up++) { if (up > 0 && many(el)) break; t = (el.innerText || "").replace(/\s+\n/g, "\n").trim(); if (/\$\s?\d/.test(t) && t.length > 15) break; el = el.parentElement; }
     if (!/\$\s?\d/.test(t)) continue;
     seen[u] = 1;
+    t = t.split("\n").filter(function (x) { return /[A-Za-z0-9$]/.test(x); }).join("\n");
     out.push({ u: u, t: t.slice(0, 400) });
   }
-  if (!out.length) { alert("VinVerdict: no car listings with a price found on this page. Open a search results page (a list of cars) and try again."); return; }
+  if (!out.length) { alert("VinVerdict: no car listings with a price found on this page yet. Open a search results page (a list of cars), scroll so the cars load, and try again."); return; }
   window.open(O + "/collect#collect=" + encodeURIComponent(JSON.stringify({ from: location.hostname, items: out })), "_blank", "noopener,noreferrer");
 })();`;
 
@@ -78,7 +83,9 @@ export function trimFrom(text: string): string | null {
 
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
 export function cardToCar(card: { u: string; t: string }, from: string): MarketCar | null {
-  const l = parseListing(card.t);
+  // Photo-gallery dots and other lines with no letters or digits (Craigslist cards start with a row of "•").
+  const text = card.t.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
+  const l = parseListing(text);
   if (!l.price || !l.year) return null;
   const host = (() => {
     try {
@@ -95,8 +102,8 @@ export function cardToCar(card: { u: string; t: string }, from: string): MarketC
     year: l.year,
     make: l.make,
     model: l.model,
-    trim: trimFrom(card.t),
-    hybrid: hybridFrom(card.t),
+    trim: trimFrom(text),
+    hybrid: hybridFrom(text),
     price: l.price,
     miles: l.miles,
     feesIncluded: null,

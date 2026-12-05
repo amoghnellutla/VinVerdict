@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hybridFrom, mergeMarket, parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
-import { cardToCar, collectHref, collectSource, mergeCollected, readCollectHash } from "./collect";
+import { cardToCar, collectHref, collectSource, LISTING_LINK, mergeCollected, readCollectHash } from "./collect";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "./offer";
 import { parseBase } from "@/lib/cars/draft";
 import { parseDetails } from "@/lib/workspace/local";
@@ -183,5 +183,33 @@ describe("the listing site's own rating, quoted", () => {
   it("above market, and nothing said is nothing", () => {
     expect(siteRating("This car is $900 above market", 20_000)).toEqual({ label: null, diff: 900, marketValue: 19_100 });
     expect(siteRating("Nice clean car", 20_000)).toBeNull();
+  });
+});
+
+describe("the Cars.com search uses its make/model codes (its keyword search shows almost nothing)", () => {
+  it("Camry Hybrid and CR-V", () => {
+    const cam = findLinks({ year: 2023, make: "Toyota", model: "Camry", hybrid: true, miles: 85_515, maxPrice: 18_790 }).find((x) => x.site === "Cars.com")!.href;
+    expect(cam).toContain("makes[]=toyota&models[]=toyota-camry_hybrid&year_min=2023&year_max=2023");
+    const crv = findLinks({ year: 2020, make: "Honda", model: "CR-V", hybrid: false, miles: 60_000, maxPrice: 20_000 }).find((x) => x.site === "Cars.com")!.href;
+    expect(crv).toContain("models[]=honda-cr_v&");
+  });
+});
+
+describe("real Craigslist cards (Dec 2026 layout)", () => {
+  it("photo dots are dropped; a weekly payment is not a price", () => {
+    const dots = Array(20).fill("•").join("\n");
+    const c = cardToCar({ u: "https://www.craigslist.org/view/d/tarrytown-2022-toyota/abc", t: `${dots}\n2022 Toyota Camry SE Hybrid\n11/7\n36k mi\nTarrytown\n$24,000` }, "craigslist.org")!;
+    expect(c).toMatchObject({ year: 2022, model: "Camry", hybrid: true, price: 24_000, miles: 36_000, trim: "SE" });
+    expect(cardToCar({ u: "https://www.craigslist.org/view/d/x/y", t: `${dots}\n2023 Mazda CX-5 2.5 S Carbon Edition AWD $99 PER WEEK AND YOU OWN IT!\n11/27\n68k mi` }, "craigslist.org")).toBeNull();
+  });
+  it("the bookmark's link pattern catches each site's listing links, not search pages", () => {
+    const re = new RegExp(LISTING_LINK, "i");
+    for (const u of [
+      "https://www.craigslist.org/view/d/tarrytown-2022-toyota-camary-se/ojpjTN8Mvm4CRP88k5A7kh",
+      "https://newjersey.craigslist.org/cto/d/clifton-2023-toyota/7801234567.html",
+      "https://www.facebook.com/marketplace/item/1234567890/",
+      "https://www.cars.com/vehicledetail/0d4acb39-e063-47f5-acc4-1d879c431a0f/",
+    ]) expect(re.test(u), u).toBe(true);
+    for (const u of ["https://newjersey.craigslist.org/search/cta?query=camry", "https://www.facebook.com/marketplace/search/?query=camry", "https://www.cars.com/shopping/results/"]) expect(re.test(u), u).toBe(false);
   });
 });
