@@ -138,6 +138,12 @@ function ReportSummary({ summary, onSummary }: { summary: Summary; onSummary: (s
   return null;
 }
 
+/** The good news an ad claims about its own history ("clean title, no accidents, 1 owner"): shown as the ad's word, never as known. */
+function adClaims(l: { titleStatus: string; accident: string; ownerCount: number | null }): string | null {
+  const parts = [l.titleStatus === "clean" ? "clean title" : null, l.accident === "none" ? "no accidents" : null, l.ownerCount ? `${l.ownerCount} owner${l.ownerCount > 1 ? "s" : ""}` : null].filter(Boolean);
+  return parts.length ? parts.join(", ") : null;
+}
+
 export function Result({ analysis: original, carId = null, pending = null, saveNote = null, phoneMatches = [], guest = false, recorded = null, shots = [], onCheckVin = null, onRecheck = null, onFix = null, onSummary = null }: {
   analysis: Analysis;
   carId?: number | null;
@@ -658,6 +664,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
               vinAtCar: vinAtCarHits.some((h) => h.id === "proof-vin-mismatch") ? "mismatch" : vinAtCarHits.some((h) => h.id === "proof-vin-match") ? "match" : null,
               nicbLink: goodVin ? verifyLinks(goodVin, make).find((l) => l.kind === "nicb")?.href ?? null : null,
               feedHistory: pageCtx.feedHistory,
+              adClaims: adClaims(m.listing),
             })}
           />
           </>

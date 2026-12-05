@@ -50,6 +50,8 @@ export type KnowsInput = {
   nicbLink?: string | null;
   /** Bad news about the car's history from listing data, before any report. */
   feedHistory?: string[];
+  /** What the ad itself claims about the history ("clean title, no accidents, 1 owner"): never counted as known. */
+  adClaims?: string | null;
 };
 
 export function knowsList(k: KnowsInput): Known[] {
@@ -69,7 +71,7 @@ export function knowsList(k: KnowsInput): Known[] {
           detail: [k.history.damage, k.history.title, k.history.owners ? `${k.history.owners} owner${k.history.owners > 1 ? "s" : ""}` : null].filter(Boolean).join(", "),
           action: null,
         }
-      : { key: "history", label: "Accidents, title, owners", done: false, detail: k.feedHistory?.length ? `Known so far: ${k.feedHistory[0]}; the report has the details` : k.carfax ? "The dealer has a free Carfax" : "Needs the Carfax or AutoCheck", action: { kind: "attach", label: "Add the report" } },
+      : { key: "history", label: "Accidents, title, owners", done: false, detail: k.feedHistory?.length ? `Known so far: ${k.feedHistory[0]}; the report has the details` : k.adClaims ? `The ad says ${k.adClaims}: confirm it with the report` : k.carfax ? "The dealer has a free Carfax" : "Needs the Carfax or AutoCheck", action: { kind: "attach", label: "Add the report" } },
     k.estimate
       ? { key: "estimate", label: "Fair price", done: true, detail: k.estimate.basis ? `${$(k.estimate.low)}–${$(k.estimate.high)} from ${k.estimate.basis}` : `Similar cars ${$(k.estimate.low)}–${$(k.estimate.high)}`, action: null }
       : {
