@@ -244,3 +244,10 @@ describe("real CarMax 'Price drop' cards", () => {
     expect(c).toMatchObject({ year: 2021, model: "Camry", hybrid: true, price: 24_998, miles: 27_000, trim: "LE" });
   });
 });
+
+describe("fees included in the price, dealer sites' wording (real pages, Dec 2026)", () => {
+  it("a price's '*Includes Dealer Fees' footnote counts; Autotrader's payment estimate doesn't", () => {
+    expect(feesIncluded("$21,099 *\n*Includes Dealer Fees\nPayment Calculator")).toBe(true);
+    expect(feesIncluded("Estimate includes dealer fees: $799 Dealer… See more details")).toBe(false);
+  });
+});

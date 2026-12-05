@@ -372,3 +372,51 @@ describe("Autotrader's price box with a combined doc and title prep fee (real pa
     expect(l).toMatchObject({ price: 20_807, docFee: 784 });
   });
 });
+
+describe("independent dealers' own sites (real pages, Dec 2026)", () => {
+  it("safety-feature names aren't an accident", () => {
+    for (const feature of [
+      "Impact sensor - post-collision safety system",
+      "Pre-collision warning system - audible warning",
+      "Programmable Distance Anti Collision System",
+      "Accident Data Recorder",
+      "Accident data (if applicable)",
+      "Forward Collision Warning",
+    ]) {
+      expect(parseListing(`2023 Toyota Camry Hybrid LE\n$18,499\n97,588 miles\nFeatures\n${feature}`).accident, feature).toBe("unknown");
+    }
+  });
+
+  it("'Vehicle Totaled by Insurance' is a branded title and an accident", () => {
+    const l = parseListing("2024 Toyota Camry SE\n$14,995\nMileage: 99,987\nVehicle Totaled by Insurance due to Cosmetic Hail Damage");
+    expect(l).toMatchObject({ titleStatus: "branded", accident: "reported" });
+    expect(parseListing("2024 Toyota Camry SE $14,995, never totaled by insurance, clean title").titleStatus).toBe("clean");
+  });
+
+  it("the model's lifespan in the write-up isn't this car's miles", () => {
+    const l = parseListing("2022 TOYOTA CAMRY HYBRID\nOdometer:\t94955\nCamry Hybrids are well documented for reaching 200,000 miles and beyond. Many original batteries are still operating well beyond 150,000 miles.");
+    expect(l.miles).toBe(94955);
+    expect(l.unsure?.some((u) => u.field === "miles") ?? false).toBe(false);
+  });
+
+  it("a spec table's 'Miles⇥98,185' row is the odometer, but '100,000 miles 15,995' isn't", () => {
+    expect(parseListing("2022 TOYOTA CAMRY\nCondition\tUsed Clear Title\nMiles\t98,185\nEngine\t2.5L I4\n$20,399").miles).toBe(98185);
+    expect(parseListing("2015 Honda Accord under 100,000 miles 15,995 obo").miles).toBe(100000);
+  });
+
+  it("a 'Recently Viewed' menu link at the top isn't a strip of other cars; 'We think you might like these...' is", () => {
+    const l = parseListing(
+      "3507 FM 528 Road, Alvin, TX\nRecently Viewed\nFavorites\nOpen 9:00 AM to 7:00 PM\nInventory\n2023 Toyota Camry Hybrid LE\n82,730 miles\nVIN\n4T1C31AK1PU053637\nAuto Boutique Price\n$19,720\nESTIMATED PAYMENT\n$307 / mo.\nAuto Boutique Price\t$19,495\nDealer Fees\t$225\nNo-haggle price\t$19,720\nWe think you might like these...\n2024 Honda Accord Hybrid\nSport\n62,083 miles\n$23,720\n2019 Honda Accord Hybrid\n69,111 miles\n$19,720",
+    );
+    expect(l).toMatchObject({ year: 2023, make: "Toyota", price: 19_495, docFee: 225, miles: 82_730 });
+  });
+
+  it("a lone 'Retail $17,999' box is the price", () => {
+    const l = parseListing("Photos (22)\n2023 Toyota Camry Hybrid LE CVT (Natl)\nRetail\n$17,999\nTrim: Hybrid LE CVT (Natl)\nColor: Gray\nMileage: 85,140");
+    expect(l).toMatchObject({ price: 17_999, miles: 85_140, year: 2023 });
+  });
+
+  it("the dealer's founding year isn't the car's year", () => {
+    expect(parseListing("Locally owned and serving Utah since 2007. A lot full of quality vehicles. © 2025 Planet Auto").year).toBeNull();
+  });
+});

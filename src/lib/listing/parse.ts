@@ -234,7 +234,8 @@ function findMakeModel(text: string): { make: string | null; model: string | nul
 
 function findYear(text: string, makeAt: number): number | null {
   const max = new Date().getFullYear() + 1;
-  const years = [...text.matchAll(/(?<![$\d,.])\b(19[89]\d|20[0-4]\d)\b(?!\s*(?:k\b|,\d{3}|miles|mi\b))/g)]
+  // Not the dealer's own dates: "serving Utah since 2007", "established in 1998", "© 2025 Dealer Inc".
+  const years = [...text.matchAll(/(?<![$\d,.])(?<!(?:\b(?:since|established(?: in)?|founded(?: in)?|est\.?|copyright)|©)\s?)\b(19[89]\d|20[0-4]\d)\b(?!\s*(?:k\b|,\d{3}|miles|mi\b))/g)]
     .map((m) => ({ y: Number(m[1]), at: m.index }))
     .filter(({ y }) => y >= 1981 && y <= max);
   if (years.length === 0) {
@@ -354,7 +355,12 @@ type PriceRead = { price: number | null; docFee?: number; unsure?: number[] };
  */
 function readPrice(text: string, docFee: number | null, checkText: string, mixed: boolean): PriceRead {
   const all = priceCandidates(text);
-  if (!all.length) return { price: null };
+  if (!all.length) {
+    // "Retail $14,995" as the page's only price (many small dealers' sites): that's the asking price. Only when every
+    // "Retail" amount agrees and nothing else is a price; next to another price, "Retail" stays a reference price.
+    const retail = [...new Set([...text.matchAll(/\bretail(?: price)?:?\s*\$\s?(\d{1,3}(?:,\d{3})+)\b/g)].map((m) => Number(m[1].replace(/,/g, ""))))];
+    return retail.length === 1 && retail[0] >= 500 && retail[0] <= 1_000_000 ? { price: retail[0] } : { price: null };
+  }
   const top = all[0].n;
   return reconcilePrice(top, priceCandidates(checkText), text, docFee, mixed);
 }
@@ -425,9 +431,10 @@ function reconcilePrice(top: number, all: { n: number; labelled: boolean }[], te
 
 // Mileage that isn't the odometer: service history ("new tires at 140k miles",
 // "oil every 5,000 miles", "brakes 2k miles ago"), distance ("969 mi away"),
-// warranties ("100,000 miles powertrain").
-const MILES_NOT_ODO_BEFORE = /\b(?:at|every|each|by|until|before|after|within|up to|over|for|next|last|from|in|asking|price)\s*$|[-/$]$/;
-const MILES_NOT_ODO_AFTER = /^\.?\s*(?:away|from|radius|range|per\b|\/|ago|of (?:warranty|coverage|range)|warranty|powertrain|limited|bumper|return|buy-?back|guarantee|coverage|on (?:the )?(?:new |current )?(?:tires|brakes|battery|engine|motor|transmission|trans|rebuild|pads)|later|left|interval|service|or (?:less|fewer|under|below))/;
+// warranties ("100,000 miles powertrain"), and the model's lifespan in a dealer's write-up ("known for reaching
+// 200,000 miles and beyond", "batteries still going well beyond 150,000 miles").
+const MILES_NOT_ODO_BEFORE = /\b(?:at|every|each|by|until|before|after|within|up to|over|for|next|last|from|in|asking|price|beyond|past|than|reach(?:ing|es|ed)?|surpass(?:ing|es|ed)?|exceed(?:ing|s|ed)?)\s*$|[-/$]$/;
+const MILES_NOT_ODO_AFTER = /^\.?\s*(?:away|from|radius|range|per\b|\/|ago|of (?:warranty|coverage|range)|warranty|powertrain|limited|bumper|return|buy-?back|guarantee|coverage|on (?:the )?(?:new |current )?(?:tires|brakes|battery|engine|motor|transmission|trans|rebuild|pads)|later|left|interval|service|or (?:less|fewer|under|below|more|longer)|and (?:beyond|more|up)\b|\+)/;
 
 /** Two odometer readings that are the same reading ("36k miles" and "36,412 miles"). */
 const sameMiles = (a: number, b: number) => Math.abs(a - b) <= Math.max(1_000, Math.max(a, b) * 0.02);
@@ -441,7 +448,9 @@ function readMiles(text: string): { miles: number | null; unsure?: number[] } {
   const num = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k)?`;
   const seen: number[] = [];
   // 1) Labelled: "mileage: 31,200", "odometer: 112000", "Mileage 183,086", "miles: 40000", "driven 98,450 miles".
-  const labelled = new RegExp(String.raw`\b(?:mileage|odometer|odo|miles:|driven)\s*:?\s*${num}\b`, "g");
+  // A spec table's "Miles⇥98,185" row (a space once the text is normalised) is labelled too, when "miles" isn't
+  // itself the end of a reading ("100,000 miles 15,995" isn't 15,995 miles).
+  const labelled = new RegExp(String.raw`(?:\b(?:mileage|odometer|odo|miles:|driven)|(?<![\dk]\s?)\bmiles(?=\s\d{1,3}(?:,\d{3})+\b))\s*:?\s*${num}\b`, "g");
   for (const m of text.matchAll(labelled)) {
     // "Odometer: 84,000 km (52,195 miles)": kilometres aren't miles; the miles are read below.
     if (/^\s*(?:km|kms|kilomet)/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10))) continue;
@@ -489,6 +498,9 @@ function findTitle(text: string): TitleStatus {
   // "Rebuilt salvage title", "rebuilt from salvage": salvaged once, now repaired and re-titled.
   if (hasUnnegated(text, /\brebuilt[- ]salvage\b|\bsalvage[- ]rebuilt\b|\brebuilt (?:from|after) (?:a )?salvage\b|\bsalvaged?\b[^.]{0,40}\b(?:now|has) (?:a )?rebuilt\b/)) return "rebuilt";
   if (hasUnnegated(text, /\bsalvaged?\b/)) return "salvage";
+  // The ad itself says an insurer wrote the car off ("Vehicle Totaled by Insurance due to Cosmetic Hail Damage"):
+  // an insurance total loss gets a salvage brand, whatever the title is called now.
+  if (hasUnnegated(text, /\btotall?ed by (?:the |an? )?insur(?:ance|er)\b|\binsurance total loss\b|\b(?:declared|deemed|ruled) (?:a )?total loss\b/)) return "branded";
   // "Rebuilt engine" is a repair, not a title. But Craigslist's fields run together once pasted
   // ("title status: rebuilt transmission: automatic"), so a word followed by a colon is the next field.
   if (hasUnnegated(text, /\b(rebuilt|rebuild|reconstructed|restored) title\b|\brebuilt\b(?! (?:engine|transmission|motor|trans)\b(?!:))/)) return "rebuilt";
@@ -506,7 +518,7 @@ function findTitle(text: string): TitleStatus {
 // Safety features whose names contain crash words but say nothing about the
 // car's history: Toyota "Pre-Collision System", Honda "Collision Mitigation
 // Braking", "Forward Collision Warning", a dealer's "collision center".
-const SAFETY_FEATURE = /\bpre-?collision\b|\b(?:forward|front|rear|cross[- ]traffic) collision\b|\bcollision (?:mitigation|warning|avoidance|alert|detection|braking|prevention|center|centre|repair shop)\b|\baccident avoidance\b/g;
+const SAFETY_FEATURE = /\bpre-?collision\b|\b(?:forward|front|rear|cross[- ]traffic) collision\b|\bcollision (?:mitigation|warning|avoidance|alert|detection|braking|prevention|center|centre|repair shop)\b|\baccident avoidance\b|\bpost-?collision\b|\banti[- ]?collision\b|\baccident data(?: recorder)?\b|\bcollision (?:safety|sensors?)\b/g;
 
 // History boxes on dealer sites. These are the strongest signals, so they win
 // over anything else in the text (reviews, ads, feature lists).
@@ -717,7 +729,7 @@ function isOnlyVin(raw: string, vin: string): boolean {
 
 // Headings that start a list of other cars on a listing page ("Similar Vehicles", "You may also like",
 // "SPONSORED"). What follows them is about other cars. (Autotrader's "More from the seller" is this car's description.)
-const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?: match(?:es)?| at this dealership| from this dealer(?:ship)?| nearby| near you| to consider| you (?:may|might) like| for you| in your area| for sale)?|looking for more like this\??|(?:consumer|owner)(?: car)? reviews|you (?:may|might) also like|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)|recommended from (?:this|the) (?:dealer|seller|dealership)|more (?:cars|vehicles|listings) from (?:this|the) (?:dealer|seller|dealership)|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
+const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?: match(?:es)?| at this dealership| from this dealer(?:ship)?| nearby| near you| to consider| you (?:may|might) like| for you| in your area| for sale)?|looking for more like this\??|(?:consumer|owner)(?: car)? reviews|(?:we think )?you (?:may|might) (?:also )?like(?: these)?(?:\.{3}|…)?|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)|recommended from (?:this|the) (?:dealer|seller|dealership)|more (?:cars|vehicles|listings) from (?:this|the) (?:dealer|seller|dealership)|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
 
 // A car card in a list of other cars: a short "2016 MAZDA CX-5" line with a lone "85K mi" or "$14,995" line just below.
 const CARD_TITLE = /^(?:(?:used|new|certified|cpo|pre-owned)\s+)?(?:19[89]\d|20[0-4]\d)\s+[A-Za-z][\w-]*(?:\s+\S+){0,6}$/i;
@@ -755,6 +767,9 @@ export function thisCarPart(raw: string): { raw: string; mixed: boolean } {
     // Only the car's title so far ("2023 Toyota Camry Hybrid" above a photo viewer labelled "Accessible
     // carousel", Carvana): the heading is inside this car's own section; look at the next one.
     if (i > 0 && anyFact.test(head)) continue;
+    // A menu link ("Recently Viewed / Favorites / Open 9:00 AM…" in a dealer site's header), not a strip of cars: no
+    // year, price or miles in the next two lines (a strip shows its first car right away).
+    if (!anyFact.test(lines.slice(i + 1, i + 3).join("\n"))) continue;
     // Nothing of this car before it ("Recently viewed" at the top): read everything, and treat every amount as a
     // possible other car's, so a price that isn't clearly this car's is "not sure".
     // Still leave out the model's owner reviews after this car's price ("I needed a new car after an accident"):
