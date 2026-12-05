@@ -14,7 +14,8 @@ import { isChat, sellerSide } from "@/lib/assistant/chat";
 import { routeMessage, screenshotFit } from "@/lib/assistant/route";
 import { buyerMessageReply, SELL_STARTERS, sellAnswer, sellFollowUps } from "@/lib/assistant/sell";
 import { parseListing } from "@/lib/listing/parse";
-import { pickImages, readEachScreenshot, type OcrProgress } from "@/lib/ocr";
+import type { OcrProgress } from "@/lib/ocr";
+import { FILE_ACCEPT, pickFiles, readFiles } from "@/lib/read-files";
 import { shrink } from "./AiHistoryRead";
 import { aiReadAttached, proofFromText, type Attached } from "./CheckYourself";
 import { ATTACH_EVENT, TELL_EVENT } from "./KnowsPanel";
@@ -386,12 +387,12 @@ export function Assistant(props: {
 
   async function attach(list: FileList | null) {
     if (!list || busy) return;
-    const { files } = pickImages(list);
-    if (!files.length) return say({ text: "Pick screenshots (images)." });
+    const { files } = pickFiles(list);
+    if (!files.length) return say({ text: "Pick screenshots, a PDF or a Word file (.docx)." });
     setThread((t) => [...t, { id: uid(), who: "you", text: `Attached ${files.length} screenshot${files.length > 1 ? "s" : ""}` }]);
     setBusy("Reading the screenshots on this device…");
     try {
-      const texts = await readEachScreenshot(files, (p: OcrProgress) => setBusy(p.loading ? "Getting the reader ready…" : `Reading ${p.of > 1 ? `${p.image} of ${p.of}` : ""}… ${p.pct}%`));
+      const texts = (await readFiles(files, (p: OcrProgress) => setBusy(p.loading ? "Getting the reader ready…" : `Reading ${p.of > 1 ? `${p.image} of ${p.of}` : ""}… ${p.pct}%`))).map((r) => r.text);
       setBusy(null);
       for (const [i, f] of files.entries()) {
         const text = texts[i] ?? "";
@@ -564,7 +565,7 @@ export function Assistant(props: {
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <button type="button" className="btn btn-primary" disabled={!input.trim() || !!busy} onClick={() => void send()}>Send</button>
         <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => fileRef.current?.click()}>Attach screenshots</button>
-        <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-label="Attach screenshots" onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
+        <input ref={fileRef} type="file" accept={FILE_ACCEPT} multiple className="sr-only" tabIndex={-1} aria-label="Attach screenshots, a PDF or a Word file" onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
         {ai && guest && <span className="text-xs text-muted">The free AI is used only when needed (5 a day per visitor).</span>}
       </div>
     </section>

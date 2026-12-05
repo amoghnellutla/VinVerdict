@@ -146,6 +146,11 @@ function findVin(raw: string): { vin: string | null; typed: string | null } {
   );
   const good = candidates.find((c) => checkVin(c).ok);
   if (good) return { vin: good, typed: null };
+  // A VIN glued to the word before it on a dealer page ("STOCKT210938AVIN4T1C31AK8RU067425"): only right after
+  // "VIN", and only when the check digit passes.
+  for (const m of raw.toUpperCase().matchAll(/VIN\s*[:#]?\s*([A-HJ-NPR-Z0-9]{17})(?![A-HJ-NPR-Z0-9])/g)) {
+    if (checkVin(m[1]).ok) return { vin: m[1], typed: null };
+  }
   // A VIN typed by hand: with spaces or dashes, or O/I/Q for 0/1 ("4T1B 11HK 8JU1 4588O"). Only the
   // whole paste or the characters right after "VIN", and only when the check digit then passes.
   const whole = raw.toUpperCase().replace(/\bVIN(?:\s*(?:NUMBER|NO\.?|#))?\b|[\s#:.\-()]/g, "");
@@ -173,22 +178,27 @@ export function modelNamed(make: string, after: string): string | null {
 
 function findMakeModel(text: string): { make: string | null; model: string | null; at: number } {
   let best: { make: string; model: string | null; at: number } | null = null;
-  const consider = (make: string, at: number, after: string) => {
-    if (best && best.at <= at) return;
-    const models = MODELS[make] ?? [];
+  const modelAfter = (make: string, after: string) => {
     const head = squash(after.slice(0, 30));
     // Longest name first, so "CX-50" isn't read as "CX-5" or "Grand Cherokee" as "Cherokee".
-    const model = [...models].sort((a, b) => b.length - a.length).find((m) => head.startsWith(squash(m))) ?? null;
-    best = { make, model, at };
+    return [...(MODELS[make] ?? [])].sort((a, b) => b.length - a.length).find((m) => head.startsWith(squash(m))) ?? null;
   };
-  for (const make of Object.keys(MODELS)) {
-    const m = new RegExp(`\\b${make.toLowerCase()}\\b`).exec(text);
-    if (m) consider(make, m.index, text.slice(m.index + make.length));
-  }
-  for (const [alias, make] of Object.entries(MAKE_ALIASES)) {
-    const m = new RegExp(`\\b${alias}\\b`).exec(text);
-    if (m) consider(make, m.index, text.slice(m.index + alias.length));
-  }
+  // The make's first mention with a model right after it ("Toyota of Ashland … Used 2024 Toyota Camry" is a
+  // Camry, not a Toyota with no model). Across makes, the earliest mention wins as before.
+  const consider = (make: string, re: RegExp, len: number) => {
+    let first: { make: string; model: string | null; at: number } | null = null;
+    for (const m of text.matchAll(re)) {
+      const model = modelAfter(make, text.slice(m.index + len));
+      first ??= { make, model, at: m.index };
+      if (model) {
+        first = { ...first, model };
+        break;
+      }
+    }
+    if (first && (!best || first.at < (best as { at: number }).at)) best = first;
+  };
+  for (const make of Object.keys(MODELS)) consider(make, new RegExp(`\\b${make.toLowerCase()}\\b`, "g"), make.length);
+  for (const [alias, make] of Object.entries(MAKE_ALIASES)) consider(make, new RegExp(`\\b${alias}\\b`, "g"), alias.length);
   // The make was named, but not next to a model: it's in a dealer's name ("DCH Wappingers Falls Toyota
   // Open Today"), while the heading says "2020 Camry". A model right after a year is the car itself:
   // this make's models first, then any make's (a Toyota dealer selling a "2019 Accord").
@@ -700,7 +710,7 @@ function isOnlyVin(raw: string, vin: string): boolean {
 
 // Headings that start a list of other cars on a listing page ("Similar Vehicles", "You may also like",
 // "SPONSORED"). What follows them is about other cars. (Autotrader's "More from the seller" is this car's description.)
-const OTHER_CARS_HEADING = /^(?:similar (?:vehicles|cars|listings|inventory)|you (?:may|might) also like|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)?|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
+const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?: match(?:es)?)?|you (?:may|might) also like|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)?|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
 
 // A car card in a list of other cars: a short "2016 MAZDA CX-5" line with a lone "85K mi" or "$14,995" line just below.
 const CARD_TITLE = /^(?:(?:used|new|certified|cpo|pre-owned)\s+)?(?:19[89]\d|20[0-4]\d)\s+[A-Za-z][\w-]*(?:\s+\S+){0,6}$/i;
@@ -780,8 +790,19 @@ export function ocrThousands(raw: string): string {
   });
 }
 
+/**
+ * Dealer pages copied with their boxes run together: "Price$19,990Doc Fee+$699Final Price…$20,689". An amount
+ * glued to the next word isn't read as a number ending there, so a space goes after "$19,990", "$699" and
+ * "79,071" when a word follows (only amounts with "$" or a thousands comma: "4Runner" and "2.5L" stay).
+ */
+export function unglue(raw: string): string {
+  return raw
+    .replace(/(\$\s?\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$\s?\d+(?:\.\d{2})?|(?<![\w,.])\d{1,3}(?:,\d{3})+(?:\.\d{2})?)(?=[A-Za-z])/g, "$1 ")
+    .replace(/([a-z])(?=\$\s?\d)/g, "$1 ");
+}
+
 export function parseListing(input: string): ParsedListing {
-  const raw = ocrThousands(input.slice(0, MAX_LISTING_CHARS));
+  const raw = unglue(ocrThousands(input.slice(0, MAX_LISTING_CHARS)));
   const { url, host } = findUrl(raw);
   // This car's facts come from its own part of the page, not the "Similar vehicles" below it.
   const { raw: carRaw, mixed } = thisCarPart(raw);

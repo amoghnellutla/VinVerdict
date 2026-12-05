@@ -9,7 +9,7 @@ import { linesFromPieces, type PdfPiece } from "@/lib/dealsheet/pdf-lines";
 import { readCanvases, type OcrProgress } from "@/lib/ocr";
 
 export const MAX_PDF_BYTES = 15 * 1024 * 1024;
-export const MAX_PDF_PAGES = 8;
+export const MAX_PDF_PAGES = 12;
 
 export type PdfRead = { text: string; pages: number; scanned: boolean };
 

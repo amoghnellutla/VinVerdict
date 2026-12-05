@@ -1,0 +1,13 @@
+{
+  "note": "Real dealer page (Toyota of Ashland, Dec 2026, owner's check), copied with Ctrl+A: its boxes run together ('Price$19,990Doc Fee+$699Final PricePricing Disclaimer$20,689', 'STOCKT210938AVIN4T1C31AK8RU067425'), the dealer's name ('Toyota of Ashland') comes before the car's title, and a 'Similar Vehicle Match' list names a Highlander, Tacoma and RAV4. Was read as price $20,689 plus the $699 fee again ($21,388), no VIN, and 'not sure: Camry, Highlander, Tacoma or RAV4'. Reviewer names and phone numbers replaced.",
+  "expect": {
+    "vin": "4T1C31AK8RU067425",
+    "year": 2024,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 19990,
+    "docFee": 699,
+    "miles": null,
+    "sellerType": "dealer"
+  }
+}

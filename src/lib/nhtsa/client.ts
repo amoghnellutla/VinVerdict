@@ -33,6 +33,12 @@ async function getJson(url: string): Promise<unknown> {
     headers: { Accept: "application/json", "User-Agent": "VinVerdict/0.1" },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
+  // NHTSA answers "nothing on file" (a model year with no recalls or complaints yet) with HTTP 400 and
+  // "Count": 0, not an empty list: that's an answer, not a failure.
+  if (res.status === 400) {
+    const body = (await res.json().catch(() => null)) as { Count?: unknown; count?: unknown } | null;
+    if (body && (body.Count === 0 || body.count === 0)) return { Count: 0, results: [] };
+  }
   if (!res.ok) throw new NhtsaError(`NHTSA returned HTTP ${res.status} for ${new URL(url).pathname}`);
   return res.json();
 }

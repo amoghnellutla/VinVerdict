@@ -7,7 +7,8 @@ import { ExternalLink } from "@/components/ExternalLink";
 import type { CheckRating, Proof, ProofSummary } from "@/lib/evidence/combine";
 import { readProof, SOURCE_NAME, type ProofKind } from "@/lib/evidence/parse";
 import type { LiveListing } from "@/lib/live/parse";
-import { pickImages, readEachScreenshot, type OcrProgress } from "@/lib/ocr";
+import type { OcrProgress } from "@/lib/ocr";
+import { FILE_ACCEPT, FILE_TYPES_TEXT, pickFiles, readFiles } from "@/lib/read-files";
 import { verifyLinks } from "@/lib/sources";
 import { aiProofRead, needsConfirm, type AiHistory } from "@/lib/ai/history-read";
 import { AiHistoryRead, type HistoryReadOk } from "./AiHistoryRead";
@@ -113,26 +114,26 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
     const parts = [
       moved.length ? `Moved ${moved.map((x) => `"${x.label}" to ${ROW_NAME[x.kind]}`).join(", ")}: that's what it shows.` : "",
       lost ? `Couldn't tell what ${lost === 1 ? "one item" : `${lost} items`} showed. Add ${lost === 1 ? "it" : "them"} to a check below instead.` : "",
-      skipped ? `Skipped ${skipped} file${skipped > 1 ? "s" : ""} (images only, up to 6 at a time).` : "",
+      skipped ? `Skipped ${skipped} file${skipped > 1 ? "s" : ""} (${FILE_TYPES_TEXT}; up to 6 at a time).` : "",
     ].filter(Boolean);
     setNote(parts.join(" ") || null);
   }
 
   async function addFiles(list: FileList | File[] | null, hint: ProofKind | null) {
     if (reading) return;
-    const { files, skipped } = pickImages(list);
+    const { files, skipped } = pickFiles(list);
     if (!files.length) {
-      setNote("Pick screenshots (images under 25 MB).");
+      setNote(`Pick a ${FILE_TYPES_TEXT}.`);
       return;
     }
     setNote(null);
     setReading({ image: 1, of: files.length, pct: 0, loading: true });
     try {
-      const texts = await readEachScreenshot(files, setReading);
-      add(files.map((f, i) => attach(texts[i] ?? "", hint, f.name || "Screenshot", URL.createObjectURL(f))), skipped);
+      const read = await readFiles(files, setReading);
+      add(read.map((r) => attach(r.text, hint, r.name, r.thumb)), skipped);
     } catch (err) {
       console.error("proof reading failed", err);
-      setNote("Couldn't read those screenshots on this device. Paste the report's text instead.");
+      setNote("Couldn't read those files on this device. Paste the report's text instead.");
     } finally {
       setReading(null);
     }
@@ -296,13 +297,13 @@ function DropBox({ busy, onFiles, onText }: { busy: OcrProgress | null; onFiles:
     >
       <p className="font-semibold">Add a report or screenshot</p>
       <p className="mt-1 text-sm text-muted">
-        Carfax, AutoCheck, NICB, a recall page or an auction listing. Drop it here, choose it, or click in the box and press Ctrl+V. It goes to the
-        right check by itself.
+        Carfax, AutoCheck, NICB, a recall page or an auction listing, as a {FILE_TYPES_TEXT}. Drop it here, choose it, or click in the box and
+        press Ctrl+V. It&apos;s read on this device and goes to the right check by itself.
       </p>
       <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
         <label className={`btn btn-primary shrink-0 ${busy ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
-          {busy ? progressLabel(busy) : "Choose screenshots"}
-          <input type="file" accept="image/*" multiple className="sr-only" disabled={!!busy} onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = ""; }} />
+          {busy ? progressLabel(busy) : "Choose files"}
+          <input type="file" accept={FILE_ACCEPT} multiple className="sr-only" disabled={!!busy} onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = ""; }} />
         </label>
         <textarea
           rows={2}
@@ -357,8 +358,8 @@ function Row(props: {
           ))}
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm print:hidden">
             <label className={`link ${busy ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
-              Add screenshot
-              <input type="file" accept="image/*" multiple className="sr-only" disabled={!!busy} onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = ""; }} />
+              Add file
+              <input type="file" accept={FILE_ACCEPT} multiple className="sr-only" disabled={!!busy} onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = ""; }} />
             </label>
             <button type="button" className="link" onClick={() => setPasting((x) => !x)}>
               {pasting ? "Cancel" : "Paste text"}
@@ -404,7 +405,10 @@ function ProofCard({ p, vin, onRemove }: { p: Attached; vin: string; onRemove: (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={p.thumb} alt={`Screenshot: ${p.label}`} className="h-20 w-28 shrink-0 rounded border border-border object-cover object-top" />
       ) : (
-        <span className="grid h-20 w-28 shrink-0 place-items-center rounded border border-border bg-surface-muted text-xs text-muted">Pasted text</span>
+        // A PDF or Word file shows its name; pasted text says so.
+        <span className="grid h-20 w-28 shrink-0 place-items-center rounded border border-border bg-surface-muted px-1 text-center text-xs break-all text-muted">
+          {p.label === "Pasted text" ? "Pasted text" : p.label.slice(0, 40)}
+        </span>
       )}
       <div className="min-w-0 flex-1 text-sm">
         <p className="flex justify-between gap-2">

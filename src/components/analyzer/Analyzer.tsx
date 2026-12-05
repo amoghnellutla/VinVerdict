@@ -9,7 +9,8 @@ import { loadLot, rankLot, saveLot, upsertLot, type LotCar } from "@/lib/lot";
 import { VinScanner } from "./VinScanner";
 import { EXAMPLES, loadExample, type DemoData, type ExampleId } from "@/lib/demo/examples";
 import { MAX_LISTING_CHARS } from "@/lib/listing/parse";
-import { MAX_SCREENSHOTS, pickImages, readScreenshots, type OcrProgress } from "@/lib/ocr";
+import type { OcrProgress } from "@/lib/ocr";
+import { FILE_ACCEPT, FILE_TYPES_TEXT, MAX_FILES, pickFiles, readFiles } from "@/lib/read-files";
 import { HomePlay } from "@/components/play/HomePlay";
 import type { PlayData } from "@/lib/demo/play";
 import { Bookmarklet } from "./Bookmarklet";
@@ -118,7 +119,7 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
   // "Read screenshots": OCR on the device, then the normal check. The text
   // lands in the box too, so a misread can be fixed and checked again.
   function onScreenshots(e: ChangeEvent<HTMLInputElement>) {
-    const picked = pickImages(e.target.files);
+    const picked = pickFiles(e.target.files);
     e.target.value = ""; // so picking the same screenshots again still fires
     void readImages(picked);
   }
@@ -126,19 +127,20 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
   async function readImages({ files, skipped }: { files: File[]; skipped: number }) {
     if (busy) return;
     if (!files.length) {
-      setPasteNote("Pick one or more screenshots (images under 25 MB).");
+      setPasteNote(`Pick a ${FILE_TYPES_TEXT} of the listing.`);
       return;
     }
     setPasteNote(null);
     setOcr({ image: 1, of: files.length, pct: 0, loading: true });
     try {
-      const read = await readScreenshots(files, setOcr);
+      const got = await readFiles(files, setOcr);
+      const read = got.map((g) => g.text).join("\n\n");
       if (read.replace(/\s/g, "").length < 20) {
-        setPasteNote("Couldn't read any text in those screenshots. Make sure the price, details and description are in the shots, not just photos.");
+        setPasteNote("Couldn't read any text in those files. Make sure the price, details and description are in them, not just photos of the car.");
         return;
       }
-      check(read, files.map((f) => URL.createObjectURL(f)));
-      if (skipped) setPasteNote(`Read ${files.length} screenshots; skipped ${skipped} (only images, up to ${MAX_SCREENSHOTS}).`);
+      check(read, got.flatMap((g) => (g.thumb ? [g.thumb] : [])));
+      if (skipped) setPasteNote(`Read ${files.length} file${files.length > 1 ? "s" : ""}; skipped ${skipped} (${FILE_TYPES_TEXT}; up to ${MAX_FILES}).`);
     } catch (err) {
       console.error("screenshot reading failed", err);
       setPasteNote("Couldn't read the screenshots on this device. Copy the listing text instead, or type the year, model, miles and price.");
@@ -150,7 +152,7 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
   // Pasting into the empty box checks straight away, no extra click.
   // A pasted image (Win+Shift+S, or "copy image") is read like a screenshot.
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
-    const images = pickImages(e.clipboardData.files);
+    const images = pickFiles(e.clipboardData.files);
     if (images.files.length && !e.clipboardData.getData("text").trim()) {
       e.preventDefault();
       void readImages(images);
@@ -209,6 +211,9 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
     // A reload on "#result" has nothing to show: drop the leftover hash.
     if (window.location.hash === "#result") window.history.replaceState(null, "", window.location.pathname + window.location.search);
     const pop = () => {
+      // A section link inside the result ("#history", "#price") is still the result, not Back to the paste box.
+      const h = window.location.hash.slice(1);
+      if (h && h !== "result" && document.getElementById("result")?.contains(document.getElementById(decodeURIComponent(h)))) return;
       if (window.location.hash === "#result") {
         if (lastExample.current) setExample(lastExample.current);
         else setHiddenId(null);
@@ -252,7 +257,7 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
     setDragging(true);
   }
   function onDrop(e: DragEvent<HTMLFormElement>) {
-    const images = pickImages(e.dataTransfer.files);
+    const images = pickFiles(e.dataTransfer.files);
     setDragging(false);
     if (!e.dataTransfer.files.length) return; // dropped text: let the box take it
     e.preventDefault();
@@ -309,8 +314,8 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
             {pending ? "Checking…" : "Paste & check"}
           </button>
           <label className={`btn ${touch ? "btn-primary order-1" : "btn-secondary"} py-3 text-base sm:px-6 ${busy ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
-            {ocr ? ocrLabel(ocr) : "Read screenshots"}
-            <input type="file" accept="image/*" multiple onChange={onScreenshots} disabled={busy} className="sr-only" />
+            {ocr ? ocrLabel(ocr) : "Read screenshots or a PDF"}
+            <input type="file" accept={FILE_ACCEPT} multiple onChange={onScreenshots} disabled={busy} className="sr-only" />
           </label>
           <VinScanner
             className="btn btn-secondary w-full py-3 text-base sm:w-auto sm:px-6"

@@ -9,6 +9,7 @@ import { STATE_TAX } from "@/lib/costs/stateTax";
 import { STATES, type StateCode } from "@/lib/geo/zip";
 import type { FixField, SellerType } from "@/lib/listing/parse";
 import { liveSeller, type LiveListing } from "@/lib/live/parse";
+import { powertrainText } from "@/lib/nhtsa/parse";
 import { REF } from "@/lib/sources";
 import type { Line } from "./text";
 
@@ -123,7 +124,7 @@ export function carFactRows(a: Analysis, live: LiveListing | null): [string, str
     ["Body", null, d?.body ?? null, null],
     ["Transmission", l.transmission === "unknown" ? null : cap(l.transmission), d?.transmission ?? null, null],
     ["Drive", null, d?.driveType ?? null, null],
-    ["Fuel", null, d?.fuel ?? null, null],
+    ["Fuel", null, powertrainText(d), null],
     ["Price", you("price", priceWithFee(l)) ?? notSure(l, "price"), null, money(live?.price ?? null)],
     ["Miles", notSure(l, "miles") ?? (l.miles == null ? mi(null) : you("miles", mi(l.miles))), null, mi(live?.miles ?? null)],
     ["Title", l.titleStatus === "unknown" ? null : cap(l.titleStatus), null, live?.cleanTitle ? "Carfax clean-title flag on the listing" : null],

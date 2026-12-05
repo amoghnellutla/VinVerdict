@@ -1,9 +1,11 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { LOGIN_PATH, parseCredentials, safeNext } from "@/lib/auth/validate";
 import { clientIp } from "@/lib/client-ip";
 import { rateLimit } from "@/lib/rate-limit";
+import { OWNER_HINT_COOKIE } from "@/lib/supabase/config";
 import { createSupabase } from "@/lib/supabase/server";
 
 /** `email` refills the field after a failed try (React resets the form). */
@@ -58,5 +60,7 @@ export async function signOutAction(): Promise<void> {
   } catch (err) {
     console.error("signOut failed", err instanceof Error ? err.message : "unknown error");
   }
+  // Logged out on purpose: no "your login has ended" notice afterwards.
+  (await cookies()).delete(OWNER_HINT_COOKIE);
   redirect(LOGIN_PATH);
 }

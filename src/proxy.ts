@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isDemoPath, isPublicPath, LOGIN_PATH, MFA_PATH, safeNext } from "@/lib/auth/validate";
 import { buildCsp, newNonce } from "@/lib/csp";
-import { AUTH_COOKIE_OPTIONS, supabaseConfig } from "@/lib/supabase/config";
+import { AUTH_COOKIE_OPTIONS, OWNER_HINT_COOKIE, supabaseConfig } from "@/lib/supabase/config";
 
 /**
  * Runs before every page (Next.js 16 "Proxy", formerly Middleware).
@@ -98,6 +98,10 @@ export async function proxy(request: NextRequest) {
     result = withCookies(NextResponse.redirect(new URL("/", request.url)), response);
   }
 
+  // Remember that this browser has been the owner's (see OWNER_HINT_COOKIE): grants nothing.
+  if (fullLogin && !request.cookies.has(OWNER_HINT_COOKIE)) {
+    result.cookies.set(OWNER_HINT_COOKIE, "1", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 180 });
+  }
   for (const [k, v] of Object.entries(noCache)) result.headers.set(k, v);
   result.headers.set("Content-Security-Policy", csp);
   return result;

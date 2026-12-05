@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { decodeVinAction } from "@/app/actions/decode";
-import type { DecodedVin } from "@/lib/nhtsa/parse";
+import { powertrainText, type DecodedVin } from "@/lib/nhtsa/parse";
 import { checkVin, vinDigitsForLetters } from "@/lib/vin";
 
 const PARTS = [
@@ -73,7 +73,8 @@ export function VinPlayground({ examples, onCheck, onCheckOwn }: { examples: { l
 
   const detail = (i: number): string | null => {
     if (!decoded) return null;
-    const engine = [decoded.displacementL ? `${decoded.displacementL} L` : null, decoded.cylinders ? `${decoded.cylinders}-cylinder` : null].filter(Boolean).join(" ");
+    const pt = powertrainText(decoded);
+    const engine = [decoded.displacementL ? `${decoded.displacementL} L` : null, decoded.cylinders ? `${decoded.cylinders}-cylinder` : null, pt && !/^gas|^diesel|^flex/i.test(pt) ? pt.replace(/ \(.*\)$/, "").toLowerCase() : null].filter(Boolean).join(" ");
     return [
       decoded.make ? cap(decoded.make) : null,
       [decoded.model, decoded.trim].filter(Boolean).join(" ") + (engine ? `, ${engine}` : "") || null,

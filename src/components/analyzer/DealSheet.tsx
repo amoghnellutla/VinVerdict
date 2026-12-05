@@ -16,6 +16,7 @@ import { parseDealSheet } from "@/lib/dealsheet/parse";
 import { redactDealSheet } from "@/lib/dealsheet/redact";
 import { isStateCode, STATES, type StateCode } from "@/lib/geo/zip";
 import type { OcrProgress } from "@/lib/ocr";
+import { FILE_ACCEPT } from "@/lib/read-files";
 
 const MAX_TEXT = 40_000;
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -94,26 +95,18 @@ export function DealSheet({ ad, car = null, modelYear = null, standalone = false
     setError(null);
     const progress = (p: OcrProgress) => setBusy(p.loading ? "Getting the reader ready (first time only)…" : `Reading page ${p.image} of ${p.of}… ${p.pct}%`);
     try {
-      const texts: string[] = [];
-      const pdfs = files.filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
-      const images = files.filter((f) => f.type.startsWith("image/") && !f.type.includes("svg"));
-      if (!pdfs.length && !images.length) throw new Error("type");
-      for (const f of pdfs.slice(0, 3)) {
-        setBusy("Reading the PDF…");
-        const { readPdf } = await import("@/lib/pdf-read");
-        texts.push((await readPdf(f, progress)).text);
-      }
-      if (images.length) {
-        const { pickImages, readEachScreenshot } = await import("@/lib/ocr");
-        texts.push(...(await readEachScreenshot(pickImages(images).files, progress)));
-      }
+      const { pickFiles, readFiles: readAll } = await import("@/lib/read-files");
+      const picked = pickFiles(files);
+      if (!picked.files.length) throw new Error("type");
+      setBusy("Reading…");
+      const texts = (await readAll(picked.files, progress)).map((r) => r.text);
       const joined = texts.join("\n\n").slice(0, MAX_TEXT);
       if (joined.replace(/\s/g, "").length < 20) throw new Error("empty");
       check(joined, files.length === 1 ? files[0].name : `${files.length} files`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       setError(
-        msg === "type" ? "Attach a PDF or a photo (JPG or PNG)."
+        msg === "type" ? "Attach a PDF, a Word file (.docx) or a photo (JPG or PNG)."
           : msg === "too large" ? "That PDF is over 15 MB. Attach a photo of each page instead."
           : msg === "empty" ? "Couldn't find any text in it. Try a clearer photo, straight on and well lit, or paste the numbers."
           : "Couldn't read that file. Try a photo of each page, or paste the numbers.",
@@ -240,7 +233,7 @@ export function DealSheet({ ad, car = null, modelYear = null, standalone = false
       <div className="flex flex-wrap items-center gap-3 print:hidden">
         <label className="btn btn-secondary cursor-pointer">
           Attach PDF or photo
-          <input type="file" accept="application/pdf,image/*" multiple className="sr-only" onChange={(e) => void readFiles(e)} disabled={!!busy} />
+          <input type="file" accept={FILE_ACCEPT} multiple className="sr-only" onChange={(e) => void readFiles(e)} disabled={!!busy} />
         </label>
         <span className="text-sm text-muted">or paste it below</span>
         {onExample && (

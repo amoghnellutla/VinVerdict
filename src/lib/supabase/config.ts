@@ -19,6 +19,13 @@ export function supabaseConfig(): { url: string; key: string } | null {
  * HTTPS in production, and not sent on cross-site requests except top-level
  * links (lax), which blocks most cross-site request forgery.
  */
+/**
+ * "This browser has been the owner's": set after a full (two-step) login, cleared by logging out. It grants
+ * nothing and holds no login data; it only lets the home page say "your owner login has ended" instead of
+ * quietly showing the visitor version when a session runs out.
+ */
+export const OWNER_HINT_COOKIE = "vv-owner";
+
 export const AUTH_COOKIE_OPTIONS: CookieOptionsWithName = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",

@@ -2,7 +2,8 @@
 
 import { useState, type ChangeEvent } from "react";
 import { CopyButton } from "@/components/CopyButton";
-import { pickImages, readEachScreenshot, type OcrProgress } from "@/lib/ocr";
+import type { OcrProgress } from "@/lib/ocr";
+import { FILE_ACCEPT, pickFiles, readFiles } from "@/lib/read-files";
 import type { ReplyHit } from "@/lib/seller-replies";
 
 /**
@@ -15,15 +16,15 @@ export function SellerReplies({ value, onChange, hits }: { value: string; onChan
   const [note, setNote] = useState<string | null>(null);
 
   async function onShots(e: ChangeEvent<HTMLInputElement>) {
-    const { files, skipped } = pickImages(e.target.files);
+    const { files, skipped } = pickFiles(e.target.files);
     e.target.value = "";
     if (!files.length) {
-      setNote("Pick one or more screenshots of the chat (images under 25 MB).");
+      setNote("Pick screenshots of the chat, or a PDF or Word file of it.");
       return;
     }
     setNote(null);
     try {
-      const texts = await readEachScreenshot(files, setReading);
+      const texts = (await readFiles(files, setReading)).map((r) => r.text);
       const read = texts.join("\n").trim();
       if (!read) setNote("Couldn't read any text in those screenshots. Paste the messages instead.");
       else onChange(value ? `${value}\n${read}` : read);
@@ -53,7 +54,7 @@ export function SellerReplies({ value, onChange, hits }: { value: string; onChan
         />
         <label className={`btn btn-secondary shrink-0 ${reading ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
           {reading ? (reading.loading ? `Getting ready… ${reading.pct}%` : `Reading… ${reading.pct}%`) : "Add chat screenshots"}
-          <input type="file" accept="image/*" multiple className="sr-only" disabled={!!reading} onChange={(e) => void onShots(e)} />
+          <input type="file" accept={FILE_ACCEPT} multiple className="sr-only" disabled={!!reading} onChange={(e) => void onShots(e)} />
         </label>
       </div>
       {note && <p className="mt-2 text-sm text-warn">{note}</p>}

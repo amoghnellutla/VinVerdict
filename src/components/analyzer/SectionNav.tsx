@@ -29,6 +29,17 @@ export function SectionNav({ items }: { items: { id: string; label: string }[] }
           <li key={i.id}>
             <a
               href={`#${i.id}`}
+              onClick={(e) => {
+                // Scroll to the section without a history entry, so Back still leaves the result in one step.
+                const el = document.getElementById(i.id);
+                if (!el || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                // Just below this sticky bar, so the section's heading isn't hidden under it.
+                const bar = (e.currentTarget.closest("nav") as HTMLElement | null)?.offsetHeight ?? 0;
+                const top = el.getBoundingClientRect().top + window.scrollY - bar - 8;
+                window.scrollTo({ top, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+                setActive(i.id);
+              }}
               aria-current={active === i.id ? "true" : undefined}
               className={`block border-b-2 py-3 transition-colors ${active === i.id ? "border-accent font-semibold text-foreground" : "border-transparent text-muted hover:text-foreground"}`}
             >

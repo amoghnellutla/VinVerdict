@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { summarizeProof, savedProof, type Proof } from "./combine";
 import { classifyProof, readProof } from "./parse";
@@ -137,5 +138,40 @@ describe("merging your answers with proof", () => {
     expect(mergeAnswers({ damage: "none", title: "clean", commercial: false }, { damage: "minor", commercial: true })).toEqual({ damage: "minor", title: "clean", commercial: true });
     expect(mergeAnswers({ damage: "severe", title: "unknown", commercial: null }, { damage: "none", title: "clean" })).toEqual({ damage: "severe", title: "clean", commercial: null });
     expect(mergeAnswers(EMPTY_REPORT, {})).toEqual(EMPTY_REPORT);
+  });
+});
+
+describe("a real Carfax with its legend and glossary (2024 Camry Hybrid, minor guardrail scrape)", () => {
+  const text = readFileSync("src/lib/evidence/fixtures/carfax-minor-guardrail.txt", "utf8");
+  const r = readProof(text);
+  const label = (k: string) => r.findings.find((f) => f.key === k)?.label;
+
+  it("reads the accident as minor, with Carfax's own details, never 'severe (structural or airbag)'", () => {
+    expect(r.report.damage).toBe("minor");
+    expect(label("damage")).toBe(
+      "Carfax: minor damage reported (11/24/2023: vehicle ran off road, it hit a guardrail, airbags did not deploy, damage to left rear, damage to left side)",
+    );
+  });
+
+  it("'No Issues Reported' rows and the 'No Problem' brand lists are not problems", () => {
+    expect(label("odometer")).toBeUndefined();
+    expect(r.report.title).toBe("clean");
+    expect(r.findings.filter((f) => f.status === "bad").map((f) => f.key).sort()).toEqual(["damage", "recalls"]);
+  });
+
+  it("says what's useful: owners, miles a year, the loan, the named open recall and that it's a hybrid", () => {
+    expect(r.owners).toBe(1);
+    expect(r.odometer?.miles).toBe(79071);
+    expect(label("miles-per-year")).toMatch(/^Carfax: about 28,462 miles a year \(well above/);
+    expect(label("lien")).toMatch(/loan or lien was reported/);
+    expect(label("recall-named")).toMatch(/^Carfax: open recall 26TF01 \(emission noncompliance\)/);
+    expect(r.openRecalls).toBe(1);
+    expect(r.powertrain).toBe("hybrid");
+  });
+
+  it("a report that does say so still counts: structural damage, airbags deployed, an odometer brand", () => {
+    expect(readProof("CARFAX Report Accident reported: moderate damage Structural damage reported to CARFAX").report.damage).toBe("severe");
+    expect(readProof("CARFAX Report Accident reported Airbags deployed").report.damage).toBe("severe");
+    expect(readProof("CARFAX Report Odometer Brands Not Actual Mileage Problem Reported").findings.some((f) => f.key === "odometer")).toBe(true);
   });
 });

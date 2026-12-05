@@ -51,17 +51,17 @@ export type YearRow = { year: number; recalls: number | null; complaints: number
 /** `fixes`: what the buyer corrected on the result (already checked by `parseFixes`), applied before any check runs. */
 export async function analyzeListing(text: string, fixes: ListingFixes | null = null, aiRead: ListingRead | null = null): Promise<Analysis> {
   // `aiRead`: the free AI's second reading (already checked against the text by `checkListingRead`).
-  const listing = mergeAiRead(applyFixes(parseListing(text), fixes), aiRead);
+  const read = mergeAiRead(applyFixes(parseListing(text), fixes), aiRead);
   const notices: string[] = [];
 
-  const vinCheck = listing.vin ? checkVin(listing.vin) : null;
-  if (listing.vinTyped && listing.vin) notices.push(`Read the VIN as ${listing.vin}: a VIN never uses the letters O, I or Q, so they were read as 0 and 1.`);
+  const vinCheck = read.vin ? checkVin(read.vin) : null;
+  if (read.vinTyped && read.vin) notices.push(`Read the VIN as ${read.vin}: a VIN never uses the letters O, I or Q, so they were read as 0 and 1.`);
   let decoded: DecodedVin | null = null;
   // A VIN with a bad check digit is still decoded: NHTSA's answer helps show
   // whether it's a typo (decodes to the listed car) or junk.
-  if (listing.vin && (vinCheck?.ok || vinCheck?.reason === "check-digit")) {
+  if (read.vin && (vinCheck?.ok || vinCheck?.reason === "check-digit")) {
     try {
-      decoded = await decodeVin(listing.vin);
+      decoded = await decodeVin(read.vin);
     } catch {
       notices.push("Couldn't reach NHTSA to decode the VIN just now. Try again in a minute.");
     }
@@ -71,6 +71,10 @@ export async function analyzeListing(text: string, fixes: ListingFixes | null = 
   // decodes to some other car: the ad's car comes first, so its recalls and complaints aren't
   // another car's; the decode only fills in what the ad doesn't say.
   const trusted = vinCheck?.ok ? decoded : null;
+  // The page named several cars (a dealer page's "Similar vehicles"): a VIN that passes its check digit says
+  // which one this is, when its answer is one of them. Otherwise the question stays (a VIN for a car the ad
+  // doesn't name is a mismatch the checks below must see).
+  const listing = trusted ? settleByVin(read, trusted, makeName, notices) : read;
   const year = trusted?.year ?? listing.year ?? decoded?.year ?? null;
   const make = trusted?.make ? makeName(trusted.make) : listing.make ?? (decoded?.make ? makeName(decoded.make) : null);
   const model = trusted?.model ?? listing.model ?? decoded?.model ?? null;
@@ -131,4 +135,28 @@ export async function analyzeListing(text: string, fixes: ListingFixes | null = 
 
   const checkedAt = new Date().toISOString().slice(0, 10);
   return { text, listing, vinCheck, decoded, vehicle, recalls, ratings, complaints, nhtsaVehicle, years, checkedAt, fuel, notices };
+}
+
+/** The ad's "not sure" year, make and model answered by the VIN, when the VIN's answer is one of the ad's. */
+export function settleByVin(l: ParsedListing, d: DecodedVin, makeOf: (m: string) => string | null, notices: string[]): ParsedListing {
+  if (!l.unsure?.length) return l;
+  const key = (v: unknown) => String(v).toLowerCase().replace(/[^a-z0-9]/g, "");
+  const answer: Partial<Record<"year" | "make" | "model", string | number>> = {
+    ...(d.year ? { year: d.year } : {}),
+    ...(d.make && makeOf(d.make) ? { make: makeOf(d.make)! } : {}),
+    ...(d.model ? { model: d.model } : {}),
+  };
+  const out: ParsedListing = { ...l };
+  const left = l.unsure.filter((u) => {
+    if (u.field !== "year" && u.field !== "make" && u.field !== "model") return true;
+    const a = answer[u.field];
+    const hit = a !== undefined ? u.values.find((v) => key(v) === key(a)) : undefined;
+    if (hit === undefined) return true;
+    (out as Record<string, unknown>)[u.field] = hit;
+    notices.push(`The page names more than one ${u.field} (${u.values.join(", ")}); the VIN says ${hit}, so that's the car checked.`);
+    return false;
+  });
+  if (left.length) out.unsure = left;
+  else delete out.unsure;
+  return out;
 }

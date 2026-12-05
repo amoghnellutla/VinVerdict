@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { DecodedVin } from "@/lib/nhtsa/parse";
+import { powertrainText, type DecodedVin } from "@/lib/nhtsa/parse";
 import { checkVin } from "@/lib/vin";
 
 type Part = { chars: string; label: string; detail: string };
@@ -9,7 +9,9 @@ const cap = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperC
 /** The six parts of a 17-character VIN, labelled from NHTSA's decode (nothing guessed). */
 export function vinParts(vin: string, d: DecodedVin | null): Part[] {
   const ok = checkVin(vin).ok;
-  const engine = [d?.displacementL ? `${d.displacementL} L` : null, d?.cylinders ? `${d.cylinders}-cylinder` : null].filter(Boolean).join(" ");
+  const pt = powertrainText(d);
+  // A hybrid or electric car says so here: NHTSA's fuel field alone reads "Gasoline" for a hybrid.
+  const engine = [d?.displacementL ? `${d.displacementL} L` : null, d?.cylinders ? `${d.cylinders}-cylinder` : null, pt && !/^gas|^diesel|^flex/i.test(pt) ? pt.replace(/ \(.*\)$/, "").toLowerCase() : null].filter(Boolean).join(" ");
   return [
     { chars: vin.slice(0, 3), label: "Maker", detail: d?.make ? cap(d.make) : "World maker code" },
     { chars: vin.slice(3, 8), label: "Model and engine", detail: [d?.model, d?.trim].filter(Boolean).join(" ") + (engine ? `, ${engine}` : "") || "Model, body and engine" },

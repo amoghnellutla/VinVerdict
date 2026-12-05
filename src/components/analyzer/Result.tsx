@@ -212,7 +212,14 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         : seen ? `from its last listing (${seen.date})` : null;
     return { merged, miles: milesFound, milesFrom, trim: a.decoded?.trim ?? live?.trim ?? done?.car?.trim ?? null };
   }, [a, live, rawHistory, done]);
-  const milesUsed = vinOnly && details.miles !== null ? (details.miles ? Number(details.miles) : null) : known.miles;
+  const reportMiles = useMemo(() => {
+    const p = [...proofs].reverse().find((x) => x.read.odometer?.miles);
+    return p ? { miles: p.read.odometer!.miles, source: SOURCE_NAME[p.read.source] } : null;
+  }, [proofs]);
+
+  // The ad's miles first, then a history report's last odometer reading (a dealer page often leaves miles out;
+  // the Carfax has them), so the price and the high-miles check use real miles.
+  const milesUsed = vinOnly && details.miles !== null ? (details.miles ? Number(details.miles) : null) : known.miles ?? reportMiles?.miles ?? null;
   const trimUsed = vinOnly && details.trim !== null ? details.trim.trim() || null : known.trim;
   const m: Analysis = useMemo(() => ({ ...a, listing: { ...known.merged, miles: milesUsed } }), [a, known, milesUsed]);
 
@@ -288,11 +295,6 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     const hit = milesAgree(readings);
     return hit ? [hit] : [];
   }, [original, live, auction, proofs, dash]);
-
-  const reportMiles = useMemo(() => {
-    const p = [...proofs].reverse().find((x) => x.read.odometer?.miles);
-    return p ? { miles: p.read.odometer!.miles, source: SOURCE_NAME[p.read.source] } : null;
-  }, [proofs]);
 
   const { result, valuation, sellV } = useMemo(() => {
     const first = buildVerdict({ ...a, live, phoneMatches, history, report: answers, proofHits: [...proofSum.hits, ...replyHits, ...auctionHits(auction, m.listing.miles), ...milesHit, ...atCarHits] }, checklist);

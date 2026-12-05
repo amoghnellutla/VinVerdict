@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Analyzer } from "@/components/analyzer/Analyzer";
+import { cookies } from "next/headers";
 import { currentUser } from "@/lib/auth/session";
+import { OWNER_HINT_COOKIE } from "@/lib/supabase/config";
 import { playData } from "@/lib/demo/play";
 
 // The page's Server Actions (check, price & history lookup) may take up to ~25 s when listing sites are slow.
@@ -80,5 +82,17 @@ function OwnerIntro() {
 async function ForViewer() {
   const owner = await currentUser();
   if (owner) return <Analyzer intro={<OwnerIntro />} play={playData()} />;
-  return <Analyzer guest intro={<GuestIntro />} outro={<Points />} play={playData()} />;
+  // This browser was the owner's, but the login has ended: say so, instead of quietly showing the visitor version.
+  const wasOwner = (await cookies()).has(OWNER_HINT_COOKIE);
+  return (
+    <>
+      {wasOwner && (
+        <p role="status" className="mb-6 rounded-lg border border-warn bg-warn-soft px-4 py-3 text-foreground print:hidden">
+          <strong>Your owner login has ended</strong>, so this is the visitor version, with its daily limits.{" "}
+          <Link href="/login" className="link font-semibold">Log in again</Link>
+        </p>
+      )}
+      <Analyzer guest intro={<GuestIntro />} outro={<Points />} play={playData()} />
+    </>
+  );
 }

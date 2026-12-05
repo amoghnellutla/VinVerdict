@@ -85,6 +85,19 @@ export function parseVinDecode(vin: string, body: unknown): DecodedVin {
   };
 }
 
+/**
+ * What powers the car, in words, from NHTSA's own fields. A hybrid's primary fuel is "Gasoline", so the fuel
+ * field alone would call a Camry Hybrid a gas car: the electrification level decides first.
+ */
+export function powertrainText(d: Pick<DecodedVin, "fuel" | "electrification"> | null): string | null {
+  const e = d?.electrification ?? "";
+  if (/PHEV|plug-?in/i.test(e)) return "Plug-in hybrid (gas + electric)";
+  if (/BEV|battery electric/i.test(e)) return "Electric";
+  if (/FCEV|fuel cell/i.test(e)) return "Fuel cell (hydrogen)";
+  if (/HEV|hybrid/i.test(e)) return "Hybrid (gas + electric)";
+  return d?.fuel ?? null;
+}
+
 // ---------- Recalls (by year / make / model) ----------
 
 export type Recall = {
