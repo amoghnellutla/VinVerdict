@@ -40,7 +40,16 @@ export type MarketCar = {
   seller: "dealer" | "private" | null;
   /** When the buyer collected it (Collect bookmark only), ISO date: collected listings go stale as cars sell. */
   seenAt?: string;
+  /** The listing's first photo (MarketCheck), shown as-is from the dealer's site. */
+  photo?: string | null;
+  /** The dealer's doc fee, and where it came from (see ./fees.ts); undefined until looked up. */
+  fee?: Fee;
+  /** Sold listings (MarketCheck "recents"): the last asking price before it left the market, and when. */
+  soldAt?: string | null;
 };
+
+export type { Fee } from "./fees";
+import type { Fee } from "./fees";
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
@@ -55,6 +64,12 @@ const httpUrl = (v: unknown): string | null => {
   }
 };
 const VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
+/** The first https photo in MarketCheck's media.photo_links. */
+const firstPhoto = (media: unknown): string | null => {
+  const links = (media as { photo_links?: unknown } | null)?.photo_links;
+  const first = Array.isArray(links) ? links.find((u) => typeof u === "string" && u.startsWith("https://")) : null;
+  return typeof first === "string" ? httpUrl(first) : null;
+};
 const ELECTRIFIED = /\b(hybrid|hev|phev|plug-?in|electric|ev)\b/i;
 
 /** Hybrid from the feed's own words: a powertrain code, a fuel type, or "Hybrid" in the model, trim or series. */
@@ -110,6 +125,8 @@ export function parseMarketCheck(body: unknown): MarketCar[] {
       accident: null,
       daysListed: num(x.dom_active) ?? num(x.dom),
       seller: str(x.seller_type) === "private" || str(x.seller_type) === "fsbo" ? "private" : "dealer",
+      photo: firstPhoto(x.media),
+      soldAt: str(x.last_seen_at_date),
     }];
   });
 }

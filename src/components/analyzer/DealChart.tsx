@@ -1,11 +1,12 @@
 import type { RankedCar } from "@/lib/deal/rank";
 
 /**
- * Price against miles for the similar cars (muted dots) and this car (the one accent dot, labelled), with the
- * typical price at each mileage (dashed: the middle price moved along the slope measured on the same cars).
+ * Price + dealer fee against miles for the similar cars (muted dots) and this car (the one accent dot, labelled),
+ * with the typical cost at each mileage (dashed: the middle moved along the slope measured on the same cars), and the
+ * buyer's offer and walk-away lines.
  * Each dot names its car on hover and opens its listing. The table under it carries the same data as text.
  */
-type Props = { cars: RankedCar[]; price: number; miles: number; median: number; per10k: number | null };
+type Props = { cars: RankedCar[]; price: number; miles: number; median: number; per10k: number | null; offer?: number | null; walk?: number | null };
 
 export function DealChart(props: Props) {
   if (props.cars.filter((c) => c.miles != null).length < 3) return null;
@@ -15,17 +16,17 @@ export function DealChart(props: Props) {
       <div className="hidden sm:block"><Plot {...props} W={640} H={260} ticksX={5} /></div>
       <div className="sm:hidden"><Plot {...props} W={360} H={240} ticksX={3} /></div>
       <figcaption className="text-sm text-muted">
-        Each dot is a similar car for sale (hover for which; click to open it). The dashed line is the typical price at each mileage. Below the line is cheaper than usual for its miles.
+        Each dot is a similar car for sale at its price plus dealer fee (hover for which; click to open it). The dashed line is the typical cost at each mileage; below it is cheaper than usual for its miles. The green lines are your offer and where to walk away.
       </figcaption>
     </figure>
   );
 }
 
-function Plot({ cars, price, miles, median, per10k, W, H, ticksX }: Props & { W: number; H: number; ticksX: number }) {
+function Plot({ cars, price, miles, median, per10k, offer, walk, W, H, ticksX }: Props & { W: number; H: number; ticksX: number }) {
   const pts = cars.filter((c) => c.miles != null);
   const L = 56, R = 16, T = 14, B = 34;
   const xs = [...pts.map((c) => c.miles!), miles];
-  const ys = [...pts.map((c) => c.price), price];
+  const ys = [...pts.map((c) => c.cost), price, ...(offer ? [offer] : []), ...(walk ? [walk] : [])];
   const pad = (lo: number, hi: number, f: number) => [lo - (hi - lo) * f, hi + (hi - lo) * f] as const;
   const [x0, x1] = pad(Math.min(...xs), Math.max(...xs), 0.04);
   const [y0, y1] = pad(Math.min(...ys), Math.max(...ys), 0.08);
@@ -46,7 +47,7 @@ function Plot({ cars, price, miles, median, per10k, W, H, ticksX }: Props & { W:
   const labelLeft = x(miles) > W - 140;
 
   return (
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Asking price against miles for ${pts.length} similar cars; this car is ${usd(price)} at ${miles.toLocaleString("en-US")} miles.`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Price plus dealer fee against miles for ${pts.length} similar cars; this car is ${usd(price)} at ${miles.toLocaleString("en-US")} miles.`}>
         {ticks(y0, y1, 4).map((v) => (
           <g key={`y${v}`}>
             <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--color-border)" strokeWidth={1} />
@@ -57,10 +58,18 @@ function Plot({ cars, price, miles, median, per10k, W, H, ticksX }: Props & { W:
           <text key={`x${v}`} x={x(v)} y={H - B + 18} textAnchor={x(v) > W - R - 24 ? "end" : x(v) < L + 24 ? "start" : "middle"} fontSize={11} fill="var(--color-muted)">{k(v)} mi</text>
         ))}
         <polyline points={line} fill="none" stroke="var(--color-muted)" strokeWidth={1.5} strokeDasharray="4 4" />
+        {([[offer, "Offer"], [walk, "Walk away"]] as const).map(([v, label]) =>
+          v ? (
+            <g key={label}>
+              <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--color-good)" strokeWidth={1.5} />
+              <text x={label === "Offer" ? L + 4 : W - R - 4} y={y(v) + (label === "Offer" ? 14 : -5)} textAnchor={label === "Offer" ? "start" : "end"} fontSize={11} fontWeight={600} fill="var(--color-good)" stroke="var(--color-background)" strokeWidth={3} paintOrder="stroke">{label} {usd(v)}</text>
+            </g>
+          ) : null,
+        )}
         {pts.map((c) => {
           const dot = (
-            <circle cx={x(c.miles!)} cy={y(c.price)} r={4.5} fill="var(--color-muted)" fillOpacity={0.75} stroke="var(--color-background)" strokeWidth={2}>
-              <title>{`${[c.year, c.model, c.trim].filter(Boolean).join(" ")}: ${usd(c.price)}, ${c.miles!.toLocaleString("en-US")} mi${c.state ? `, ${c.state}` : ""}${c.url ? " (click to open)" : ""}`}</title>
+            <circle cx={x(c.miles!)} cy={y(c.cost)} r={4.5} fill="var(--color-muted)" fillOpacity={0.75} stroke="var(--color-background)" strokeWidth={2}>
+              <title>{`${[c.year, c.model, c.trim].filter(Boolean).join(" ")}: ${usd(c.price)}${c.cost !== c.price ? ` + ${usd(c.cost - c.price)} fee` : ""}, ${c.miles!.toLocaleString("en-US")} mi${c.state ? `, ${c.state}` : ""}${c.url ? " (click to open)" : ""}`}</title>
             </circle>
           );
           return c.url ? (

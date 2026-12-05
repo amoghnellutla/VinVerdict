@@ -1,20 +1,31 @@
 "use server";
 
 import { currentUser } from "@/lib/auth/session";
-import { fetchMarket } from "@/lib/deal/client";
+import { dealerFees, fetchMarket, MAX_MARKET_CALLS, safePublicUrl } from "@/lib/deal/client";
+import { dealerSite, feeFor } from "@/lib/deal/fees";
 import { mergeMarket, type MarketCar } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
 export type MarketState =
   | { status: "error"; message: string }
-  | { status: "done"; cars: MarketCar[]; found: number; dropped: number; notes: string[] };
+  | {
+      status: "done";
+      cars: MarketCar[];
+      sold: MarketCar[];
+      found: number;
+      dropped: number;
+      notes: string[];
+      /** This car's own dealer fee, read from the dealer's website (its own listing, or another of its cars). */
+      targetDealerFee: { fee: number | null; included: boolean; site: string } | null;
+    };
 
 /**
- * The Deal finder's nationwide search (owner only): similar cars for sale anywhere in the US. Costs 1–2 MarketCheck
- * calls and 1 Auto.dev call, cached a day per car, checked against the free quota first (fails closed).
+ * The Deal finder's nationwide search (owner only): similar cars for sale anywhere in the US, similar cars that
+ * recently sold, and each dealer's doc fee from its own website. Costs up to 4 MarketCheck calls and 1 Auto.dev call,
+ * cached a day per car, checked against the free quota first (fails closed). Dealer websites are free to read.
  */
-export async function findMarketAction(input: { vin: string | null; make: string; model: string; year: number; miles: number; hybrid: boolean | null }): Promise<MarketState> {
+export async function findMarketAction(input: { vin: string | null; make: string; model: string; year: number; miles: number; hybrid: boolean | null; listingUrl?: string | null; zip?: string | null }): Promise<MarketState> {
   const user = await currentUser();
   if (!user) return { status: "error", message: "Log in as the owner to search similar cars nationwide." };
   if (!rateLimit(`deal-market:${user.id}`, 6, 60_000)) return { status: "error", message: "Too many searches in a minute. Wait a moment." };
@@ -26,11 +37,31 @@ export async function findMarketAction(input: { vin: string | null; make: string
   if (!Number.isFinite(input.miles) || input.miles < 0 || input.miles > 500_000) return { status: "error", message: "The car's miles weren't read: add them (Fix in 'What we read from the ad') and try again." };
   const vin = typeof input.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/.test(input.vin) ? input.vin : null;
   const hybrid = input.hybrid === true ? true : input.hybrid === false ? false : null;
+  const listingUrl = typeof input.listingUrl === "string" && input.listingUrl.length <= 2_000 && safePublicUrl(input.listingUrl) ? input.listingUrl : null;
 
-  const blocked = await quotaBlock({ marketcheck: 2, autodev: 1 });
+  const blocked = await quotaBlock(MAX_MARKET_CALLS);
   if (blocked) return { status: "error", message: blocked };
-  const got = await fetchMarket({ make, model, year: input.year, miles: Math.round(input.miles), hybrid });
+  const zip = typeof input.zip === "string" && /^\d{5}$/.test(input.zip) ? input.zip : null;
+  const got = await fetchMarket({ make, model, year: input.year, miles: Math.round(input.miles), hybrid, zip });
   await recordUsage(got.calls);
+
+  // This car's own listing in the feed (same VIN), for its dealer's website.
+  const own = vin ? got.lists.flat().find((c) => c.vin === vin) : undefined;
+  const ownSite = dealerSite(own?.url) ?? dealerSite(listingUrl);
   const { cars, dropped } = mergeMarket(got.lists, { vin });
-  return { status: "done", cars, found: got.found, dropped, notes: got.notes };
+  const book = await dealerFees([own?.url ?? listingUrl, ...cars.map((c) => c.url)]);
+  const withFee = (c: MarketCar): MarketCar => {
+    const read = book[dealerSite(c.url) ?? ""];
+    return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: read?.fee }) };
+  };
+  const read = ownSite ? book[ownSite] : undefined;
+  return {
+    status: "done",
+    cars: cars.map(withFee),
+    sold: got.sold.filter((c) => c.vin !== vin).map(withFee),
+    found: got.found,
+    dropped,
+    notes: got.notes,
+    targetDealerFee: ownSite && read ? { fee: read.fee, included: read.included, site: ownSite } : null,
+  };
 }

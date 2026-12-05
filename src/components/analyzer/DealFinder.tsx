@@ -2,30 +2,36 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { findMarketAction } from "@/app/actions/deal-market";
+import { findMarketAction, type MarketState } from "@/app/actions/deal-market";
 import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
 import type { Analysis } from "@/lib/analyze";
 import { readBuyerZip } from "@/lib/buyer-zip";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { collectHref, loadCollected } from "@/lib/deal/collect";
+import { FEE_SOURCE_TEXT, feeFor, feeIsExact, type Fee } from "@/lib/deal/fees";
+import { betterForTheMoney, soldSummary, underPressure } from "@/lib/deal/insights";
 import type { MarketCar } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "@/lib/deal/offer";
-import { rankDeal, TIER_MEANS, TIER_TEXT, type DealTier } from "@/lib/deal/rank";
+import { rankDeal, TIER_MEANS, TIER_TEXT, type DealTier, type RankedCar } from "@/lib/deal/rank";
 import type { DealSummary } from "@/lib/deal/summary";
 import { DealChart } from "./DealChart";
 import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
-import { STATES } from "@/lib/geo/zip";
+import { STATES, zipToState } from "@/lib/geo/zip";
 import { colorIn } from "@/lib/listing/parse";
 
 const TIER_TONE: Record<DealTier, string> = { great: "bg-good-soft text-good", good: "bg-good-soft text-good", fair: "bg-warn-soft text-warn", overpay: "bg-bad-soft text-bad", suspect: "bg-bad-soft text-bad" };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
+const carTitle = (c: MarketCar) => [c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ");
+const feeKey = (vin: string | null, rest: string) => `vv-dealer-fee:${vin ?? rest}`;
 
 /**
- * The Deal finder: this car's out-the-door price, where it ranks among similar cars for sale (nationwide for the
- * owner, plus anything collected with the Collect bookmark), the deal label, what to offer as out-the-door
- * numbers, the cars to show the dealer (each with its link), and a message to send.
+ * The Deal finder: one answer first (what to offer out the door, where to walk away), then the proof: where this car
+ * ranks out the door (price + dealer fee, adjusted for miles) among similar cars for sale, the cheaper ones to show
+ * the dealer with their photos and links, a better car for the same money, what similar cars sold for, and a message
+ * to send. Nationwide for the owner (MarketCheck and Auto.dev, each dealer's fee read from its own website), plus
+ * anything collected with the Collect bookmark.
  */
 export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolean; onSummary?: (d: DealSummary | null) => void }) {
   const l = m.listing;
@@ -40,14 +46,21 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
   const addOns = useMemo(() => excludedAddOns(m.text), [m.text]);
   const lev = useMemo(() => leverage(m.text), [m.text]);
   const site = useMemo(() => siteRating(m.text, l.price), [m.text, l.price]);
+  const storeKey = feeKey(l.vin, `${year}-${model}-${price}-${miles}`);
 
   const [buyer, setBuyer] = useState<{ zip: string; state: keyof typeof STATES } | null>(null);
   const [collected, setCollected] = useState<MarketCar[]>([]);
+  const [youFee, setYouFee] = useState<number | null>(null);
+  const [feeDraft, setFeeDraft] = useState("");
   useEffect(() => {
     const read = () => setCollected(loadCollected());
-    // This device's saved ZIP and collected listings: outside sources, read once and when they change.
+    // This device's saved ZIP, collected listings and the fee typed for this car: outside sources, read once and on change.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setBuyer(readBuyerZip());
+    try {
+      const saved = Number(localStorage.getItem(storeKey));
+      if (localStorage.getItem(storeKey) != null && Number.isFinite(saved)) setYouFee(saved);
+    } catch {}
     read();
     window.addEventListener("vv-collected", read);
     window.addEventListener("storage", read);
@@ -55,9 +68,16 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
       window.removeEventListener("vv-collected", read);
       window.removeEventListener("storage", read);
     };
-  }, []);
+  }, [storeKey]);
+  const saveFee = (v: number | null) => {
+    setYouFee(v);
+    try {
+      if (v == null) localStorage.removeItem(storeKey);
+      else localStorage.setItem(storeKey, String(v));
+    } catch {}
+  };
 
-  const [market, setMarket] = useState<{ cars: MarketCar[]; found: number; notes: string[] } | null>(null);
+  const [market, setMarket] = useState<Extract<MarketState, { status: "done" }> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searching, startSearch] = useTransition();
   const collectRef = useRef<HTMLAnchorElement>(null);
@@ -65,268 +85,330 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
     collectRef.current?.setAttribute("href", collectHref(window.location.origin));
   }, []);
 
+  // This car's dealer fee: typed by the buyer, none for a private seller, in the price, in the ad, read from the
+  // dealer's own website, or its state's legal maximum; else not known (and the buyer is asked for it).
+  const dealerState = l.zip ? zipToState(l.zip) : null;
+  const fee: Fee = feeFor({
+    seller: l.sellerType === "private" ? "private" : l.sellerType === "dealer" ? "dealer" : null,
+    price,
+    feesIncluded: included || market?.targetDealerFee?.included ? true : null,
+    state: dealerState,
+    adFee: l.docFee,
+    dealerFee: market?.targetDealerFee?.fee,
+    youFee,
+  });
+  const feeAmt = fee.amount ?? 0;
+
   const ready = year != null && make && model && price != null && miles != null;
-  const target = ready ? { price: price!, miles: miles!, year: year!, hybrid, model: model! } : null;
+  const target = ready ? { price: price!, miles: miles!, year: year!, hybrid, model: model!, fee: fee.amount } : null;
   // Buyer's filters: only cars stated clean title, only this car's colour (smaller groups; no new lookup).
   const [cleanOnly, setCleanOnly] = useState(false);
   const [colorOnly, setColorOnly] = useState(false);
-  const pool = useMemo(() => [...(market?.cars ?? []), ...collected].filter((c) => (!cleanOnly || c.cleanTitle === true) && (!colorOnly || (!!l.exteriorColor && !!c.color && colorIn(c.color) === l.exteriorColor))), [market, collected, cleanOnly, colorOnly, l.exteriorColor]);
-  const rank = useMemo(() => (target ? rankDeal(target, pool) : null), [target?.price, target?.miles, target?.year, target?.hybrid, target?.model, pool]); // eslint-disable-line react-hooks/exhaustive-deps
+  const collectedWithFees = useMemo(() => collected.map((c) => ({ ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded, state: c.state }) })), [collected]);
+  const pool = useMemo(() => [...(market?.cars ?? []), ...collectedWithFees].filter((c) => (!cleanOnly || c.cleanTitle === true) && (!colorOnly || (!!l.exteriorColor && !!c.color && colorIn(c.color) === l.exteriorColor))), [market, collectedWithFees, cleanOnly, colorOnly, l.exteriorColor]);
+  const rank = useMemo(() => (target ? rankDeal(target, pool) : null), [target?.price, target?.miles, target?.year, target?.hybrid, target?.model, target?.fee, pool]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sold = useMemo(() => (target && market ? soldSummary(market.sold, target) : null), [market, target?.price, target?.miles, target?.year, target?.hybrid, target?.model]); // eslint-disable-line react-hooks/exhaustive-deps
+  const better = rank && target ? betterForTheMoney(rank, pool, target) : [];
 
-  // Out the door at a given price, in the buyer's state (the dealer's fees are in the price when the ad says so).
-  const otd = (p: number) => {
+  const otdIn = (p: number, docFee: number, seller: "dealer" | "private") => {
     if (!buyer || !year) return null;
-    const r = outTheDoor({ state: buyer.state, price: p, docFee: included ? 0 : l.docFee, seller: l.sellerType === "private" ? "private" : "dealer", modelYear: year, inspection: 0, nj: { weightClass: "light", financed: false } });
+    const r = outTheDoor({ state: buyer.state, price: p, docFee, seller, modelYear: year, inspection: 0, nj: { weightClass: "light", financed: false } });
     return { total: Math.round(r.total), lines: r.lines.filter((x) => x.amount > 0) };
   };
-  const mine = price != null ? otd(price) : null;
+  const mySeller = l.sellerType === "private" ? "private" : "dealer";
+  // Out the door for this car at a price + fee ("cost"), in the buyer's state.
+  const otdAtCost = (cost: number) => otdIn(Math.max(0, cost - feeAmt), feeAmt, mySeller);
+  // Out the door for another car, with its own fee, in the buyer's state.
+  const otdOf = (c: MarketCar) => otdIn(c.price, c.fee?.amount ?? 0, c.seller === "private" ? "private" : "dealer");
+  const mine = price != null ? otdIn(price, feeAmt, mySeller) : null;
   const nj = buyer?.state === "NJ";
+  const feeKnown = fee.amount != null;
 
   const carName = [year, make, model, hybrid ? "Hybrid" : null, d?.trim].filter(Boolean).join(" ");
-  // Evidence is only ever a car that's cheaper than this one after adjusting for miles: a pricier one helps the dealer.
-  const ev = rank && price != null ? rank.cars.filter((c) => c.url && c.adjusted < price).slice(0, 5) : [];
-  // How far each car is from the buyer (their saved ZIP's area; rough, said as "about"), and whether it's this car's colour.
+  // Evidence is only ever a car that's cheaper than this one out the door, after adjusting for miles.
+  const ev = rank ? rank.cars.filter((c) => c.url && c.adjusted < rank.cost).slice(0, 5) : [];
   const home = buyer?.zip ? zipPoint(buyer.zip) : null;
   const away = (c: MarketCar) => (home && c.lat != null && c.lng != null ? milesBetween(home, { lat: c.lat, lng: c.lng }) : null);
   const myColor = l.exteriorColor;
   const sameColor = (c: MarketCar) => !!myColor && !!c.color && colorIn(c.color) === myColor;
-  const near = rank && home ? rank.cars.filter((c) => c.url && (away(c) ?? Infinity) <= 200).slice(0, 3) : [];
-  const offerOtd = rank ? otd(rank.offers.target) : null;
+  const nearFirst = [...ev.filter((c) => (away(c) ?? Infinity) <= 200), ...ev.filter((c) => !((away(c) ?? Infinity) <= 200))];
+  const proof = nearFirst.slice(0, 3);
+  const nearCheaper = ev.filter((c) => (away(c) ?? Infinity) <= 200).length;
+  const offerOtd = rank ? otdAtCost(rank.offers.target) : null;
+  const walkOtd = rank ? otdAtCost(rank.offers.walkAway) : null;
+  const daysListed = lev.days;
+  const pressured = underPressure(daysListed, sold?.midDays ?? null);
+
   // Kept with the car when it's saved (My cars / My list), so saved cars can be compared on it.
-  const summaryKey = rank ? `${rank.tier}|${rank.n}|${rank.cheaperShare}|${offerOtd?.total}|${buyer?.state}` : "";
+  const summaryKey = rank ? `${rank.tier}|${rank.n}|${rank.cheaperShare}|${offerOtd?.total}|${buyer?.state}|${fee.amount}` : "";
   useEffect(() => {
     if (!onSummary) return;
     if (!rank) return onSummary(null);
     onSummary({
       tier: rank.tier, cheaperThan: Math.round((1 - rank.cheaperShare) * 100), n: rank.n, belowMiddle: Math.round(rank.belowMiddle * 1000) / 1000,
-      otd: price != null ? otd(price)?.total ?? null : null, openOtd: otd(rank.offers.opening)?.total ?? null,
-      aimOtd: otd(rank.offers.target)?.total ?? null, walkOtd: otd(rank.offers.walkAway)?.total ?? null,
+      otd: price != null ? mine?.total ?? null : null, openOtd: otdAtCost(rank.offers.opening)?.total ?? null,
+      aimOtd: offerOtd?.total ?? null, walkOtd: walkOtd?.total ?? null,
       state: buyer?.state ?? null, at: new Date().toISOString(),
     });
   }, [summaryKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const message = rank && offerOtd
-    // Nearby cheaper cars first in the message (a dealer can't wave those off), then the cheapest anywhere.
-    ? dealerMessage({ car: carName, vinTail: l.vin ? l.vin.slice(-6) : null, offerOtd: offerOtd.total, offerPrice: rank.offers.target, evidence: [...ev.filter((c) => (away(c) ?? Infinity) <= 200), ...ev.filter((c) => !((away(c) ?? Infinity) <= 200))], addOns, days: lev.days, dropped: lev.dropped })
+    ? dealerMessage({ car: carName, vinTail: l.vin ? l.vin.slice(-6) : null, offerOtd: offerOtd.total, offerPrice: Math.max(0, rank.offers.target - feeAmt), evidence: nearFirst, addOns, days: lev.days, dropped: lev.dropped })
     : null;
 
+  const search = () =>
+    startSearch(async () => {
+      setError(null);
+      const r = await findMarketAction({ vin: l.vin, make: make!, model: model!, year: year!, miles: miles!, hybrid, listingUrl: l.url, zip: buyer?.zip ?? null });
+      if (r.status === "error") setError(r.message);
+      else setMarket(r);
+    });
+
   if (price == null) return null;
+  const tierNow = rank?.tier;
   return (
     <section className="border-t border-border pt-8" id="deal-finder">
       <h2 className="section-title">Deal finder</h2>
-      <p className="max-w-2xl text-muted">
-        The real number to compare is the out-the-door price. Here it is for this car, where it ranks among similar cars for sale, and what to offer.
-      </p>
+      <p className="max-w-2xl text-muted">What to offer, out the door, and the cars that prove it.</p>
 
-      {/* Out the door */}
-      {mine && buyer && (
-        <div className="card mt-5">
-          <p className="text-lg">
-            Out the door in {STATES[buyer.state]}: <strong className="nums">{usd(mine.total)}</strong>
-            {!nj && <span className="text-sm text-muted"> plus {STATES[buyer.state]}&apos;s title and registration</span>}
+      {/* The answer first */}
+      <div className={`card mt-5 border-2 ${tierNow === "suspect" || tierNow === "overpay" ? "border-bad" : tierNow === "great" || tierNow === "good" ? "border-good" : tierNow === "fair" ? "border-warn" : "border-border"}`}>
+        {rank && offerOtd && walkOtd ? (
+          <>
+            <span className={`tag ${TIER_TONE[rank.tier]}`}>{TIER_TEXT[rank.tier]}</span>
+            {rank.tier === "suspect" ? (
+              <p className="mt-3 text-2xl font-semibold text-bad">Make sure this car is real before you offer anything.</p>
+            ) : rank.offers.alreadyCheapest ? (
+              <p className="nums mt-3 text-2xl font-semibold">Pay no more than {usd(mine?.total)} out the door{feeKnown ? "" : " plus the dealer's fee"}, with no add-ons.</p>
+            ) : (
+              <p className="nums mt-3 text-2xl font-semibold leading-snug">
+                Offer {usd(offerOtd.total)} out the door. Walk away above {usd(walkOtd.total)}.
+              </p>
+            )}
+            {mine && !rank.offers.alreadyCheapest && rank.tier !== "suspect" && (
+              <p className="nums mt-1">
+                That&apos;s {usd(mine.total - offerOtd.total)} under its {usd(mine.total)} out the door at the asking price{feeKnown ? "" : " (before its dealer fee, not known yet)"}.
+              </p>
+            )}
+            <p className="mt-2 text-muted">
+              {rank.cheaperShare <= 0 ? "Cheaper than all" : `Cheaper than ${pct(1 - rank.cheaperShare)}`} of {rank.n} similar cars for sale, compared out the door (price plus each dealer&apos;s fee) and adjusted for miles
+              {nearCheaper ? `; ${nearCheaper} cheaper one${nearCheaper === 1 ? " is" : "s are"} within 200 miles of you` : ""}. {TIER_TEXT[rank.tier].replace(": avoid", "")} means {TIER_MEANS[rank.tier]}.
+            </p>
+            {rank.tierNote && <p className={rank.tier === "suspect" ? "mt-2 font-semibold text-bad" : "mt-1 text-sm text-muted"}>{rank.tierNote}</p>}
+          </>
+        ) : (
+          <p className="nums text-2xl font-semibold">
+            {mine && buyer ? <>Out the door in {STATES[buyer.state]}: {usd(mine.total)}{feeKnown ? "" : " plus the dealer's fee"}</> : <>Asking {usd(price)}</>}
           </p>
+        )}
+
+        {/* The dealer fee: exact, an upper bound, or ask for it */}
+        <div className="mt-3 text-sm">
+          {fee.source === "unknown" ? (
+            <p className="font-semibold text-warn">The dealer&apos;s doc fee isn&apos;t known, so the out-the-door is short by that much. Ask: &quot;What is your doc fee?&quot; and add it here.</p>
+          ) : (
+            <p className="text-muted">
+              Dealer fee: {fee.amount ? usd(fee.amount) : "none"} ({FEE_SOURCE_TEXT[fee.source]}
+              {fee.source === "dealer" && market?.targetDealerFee ? `, ${market.targetDealerFee.site}` : ""}){fee.source === "cap" ? ": the most it can be; ask for the real one" : ""}.
+            </p>
+          )}
+          {l.sellerType !== "private" && (
+            <form
+              className="mt-2 flex flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const v = Number(feeDraft.replace(/[$,\s]/g, ""));
+                if (feeDraft.trim() && Number.isFinite(v) && v >= 0 && v <= 5_000) saveFee(Math.round(v));
+              }}
+            >
+              <label htmlFor="dealer-fee" className="text-muted">{fee.source === "you" ? "Change the dealer's fee" : "Dealer's doc fee"}</label>
+              <input id="dealer-fee" inputMode="decimal" className="field w-28 py-1" placeholder="$799" value={feeDraft} onChange={(e) => setFeeDraft(e.target.value)} />
+              <button type="submit" className="btn btn-secondary py-1">Use it</button>
+              {fee.source === "you" && <button type="button" className="link" onClick={() => { saveFee(null); setFeeDraft(""); }}>Clear</button>}
+            </form>
+          )}
+        </div>
+      </div>
+
+      {/* Out the door, line by line */}
+      {mine && buyer && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-muted hover:text-foreground">Out the door in {STATES[buyer.state]}, line by line</summary>
           <ul className="nums mt-2 text-sm text-muted">
             {mine.lines.map((x) => (
               <li key={x.label}>{x.label}: {usd(x.amount)}</li>
             ))}
+            <li className="font-semibold text-foreground">Total: {usd(mine.total)}{feeKnown ? "" : " + the dealer's fee"}</li>
           </ul>
-          <p className="mt-2 text-sm text-muted">
-            {included ? "The ad says its price already includes the dealer's fees, so no doc fee is added. " : l.docFee ? "" : "The ad lists no dealer doc fee: ask for it before you go, it's added to the price. "}
-            Tax and fees are for {buyer.zip ? `ZIP ${buyer.zip}` : STATES[buyer.state]} (change your ZIP in the price check above).
+          <p className="mt-1 text-sm text-muted">
+            {!nj ? `Plus ${STATES[buyer.state]}'s title and registration. ` : ""}Tax and fees are for {buyer.zip ? `ZIP ${buyer.zip}` : STATES[buyer.state]} (change your ZIP in the price check above).
           </p>
-          {site && (
-            <p className="mt-2 text-sm">
-              The listing site&apos;s own rating{site.label ? <>: <strong>{site.label}</strong></> : ""}
-              {site.diff != null ? `, ${usd(Math.abs(site.diff))} ${site.diff < 0 ? "below" : "above"} its market estimate${site.marketValue ? ` of about ${usd(site.marketValue)}` : ""}` : ""}
-              . That&apos;s the site&apos;s figure, not VinVerdict&apos;s: the ranking below is worked out from the cars for sale themselves.
-            </p>
-          )}
-          {addOns.length > 0 && (
-            <p className="mt-2 font-semibold text-warn">
-              The ad leaves {addOns.join(", ")} out of its price: that&apos;s an extra the dealer will try to add at signing. Refuse it; the out-the-door price above has none.
-            </p>
-          )}
-        </div>
+        </details>
+      )}
+      {site && (
+        <p className="mt-2 text-sm text-muted">
+          The listing site&apos;s own rating{site.label ? <>: <strong>{site.label}</strong></> : ""}
+          {site.diff != null ? `, ${usd(Math.abs(site.diff))} ${site.diff < 0 ? "below" : "above"} its market estimate${site.marketValue ? ` of about ${usd(site.marketValue)}` : ""}` : ""}. That&apos;s the site&apos;s figure; the answer above is worked out from the cars for sale.
+        </p>
+      )}
+      {addOns.length > 0 && (
+        <p className="mt-2 font-semibold text-warn">
+          The ad leaves {addOns.join(", ")} out of its price: an extra the dealer will try to add at signing. Refuse it; the numbers above have none.
+        </p>
       )}
 
-      {/* Similar cars */}
+      {/* Search */}
       <div className="mt-6">
         {!ready ? (
           <p className="text-muted">Add the car&apos;s year, model and miles (Fix in &quot;What we read from the ad&quot;) to compare it with similar cars.</p>
         ) : owner ? (
           !market && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={searching}
-              onClick={() =>
-                startSearch(async () => {
-                  setError(null);
-                  const r = await findMarketAction({ vin: l.vin, make: make!, model: model!, year: year!, miles: miles!, hybrid });
-                  if (r.status === "error") setError(r.message);
-                  else setMarket({ cars: r.cars, found: r.found, notes: r.notes });
-                })
-              }
-            >
-              {searching ? "Searching the whole US…" : `Find similar ${year} ${model}${hybrid ? " Hybrids" : "s"} nationwide`}
-            </button>
+            <div>
+              <button type="button" className="btn btn-primary" disabled={searching} onClick={search}>
+                {searching ? "Searching the whole US and reading dealers' fees…" : `Find similar ${year} ${model}${hybrid ? " Hybrids" : "s"} nationwide`}
+              </button>
+              <p className="mt-1 text-sm text-muted">Cars for sale and recently sold, each dealer&apos;s fee from its own website. Takes about 15 seconds; cached a day.</p>
+            </div>
           )
         ) : (
           <p className="text-muted">The nationwide search is for the owner&apos;s account. Collect listings yourself below and they&apos;re compared here.</p>
         )}
         {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
         {market?.notes.map((n) => <p key={n} className="mt-2 text-sm text-muted">{n}</p>)}
-        {(market || collected.length > 0) && ready && (
-          <fieldset className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[0.95rem]">
-            <legend className="sr-only">Compare only</legend>
-            <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={cleanOnly} onChange={(e) => setCleanOnly(e.target.checked)} />Only cars stated clean title</label>
-            {l.exteriorColor && <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={colorOnly} onChange={(e) => setColorOnly(e.target.checked)} />Only {l.exteriorColor} cars</label>}
-            <span className="text-sm text-muted">Fewer cars, so the label is less sure. Most listings don&apos;t state their title.</span>
-          </fieldset>
-        )}
+      </div>
 
-        {rank ? (
-          <div className="mt-5 space-y-5">
+      {rank ? (
+        <div className="mt-6 space-y-8">
+          {/* Proof */}
+          {proof.length > 0 ? (
             <div>
-              <p className="flex flex-wrap items-center gap-3">
-                <span className={`tag text-base ${TIER_TONE[rank.tier]}`}>{TIER_TEXT[rank.tier]}</span>
-                <span>
-                  {rank.cheaperShare <= 0 ? "Cheaper than all" : `Cheaper than ${pct(1 - rank.cheaperShare)}`} of the {rank.n} similar cars for sale. {TIER_TEXT[rank.tier].replace(": avoid", "")} means {TIER_MEANS[rank.tier]}.
-                </span>
-              </p>
-              {rank.tierNote && <p className={rank.tier === "suspect" ? "mt-2 font-semibold text-bad" : "mt-1 text-sm text-muted"}>{rank.tierNote}</p>}
-              <p className="mt-1 text-sm text-muted">
-                Similar: {rank.rule.years[0] === rank.rule.years[1] ? rank.rule.years[0] : `${rank.rule.years[0]}–${rank.rule.years[1]}`} {model}
-                {hybrid ? " hybrids" : ""}, {mi(rank.rule.miles[0])} to {mi(rank.rule.miles[1])}, {owner && market ? "anywhere in the US" : "from your collected listings"}
-                {rank.rule.widened.length ? ` (widened to ${rank.rule.widened.join(" and ")}: too few closer matches)` : ""}. Reported accidents left out.
-                {rank.leftOut ? ` ${rank.leftOut === 1 ? "One listing" : `${rank.leftOut} listings`} priced 30% or more below the rest left out too (possible scam bait, or damage the ad doesn't mention): not a price to compare with or quote.` : ""}
-                {rank.per10kMiles != null ? ` Prices moved to this car's miles: about ${pct(Math.abs(rank.per10kMiles))} per 10,000 miles, measured on these cars.` : ""}
-                {included ? " This car's price includes its dealer fees and most others' don't, so if anything it's ranked a little worse than it is." : ""}
-              </p>
+              <h3 className="font-semibold">Cheaper similar cars to show the dealer</h3>
+              <ul className="mt-3 grid gap-4 sm:grid-cols-3">
+                {proof.map((c) => (
+                  <ProofCard key={c.id} c={c} otd={otdOf(c)?.total ?? null} away={away(c)} sameColor={sameColor(c)} myColor={myColor} />
+                ))}
+              </ul>
+              <p className="mt-2 text-sm text-muted">Open each before you quote it: check it&apos;s still for sale, the miles, and its history for accidents.</p>
             </div>
+          ) : (
+            <p>No similar car is cheaper than this one out the door once miles are taken into account. Negotiate the add-ons and fees, not the price.</p>
+          )}
 
-            {price != null && miles != null && <DealChart cars={rank.cars} price={price} miles={miles} median={rank.lines.p50} per10k={rank.per10kMiles} />}
-
-            <div className="card">
-              <h3 className="font-semibold">What to offer (out the door{buyer ? `, ${STATES[buyer.state]}` : ""})</h3>
-              {rank.offers.alreadyCheapest ? (
-                <p className="mt-2">{rank.tier === "suspect" ? "First make sure the car is real: see it, the title and the seller's ID in person, and pay nothing before that. If it all checks out, pay" : "It's already the cheapest similar car found. Pay"} no more than {usd(otd(price)?.total ?? price)} out the door, with no add-ons.</p>
-              ) : (
-                <div className="overflow-x-auto"><table className="nums mt-2 w-full max-w-lg text-left">
-                  <tbody>
-                    {([["Open with", rank.offers.opening, "the cheapest similar car, adjusted to this one's miles"], ["Aim for", rank.offers.target, rank.offers.targetIsMidpoint ? "halfway between the two" : "the top-10% line"], ["Walk away above", rank.offers.walkAway, rank.offers.walkAway >= price ? "its asking price, already below the top-quarter line" : "the top-quarter line (a Good deal)"]] as const).map(([k, p, why]) => (
-                      <tr key={k} className="border-t border-border">
-                        <th className="py-1.5 pr-3 font-semibold">{k}</th>
-                        <td className="py-1.5 pr-3">{usd(otd(p)?.total ?? p)}</td>
-                        <td className="py-1.5 text-sm text-muted">{usd(p)} price · {why}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table></div>
-              )}
-              {(lev.days || lev.dropped) && (
-                <p className="mt-2 text-sm">
-                  Leverage from the ad: {lev.days ? `listed ${lev.days} days` : ""}
-                  {lev.days && lev.dropped ? ", " : ""}
-                  {lev.dropped ? `already dropped ${usd(lev.dropped)}` : ""}.
-                </p>
-              )}
-            </div>
-
-            {ev.length === 0 && (
-              <p>No similar car is cheaper than this one once miles are taken into account: it&apos;s among the cheapest listed. Negotiate the add-ons and fees, not the price.</p>
-            )}
-            {ev.length > 0 && (
-              <div>
-                <h3 className="font-semibold">Similar cars to show the dealer</h3>
-                <ul className="mt-2 divide-y divide-border border-y border-border">
-                  {ev.map((c) => (
-                    <li key={c.id} className="py-2.5">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-                        <span className="min-w-0 [overflow-wrap:anywhere]">
-                          {[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}
-                          {c.color ? `, ${c.color}` : ""}
-                        </span>
-                        <span className="nums font-semibold">{usd(c.price)}</span>
-                      </div>
-                      <p className="nums text-sm text-muted">
-                        {c.miles != null ? mi(c.miles) : "miles not listed"} · {[c.city, c.state].filter(Boolean).join(", ") || c.dealer}
-                        {away(c) != null ? ` (${aboutMiles(away(c)!)} from you)` : ""}
-                        {sameColor(c) ? ` · same colour (${myColor})` : ""} · {c.source === "you" ? "you collected it" : c.source === "marketcheck" ? "MarketCheck" : "Auto.dev"}
-                        {c.daysListed != null ? ` · listed ${c.daysListed} days` : ""} · {c.cleanTitle ? "clean title" : "title not stated"}, accidents {c.accident === "none" ? "none reported" : "not known"} · about {usd(c.adjusted)} at this car&apos;s miles
-                      </p>
-                      <p className="text-sm">
-                        {c.url && <ExternalLink href={c.url} className="link font-semibold">Open the listing</ExternalLink>}
-                        {c.carfaxUrl && <> · <ExternalLink href={c.carfaxUrl} className="link">Its Carfax</ExternalLink></>}
-                      </p>
+          {/* Better car for the money */}
+          {better.length > 0 && rank.tier !== "suspect" && (
+            <div>
+              <h3 className="font-semibold">A better car for about the same money</h3>
+              <ul className="mt-2 space-y-1.5">
+                {better.map((c) => {
+                  const diff = (otdOf(c)?.total ?? c.cost) - (mine?.total ?? rank.cost);
+                  return (
+                    <li key={c.id}>
+                      <span className="nums font-semibold">{Math.abs(diff) < 50 ? "Same money" : diff > 0 ? `${usd(diff)} more` : `${usd(-diff)} less`}</span>{" "}
+                      out the door{c.fee?.amount == null ? " before its dealer fee" : ""}: a {carTitle(c)} with {mi(c.miles)}
+                      {c.year! > year! ? ` (${c.year! - year!} year${c.year! - year! === 1 ? "" : "s"} newer)` : ""}
+                      {c.miles! < miles! ? ` (${mi(miles! - c.miles!)} fewer)` : ""}, {[c.city, c.state].filter(Boolean).join(", ") || c.dealer}
+                      {away(c) != null ? ` (${aboutMiles(away(c)!)})` : ""}{" "}
+                      {c.url && <ExternalLink href={c.url} className="link">Open</ExternalLink>}
                     </li>
-                  ))}
-                </ul>
-                <p className="mt-1 text-sm text-muted">Open each before you quote it: check it&apos;s still for sale, the miles, and its Carfax for accidents.</p>
-              </div>
-            )}
+                  );
+                })}
+              </ul>
+            </div>
+          )}
 
-            {home ? (
-              near.length > 0 ? (
-                <div>
-                  <h3 className="font-semibold">Closest similar cars (within 200 miles of ZIP {buyer?.zip})</h3>
-                  <p className="text-sm text-muted">A dealer can wave off a car across the country; these are close enough to go and see.</p>
-                  <ul className="mt-2 space-y-1.5">
-                    {near.map((c) => (
-                      <li key={c.id} className="text-[0.95rem]">
-                        <span className="nums font-semibold">{usd(c.price)}</span> {[c.year, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}, {c.miles != null ? mi(c.miles) : "miles not listed"},{" "}
-                        {[c.city, c.state].filter(Boolean).join(", ")} ({aboutMiles(away(c)!)}){sameColor(c) ? `, same colour` : ""}{" "}
-                        {c.url && <ExternalLink href={c.url} className="link">Open</ExternalLink>}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <p className="text-sm text-muted">No similar car found within 200 miles of ZIP {buyer?.zip}: the ones above are farther away.</p>
-              )
-            ) : (
-              <p className="text-sm text-muted">Save your ZIP in the price check above to see how far each car is and the closest ones.</p>
-            )}
+          {/* Chart */}
+          {miles != null && (
+            <div>
+              <h3 className="font-semibold">Where it sits</h3>
+              <DealChart cars={rank.cars} price={rank.cost} miles={miles} median={rank.lines.p50} per10k={rank.per10kMiles} offer={rank.offers.alreadyCheapest || rank.tier === "suspect" ? null : rank.offers.target} walk={rank.offers.alreadyCheapest || rank.tier === "suspect" ? null : rank.offers.walkAway} />
+            </div>
+          )}
 
-            {message && (
-              <div>
-                <h3 className="font-semibold">Message to send the dealer</h3>
-                <pre className="card mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{message}</pre>
-                <CopyButton text={message} label="Copy the message" className="btn btn-secondary mt-2" />
-                <p className="mt-2 text-sm">
-                  When the dealer sends the buyer&apos;s order, check it in <Link href="/deal" className="link font-semibold">Deal check</Link>: every line is
-                  marked right, wrong or remove, so nothing gets added above {offerOtd ? usd(offerOtd.total) : "your number"} out the door.
+          {/* What similar cars sold for, and dealer pressure */}
+          {sold && (
+            <div className="card">
+              <h3 className="font-semibold">What similar cars sold for</h3>
+              <p className="nums mt-1">
+                {sold.n} similar cars left the market recently at a middle last asking price of <strong>{usd(sold.midCost)}</strong>
+                {sold.midDays != null ? <>, after about <strong>{sold.midDays} days</strong> listed</> : ""}.
+                {" "}Your offer is {usd(Math.max(0, rank.offers.target - feeAmt))} before tax{rank.offers.target - feeAmt <= sold.midCost ? ", at or below what they went for." : "."}
+              </p>
+              {pressured && (
+                <p className="mt-2 font-semibold text-good">
+                  This one has been listed {daysListed} days, longer than similar cars took to sell: the dealer has reason to move on price.
                 </p>
-              </div>
-            )}
+              )}
+              {!daysListed && sold.midDays != null && <p className="mt-2 text-sm">Ask how long it has been listed: past about {Math.round(sold.midDays * 1.5)} days, the dealer is under pressure to sell.</p>}
+              <ul className="nums mt-2 text-sm text-muted">
+                {sold.closest.map((c) => (
+                  <li key={c.id}>
+                    {carTitle(c)}, {mi(c.miles)}: last asked {usd(c.price)}{c.daysListed != null ? `, listed ${c.daysListed} days` : ""}{c.state ? `, ${c.state}` : ""}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-sm text-muted">MarketCheck counts a car as sold when its listing ends; the price is its last asking price, not the price paid.</p>
+            </div>
+          )}
 
-            <details>
-              <summary className="cursor-pointer text-muted hover:text-foreground">All {rank.n} similar cars, cheapest first</summary>
-              <div className="overflow-x-auto">
+          {/* The rule, in plain words */}
+          <p className="text-sm text-muted">
+            Similar: {rank.rule.years[0] === rank.rule.years[1] ? rank.rule.years[0] : `${rank.rule.years[0]}–${rank.rule.years[1]}`} {model}
+            {hybrid ? " hybrids" : ""}, {mi(rank.rule.miles[0])} to {mi(rank.rule.miles[1])}, {owner && market ? "anywhere in the US" : "from your collected listings"}
+            {rank.rule.widened.length ? ` (widened to ${rank.rule.widened.join(", then ")} to reach enough cars)` : ""}. Reported accidents left out.
+            {rank.leftOut ? ` ${rank.leftOut === 1 ? "One listing" : `${rank.leftOut} listings`} priced 30% or more below the rest left out too (possible scam bait, or damage the ad doesn't mention).` : ""}
+            {rank.per10kMiles != null ? ` Prices moved to this car's miles: about ${pct(Math.abs(rank.per10kMiles))} per 10,000 miles, measured on these cars.` : ""}
+            {` Dealer fees: ${rank.n - rank.unknownFees} of ${rank.n} known (the ad, the dealer's own website, a private seller, or the state's legal maximum)`}
+            {rank.unknownFees ? `; ${rank.unknownFees} compared on price alone, so they cost a little more than shown.` : "."}
+          </p>
+
+          {(market || collected.length > 0) && (
+            <fieldset className="flex flex-wrap gap-x-6 gap-y-1 text-[0.95rem]">
+              <legend className="sr-only">Compare only</legend>
+              <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={cleanOnly} onChange={(e) => setCleanOnly(e.target.checked)} />Only cars stated clean title</label>
+              {l.exteriorColor && <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={colorOnly} onChange={(e) => setColorOnly(e.target.checked)} />Only {l.exteriorColor} cars</label>}
+              <span className="text-sm text-muted">Most listings don&apos;t state their title, so this leaves far fewer cars.</span>
+            </fieldset>
+          )}
+
+          {message && (
+            <div>
+              <h3 className="font-semibold">Message to send the dealer</h3>
+              <pre className="card mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{message}</pre>
+              <CopyButton text={message} label="Copy the message" className="btn btn-secondary mt-2" />
+              <p className="mt-2 text-sm">
+                When the dealer sends the buyer&apos;s order, check it in <Link href="/deal" className="link font-semibold">Deal check</Link>: every line is marked right, wrong or remove, so nothing gets added
+                above {offerOtd ? usd(offerOtd.total) : "your number"} out the door.
+              </p>
+            </div>
+          )}
+
+          <details>
+            <summary className="cursor-pointer text-muted hover:text-foreground">All {rank.n} similar cars, cheapest out the door first</summary>
+            <div className="overflow-x-auto">
               <table className="nums mt-2 w-full text-left text-sm">
                 <thead>
-                  <tr className="text-muted"><th className="py-1">Car</th><th>Miles</th><th>Price</th><th>At this car&apos;s miles</th><th>Colour</th><th>Where</th><th></th></tr>
+                  <tr className="text-muted"><th className="py-1">Car</th><th>Miles</th><th>Price</th><th>Dealer fee</th><th>Out the door</th><th>At this car&apos;s miles</th><th>Where</th><th></th></tr>
                 </thead>
                 <tbody>
                   {rank.cars.map((c) => (
                     <tr key={c.id} className="border-t border-border">
-                      <td className="py-1 pr-2">{[c.year, c.trim].filter(Boolean).join(" ")}</td>
+                      <td className="py-1 pr-2">{[c.year, c.trim].filter(Boolean).join(" ")}{c.cleanTitle ? " · clean title" : ""}</td>
                       <td className="pr-2">{c.miles != null ? c.miles.toLocaleString("en-US") : "?"}</td>
                       <td className="pr-2">{usd(c.price)}</td>
+                      <td className="pr-2" title={c.fee ? FEE_SOURCE_TEXT[c.fee.source] : FEE_SOURCE_TEXT.unknown}>{c.fee?.amount != null ? `${usd(c.fee.amount)}${c.fee && !feeIsExact(c.fee) ? " max" : ""}` : "?"}</td>
+                      <td className="pr-2">{usd(otdOf(c)?.total ?? c.cost)}{c.fee?.amount == null ? "+" : ""}</td>
                       <td className="pr-2">{usd(c.adjusted)}</td>
-                      <td className="pr-2">{c.color ?? ""}</td>
                       <td className="pr-2">{c.state ?? c.dealer}{away(c) != null ? ` · ${Math.round(away(c)! / 10) * 10} mi` : ""}</td>
                       <td>{c.url && <ExternalLink href={c.url} className="link">Open</ExternalLink>}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              </div>
-            </details>
-          </div>
-        ) : (
-          (market || collected.length > 0) && ready && <p className="mt-3 text-muted">No similar cars found yet (same model{hybrid ? " and hybrid" : ""}, within a year and 25,000 miles){cleanOnly || colorOnly ? ": untick the filters above to compare with more" : ". Collect some below"}.</p>
-        )}
-      </div>
+            </div>
+          </details>
+        </div>
+      ) : (
+        (market || collected.length > 0) && ready && <p className="mt-3 text-muted">No similar cars found yet (same model{hybrid ? " and hybrid" : ""}, within two years and 50,000 miles){cleanOnly || colorOnly ? ": untick the filters above to compare with more" : ". Collect some below"}.</p>
+      )}
 
       {/* Find more */}
       {ready && (
@@ -343,15 +425,51 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
             <p className="font-semibold">Collect a whole results page in one click</p>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-[0.95rem]">
               <li>Drag this to your bookmarks bar (Ctrl+Shift+B shows it): <a ref={collectRef} onClick={(e) => e.preventDefault()} title="Drag me to your bookmarks bar" className="btn btn-secondary ml-1 cursor-grab py-1">Collect for VinVerdict</a></li>
-              <li>Open a search above and scroll to the bottom so the cars load. AutoTempest is the quickest: one page shows Carvana, Cars.com, Autotrader and more (75 cars in one click when tested). Facebook Marketplace and Craigslist work too.</li>
-              <li>Click the bookmark. Every car on the page, with its link, joins this comparison (kept on this device). Repeat for more pages or sites.</li>
+              <li>Open a search above and scroll to the bottom so the cars load. AutoTempest is the quickest: one page shows Carvana, Cars.com, Autotrader and more. Facebook Marketplace and Craigslist work too; on a single listing&apos;s page it collects that car with its miles.</li>
+              <li>Click the bookmark. Every car on the page, with its link, joins this comparison (kept on this device).</li>
             </ol>
             <p className="mt-2 text-sm text-muted">
-              It reads only the page you have open, in your own browser, like copying each listing by hand. {collected.length ? `${collected.length} collected so far.` : ""}
+              It reads only the page you have open, in your own browser. {collected.length ? `${collected.length} collected so far.` : ""}
             </p>
           </div>
         </div>
       )}
     </section>
+  );
+}
+
+function ProofCard({ c, otd, away, sameColor, myColor }: { c: RankedCar; otd: number | null; away: number | null; sameColor: boolean; myColor: string | null }) {
+  // Some dealers' photo hosts refuse to be shown on another site: then the plain "no photo" panel.
+  const [broken, setBroken] = useState(false);
+  return (
+    <li className="card flex flex-col overflow-hidden p-0">
+      {c.photo && !broken ? (
+        // A dealer's own photo, shown as-is (no referrer sent).
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={c.photo} alt={carTitle(c)} referrerPolicy="no-referrer" loading="lazy" onError={() => setBroken(true)} className="aspect-[4/3] w-full bg-surface-muted object-cover" />
+      ) : (
+        <div className="flex aspect-[4/3] w-full items-center justify-center bg-surface-muted text-sm text-muted">{c.photo ? "Photo on the listing" : "No photo in the listing"}</div>
+      )}
+      <div className="flex flex-1 flex-col gap-1 p-3">
+        <p className="font-semibold [overflow-wrap:anywhere]">{carTitle(c)}</p>
+        <p className="nums">
+          <strong className="text-lg">{otd != null ? usd(otd) : usd(c.cost)}</strong>
+          <span className="text-sm text-muted"> out the door{c.fee?.amount == null ? " + fee" : ""}</span>
+        </p>
+        <p className="nums text-sm text-muted">
+          {usd(c.price)} price{c.fee?.amount ? ` + ${usd(c.fee.amount)} fee${c.fee && !feeIsExact(c.fee) ? " (max)" : ""}` : c.fee?.source === "private" ? ", private seller" : c.fee?.source === "included" ? ", fees included" : ""} · {mi(c.miles)}
+        </p>
+        <p className="text-sm text-muted">
+          {[c.city, c.state].filter(Boolean).join(", ") || c.dealer}{away != null ? ` (${aboutMiles(away)})` : ""}
+          {c.daysListed != null ? ` · listed ${c.daysListed} days` : ""}
+          {sameColor ? ` · same colour (${myColor})` : c.color ? ` · ${c.color}` : ""}
+          {c.cleanTitle ? " · clean title" : ""}
+        </p>
+        <p className="mt-auto pt-1 text-sm">
+          {c.url && <ExternalLink href={c.url} className="link font-semibold">Open the listing</ExternalLink>}
+          {c.carfaxUrl && <> · <ExternalLink href={c.carfaxUrl} className="link">Its Carfax</ExternalLink></>}
+        </p>
+      </div>
+    </li>
   );
 }

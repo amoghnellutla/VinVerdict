@@ -13,6 +13,8 @@ import { hybridFrom, type MarketCar } from "./market";
 
 export const COLLECT_HASH = "#collect=";
 export const COLLECT_MAX = 80;
+/** A listing's own page sent by the bookmark: up to this many characters of its text (a card is 400). */
+export const COLLECT_PAGE_CHARS = 6_000;
 export const COLLECTED_KEY = "vv-collected-v1";
 
 // A listing's own page on each site (a card links to it). Craigslist moved to "/view/d/<slug>/<id>" in 2026.
@@ -21,10 +23,13 @@ export const LISTING_LINK = String.raw`facebook\.com\/marketplace\/item\/\d+|cra
 // Plain ES5, one statement per line (the lines are joined when it's turned into a javascript: URL). A listing is
 // kept by its address without the query (tracking codes like "?sid=…" dropped, and the same car linked twice
 // counted once). Its card is the nearest box around the link that has a price and holds no other listing.
+// On a listing's own page (a Facebook item, a Craigslist post), the page itself is collected too, with its whole
+// text (marked p: 1): search cards on some sites leave out the miles, the listing page has them.
 const SOURCE = String.raw`(function(){
   var O = __ORIGIN__, MAX = __MAX__, RE = new RegExp(__RE__, "i"), seen = {}, out = [];
   function key(a){ return a.origin + a.pathname; }
   function many(el){ var n = {}, c = 0, as = el.querySelectorAll("a[href]"); for (var j = 0; j < as.length; j++) { var k = key(as[j]); if (RE.test(as[j].href) && !n[k]) { n[k] = 1; c++; if (c > 1) return true; } } return false; }
+  if (RE.test(location.href)) { seen[key(location)] = 1; out.push({ u: key(location), t: (document.body.innerText || "").slice(0, __PAGE__), p: 1 }); }
   var links = document.querySelectorAll("a[href]");
   for (var i = 0; i < links.length && out.length < MAX; i++) {
     var a = links[i], u = key(a);
@@ -42,14 +47,14 @@ const SOURCE = String.raw`(function(){
 
 export function collectSource(origin: string): string {
   const safeOrigin = new URL(origin).origin;
-  return SOURCE.replace("__ORIGIN__", JSON.stringify(safeOrigin)).replace("__MAX__", String(COLLECT_MAX)).replace("__RE__", JSON.stringify(LISTING_LINK));
+  return SOURCE.replace("__ORIGIN__", JSON.stringify(safeOrigin)).replace("__MAX__", String(COLLECT_MAX)).replace("__PAGE__", String(COLLECT_PAGE_CHARS)).replace("__RE__", JSON.stringify(LISTING_LINK));
 }
 
 export function collectHref(origin: string): string {
   return `javascript:${encodeURIComponent(collectSource(origin).split("\n").map((l) => l.trim()).join(""))}`;
 }
 
-export type CollectedPage = { from: string; items: { u: string; t: string }[] };
+export type CollectedPage = { from: string; items: { u: string; t: string; page?: true }[] };
 
 /** The fragment the bookmark sends, checked: at most COLLECT_MAX cards, http(s) links, text only. */
 export function readCollectHash(hash: string): CollectedPage | null {
@@ -59,12 +64,12 @@ export function readCollectHash(hash: string): CollectedPage | null {
     const from = typeof raw.from === "string" ? raw.from.slice(0, 80) : "";
     const items = Array.isArray(raw.items) ? raw.items : [];
     const ok = items.slice(0, COLLECT_MAX).flatMap((x) => {
-      const it = x as { u?: unknown; t?: unknown };
+      const it = x as { u?: unknown; t?: unknown; p?: unknown };
       if (typeof it.u !== "string" || typeof it.t !== "string") return [];
       try {
         const url = new URL(it.u);
         if (url.protocol !== "https:" && url.protocol !== "http:") return [];
-        return [{ u: url.toString(), t: it.t.slice(0, 400) }];
+        return it.p === 1 ? [{ u: url.toString(), t: it.t.slice(0, COLLECT_PAGE_CHARS), page: true as const }] : [{ u: url.toString(), t: it.t.slice(0, 400) }];
       } catch {
         return [];
       }

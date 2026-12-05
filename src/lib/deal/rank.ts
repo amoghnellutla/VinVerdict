@@ -1,9 +1,14 @@
 /**
- * Where a car's price stands among similar cars for sale, and what to offer. Pure.
+ * Where a car's out-the-door cost stands among similar cars for sale, and what to offer. Pure.
  *
- * Similar (Amogh, 2026-12-05): same model and powertrain (a hybrid only against hybrids), the same model year and
- * within 15,000 miles; widened step by step (25,000 miles, then a year either side) only when fewer than 8 match.
- * Cars with a reported accident or branded title are left out; "accidents not known" are kept and say so.
+ * Compared on price plus the dealer's doc fee (Amogh, 2026-12-06: "make it to be a top deal OTD to classify as a
+ * great deal"): tax and the state's fees are the same for every car the buyer could buy, so price + dealer fee orders
+ * them exactly as their out-the-door totals do. A fee comes from ./fees.ts; a car whose fee isn't known is compared
+ * on its price alone (a floor), and how many are like that is said.
+ *
+ * Similar (Amogh, 2026-12-05, widened 2026-12-06 "never 3 cars"): same model and powertrain (a hybrid only against
+ * hybrids), the same model year within 15,000 miles; widened step by step until 20 cars match (25,000 miles, a year
+ * either side, 40,000 miles, two years either side within 50,000). Cars with a reported accident are left out.
  *
  * Each similar car's price is moved to this car's miles and year with the slope measured on the same cars (log
  * price against miles and year), so a cheaper car with 20,000 more miles isn't a "better deal" for its miles.
@@ -34,13 +39,25 @@ export const TOO_CHEAP_MIN_CARS = 3;
 /** Fewest similar cars before one of them can be left out as priced like bait (its middle needs a few cars). */
 const TOO_CHEAP_LEFT_OUT_MIN = 5;
 
-export type DealTarget = { price: number; miles: number; year: number; hybrid: boolean | null; model: string };
+export type DealTarget = {
+  price: number; miles: number; year: number; hybrid: boolean | null; model: string;
+  /** This car's dealer fee (0 for a private seller or when the price includes it); null = not known. */
+  fee?: number | null;
+};
 
-export type RankedCar = MarketCar & { adjusted: number; adjustment: number };
+/** cost = price + the dealer's fee when known; adjusted = that cost moved to this car's miles and year. */
+export type RankedCar = MarketCar & { cost: number; adjusted: number; adjustment: number };
+
+/** Price plus the dealer's fee when it's known (the part of the out-the-door total that differs between cars). */
+export const costOf = (c: { price: number; fee?: { amount: number | null } }) => c.price + (c.fee?.amount ?? 0);
 
 export type DealRank = {
   /** Similar cars compared (after leaving out accidents, branded titles and impossible prices). */
   n: number;
+  /** How many of them have no known dealer fee (compared on price alone). */
+  unknownFees: number;
+  /** This car's price + fee, the number every other car is compared with. */
+  cost: number;
   /** Similar listings left out for being priced like bait (30%+ below the middle of the others). */
   leftOut: number;
   /** How "similar" ended up (widened when too few matched). */
@@ -57,15 +74,16 @@ export type DealRank = {
   /** Price change per 10,000 miles, as a share (−0.04 = 4% less), and per model year newer; null when not measurable. */
   per10kMiles: number | null;
   perYear: number | null;
-  /** Adjusted prices of similar cars: the cheapest, 1st, 10th, 25th, 50th and 75th percentiles. */
+  /** Adjusted costs (price + fee) of similar cars: the cheapest, 1st, 10th, 25th, 50th and 75th percentiles. */
   lines: { cheapest: number; p01: number; p10: number; p25: number; p50: number; p75: number };
-  /** What to aim for, as a price (the out-the-door is added by the caller): never above the asking price. */
+  /** What to aim for, as price + fee (the caller adds tax and state fees): never above this car's own. */
   offers: { opening: number; target: number; walkAway: number; alreadyCheapest: boolean; targetIsMidpoint: boolean };
   /** The similar cars, cheapest (adjusted) first. */
   cars: RankedCar[];
 };
 
-const MIN_COHORT = 8;
+/** Widen until this many similar cars match (a top-1% call needs 20). */
+const MIN_COHORT = 20;
 
 function quantile(sorted: number[], q: number): number {
   if (!sorted.length) return 0;
@@ -114,7 +132,7 @@ const key = (s: string | null) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, 
 const down100 = (n: number) => Math.floor(n / 100) * 100;
 
 /** Same model (a feed's "Camry Hybrid" is a Camry) and the same powertrain when both are known. */
-function sameKind(c: MarketCar, t: DealTarget): boolean {
+export function sameKind(c: MarketCar, t: DealTarget): boolean {
   const m = key(c.model).replace(/(plugin)?hybrid$/, "");
   if (m && m !== key(t.model).replace(/(plugin)?hybrid$/, "")) return false;
   if (t.hybrid != null && c.hybrid != null && c.hybrid !== t.hybrid) return false;
@@ -130,24 +148,34 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
   let miles: [number, number] = [Math.max(0, t.miles - 15_000), t.miles + 15_000];
   const pick = () => pool.filter((c) => c.year! >= years[0] && c.year! <= years[1] && c.miles! >= miles[0] && c.miles! <= miles[1]);
   let cohort = pick();
-  if (cohort.length < MIN_COHORT) {
-    miles = [Math.max(0, t.miles - 25_000), t.miles + 25_000];
-    cohort = pick();
-    widened.push("miles within 25,000");
-  }
-  if (cohort.length < MIN_COHORT) {
-    years = [t.year - 1, t.year + 1];
-    cohort = pick();
-    widened.push("a model year either side");
+  const steps: [number, number, string][] = [
+    [25_000, 0, "miles within 25,000"],
+    [25_000, 1, "a model year either side"],
+    [40_000, 1, "miles within 40,000"],
+    [50_000, 2, "two model years either side, miles within 50,000"],
+  ];
+  for (const [band, around, said] of steps) {
+    if (cohort.length >= MIN_COHORT) break;
+    const was = { miles, years };
+    miles = [Math.max(0, t.miles - band), t.miles + band];
+    years = [t.year - around, t.year + around];
+    const wider = pick();
+    // Only kept (and said) when it found more cars: a wider rule with the same cars just reads less similar.
+    if (wider.length > cohort.length) {
+      widened.push(said);
+      cohort = wider;
+    } else ({ miles, years } = was);
   }
   if (!cohort.length) return null;
+  const tCost = t.price + (t.fee ?? 0);
 
   const adjust = (group: MarketCar[]): { cars: RankedCar[]; b: number; c: number } => {
     const { b, c } = fit(group, t);
     const out = group
       .map((x) => {
         const adjustment = Math.exp(b * ((t.miles - x.miles!) / 10_000) + c * (t.year - x.year!));
-        return { ...x, adjusted: Math.round(x.price * adjustment), adjustment };
+        const cost = costOf(x);
+        return { ...x, cost, adjusted: Math.round(cost * adjustment), adjustment };
       })
       .sort((p, q) => p.adjusted - q.adjusted);
     return { cars: out, b, c };
@@ -163,7 +191,7 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
     if (leftOut) ({ cars, b, c } = adjust(kept));
   }
   const adj = cars.map((x) => x.adjusted);
-  const cheaper = adj.filter((a) => a < t.price).length + adj.filter((a) => a === t.price).length / 2;
+  const cheaper = adj.filter((a) => a < tCost).length + adj.filter((a) => a === tCost).length / 2;
   const n = cars.length;
   const cheaperShare = cheaper / n;
   // "Cheaper than X%" of the others = 1 − cheaperShare.
@@ -174,16 +202,16 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
     tierNote = `It's the cheapest of the ${n} similar cars found, but a top-1% call needs at least 20 of them.`;
   }
   const lines = { cheapest: adj[0], p01: Math.round(quantile(adj, 0.01)), p10: Math.round(quantile(adj, 0.1)), p25: Math.round(quantile(adj, 0.25)), p50: Math.round(quantile(adj, 0.5)), p75: Math.round(quantile(adj, 0.75)) };
-  const alreadyCheapest = t.price <= lines.cheapest;
-  const belowMiddle = lines.p50 > 0 ? 1 - t.price / lines.p50 : 0;
+  const alreadyCheapest = tCost <= lines.cheapest;
+  const belowMiddle = lines.p50 > 0 ? 1 - tCost / lines.p50 : 0;
   if (n >= TOO_CHEAP_MIN_CARS && belowMiddle >= TOO_CHEAP) {
     tier = "suspect";
     tierNote = `${Math.round(belowMiddle * 100)}% below the middle price of the ${n} similar cars. That can be real (damage, a seller in a hurry), but it's the bait fake listings use: see the car, the title and the seller's ID in person before any money changes hands.`;
   }
   // Opening: the cheapest similar car. Walk away above the top-quarter line (or the asking price if it's already
   // below that). Target: the top-10% line, or halfway between opening and walk-away when the car is already there.
-  const opening = Math.min(t.price, down100(lines.cheapest));
-  const walkAway = Math.min(t.price, down100(lines.p25));
+  const opening = Math.min(tCost, down100(lines.cheapest));
+  const walkAway = Math.min(tCost, down100(lines.p25));
   let target = Math.min(walkAway, Math.max(opening, down100(lines.p10)));
   let targetIsMidpoint = false;
   // Too few cars to separate the cheapest from the top-10% line: aim halfway between opening and walk-away.
@@ -194,10 +222,12 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
   const offers = { opening, target, walkAway, alreadyCheapest, targetIsMidpoint };
   return {
     n,
+    unknownFees: cars.filter((x) => x.fee == null || x.fee.amount == null).length,
+    cost: tCost,
     leftOut,
     rule: { years, miles, widened },
     cheaperShare,
-    rank: adj.filter((a) => a < t.price).length + 1,
+    rank: adj.filter((a) => a < tCost).length + 1,
     tier,
     tierNote,
     belowMiddle,

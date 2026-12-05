@@ -13,8 +13,9 @@ export function buildCsp(nonce: string, isDev: boolean): string {
     // Dev only: React's dev tools need eval.
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    // Listing photos come from Auto.dev's photo host only (lib/live/parse.ts PHOTO_HOST).
-    "img-src 'self' blob: data: https://retail.photos.vin",
+    // Listing photos: Auto.dev's photo host, and dealers' own photo hosts in the owner's Deal finder (MarketCheck
+    // links them; there are thousands). Images only, over https, sent without a referrer; no script or frame.
+    "img-src 'self' blob: data: https:",
     "font-src 'self'",
     "connect-src 'self'",
     // The on-device screenshot reader runs in a worker from /ocr/ (its own CSP: next.config.ts).

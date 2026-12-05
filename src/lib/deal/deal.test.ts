@@ -87,7 +87,12 @@ describe("labels follow Amogh's lines (top 1% / top 25% / middle / avoid)", () =
     const m = market(12).map((c, i) => (i < 6 ? { ...c, accident: "reported" as const } : c));
     const r = rankDeal({ ...target, price: 20_500, miles: 85_000 }, m)!;
     expect(r.cars.every((c) => c.accident !== "reported")).toBe(true);
-    expect(r.rule.widened.length).toBeGreaterThan(0);
+    // Widening that finds no more cars isn't kept or claimed.
+    expect(r.rule).toMatchObject({ widened: [], years: [2023, 2023] });
+    const spread = [...market(6), ...market(30).map((c, i) => ({ ...c, id: `w${i}`, year: 2022, miles: 110_000 }))];
+    const w = rankDeal({ ...target, price: 20_500, miles: 85_000 }, spread)!;
+    expect(w.n).toBeGreaterThanOrEqual(20);
+    expect(w.rule.widened.join(" ")).toMatch(/model year either side/);
   });
   it("30% or more below the middle is 'Too cheap to trust', never a Great deal (the scam-bait price)", () => {
     // Real Craigslist scam ad (Dec 2026): a 2017 Accord with 73k miles for $3,409 among cars around $20,000.

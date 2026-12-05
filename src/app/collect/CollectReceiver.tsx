@@ -29,10 +29,14 @@ export function CollectReceiver() {
       const read = page.items.map((it) => cardToCar(it, page.from)).filter((c): c is MarketCar => c !== null);
       all = mergeCollected(all, read);
       const saved = saveCollected(all);
+      const noMiles = read.filter((c) => c.miles == null).length;
       message =
         `${page.items.length} listing${page.items.length === 1 ? "" : "s"} collected from ${page.from || "the page"}: ${read.length} read with a price and year` +
         (page.items.length - read.length ? `; ${page.items.length - read.length} skipped (no price or year in the card)` : "") +
-        (saved ? "." : ". This browser didn't allow saving them (a private window?).");
+        (saved ? "." : ". This browser didn't allow saving them (a private window?).") +
+        (noMiles
+          ? ` ${noMiles === read.length ? "None of these cards shows" : `${noMiles} of them don't show`} the miles, so the Deal finder can't compare ${noMiles === 1 ? "it" : "them"} yet (it compares cars at similar miles). Open a listing you like and click Collect on its own page: that adds it with its miles.`
+          : "");
     }
     // Syncing from the URL and this device's storage, outside sources, is what effects are for.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -60,7 +64,7 @@ export function CollectReceiver() {
                 </span>
                 <span className="nums">
                   {usd(c.price)}
-                  {c.miles != null ? ` · ${mi(c.miles)}` : ""}{" "}
+                  {c.miles != null ? ` · ${mi(c.miles)}` : <span className="text-sm text-muted"> · miles not shown</span>}{" "}
                   {c.seenAt ? <span className="text-sm text-muted">collected {ageText(c.seenAt)} </span> : null}
                   {c.url && <ExternalLink href={c.url} className="link text-sm">Open listing</ExternalLink>}
                 </span>
