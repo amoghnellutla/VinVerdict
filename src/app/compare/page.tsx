@@ -6,6 +6,7 @@ import { SetupNote } from "@/components/cars/SetupNote";
 import { mpgText, powertrainText } from "@/lib/cars/display";
 import { getCars, priceChange, type SavedCar } from "@/lib/cars/store";
 import { mi, usd, usdWithFee, VERDICT_TAG, VERDICT_TEXT } from "@/lib/format";
+import { dealSummaryText } from "@/lib/deal/summary";
 import { DEAL_TEXT } from "@/lib/value/estimate";
 
 export const metadata: Metadata = { title: "Compare" };
@@ -48,6 +49,7 @@ async function CompareTable({ ids: raw }: { ids: string[] }) {
     { label: "Verdict", cell: (c) => <span className={`tag ${VERDICT_TAG[c.verdict]}`}>{VERDICT_TEXT[c.verdict]}</span> },
     { label: "Price", cell: (c) => usdWithFee(c.price, c.facts.docFee), num: (c) => c.price, bestOf: best(cars.map((c) => c.price)) },
     { label: "Price check", cell: (c) => (c.dealLabel ? DEAL_TEXT[c.dealLabel] : "Not checked") },
+    { label: "Deal finder", cell: (c) => (c.facts.deal ? dealSummaryText(c.facts.deal) : "Not run") },
     { label: "Fair range", cell: (c) => (c.fairLow && c.fairHigh ? `${usd(c.fairLow)}–${usd(c.fairHigh)}` : "—") },
     { label: "Under fair price by", cell: (c) => { const u = under(c); return u === null ? "—" : u >= 0 ? usd(u) : `over by ${usd(-u)}`; }, num: under, bestOf: best(cars.map(under), false) },
     { label: "Miles", cell: (c) => mi(c.miles), num: (c) => c.miles, bestOf: best(cars.map((c) => c.miles)) },

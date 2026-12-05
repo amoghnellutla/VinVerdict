@@ -8,6 +8,7 @@
  * rendered as plain text.
  */
 
+import { parseDealSummary, type DealSummary } from "@/lib/deal/summary";
 import { ACCIDENTS, cleanUrl, POWERTRAINS, TITLES, type Powertrain } from "@/lib/cars/draft";
 import type { AreaStatus, Level } from "@/lib/decision";
 import type { AccidentStatus, TitleStatus } from "@/lib/listing/parse";
@@ -56,6 +57,8 @@ export type CarDetails = {
   year: number | null;
   make: string | null;
   model: string | null;
+  /** The Deal finder's answer when it was saved. */
+  deal?: DealSummary;
 };
 
 export type Workspace = { version: 1; cars: SavedCar[] };
@@ -79,6 +82,7 @@ export function parseDetails(raw: unknown): CarDetails | undefined {
     year: within(d.year, 1950, 2100),
     make: str(d.make, 60),
     model: str(d.model, 80),
+    ...(parseDealSummary(d.deal) ? { deal: parseDealSummary(d.deal) } : {}),
   };
 }
 

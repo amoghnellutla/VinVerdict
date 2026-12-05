@@ -7,6 +7,7 @@ import { SetupNote } from "@/components/cars/SetupNote";
 import { mpgText, powertrainText } from "@/lib/cars/display";
 import { getCars, priceChange } from "@/lib/cars/store";
 import { mi, shortDate, usd, usdWithFee, VERDICT_TAG, VERDICT_TEXT } from "@/lib/format";
+import { dealSummaryText } from "@/lib/deal/summary";
 import { DEAL_TEXT } from "@/lib/value/estimate";
 
 export const metadata: Metadata = { title: "Car" };
@@ -36,6 +37,7 @@ async function Car({ id }: { id: number }) {
     ["Miles", mi(c.miles)],
     ["Year", f.year],
     ["MPG", mpgText(f)],
+    ["Deal finder", f.deal ? dealSummaryText(f.deal) : null],
     ["Hybrid or not", powertrainText(f)],
     ["Seller", f.seller !== "unknown" ? f.seller : null],
     ["Accidents", f.accident === "none" ? "None reported" : f.accident === "reported" ? "Reported" : "Unknown"],

@@ -11,6 +11,7 @@ import { collectHref, loadCollected } from "@/lib/deal/collect";
 import type { MarketCar } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage } from "@/lib/deal/offer";
 import { rankDeal, TIER_MEANS, TIER_TEXT, type DealTier } from "@/lib/deal/rank";
+import type { DealSummary } from "@/lib/deal/summary";
 import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES } from "@/lib/geo/zip";
@@ -24,7 +25,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
  * owner, plus anything collected with the Collect bookmark), the deal label, what to offer as out-the-door
  * numbers, the cars to show the dealer (each with its link), and a message to send.
  */
-export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
+export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolean; onSummary?: (d: DealSummary | null) => void }) {
   const l = m.listing;
   const d = m.decoded;
   const year = d?.year ?? l.year;
@@ -74,10 +75,9 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
   const mine = price != null ? otd(price) : null;
   const nj = buyer?.state === "NJ";
 
-  if (price == null) return null;
   const carName = [year, make, model, hybrid ? "Hybrid" : null, d?.trim].filter(Boolean).join(" ");
   // Evidence is only ever a car that's cheaper than this one after adjusting for miles: a pricier one helps the dealer.
-  const ev = rank ? rank.cars.filter((c) => c.url && c.adjusted < price).slice(0, 5) : [];
+  const ev = rank && price != null ? rank.cars.filter((c) => c.url && c.adjusted < price).slice(0, 5) : [];
   // How far each car is from the buyer (their saved ZIP's area; rough, said as "about"), and whether it's this car's colour.
   const home = buyer?.zip ? zipPoint(buyer.zip) : null;
   const away = (c: MarketCar) => (home && c.lat != null && c.lng != null ? milesBetween(home, { lat: c.lat, lng: c.lng }) : null);
@@ -85,11 +85,24 @@ export function DealFinder({ m, owner }: { m: Analysis; owner: boolean }) {
   const sameColor = (c: MarketCar) => !!myColor && !!c.color && colorIn(c.color) === myColor;
   const near = rank && home ? rank.cars.filter((c) => c.url && (away(c) ?? Infinity) <= 200).slice(0, 3) : [];
   const offerOtd = rank ? otd(rank.offers.target) : null;
+  // Kept with the car when it's saved (My cars / My list), so saved cars can be compared on it.
+  const summaryKey = rank ? `${rank.tier}|${rank.n}|${rank.cheaperShare}|${offerOtd?.total}|${buyer?.state}` : "";
+  useEffect(() => {
+    if (!onSummary) return;
+    if (!rank) return onSummary(null);
+    onSummary({
+      tier: rank.tier, cheaperThan: Math.round((1 - rank.cheaperShare) * 100), n: rank.n,
+      otd: price != null ? otd(price)?.total ?? null : null, openOtd: otd(rank.offers.opening)?.total ?? null,
+      aimOtd: otd(rank.offers.target)?.total ?? null, walkOtd: otd(rank.offers.walkAway)?.total ?? null,
+      state: buyer?.state ?? null, at: new Date().toISOString(),
+    });
+  }, [summaryKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const message = rank && offerOtd
     // Nearby cheaper cars first in the message (a dealer can't wave those off), then the cheapest anywhere.
     ? dealerMessage({ car: carName, vinTail: l.vin ? l.vin.slice(-6) : null, offerOtd: offerOtd.total, offerPrice: rank.offers.target, evidence: [...ev.filter((c) => (away(c) ?? Infinity) <= 200), ...ev.filter((c) => !((away(c) ?? Infinity) <= 200))], addOns, days: lev.days, dropped: lev.dropped })
     : null;
 
+  if (price == null) return null;
   return (
     <section className="border-t border-border pt-8" id="deal-finder">
       <h2 className="section-title">Deal finder</h2>

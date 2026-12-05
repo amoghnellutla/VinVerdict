@@ -1,3 +1,4 @@
+import type { DealSummary } from "@/lib/deal/summary";
 import "server-only";
 import type { SavedProof } from "@/lib/evidence/combine";
 import type { SavedHistory } from "@/lib/history/summary";
@@ -42,6 +43,8 @@ export type CarFacts = {
   mpg?: { comb: number | null; city: number | null; hwy: number | null } | null;
   /** Hybrid or not, from the VIN or FuelEconomy.gov, confirmed by the owner. */
   powertrain?: "gas" | "diesel" | "hybrid" | "plug-in hybrid" | "electric" | null;
+  /** The Deal finder's answer when the car was saved (label, rank among similar cars, out-the-door offers). */
+  deal?: DealSummary;
 };
 
 export type PhoneMatch = { id: number; title: string; price: number | null };

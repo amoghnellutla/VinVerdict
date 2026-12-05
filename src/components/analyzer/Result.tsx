@@ -61,6 +61,7 @@ import { OutTheDoor } from "./OutTheDoor";
 import { PriceCheck, type Details } from "./PriceCheck";
 import { ReportSources } from "./ReportSources";
 import { DealFinder } from "./DealFinder";
+import type { DealSummary } from "@/lib/deal/summary";
 import { SectionNav } from "./SectionNav";
 import { RunningCost } from "./RunningCost";
 import { Safety } from "./Safety";
@@ -187,6 +188,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   const [report, setReport] = useState<ReportAnswers>(EMPTY_REPORT);
   // Proof attached in "Check it yourself" (read on this device, never uploaded).
   const [proofs, setProofs] = useState<Attached[]>([]);
+  const [deal, setDeal] = useState<DealSummary | null>(null);
   const [purpose, setPurpose] = useState<"buy" | "sell">("buy");
   const [details, setDetails] = useState<Details>({ miles: null, trim: null });
   // Photos of a likely same car, shown only when the person asks.
@@ -696,7 +698,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
 
       {historyReport}
       {priceCheck}
-      {!selling && <DealFinder m={m} owner={!guest} />}
+      {!selling && <DealFinder m={m} owner={!guest} onSummary={setDeal} />}
       {history && <ListingHistory h={history} />}
       {AI_MODE && goodVin && dealerUrls(live, history).length > 0 && <DealerCheckAi urls={dealerUrls(live, history)} vin={goodVin} guest={guest} />}
 
@@ -802,7 +804,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
               ...pending.base,
               verdict: fromLevel[decision.level],
               risk: result.risk,
-              facts: { ...pending.base.facts, findings: [...result.hits].sort((x, y) => order[x.action] - order[y.action]).filter((h) => h.action !== "info").slice(0, 5).map((h) => h.title) },
+              facts: { ...pending.base.facts, ...(deal ? { deal } : {}), findings: [...result.hits].sort((x, y) => order[x.action] - order[y.action]).filter((h) => h.action !== "info").slice(0, 5).map((h) => h.title) },
             };
             const r = await saveCheckedCarAction(JSON.stringify({ base, fields, value }));
             if (!r.ok) return r;
@@ -832,6 +834,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                 year: m.decoded?.year ?? m.listing.year ?? null,
                 make: m.decoded?.make ? makeName(m.decoded.make) : m.listing.make ?? null,
                 model: m.decoded?.model ?? m.listing.model ?? null,
+                ...(deal ? { deal } : {}),
               },
             };
             return saveList(upsertList(loadList(), car)) ? { ok: true } : { ok: false, message: "Couldn't save on this device (a private window, or the browser's storage is full)." };

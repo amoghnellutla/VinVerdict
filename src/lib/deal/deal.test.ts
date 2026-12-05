@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { hybridFrom, mergeMarket, parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
 import { cardToCar, collectHref, collectSource, mergeCollected, readCollectHash } from "./collect";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage } from "./offer";
+import { parseBase } from "@/lib/cars/draft";
+import { parseDetails } from "@/lib/workspace/local";
 import { evidence, rankDeal } from "./rank";
+import { dealSummaryText, parseDealSummary } from "./summary";
 
 const mc = parseMarketCheck(JSON.parse(readFileSync("src/lib/deal/fixtures/mc-camry-hybrid-70k-100k.json", "utf8")));
 const ad = parseAutoDev(JSON.parse(readFileSync("src/lib/deal/fixtures/ad-camry-2023.json", "utf8")));
@@ -150,5 +153,24 @@ describe("the message when nothing listed is cheaper", () => {
     const msg = dealerMessage({ car: "2023 Toyota Camry Hybrid LE", vinTail: null, offerOtd: 20_141, offerPrice: 18_790, evidence: [], addOns: [], days: null, dropped: null });
     expect(msg).toContain("already one of the cheapest");
     expect(msg).not.toContain("Similar cars listed right now");
+  });
+});
+
+describe("the deal summary kept with a saved car", () => {
+  const good = { tier: "good", cheaperThan: 98, n: 58, otd: 20_141, openOtd: 19_192, aimOtd: 19_619, walkOtd: 20_141, state: "NJ", at: "2026-12-05T08:00:00.000Z" };
+  it("reads back and says itself in one line", () => {
+    const d = parseDealSummary(good)!;
+    expect(d).toEqual(good);
+    expect(dealSummaryText(d)).toBe("Good deal: cheaper than 98% of 58 similar cars · aim for $19,619 out the door");
+  });
+  it("anything tampered with is dropped, never stored", () => {
+    for (const bad of [{ tier: "amazing" }, { cheaperThan: 140 }, { n: 0 }, { at: "yesterday" }]) expect(parseDealSummary({ ...good, ...bad }), JSON.stringify(bad)).toBeUndefined();
+    expect(parseDealSummary({ ...good, otd: -5, state: "New Jersey" })).toMatchObject({ otd: null, state: null });
+  });
+  it("the owner's save keeps it (server check) and a visitor's list keeps it", () => {
+    const base = parseBase({ vin: null, title: "2023 Toyota Camry", sourceHost: null, verdict: "clear", risk: 0, facts: { deal: good }, listingText: null })!;
+    expect(base.facts.deal?.tier).toBe("good");
+    expect(parseBase({ vin: null, title: "2023 Toyota Camry", sourceHost: null, verdict: "clear", risk: 0, facts: { deal: { tier: "x" } }, listingText: null })!.facts.deal).toBeUndefined();
+    expect(parseDetails({ titleStatus: "clean", accident: "none", deal: good })?.deal?.n).toBe(58);
   });
 });

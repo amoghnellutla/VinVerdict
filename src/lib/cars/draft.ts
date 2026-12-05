@@ -7,6 +7,7 @@
  * Everything the browser sends back is checked again here before it's stored (`parsePending`).
  */
 
+import { parseDealSummary } from "@/lib/deal/summary";
 import type { CarFacts, SaveInput } from "@/lib/cars/store";
 import type { Analysis } from "@/lib/analyze";
 import type { AccidentStatus, TitleStatus } from "@/lib/listing/parse";
@@ -176,6 +177,7 @@ export function parseBase(raw: unknown): SaveBase | null {
     docFee: int(f.docFee, 0, 10_000) ?? null,
     phones: strList(f.phones, 5, 10).filter((p) => /^\d{10}$/.test(p)),
     findings: strList(f.findings, 5, 200),
+    ...(parseDealSummary(f.deal) ? { deal: parseDealSummary(f.deal) } : {}),
   };
   return { vin, title, sourceHost, verdict, risk, facts, listingText };
 }

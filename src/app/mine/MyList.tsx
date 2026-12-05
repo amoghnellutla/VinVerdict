@@ -1,5 +1,6 @@
 "use client";
 
+import { dealSummaryText } from "@/lib/deal/summary";
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { ExternalLink } from "@/components/ExternalLink";
@@ -162,6 +163,7 @@ export function MyList() {
                   {c.details?.sourceUrl && <ExternalLink href={c.details.sourceUrl} className="link">{host(c.details.sourceUrl)}</ExternalLink>}
                 </p>
               )}
+              {c.details?.deal && <p className="mt-1 text-sm font-semibold">{dealSummaryText(c.details.deal)}</p>}
               {c.warnings.length > 0 && <p className="mt-1 text-sm text-muted">{c.warnings.slice(0, 3).join(" · ")}</p>}
               <label className="mt-3 block text-sm">
                 <span className="font-semibold">Your notes</span>
@@ -213,6 +215,7 @@ function Compare({ cars }: { cars: SavedCar[] }) {
     { label: "Asking price", cell: (c) => usdWithFee(c.price, c.dealerFee) },
     { label: "Miles", cell: (c) => mi(c.miles) },
     { label: "MPG", cell: (c) => mpgText(factsOf(c)) ?? "–" },
+    { label: "Deal finder", cell: (c) => (c.details?.deal ? dealSummaryText(c.details.deal) : "Not run") },
     { label: "Hybrid or not", cell: (c) => powertrainText(factsOf(c)) ?? "–" },
     { label: "Title and accidents", cell: (c) => recordOf(c)?.text ?? "–" },
     { label: "Next step", cell: (c) => <span className={`tag ${LEVEL_TAG[c.level]}`}>{c.verdict}</span> },
