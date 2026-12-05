@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { findMarketAction } from "@/app/actions/deal-market";
 import { CopyButton } from "@/components/CopyButton";
@@ -290,6 +291,10 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
                 <h3 className="font-semibold">Message to send the dealer</h3>
                 <pre className="card mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{message}</pre>
                 <CopyButton text={message} label="Copy the message" className="btn btn-secondary mt-2" />
+                <p className="mt-2 text-sm">
+                  When the dealer sends the buyer&apos;s order, check it in <Link href="/deal" className="link font-semibold">Deal check</Link>: every line is
+                  marked right, wrong or remove, so nothing gets added above {offerOtd ? usd(offerOtd.total) : "your number"} out the door.
+                </p>
               </div>
             )}
 
