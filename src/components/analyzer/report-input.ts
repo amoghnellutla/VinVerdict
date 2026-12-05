@@ -66,6 +66,7 @@ export type ReportState = {
   /** What the person told VinVerdict (chip labels), and a dealer-auction sale. */
   told?: string[];
   auctionSale?: ReportInput["auctionSale"];
+  deal?: ReportInput["deal"];
   /** What the cost panels last showed; missing ones are worked out with the page's defaults. */
   parts: CostParts;
 };
@@ -122,6 +123,7 @@ export function reportInput(s: ReportState): ReportInput {
     manual: p.manual ? { ...p.manual, verdictText: MANUAL_VERDICT[p.manual.result.verdict].text } : null,
     told: s.told ?? [],
     auctionSale: s.auctionSale ?? null,
+    deal: s.deal ?? null,
     aiDealers: p.aiDealers ?? null,
     aiAnswers: p.aiAnswers ?? null,
     dealSheet: p.dealSheet ?? null,

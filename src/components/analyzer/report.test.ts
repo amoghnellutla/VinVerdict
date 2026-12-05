@@ -358,3 +358,15 @@ describe("The dealer's numbers in the report", () => {
     expect(report(a, null)).not.toContain("## The dealer's numbers");
   });
 });
+
+describe("the Deal finder's answer in the report", () => {
+  it("label, out-the-door at the asking price and the offers, with when and against how many cars", () => {
+    const md = report(offline(readFileSync("src/lib/listing/corpus/cases/72-cargurus-dealer-recommended.txt", "utf8")), null, {
+      deal: { tier: "good", cheaperThan: 98, n: 56, otd: 20_141, openOtd: 19_192, aimOtd: 19_619, walkOtd: 20_141, state: "NJ", at: "2026-12-05T08:00:00.000Z" },
+    });
+    expect(md).toContain("- **Deal finder:** Good deal: cheaper than 98% of 56 similar cars · aim for $19,619 out the door (out the door in NJ).");
+    expect(md).toContain("- **Out the door at the asking price:** $20,141 in NJ.");
+    expect(md).toContain("- **Offer, out the door:** open with $19,192, aim for $19,619, walk away above $20,141.");
+    expect(md).toContain("Ranked against 56 similar cars for sale on 2026-12-05");
+  });
+});

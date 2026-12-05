@@ -382,6 +382,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         checklist, replies: allReplies, replyHits, knownIssues, phrase, selling,
         parts: parts.current,
         told: told.map((t) => t.label),
+        deal,
         auctionSale: auction ? { soldPrice: auction.soldPrice, house: auction.record?.house ?? null, consignor: auction.record?.consignor ?? null, crGrade: auction.record?.crGrade ?? null, odometer: auction.record?.odometer ?? null, odometerActual: !!auction.record?.odometerActual, saleDate: auction.record?.saleDate ?? null } : null,
       }),
       { short },

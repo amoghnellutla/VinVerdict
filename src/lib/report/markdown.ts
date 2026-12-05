@@ -10,6 +10,7 @@
  * removed. Only https links are written as links.
  */
 
+import { dealSummaryText, type DealSummary } from "@/lib/deal/summary";
 import type { Analysis } from "@/lib/analyze";
 import type { OtdInput, OtdResult } from "@/lib/costs/outTheDoor";
 import type { Ownership } from "@/lib/costs/ownership";
@@ -83,6 +84,8 @@ export type ReportInput = {
   aiAnswers?: AiAnswerLine[] | null;
   /** The dealer's numbers, when the person checked them on the page. */
   dealSheet?: DealSheetPart | null;
+  /** The Deal finder's answer, when it ran on the page. */
+  deal?: DealSummary | null;
 };
 
 const AD_LIMIT = 12_000;
@@ -313,6 +316,16 @@ export function buildReport(r: ReportInput, opts: ReportOptions = {}): string {
     );
   } else {
     push(notRun("Not priced", "the live price check wasn't run for this result (it uses a small free quota)"), "");
+  }
+  if (r.deal) {
+    const d = r.deal;
+    push(
+      `- **Deal finder:** ${dealSummaryText(d)}${d.state ? ` (out the door in ${d.state})` : ""}.`,
+      ...(d.otd ? [`- **Out the door at the asking price:** ${money(d.otd)}${d.state ? ` in ${d.state}` : ""}.`] : []),
+      ...(d.openOtd && d.walkOtd ? [`- **Offer, out the door:** open with ${money(d.openOtd)}${d.aimOtd ? `, aim for ${money(d.aimOtd)}` : ""}, walk away above ${money(d.walkOtd)}.`] : []),
+      `- Ranked against ${d.n} similar cars for sale on ${d.at.slice(0, 10)} (same model and powertrain, similar year and miles, prices moved to this car's miles).`,
+      "",
+    );
   }
   if (r.auctionSale && (r.auctionSale.soldPrice || r.auctionSale.consignor)) {
     const s = r.auctionSale;
