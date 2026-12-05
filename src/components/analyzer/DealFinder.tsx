@@ -64,7 +64,11 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
 
   const ready = year != null && make && model && price != null && miles != null;
   const target = ready ? { price: price!, miles: miles!, year: year!, hybrid, model: model! } : null;
-  const rank = useMemo(() => (target ? rankDeal(target, [...(market?.cars ?? []), ...collected]) : null), [target?.price, target?.miles, target?.year, target?.hybrid, target?.model, market, collected]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Buyer's filters: only cars stated clean title, only this car's colour (smaller groups; no new lookup).
+  const [cleanOnly, setCleanOnly] = useState(false);
+  const [colorOnly, setColorOnly] = useState(false);
+  const pool = useMemo(() => [...(market?.cars ?? []), ...collected].filter((c) => (!cleanOnly || c.cleanTitle === true) && (!colorOnly || (!!l.exteriorColor && !!c.color && colorIn(c.color) === l.exteriorColor))), [market, collected, cleanOnly, colorOnly, l.exteriorColor]);
+  const rank = useMemo(() => (target ? rankDeal(target, pool) : null), [target?.price, target?.miles, target?.year, target?.hybrid, target?.model, pool]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Out the door at a given price, in the buyer's state (the dealer's fees are in the price when the ad says so).
   const otd = (p: number) => {
@@ -161,6 +165,14 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
         )}
         {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
         {market?.notes.map((n) => <p key={n} className="mt-2 text-sm text-muted">{n}</p>)}
+        {(market || collected.length > 0) && ready && (
+          <fieldset className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[0.95rem]">
+            <legend className="sr-only">Compare only</legend>
+            <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={cleanOnly} onChange={(e) => setCleanOnly(e.target.checked)} />Only cars stated clean title</label>
+            {l.exteriorColor && <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={colorOnly} onChange={(e) => setColorOnly(e.target.checked)} />Only {l.exteriorColor} cars</label>}
+            <span className="text-sm text-muted">Fewer cars, so the label is less sure. Most listings don&apos;t state their title.</span>
+          </fieldset>
+        )}
 
         {rank ? (
           <div className="mt-5 space-y-5">
@@ -295,7 +307,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
             </details>
           </div>
         ) : (
-          (market || collected.length > 0) && ready && <p className="mt-3 text-muted">No similar cars found yet (same model{hybrid ? " and hybrid" : ""}, within a year and 25,000 miles). Collect some below.</p>
+          (market || collected.length > 0) && ready && <p className="mt-3 text-muted">No similar cars found yet (same model{hybrid ? " and hybrid" : ""}, within a year and 25,000 miles){cleanOnly || colorOnly ? ": untick the filters above to compare with more" : ". Collect some below"}.</p>
         )}
       </div>
 
