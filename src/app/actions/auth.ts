@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { LOGIN_PATH, parseCredentials, safeNext } from "@/lib/auth/validate";
+import { LOGIN_PATH, MFA_PATH, parseCredentials, safeNext } from "@/lib/auth/validate";
 import { clientIp } from "@/lib/client-ip";
 import { rateLimit } from "@/lib/rate-limit";
 import { OWNER_HINT_COOKIE } from "@/lib/supabase/config";
@@ -49,8 +49,13 @@ export async function signInAction(_prev: SignInState, formData: FormData): Prom
     return fail(UNREACHABLE);
   }
 
+  // Straight to the two-step page, at its own address. Redirecting to the page asked for (and letting the proxy
+  // send a password-only login on to /mfa) left the browser at "/" showing the code form: the code was then sent
+  // to "/", the page moved on, but the finished login wasn't kept, so the owner got the visitor version until
+  // they entered the code again on /mfa (found 2026-12-05 with the test owner account).
   // redirect() works by throwing, so it stays outside the try block.
-  redirect(safeNext(formData.get("next")));
+  const next = safeNext(formData.get("next"));
+  redirect(next === "/" ? MFA_PATH : `${MFA_PATH}?next=${encodeURIComponent(next)}`);
 }
 
 export async function signOutAction(): Promise<void> {

@@ -52,20 +52,40 @@ def totp(secret: str, at: float | None = None, step: int = 30, digits: int = 6) 
     return str(code).zfill(digits)
 
 
+def wait_path(page, ok, timeout_s: float = 30) -> bool:
+    """Wait until the address passes `ok` (survives the page reloading while it waits)."""
+    end = time.time() + timeout_s
+    while time.time() < end:
+        try:
+            path = "/" + page.url.split("://", 1)[-1].split("/", 1)[-1] if "/" in page.url.split("://", 1)[-1] else "/"
+            if ok(path):
+                return True
+        except Exception:
+            pass
+        page.wait_for_timeout(300)
+    return False
+
+
 def log_in(page, base: str, email: str, password: str, secret: str) -> None:
     page.goto(base + "/login", wait_until="load")
     page.fill("input[name=email]", email)
     page.fill("input[name=password]", password)
     page.locator("form button[type=submit]").first.click()
+    # The site moves to /mfa without a full page load: watch the address.
+    # The code page (or the two-step setup) has a code box or the "Show my QR code" button.
     try:
-        page.wait_for_url("**/mfa**", timeout=30000)
+        page.wait_for_selector("input[name=code]:visible, button:has-text('Show my QR code'):visible", timeout=30000)
+        ok = True
     except Exception:
-        alert = page.locator("[role=alert]").all_inner_texts()
+        ok = False
+    if not ok:
+        page.screenshot(path=str(ROOT / ".tmp" / "owner_login_failed.png"))
+        alert = [t for t in page.locator("form [role=alert], form .text-bad").all_inner_texts() if t.strip()] or page.locator("main").inner_text()[:300]
         raise SystemExit(f"Password step failed: {alert or 'no message'}")
     page.wait_for_timeout(1500)
     # Two-step setup not finished yet (the code was never entered): start it, take the new key from the page,
     # and keep it in .env.local for next time.
-    show = page.get_by_role("button", name="Show my QR code")
+    show = page.locator("button:visible", has_text="Show my QR code")
     if show.count():
         show.click()
         page.wait_for_selector("code", timeout=30000)
@@ -77,14 +97,28 @@ def log_in(page, base: str, email: str, password: str, secret: str) -> None:
     # A fresh code, not one about to expire.
     if time.time() % 30 > 25:
         time.sleep(31 - time.time() % 30)
-    page.fill("input[name=code]", totp(secret))
-    page.locator("form button[type=submit]").first.click()
-    try:
-        page.wait_for_url(lambda u: "/mfa" not in u and "/login" not in u, timeout=30000)
-    except Exception:
-        alert = page.locator("[role=alert]").all_inner_texts()
-        raise SystemExit(f"Code step failed: {alert or 'no message'}")
-
+    page.fill("input[name=code]:visible", totp(secret))
+    page.locator("form:visible button[type=submit]:visible").first.click()
+    # Wait for the answer: an error under the code box, or the move to the app.
+    end = time.time() + 30
+    err: list[str] = []
+    while time.time() < end:
+        page.wait_for_timeout(500)
+        try:
+            err = [t for t in page.locator("form:visible [role=alert]:visible, form:visible .text-bad:visible").all_inner_texts() if t.strip()]
+            # Done when the app's home page is showing (the login cookie is saved by then).
+            if err or (page.locator("input[name=code]:visible").count() == 0 and page.get_by_text("Is this used car worth it?").first.is_visible()):
+                break
+        except Exception:
+            pass
+    if err:
+        raise SystemExit(f"Code step failed: {err}")
+    page.wait_for_timeout(3000)
+    # Proof: an owner-only page opens instead of sending us back to log in.
+    page.goto(base + "/checked", wait_until="load")
+    if "/login" in page.url or "/mfa" in page.url:
+        page.screenshot(path=str(ROOT / ".tmp" / "owner_code_failed.png"))
+        raise SystemExit(f"Code step failed: still not logged in ({page.url})")
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
