@@ -160,14 +160,19 @@ def main() -> int:
             page.reload(wait_until="load")
         page.wait_for_timeout(2500)
         page.fill("#listing", listing)
+        started = time.time()
         for _ in range(10):
-            page.locator("#check-form button[type=submit]").click()
+            # Clicks before the page is ready do nothing; a click while it's "Checking…" waits on a disabled button.
+            button = page.locator("#check-form button[type=submit]")
+            if button.is_enabled():
+                button.click()
             try:
                 page.wait_for_selector("#verdict", timeout=8000)
                 break
             except Exception:
                 pass
         page.wait_for_selector("#verdict", timeout=150000)
+        print(f"The check took {time.time() - started:.1f} s.")
         page.wait_for_timeout(1500)
         head = page.locator("#verdict").inner_text()
         print("--- result ---\n" + head[:1200])
