@@ -86,6 +86,13 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   // Photo-gallery dots and other lines with no letters or digits (Craigslist cards start with a row of "•").
   const text = card.t.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
   const l = parseListing(text);
+  // Autotrader's cards print the price without "$" ("Great Price / 21,591"): on a card, a line that is only a
+  // comma number (not miles) is its price.
+  if (!l.price) {
+    const bare = text.split("\n").map((x) => x.trim()).find((x) => /^\d{1,3},\d{3}$/.test(x));
+    const n = bare ? Number(bare.replace(",", "")) : 0;
+    if (n >= 1_000 && n <= 250_000 && n !== l.miles) l.price = n;
+  }
   if (!l.price || !l.year) return null;
   const host = (() => {
     try {

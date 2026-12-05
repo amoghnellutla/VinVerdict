@@ -230,3 +230,10 @@ describe("collected listings go stale", () => {
     expect(freshCollected([fresh, old], now).map((c) => c.url)).toEqual(["https://www.cars.com/vehicledetail/a/"]);
   });
 });
+
+describe("real Autotrader search cards (price without '$')", () => {
+  it("'Great Price / 21,591' is the price; '82K mi' stays the miles", () => {
+    const c = cardToCar({ u: "https://www.autotrader.com/cars-for-sale/vehicle/123", t: "Used\n2022 Toyota Camry\nSE\n82K mi\n Hybrid\nGreat Price\n21,591\nEst.\n$311/mo.*\nDealer Fees Included" }, "autotrader.com")!;
+    expect(c).toMatchObject({ year: 2022, model: "Camry", price: 21_591, miles: 82_000, hybrid: true });
+  });
+});

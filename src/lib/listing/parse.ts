@@ -312,9 +312,10 @@ function findDocFee(text: string): number | null {
   // out-the-door cost adds itself (the box's "Dealer fees ($439)" total would count them twice).
   const box = text.match(/\blisting price \$[\d,]+ (.{0,300}?)\btotal price\b/);
   if (box) {
-    const items = [...box[1].matchAll(/([a-z][a-z -]{0,40}?) fees? \+ \$(\d{1,2},\d{3}|\d{1,4})/g)];
+    const items = [...box[1].matchAll(/([a-z][a-z &-]{0,40}?) fees? \+ \$(\d{1,2},\d{3}|\d{1,4})/g)];
     if (items.length) {
-      const dealer = items.filter((m) => !/\b(title|tags?|registration|licen[cs]e|plates?|tax(es)?|state|dmv|government)\b/.test(m[1]));
+      // "Doc & Title Prep Fees + $784" is the dealer's (doc and prep), even though it names the title.
+      const dealer = items.filter((m) => /\b(doc|documentation|dealer|prep|processing|admin)\b/.test(m[1]) || !/\b(title|tags?|registration|licen[cs]e|plates?|tax(es)?|state|dmv|government)\b/.test(m[1]));
       const sum = dealer.reduce((n, m) => n + Number(m[2].replace(",", "")), 0);
       return ok(sum) ? sum : null;
     }

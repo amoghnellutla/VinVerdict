@@ -365,3 +365,10 @@ describe("warnings come from this car's part of the page", () => {
     expect(ids).not.toContain("odometer-unknown");
   });
 });
+
+describe("Autotrader's price box with a combined doc and title prep fee (real page, Dec 2026)", () => {
+  it("'Doc & Title Prep Fees + $784' is the dealer's fee", () => {
+    const l = parseListing("2022 Toyota Camry SE Hybrid\nListing Price\n$20,807\nDoc & Title Prep Fees\n+ $784\nTotal Price\n$21,591\nDealer Fees Included\n82,702 miles");
+    expect(l).toMatchObject({ price: 20_807, docFee: 784 });
+  });
+});
