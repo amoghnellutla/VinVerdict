@@ -213,3 +213,10 @@ describe("real Craigslist cards (Dec 2026 layout)", () => {
     for (const u of ["https://newjersey.craigslist.org/search/cta?query=camry", "https://www.facebook.com/marketplace/search/?query=camry", "https://www.cars.com/shopping/results/"]) expect(re.test(u), u).toBe(false);
   });
 });
+
+describe("misspelt model names from private sellers", () => {
+  it("'Camary' is a Camry, 'Corrola' a Corolla", () => {
+    expect(cardToCar({ u: "https://www.craigslist.org/view/d/a/b", t: "2022 Toyota Camary SE Hybrid\n36k mi\n$24,000" }, "craigslist.org")).toMatchObject({ model: "Camry", hybrid: true });
+    expect(cardToCar({ u: "https://www.craigslist.org/view/d/a/c", t: "2019 Toyota Corrola LE\n60k mi\n$14,500" }, "craigslist.org")).toMatchObject({ model: "Corolla" });
+  });
+});

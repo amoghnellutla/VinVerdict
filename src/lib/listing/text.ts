@@ -1,13 +1,27 @@
 /** Small text helpers shared by the listing parser and the scam rules. */
 
-/** Lowercase, straighten curly quotes, collapse whitespace. */
+// Model names private sellers often misspell (Craigslist, Facebook): each only ever means the car, never a word.
+const MISSPELT: [RegExp, string][] = [
+  [/\bcamary\b|\bcamery\b|\bcammry\b/g, "camry"],
+  [/\bcorrola\b|\bcorola\b|\bcorrolla\b/g, "corolla"],
+  [/\bprious\b|\bpruis\b/g, "prius"],
+  [/\baccrod\b|\bacord\b/g, "accord"],
+  [/\bcivik\b|\bcivc\b/g, "civic"],
+  [/\bhighlnder\b|\bhilander\b/g, "highlander"],
+  [/\btacomma\b|\btocoma\b/g, "tacoma"],
+  [/\boddysey\b|\bodyssy\b|\bodessey\b/g, "odyssey"],
+];
+
+/** Lowercase, straighten curly quotes, collapse whitespace, and fix common model misspellings. */
 export function normalizeText(raw: string): string {
-  return raw
+  let t = raw
     .replace(/[‘’ʼ]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
+  for (const [re, fixed] of MISSPELT) t = t.replace(re, fixed);
+  return t;
 }
 
 // A negating word up to 3 words before a match flips its meaning
