@@ -334,7 +334,7 @@ function findDocFee(text: string): number | null {
 // "MSRP $31,450", "IMV of $20,009", "was $16,000", "save $1,500".
 // A minus glued to the dollar sign ("-$1,500") is a discount; "EX-L - $11,900" is not.
 // "paid $18k for it", "KBB says it's worth $15k", "Edmunds suggested price", "total of all payments", "amount financed".
-const NOT_ASKING_BEFORE = /(?:\b(?:msrp|retail|original|list|market (?:value|price|average|avg)|kbb(?: value)?|book value|trade-in value|trade-in|imv of|imv|was|was asking|reduced from|originally|previously|save|savings|discount|rebate|owe|owe about|payoff|paid|bought (?:it )?(?:for|at)|worth|valued at|appraised at|suggested(?: price)?|fair (?:market|purchase) (?:price|value)|true market value|tmv|(?:est\.?|estimated) value|average|avg|total of (?:all )?payments|amount financed|financed|down payment|with (?:est\.?|estimated) (?:taxes and )?fees|monthly payment|payment|up to)\s*:?\s*|-)$/;
+const NOT_ASKING_BEFORE = /(?:\b(?:msrp|retail|original|list|market (?:value|price|average|avg)|kbb(?: value)?|book value|trade-in value|trade-in|imv of|imv|was|was asking|reduced from|originally|previously|save|savings|discount|rebate|owe|owe about|payoff|paid|bought (?:it )?(?:for|at)|worth|valued at|appraised at|suggested(?: price)?|fair (?:market|purchase) (?:price|value)|true market value|tmv|(?:est\.?|estimated) value|average|avg|total of (?:all )?payments|amount financed|financed|down payment|(?:total )?loan amount|interest paid|(?:estimated )?sales tax(?: \([\d.]+%\))?|with (?:est\.?|estimated) (?:taxes and )?fees|monthly payment|payment|up to)\s*:?\s*|-)$/;
 // "$460 below market", "$1,200 price drop", "$150/mo", "$500 deposit", "$199 processing fee", "$17,937 amount financed", "$969 delivery fee".
 const NOT_ASKING_AFTER = new RegExp(
   // A fee name with no amount of its own after it names this amount ("$969 Delivery Fee"); "$21,995 Dealer Prep Fee $699" doesn't.
@@ -517,8 +517,12 @@ const HISTORY_NONE = /\b(?:0|zero|no) accidents? (?:or damage )?reported\b|\bacc
 const SAID_NONE = /\bno accidents?\b|\baccidents?\s*[?:\-–—]+\s*(?:no|none|nope|zero|0)\b(?![- ]?(?:injur|one (?:was )?hurt))|\baccident[- ]free\b|never (?:been )?in an accident|\bzero accidents\b|\bno damage\b|\bno significant damage\b|\bnever (?:been )?wrecked\b|\bno wrecks?\b/;
 const SAID_ACCIDENT = /\baccidents?\b|\bcollision\b|fender[- ]bender|\b(?:frame|structural|front[- ]end|rear[- ]end|body|hail) damage\b|airbags? (?:deployed|popped)|\bwas hit\b|got hit|been hit|rear[- ]ended|\btotaled\b|\bwreck(?:ed|s)?\b|\bhit (?:a |by a )?(?:deer|pole|curb|car|truck|guardrail)\b/;
 
+// "Accident" naming what a history report covers, not saying this car had one: "Verified ownership, accident, and
+// title history" (Cars.com), "accident history", "accident records". ("The police accident report" still counts.)
+const ACCIDENT_AS_REPORT_TOPIC = /\b(?:ownership,? )?accidents?,? (?:(?:and |& )?(?:title|ownership|service|damage) )?(?:history|records?|checks?)\b/g;
+
 function findAccident(text: string): AccidentStatus {
-  const t = text.replace(SAFETY_FEATURE, " ");
+  const t = text.replace(SAFETY_FEATURE, " ").replace(ACCIDENT_AS_REPORT_TOPIC, " ");
   // "0 accidents reported" (CarGurus) contains "accidents reported": "none" phrases come out first.
   if (hasUnnegated(t.replace(new RegExp(HISTORY_NONE.source, "g"), " "), HISTORY_ACCIDENT)) return "reported";
   if (HISTORY_NONE.test(t)) return "none";
@@ -712,7 +716,7 @@ function isOnlyVin(raw: string, vin: string): boolean {
 
 // Headings that start a list of other cars on a listing page ("Similar Vehicles", "You may also like",
 // "SPONSORED"). What follows them is about other cars. (Autotrader's "More from the seller" is this car's description.)
-const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?: match(?:es)?)?|you (?:may|might) also like|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)|recommended from (?:this|the) (?:dealer|seller|dealership)|more (?:cars|vehicles|listings) from (?:this|the) (?:dealer|seller|dealership)|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
+const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?: match(?:es)?| at this dealership| from this dealer(?:ship)?| nearby| near you| to consider| you (?:may|might) like| for you| in your area| for sale)?|looking for more like this\??|(?:consumer|owner)(?: car)? reviews|you (?:may|might) also like|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)|recommended from (?:this|the) (?:dealer|seller|dealership)|more (?:cars|vehicles|listings) from (?:this|the) (?:dealer|seller|dealership)|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
 
 // A car card in a list of other cars: a short "2016 MAZDA CX-5" line with a lone "85K mi" or "$14,995" line just below.
 const CARD_TITLE = /^(?:(?:used|new|certified|cpo|pre-owned)\s+)?(?:19[89]\d|20[0-4]\d)\s+[A-Za-z][\w-]*(?:\s+\S+){0,6}$/i;
@@ -731,18 +735,34 @@ export function thisCarPart(raw: string): { raw: string; mixed: boolean } {
     at.push(chars);
     chars += l.length + 1;
   }
-  let i = lines.findIndex((l) => l.trim().length <= 60 && OTHER_CARS_HEADING.test(l.trim()));
+  const isHeading = (l: string) => l.trim().length <= 60 && OTHER_CARS_HEADING.test(l.trim());
   // Card lists without a heading: only in the later part of the page (this car's own title and miles come first).
   const card = lines.findIndex((l, k) => at[k] >= chars * 0.4 && l.trim().length <= 60 && CARD_TITLE.test(l.trim()) &&
     lines.slice(k + 1, k + 5).some((n) => CARD_FACT.test(n.trim())));
-  if (card > 0 && (i < 0 || card < i)) i = /^(?:used|new|certified|cpo|pre-owned)$/i.test(lines[card - 1].trim()) ? card - 1 : card;
-  if (i < 0) return { raw, mixed: false };
-  const head = lines.slice(0, i).join("\n");
-  // Other cars come first ("Recently viewed" at the top): read everything, but treat every amount as a possible
-  // other car's, so a price that isn't clearly this car's is "not sure".
-  // This car comes first when the part before the heading has a price, a year or a mileage ("4500 cash", "165k").
-  const hasFacts = /\$\s?\d|\b(?:19[89]\d|20[0-4]\d)\b|\b\d{1,3}(?:,\d{3})+\b|\b\d{2,3}k\b|\b\d{3,6}\s*(?:cash|obo|firm)\b/i.test(head);
-  return i > 0 && hasFacts ? { raw: head, mixed: false } : { raw, mixed: true };
+  const cardAt = card > 0 ? (/^(?:used|new|certified|cpo|pre-owned)$/i.test(lines[card - 1].trim()) ? card - 1 : card) : -1;
+  const priceOrMiles = /\$\s?\d|\b\d{1,3}(?:,\d{3})+\s*(?:mi\b|miles\b)|\b\d{2,3}k\s*(?:mi\b|miles\b)?|\b\d{3,6}\s*(?:cash|obo|firm)\b/i;
+  const anyFact = /\$\s?\d|\b(?:19[89]\d|20[0-4]\d)\b|\b\d{1,3}(?:,\d{3})+\b|\b\d{2,3}k\b|\b\d{3,6}\s*(?:cash|obo|firm)\b/i;
+  // Each candidate place where other cars start, top first.
+  const starts = lines.map((l, k) => (isHeading(l) ? k : -1)).filter((k) => k >= 0);
+  if (cardAt > 0) starts.push(cardAt);
+  starts.sort((a, b) => a - b);
+  if (!starts.length) return { raw, mixed: false };
+  for (const i of starts) {
+    const head = lines.slice(0, i).join("\n");
+    // This car's price or miles come before it: the car's part ends here.
+    if (i > 0 && priceOrMiles.test(head)) return { raw: head, mixed: false };
+    // Only the car's title so far ("2023 Toyota Camry Hybrid" above a photo viewer labelled "Accessible
+    // carousel", Carvana): the heading is inside this car's own section; look at the next one.
+    if (i > 0 && anyFact.test(head)) continue;
+    // Nothing of this car before it ("Recently viewed" at the top): read everything, and treat every amount as a
+    // possible other car's, so a price that isn't clearly this car's is "not sure".
+    // Still leave out the model's owner reviews after this car's price ("I needed a new car after an accident"):
+    // they're other people's cars, never this one's history or seller.
+    const rev = lines.findIndex((l, k) => /^(?:consumer|owner)(?: car)? reviews$/i.test(l.trim()) && priceOrMiles.test(lines.slice(0, k).join("\n")));
+    return { raw: rev > 0 ? lines.slice(0, rev).join("\n") : raw, mixed: true };
+  }
+  // Every heading came before this car's price: the price is in the whole page, mixed with nothing that was cut.
+  return { raw, mixed: false };
 }
 
 /** Lines that list many prices at once (a window sticker's options, a payment breakdown): never the asking price. */
@@ -803,8 +823,19 @@ export function unglue(raw: string): string {
     .replace(/([a-z])(?=\$\s?\d)/g, "$1 ");
 }
 
+/** A site's own market-range box ("Is this a good deal? … $22,675 $25,220 … within the current average market range"): its amounts aren't this car's price. */
+const MARKET_RANGE_BOX = /is this a good deal\?[\s\S]{0,300}?(?:average )?market range[^\n]*/gi;
+
+/** Big online dealers' own site wording, anywhere on the page (their footer is cut from "this car's part"). */
+const RETAILER_SITE = /\b(?:buying from carvana|carvana certified|carvana value tracker|carmax auto|maxcare|shop carmax)\b/i;
+
+function sellerOf(text: string, host: string | null, raw: string): SellerType {
+  const t = findSellerType(text, host);
+  return t === "unknown" && RETAILER_SITE.test(raw) ? "dealer" : t;
+}
+
 export function parseListing(input: string): ParsedListing {
-  const raw = unglue(ocrThousands(input.slice(0, MAX_LISTING_CHARS)));
+  const raw = unglue(ocrThousands(input.slice(0, MAX_LISTING_CHARS))).replace(MARKET_RANGE_BOX, " ");
   const { url, host } = findUrl(raw);
   // This car's facts come from its own part of the page, not the "Similar vehicles" below it.
   const { raw: carRaw, mixed } = thisCarPart(raw);
@@ -869,7 +900,7 @@ export function parseListing(input: string): ParsedListing {
     accident: findAccident(text),
     exteriorColor: painted.color,
     ownerCount: findOwners(text),
-    sellerType: findSellerType(text, host),
+    sellerType: sellerOf(text, host, raw),
     usage: findUsage(text),
     zip: findZip(carRaw.replace(URL_RE, " ")),
     distanceMiles: findDistance(text),

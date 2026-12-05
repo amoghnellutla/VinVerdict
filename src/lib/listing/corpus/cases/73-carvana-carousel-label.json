@@ -1,0 +1,12 @@
+{
+  "note": "Real Carvana page (Dec 2026, from an AutoTempest search). Its photo viewer is labelled 'Accessible Carousel' above the price and miles, which was read as the start of other cars, so price and miles came out empty; Carvana's name is only in the footer, so the seller read as unknown. Phones replaced.",
+  "expect": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 25590,
+    "miles": 81191,
+    "vin": "4T1K31AK2PU614469",
+    "sellerType": "dealer"
+  }
+}

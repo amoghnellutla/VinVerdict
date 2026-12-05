@@ -1,0 +1,12 @@
+{
+  "note": "Real CarGurus listing page (Dec 2026): 'Similar cars to consider' and 'Looking for more like this?' lists of other Camry Hybrids made year, price and miles all 'not sure'. Phones replaced.",
+  "expect": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 23254,
+    "miles": 104552,
+    "vin": "4T1C31AK9PU610746",
+    "sellerType": "dealer"
+  }
+}

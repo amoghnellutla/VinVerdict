@@ -1,0 +1,14 @@
+{
+  "note": "Real Cars.com page (Dec 2026). Price $23,903 is $23,490 + $378 doc prep + $35 e-filing; the site's market-range box ($22,675 / $25,220), its payment calculator (total loan amount) and 'Similar cars at this dealership' made the price 'not sure', and 'Verified ownership, accident, and title history' (a report heading) read as an accident. Phones replaced.",
+  "expect": {
+    "year": 2023,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 23490,
+    "docFee": 413,
+    "miles": 58177,
+    "vin": "4T1C31AK2PU604349",
+    "sellerType": "dealer",
+    "accident": "unknown"
+  }
+}
