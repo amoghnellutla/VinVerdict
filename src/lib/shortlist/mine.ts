@@ -17,7 +17,7 @@ const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const SUB_MODEL = new Set(["cross", "c", "v", "prime"]);
 
 /** The guide model a car is, or null. The longest matching model name wins ("Grand Highlander" over "Highlander"). */
-export function guideModelFor(models: ShortlistModel[], car: Pick<MyCar, "make" | "model"> & { powertrain?: string | null }): ShortlistModel | null {
+export function guideModelFor(models: ShortlistModel[], car: Pick<MyCar, "make" | "model"> & { powertrain?: string | null; year?: number | null }): ShortlistModel | null {
   if (!car.make || !car.model) return null;
   const make = key(car.make);
   const words = car.model.toLowerCase().split(/\s+/).filter(Boolean);
@@ -37,6 +37,14 @@ export function guideModelFor(models: ShortlistModel[], car: Pick<MyCar, "make" 
   if (best && own && !key(best.model).endsWith("hybrid")) {
     const base = key(best.model);
     best = candidates.find((m) => key(m.model) === base + own) ?? best;
+  }
+  // But NHTSA files most years' hybrid complaints under the plain name (2024 Camry: 53 complaints, "Camry
+  // Hybrid": 0). When the hybrid record has too little for this car's year, the plain model's year is the real one.
+  if (best && car.year != null && /hybrid$/.test(key(best.model))) {
+    const y = best.years.find((x) => x.year === car.year);
+    const plain = candidates.find((m) => key(m.model) === key(best!.model).replace(/(plugin)?hybrid$/, ""));
+    const py = plain?.years.find((x) => x.year === car.year);
+    if ((!y || y.sparse) && plain && py && !py.sparse) best = plain;
   }
   return best;
 }

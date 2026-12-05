@@ -50,6 +50,14 @@ describe("every model with enough NHTSA data, not just the guide's 15", () => {
     expect(name(guideModelFor(all, { make: "Chrysler", model: "Pacifica", powertrain: "plug-in hybrid" }))).toBe("Chrysler Pacifica Plug-in Hybrid");
     expect(name(guideModelFor(all, { make: "Honda", model: "Accord", powertrain: "plug-in hybrid" }))).toBe("Honda Accord");
   });
+  it("but where NHTSA filed that year's hybrids under the plain name, the plain model's year is used", () => {
+    // 2024 Camry: 53 complaints under "Camry", none under "Camry Hybrid" (owner's real check, 2026-12-05).
+    expect(name(guideModelFor(all, { make: "Toyota", model: "Camry", powertrain: "hybrid", year: 2024 }))).toBe("Toyota Camry");
+    expect(name(guideModelFor(all, { make: "Toyota", model: "Camry Hybrid LE", year: 2024 }))).toBe("Toyota Camry");
+    // The CR-V and Accord hybrids have their own record for these years.
+    expect(name(guideModelFor(all, { make: "Honda", model: "CR-V", powertrain: "hybrid", year: 2023 }))).toBe("Honda CR-V Hybrid");
+    expect(name(guideModelFor(all, { make: "Honda", model: "Accord", powertrain: "hybrid", year: 2023 }))).toBe("Honda Accord Hybrid");
+  });
 });
 
 describe("the owner's nav: one My cars item for the whole hub", () => {

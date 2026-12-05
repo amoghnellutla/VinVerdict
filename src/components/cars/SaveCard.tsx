@@ -38,10 +38,14 @@ export function SaveCard({ draft, report, badNews = { accident: null, branded: n
   onSave: (fields: SaveFields) => Promise<{ ok: true } | { ok: false; message: string }>;
 }) {
   const start = withBadNews(withReport({ fields: draft.fields, from: draft.from }, report), badNews);
-  const [f, setF] = useState<SaveFields>(start.fields);
+  // Only what the buyer changed is kept as typed; everything else follows the page as more is learned (the live
+  // history, a Carfax attached after the result appeared). Filling the boxes once at first sight saved "title and
+  // accidents not known" while the card said they came from the history report.
+  const [edits, setEdits] = useState<Partial<SaveFields>>({});
+  const f: SaveFields = { ...start.fields, ...edits };
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, startSaving] = useTransition();
-  const set = <K extends keyof SaveFields>(k: K, v: SaveFields[K]) => setF((x) => ({ ...x, [k]: v }));
+  const set = <K extends keyof SaveFields>(k: K, v: SaveFields[K]) => setEdits((x) => ({ ...x, [k]: v }));
   const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/[$,\s]/g, "")));
   const from = start.from;
   const [saved, setSaved] = useState(false);

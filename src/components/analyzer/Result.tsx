@@ -553,6 +553,12 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     branded: findingIds.has("title-washing") ? "the title's history" : null,
   };
   // A visitor's "My list" entry (this device only), filled in with what they confirm on the Save card.
+  // The miles the page knows (the ad, its live listing, or a history report's last reading) when the draft has none.
+  const withKnownMiles = <D extends { fields: { miles: number | null }; from: { miles?: string } }>(d: D): D =>
+    d.fields.miles != null || milesUsed == null
+      ? d
+      : { ...d, fields: { ...d.fields, miles: milesUsed }, from: { ...d.from, miles: known.miles != null ? known.milesFrom ?? "the listing" : reportMiles ? `${reportMiles.source}'s last reading` : "the listing" } };
+
   const listCar = (): ListCar => ({
       id: listCarId(goodVin, a.text),
       savedAt: new Date().toISOString(),
@@ -776,7 +782,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
 
       {pending ? (
         <SaveCard
-          draft={pending}
+          draft={withKnownMiles(pending)}
           report={answers}
           badNews={badNews}
           where="My cars"
@@ -784,7 +790,16 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           existing={savedId != null}
           onSave={async (fields) => {
             const value = valuation && !valuation.unpriced ? { fairLow: valuation.low, fairHigh: valuation.high, dealLabel: valuation.label ?? null, fair: valuation.fair } : null;
-            const r = await saveCheckedCarAction(JSON.stringify({ base: pending.base, fields, value }));
+            // The verdict and findings as this page shows them now (with the live history and attached reports), not
+            // the first reading from before they arrived.
+            const order = { hide: 0, flag: 1, info: 2 } as const;
+            const base = {
+              ...pending.base,
+              verdict: result.verdict,
+              risk: result.risk,
+              facts: { ...pending.base.facts, findings: [...result.hits].sort((x, y) => order[x.action] - order[y.action]).filter((h) => h.action !== "info").slice(0, 5).map((h) => h.title) },
+            };
+            const r = await saveCheckedCarAction(JSON.stringify({ base, fields, value }));
             if (!r.ok) return r;
             setSavedId(r.id);
             return { ok: true };
@@ -792,7 +807,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         />
       ) : guest && !selling ? (
         <SaveCard
-          draft={deviceDraft}
+          draft={withKnownMiles(deviceDraft)}
           report={answers}
           badNews={badNews}
           where="My list"

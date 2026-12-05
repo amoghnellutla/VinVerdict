@@ -88,7 +88,7 @@ async function Mine() {
           <CarYearCard
             key={c.id}
             car={{ id: c.id, href: `/car/${c.id}`, title: c.title, price: c.price, miles: c.miles, vin: c.vin, facts: c.facts }}
-            model={guideModelFor(models, { make: c.facts.make ?? null, model: c.facts.model ?? null, powertrain: c.facts.powertrain ?? null })}
+            model={guideModelFor(models, { make: c.facts.make ?? null, model: c.facts.model ?? null, powertrain: c.facts.powertrain ?? null, year: c.facts.year ?? null })}
           />
         ))}
       </ul>

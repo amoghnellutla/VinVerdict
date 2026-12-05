@@ -130,6 +130,8 @@ def main() -> int:
     ap.add_argument("--shots", default=str(ROOT / ".tmp"), help="where screenshots go")
     args = ap.parse_args()
 
+    # Pages use symbols like a check mark; print them on any console.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     env = env_local()
     email, password, secret = env.get("E2E_OWNER_EMAIL"), env.get("E2E_OWNER_PASSWORD"), env.get("E2E_OWNER_TOTP_SECRET")
     if not (email and password and secret):
@@ -170,14 +172,19 @@ def main() -> int:
             page.wait_for_timeout(900)
             if not page.is_visible("#verdict"):
                 problems.append(f"the '{tab}' tab hid the result")
-        for f in args.attach:
+        for n, f in enumerate(args.attach, 1):
             page.locator("#check-yourself input[type=file]").first.set_input_files(f)
-            page.wait_for_timeout(6000)
+            try:
+                page.wait_for_function("(n) => document.querySelectorAll('#check-yourself .proof-in').length >= n", arg=n, timeout=90000)
+            except Exception:
+                problems.append(f"attaching {Path(f).name} showed no result")
+            page.wait_for_timeout(1500)
         if args.attach:
-            text = page.locator("#check-yourself").inner_text()
-            i = text.find("Carfax or AutoCheck")
-            print("--- Check it yourself ---\n" + text[i : i + 1500])
-            print("--- verdict after the report ---\n" + page.locator("#verdict").inner_text()[:600])
+            cards = page.locator("#check-yourself .proof-in").all_inner_texts()
+            print("--- attached reports ---\n" + "\n\n".join(c[:1200] for c in cards))
+            areas = page.locator("#verdict").inner_text()
+            i = areas.find("Verify")
+            print("--- verdict after the report ---\n" + areas[max(0, i - 40) : max(0, i - 40) + 700])
         if args.price:
             page.locator("#price-check button", has_text="Look it up").first.click()
             page.wait_for_timeout(30000)
@@ -185,9 +192,17 @@ def main() -> int:
         if args.save:
             save = page.locator("#save")
             save.scroll_into_view_if_needed()
-            save.get_by_role("button", name="Save").first.click()
+            # What will be stored, as the card shows it.
+            vals = save.evaluate(
+                "s => [...s.querySelectorAll('label, fieldset')].map(l => { const f = l.querySelector('input, select'); if (!f) return null;"
+                " const v = f.tagName === 'SELECT' ? f.options[f.selectedIndex]?.text : f.value;"
+                " const name = (l.querySelector('.font-semibold, legend')?.textContent || '').trim();"
+                " return name + ' = ' + v; }).filter(Boolean)"
+            )
+            print("--- what Save will store ---\n" + "\n".join(vals))
+            save.locator("button", has_text="Save").or_(save.locator("button", has_text="Update")).first.click()
             page.wait_for_timeout(4000)
-            print("--- save ---\n" + save.inner_text()[:600])
+            print("save message:", [t for t in save.locator("[role=status], .text-good, .text-bad").all_inner_texts() if t.strip()][:2])
         page.screenshot(path=str(Path(args.shots) / "owner_result.png"), full_page=False)
 
         for path in ("/checked", "/shortlist", "/compare", "/settings"):
