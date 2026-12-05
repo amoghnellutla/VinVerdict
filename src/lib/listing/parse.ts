@@ -729,7 +729,7 @@ function isOnlyVin(raw: string, vin: string): boolean {
 
 // Headings that start a list of other cars on a listing page ("Similar Vehicles", "You may also like",
 // "SPONSORED"). What follows them is about other cars. (Autotrader's "More from the seller" is this car's description.)
-const OTHER_CARS_HEADING = /^(?:similar (?:vehicles?|cars|listings|inventory)(?: match(?:es)?| at this dealership| from this dealer(?:ship)?| nearby| near you| to consider| you (?:may|might) like| for you| in your area| for sale)?|looking for more like this\??|(?:consumer|owner)(?: car)? reviews|(?:we think )?you (?:may|might) (?:also )?like(?: these)?(?:\.{3}|…)?|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)|recommended from (?:this|the) (?:dealer|seller|dealership)|more (?:cars|vehicles|listings) from (?:this|the) (?:dealer|seller|dealership)|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
+const OTHER_CARS_HEADING = /^(?:today['’]s picks|related searches|similar (?:vehicles?|cars|listings|inventory|items)(?: match(?:es)?| at this dealership| from this dealer(?:ship)?| nearby| near you| to consider| you (?:may|might) like| for you| in your area| for sale)?|looking for more like this\??|(?:consumer|owner)(?: car)? reviews|(?:we think )?you (?:may|might) (?:also )?like(?: these)?(?:\.{3}|…)?|recommended(?: for you| vehicles| cars| listings)?|recently viewed(?: vehicles| cars)?|sponsored(?: listings?| vehicles| results)|recommended from (?:this|the) (?:dealer|seller|dealership)|more (?:cars|vehicles|listings) from (?:this|the) (?:dealer|seller|dealership)|compare (?:to )?similar(?: vehicles| cars)?|other (?:listings|vehicles|cars)(?: you may like)?|people also (?:viewed|looked at)|shoppers also viewed|related (?:listings|vehicles|cars)|more like this|more (?:vehicles|cars|inventory) (?:from|at|like) .{0,40}|check out similar .{0,40}|accessible carousel)$/i;
 
 // A car card in a list of other cars: a short "2016 MAZDA CX-5" line with a lone "85K mi" or "$14,995" line just below.
 const CARD_TITLE = /^(?:(?:used|new|certified|cpo|pre-owned)\s+)?(?:19[89]\d|20[0-4]\d)\s+[A-Za-z][\w-]*(?:\s+\S+){0,6}$/i;
@@ -770,6 +770,8 @@ export function thisCarPart(page: string): { raw: string; mixed: boolean } {
     const head = lines.slice(0, i).join("\n");
     // This car's price or miles come before it: the car's part ends here.
     if (i > 0 && priceOrMiles.test(head)) return { raw: head, mixed: false };
+    // Facebook's "Today's picks" is also a menu link above the car (logged in): only ever the end of this car's part.
+    if (/^(?:today['’]s picks|related searches)$/i.test(lines[i].trim())) continue;
     // Only the car's title so far ("2023 Toyota Camry Hybrid" above a photo viewer labelled "Accessible
     // carousel", Carvana): the heading is inside this car's own section; look at the next one.
     if (i > 0 && anyFact.test(head)) continue;

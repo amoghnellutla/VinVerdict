@@ -2,38 +2,38 @@
   "generated": "2026-12-05",
   "definition": "Flagged = VinVerdict says 'Stop: serious warning' because of the listing or the payment. Baseline = flags any ad mentioning a payment app, shipping, a deposit, a wire, escrow or the seller being away.",
   "vinverdict": {
-    "cases": 134,
+    "cases": 136,
     "scams": 39,
-    "legit": 95,
+    "legit": 97,
     "tp": 39,
     "fp": 0,
     "fn": 0,
-    "tn": 95,
+    "tn": 97,
     "precision": 1,
     "recall": 1,
     "falseAlarmRate": 0
   },
   "baseline": {
-    "cases": 134,
+    "cases": 136,
     "scams": 39,
-    "legit": 95,
+    "legit": 97,
     "tp": 34,
     "fp": 29,
     "fn": 5,
-    "tn": 66,
+    "tn": 68,
     "precision": 0.54,
     "recall": 0.872,
-    "falseAlarmRate": 0.305
+    "falseAlarmRate": 0.299
   },
   "byOrigin": {
     "real": {
-      "cases": 10,
+      "cases": 12,
       "scams": 1,
-      "legit": 9,
+      "legit": 11,
       "tp": 1,
       "fp": 0,
       "fn": 0,
-      "tn": 9,
+      "tn": 11,
       "precision": 1,
       "recall": 1,
       "falseAlarmRate": 0
@@ -88,30 +88,30 @@
     "falseAlarmRate": 0.538
   },
   "learned": {
-    "trainedOn": 134,
+    "trainedOn": 136,
     "crossValidated": {
-      "cases": 134,
+      "cases": 136,
       "scams": 39,
-      "legit": 95,
+      "legit": 97,
       "tp": 38,
-      "fp": 18,
+      "fp": 17,
       "fn": 1,
-      "tn": 77,
-      "precision": 0.679,
+      "tn": 80,
+      "precision": 0.691,
       "recall": 0.974,
-      "falseAlarmRate": 0.189
+      "falseAlarmRate": 0.175
     },
     "heldOut": {
       "cases": 25,
       "scams": 12,
       "legit": 13,
       "tp": 12,
-      "fp": 7,
+      "fp": 6,
       "fn": 0,
-      "tn": 6,
-      "precision": 0.632,
+      "tn": 7,
+      "precision": 0.667,
       "recall": 1,
-      "falseAlarmRate": 0.538
+      "falseAlarmRate": 0.462
     },
     "replies": {
       "cases": 25,

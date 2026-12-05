@@ -1,0 +1,12 @@
+{
+  "note": "Real Facebook Marketplace listing (logged out, Dec 2026): the new and old price glued together ('$3,200$3,700') and a 'Related searches' list of other years (2012, 2014) that made the year 'not sure'.",
+  "origin": "real",
+  "scam": false,
+  "expect": {
+    "year": 2013,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 3200,
+    "miles": 237000
+  }
+}

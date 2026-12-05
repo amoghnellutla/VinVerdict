@@ -1,0 +1,12 @@
+{
+  "note": "Real Facebook Marketplace listing (logged out, Dec 2026): a 2007 Camry SE, then a 'Today's picks' strip of other people's items (a $2,300 2002 Honda CBR, a $3,000 Ram 1500) that made the year, make and price all 'not sure'.",
+  "origin": "real",
+  "scam": false,
+  "expect": {
+    "year": 2007,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 4000,
+    "miles": 148000
+  }
+}

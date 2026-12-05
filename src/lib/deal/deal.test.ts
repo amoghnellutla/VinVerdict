@@ -144,6 +144,14 @@ describe("the Collect bookmark", () => {
     expect(cl).toMatchObject({ year: 2023, price: 18_200, miles: 79_000, hybrid: true, cleanTitle: true });
     expect(cardToCar({ u: "https://x.com/1", t: "Nice car, call me" }, "x.com")).toBeNull();
   });
+  it("real Facebook cards (Dec 2026): a price drop's new price is first; '$1' and '$299' placeholders and parts aren't cars", () => {
+    const u = "https://www.facebook.com/marketplace/item/1/";
+    expect(cardToCar({ u, t: "$3,200\n$3,700\n2013 Toyota Camry SE\nEast Elmhurst, NY" }, "facebook.com")).toMatchObject({ year: 2013, model: "Camry", price: 3_200 });
+    expect(cardToCar({ u, t: "$23,000\n$24,500\n2025 Toyota camry hybrid LE Sedan 4D\nBrooklyn, NY" }, "facebook.com")).toMatchObject({ year: 2025, price: 23_000, hybrid: true });
+    for (const t of ["$1\n2009 Toyota camry hybrid SE Sedan 4D\nNew York, NY", "$299\n2024 Toyota camry se auto (natl)\nLinden, NJ", "$950\nToyota Camry rims\nBrooklyn, NY", "$85\n$100\n8th gen accord headlighs\nCamden, NJ"]) {
+      expect(cardToCar({ u, t }, "facebook.com"), t).toBeNull();
+    }
+  });
   it("collected cars: newest first, one per link", () => {
     const a = cardToCar({ u: "https://www.facebook.com/marketplace/item/1/", t: "$17,500 2023 Toyota Camry Hybrid 88K miles" }, "f")!;
     const b = { ...a, price: 17_000 };

@@ -100,10 +100,16 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     if (n >= 1_000 && n <= 250_000 && n !== l.miles) l.price = n;
   }
   // A "Price drop" card showing the new and the old price ("$20,998 / $21,998", CarMax): the lower is the price now.
-  if (!l.price && /\bprice (?:drop|cut|reduced)\b|\breduced\b/i.test(text)) {
-    const two = l.unsure?.find((u) => u.field === "price")?.values.filter((v): v is number => typeof v === "number");
-    if (two?.length === 2) l.price = Math.min(...two);
+  // Facebook Marketplace prints the two on the card's first two lines, the new one first ("$3,200 / $3,700").
+  const two = l.unsure?.find((u) => u.field === "price")?.values.filter((v): v is number => typeof v === "number");
+  if (!l.price && two?.length === 2) {
+    const [first, second] = text.split("\n").slice(0, 2).map((x) => x.trim());
+    const top = [first, second].map((x) => /^\$\s?(\d{1,3}(?:,\d{3})*)$/.exec(x ?? "")?.[1]).map((x) => (x ? Number(x.replace(/,/g, "")) : null));
+    if (/\bprice (?:drop|cut|reduced)\b|\breduced\b/i.test(text)) l.price = Math.min(...two);
+    else if (top[0] != null && top[1] != null && top[0] < top[1]) l.price = top[0];
   }
+  // "$1", "$299": a placeholder or a payment, not a car's price.
+  if (l.price != null && l.price < 500) return null;
   if (!l.price || !l.year) return null;
   const host = (() => {
     try {
