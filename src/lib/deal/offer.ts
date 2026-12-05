@@ -37,6 +37,22 @@ export function leverage(text: string): { days: number | null; dropped: number |
   return { days: days.length ? Math.max(...days) : null, dropped: drop ? Number(drop[1].replace(/,/g, "")) : null };
 }
 
+/**
+ * The listing site's own deal rating, as the ad shows it ("Great Deal · $2,429 below market" on CarGurus,
+ * "$1,200 below market" on Cars.com): a second opinion quoted as the site's word, never as VinVerdict's.
+ */
+export function siteRating(text: string, price: number | null): { label: string | null; diff: number | null; marketValue: number | null } | null {
+  const m = /\$\s?(\d{1,3}(?:,\d{3})*) (below|above|under|over) (?:market|the market|average|imv)\b/i.exec(text);
+  const label = /\b(great deal|good deal|fair deal|high price|overpriced|no price analysis)\b/i.exec(text)?.[1] ?? null;
+  if (!m && !label) return null;
+  const diff = m ? Number(m[1].replace(/,/g, "")) * (/below|under/i.test(m[2]) ? -1 : 1) : null;
+  return {
+    label: label ? label.replace(/\b\w/g, (c) => c.toUpperCase()) : null,
+    diff,
+    marketValue: diff != null && price != null ? price - diff : null,
+  };
+}
+
 export type FindLinks = { site: string; href: string; note: string }[];
 
 /** Searches for more cars like it, already filtered (nationwide where the site allows it). */

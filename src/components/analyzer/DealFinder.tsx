@@ -9,7 +9,7 @@ import { readBuyerZip } from "@/lib/buyer-zip";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { collectHref, loadCollected } from "@/lib/deal/collect";
 import type { MarketCar } from "@/lib/deal/market";
-import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage } from "@/lib/deal/offer";
+import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "@/lib/deal/offer";
 import { rankDeal, TIER_MEANS, TIER_TEXT, type DealTier } from "@/lib/deal/rank";
 import type { DealSummary } from "@/lib/deal/summary";
 import { mi, usd } from "@/lib/format";
@@ -37,6 +37,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
   const included = feesIncluded(m.text);
   const addOns = useMemo(() => excludedAddOns(m.text), [m.text]);
   const lev = useMemo(() => leverage(m.text), [m.text]);
+  const site = useMemo(() => siteRating(m.text, l.price), [m.text, l.price]);
 
   const [buyer, setBuyer] = useState<{ zip: string; state: keyof typeof STATES } | null>(null);
   const [collected, setCollected] = useState<MarketCar[]>([]);
@@ -130,6 +131,13 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
             {included ? "The ad says its price already includes the dealer's fees, so no doc fee is added. " : l.docFee ? "" : "The ad lists no dealer doc fee: ask for it before you go, it's added to the price. "}
             Tax and fees are for {buyer.zip ? `ZIP ${buyer.zip}` : STATES[buyer.state]} (change your ZIP in the price check above).
           </p>
+          {site && (
+            <p className="mt-2 text-sm">
+              The listing site&apos;s own rating{site.label ? <>: <strong>{site.label}</strong></> : ""}
+              {site.diff != null ? `, ${usd(Math.abs(site.diff))} ${site.diff < 0 ? "below" : "above"} its market estimate${site.marketValue ? ` of about ${usd(site.marketValue)}` : ""}` : ""}
+              . That&apos;s the site&apos;s figure, not VinVerdict&apos;s: the ranking below is worked out from the cars for sale themselves.
+            </p>
+          )}
           {addOns.length > 0 && (
             <p className="mt-2 font-semibold text-warn">
               The ad leaves {addOns.join(", ")} out of its price: that&apos;s an extra the dealer will try to add at signing. Refuse it; the out-the-door price above has none.

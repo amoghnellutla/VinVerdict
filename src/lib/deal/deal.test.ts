@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hybridFrom, mergeMarket, parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
 import { cardToCar, collectHref, collectSource, mergeCollected, readCollectHash } from "./collect";
-import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage } from "./offer";
+import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "./offer";
 import { parseBase } from "@/lib/cars/draft";
 import { parseDetails } from "@/lib/workspace/local";
 import { evidence, rankDeal } from "./rank";
@@ -172,5 +172,16 @@ describe("the deal summary kept with a saved car", () => {
     expect(base.facts.deal?.tier).toBe("good");
     expect(parseBase({ vin: null, title: "2023 Toyota Camry", sourceHost: null, verdict: "clear", risk: 0, facts: { deal: { tier: "x" } }, listingText: null })!.facts.deal).toBeUndefined();
     expect(parseDetails({ titleStatus: "clean", accident: "none", deal: good })?.deal?.n).toBe(58);
+  });
+});
+
+describe("the listing site's own rating, quoted", () => {
+  it("CarGurus: Great Deal, $2,429 below its market estimate", () => {
+    const text = readFileSync("src/lib/listing/corpus/cases/72-cargurus-dealer-recommended.txt", "utf8");
+    expect(siteRating(text, 18_790)).toEqual({ label: "Great Deal", diff: -2_429, marketValue: 21_219 });
+  });
+  it("above market, and nothing said is nothing", () => {
+    expect(siteRating("This car is $900 above market", 20_000)).toEqual({ label: null, diff: 900, marketValue: 19_100 });
+    expect(siteRating("Nice clean car", 20_000)).toBeNull();
   });
 });
