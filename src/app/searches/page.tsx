@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { CollectorSetup, NewSearchForm, SearchRowActions } from "@/components/searches/SearchControls";
+import { LastLook } from "@/components/searches/LastLook";
 import { mi, usd } from "@/lib/format";
 import { collectorKeyInfo, listSearches } from "@/lib/searches/store";
 
@@ -59,6 +60,7 @@ async function Searches() {
                     {s.seller !== "all" ? ` · ${s.seller === "dealer" ? "dealers" : "private sellers"} only` : ""}{s.cleanTitle ? " · clean title" : ""}
                   </p>
                   <p className="text-sm text-muted">Dealers and private sellers: {ago(s.lastDealerRun)}. Facebook and Craigslist (your PC): {ago(s.lastCollectorRun)}.</p>
+                  <LastLook id={s.id} />
                 </div>
                 <SearchRowActions id={s.id} active={s.active} />
               </li>

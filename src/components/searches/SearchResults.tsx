@@ -21,6 +21,7 @@ import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
 import { ValueChart } from "./ValueChart";
 import { YearsCard } from "./YearsCard";
+import { saveSummary } from "./LastLook";
 import { nextVisit, sinceLast } from "@/lib/searches/since";
 import { yearWarnings, type YearRow } from "@/lib/searches/years";
 import { TRACK_TEXT, type Track } from "@/lib/searches/match";
@@ -161,6 +162,17 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
   const pickable = reviewed.filter((r) => !r.stop && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good")).sort((a, b) => checkRank(a) - checkRank(b));
   const nearest = pickable.find((r) => (away(r) ?? Infinity) <= 250);
   const picks = [...pickable.slice(0, 3), ...(nearest && !pickable.slice(0, 3).includes(nearest) ? [nearest] : [])];
+  // This search's headline, kept on the device for the Auto search list ("When you last looked").
+  const top = picks[0] ?? null;
+  const topOtd = top ? otd(top) : null;
+  const summary = JSON.stringify({
+    great: reviewed.filter((r) => r.tier === "great" && !r.stop).length,
+    good: reviewed.filter((r) => r.tier === "good" && !r.stop).length,
+    best: top ? { title: carName(top.car, { make: false }), price: topOtd ?? top.cost, otd: topOtd != null, url: top.url, tier: top.tier ?? "" } : null,
+  });
+  useEffect(() => {
+    saveSummary(search.id, { ...JSON.parse(summary), at: new Date().toISOString() });
+  }, [search.id, summary]);
   const counts = { all: reviewed.length, stops: reviewed.filter((r) => r.stop).length, fresh: reviewed.filter(isNew).length, fb: reviewed.filter((r) => r.source === "facebook").length, cl: reviewed.filter((r) => r.source === "craigslist").length };
 
   return (
