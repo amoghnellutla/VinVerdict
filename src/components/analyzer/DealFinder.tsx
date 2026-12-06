@@ -19,6 +19,7 @@ import { rankDeal, slopesFrom, TIER_MEANS, TIER_TEXT, type DealTier, type Ranked
 import type { DealSummary } from "@/lib/deal/summary";
 import { DealChart } from "./DealChart";
 import { ModelPrice } from "./ModelPrice";
+import { KnownCar } from "./KnownCar";
 import { mi, usd } from "@/lib/format";
 import { PRIVATE } from "@/lib/value/estimate";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
@@ -238,6 +239,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
     <section className="border-t border-border pt-8" id="deal-finder">
       <h2 className="section-title">Deal finder</h2>
       <p className="max-w-2xl text-muted">What to offer, out the door, and the cars that prove it.</p>
+      {owner && <KnownCar vin={l.vin} url={l.url} price={price} privateSeller={l.sellerType === "private"} />}
       {owner && ready && (
         <ModelPrice make={make!} model={model!} hybrid={hybrid} year={year!} miles={miles!} trim={myTrimName ?? null} state={dealerState} seller={l.sellerType === "private" ? "private" : l.sellerType === "dealer" ? "dealer" : null} price={price!} fee={feeAmt} feeKnown={feeKnown} />
       )}

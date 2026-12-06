@@ -303,7 +303,7 @@ export function cheaperComparables(r: Reviewed, all: Reviewed[], max = 2): Revie
  * for less on another site, miles that went down on another listing, miles not shown, and the model year's recalls.
  */
 /** Where another listing is, in words for a message to a seller ("by a dealer", "on Facebook Marketplace"). */
-const placeOf = (source: string) => (/^Dealer \(/.test(source) ? "by a dealer" : /^Private seller \(/.test(source) ? "by a private seller" : `on ${source}`);
+export const placeOf = (source: string) => (/^Dealer \(/.test(source) ? "by a dealer" : /^Private seller \(/.test(source) ? "by a private seller" : `on ${source}`);
 
 export function sellerAsks(r: Reviewed): { lower: { source: string; url: string; price: number } | null; lines: string[] } {
   const lower = r.alsoOn.filter((a) => a.price <= r.price - 100).sort((a, b) => a.price - b.price)[0] ?? null;

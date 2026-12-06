@@ -6,7 +6,9 @@ import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { readSearchForm, readTrack } from "@/lib/searches/match";
 import { baseModel, judgeByModel, observation, trainPriceModel, type ModelVerdict } from "@/lib/searches/price-model";
-import { createSearch, deleteSearch, editSearch, getSearch, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
+import { createSearch, deleteSearch, editSearch, getSearch, listingsOf, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
+import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
+import { isVinFormat, normalizeVin } from "@/lib/vin";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
 export type SearchFormState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; id: number };
@@ -135,4 +137,18 @@ export async function modelPriceAction(raw: {
   if (!t.ok) return null;
   const m = trainPriceModel(t.value.filter((x) => (hybrid ? x.car.hybrid === true : x.car.hybrid !== true)).map((x) => observation(x.price, x.car)));
   return judgeByModel(m, { year, miles, trim, state, seller }, cost);
+}
+
+/**
+ * What the owner's Auto searches already know about the car being checked (same VIN or same listing link): first
+ * seen, price changes, every site it's on. Owner only; the VIN and link are checked; nothing is saved.
+ */
+export async function knownCarAction(raw: { vin?: unknown; url?: unknown }): Promise<KnownCar | null> {
+  if (!(await currentUser())) return null;
+  const v = typeof raw.vin === "string" ? normalizeVin(raw.vin) : "";
+  const vin = isVinFormat(v) ? v : null;
+  const urls = typeof raw.url === "string" && raw.url.length <= 600 ? linkForms(raw.url) : [];
+  if (!vin && !urls.length) return null;
+  const r = await listingsOf(vin, urls);
+  return r.ok ? knownCar(r.value) : null;
 }

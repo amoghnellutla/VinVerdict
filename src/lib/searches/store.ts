@@ -4,6 +4,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { createSupabase } from "@/lib/supabase/server";
 import type { SavedSearch, SearchInput, SearchMarket, Track } from "./match";
 import type { Sighting } from "./review";
+import type { KnownRow } from "./known";
 
 /**
  * Saved searches and what they found, in Supabase, with the logged-in owner's session (row-level security limits
@@ -137,6 +138,26 @@ export async function vinSightings(vins: string[]): Promise<Result<Sighting[]>> 
   const { data, error } = await db.from("found_listings").select("vin, url, price, source, miles:car->miles").in("vin", vins.slice(0, 300));
   if (error) return fail(error);
   return { ok: true, value: (data as Sighting[]).map((s) => ({ ...s, miles: typeof s.miles === "number" && Number.isFinite(s.miles) ? s.miles : null })) };
+}
+
+/** Every stored listing of one exact car: by its VIN, or by its link (the owner's own rows only: row-level security). */
+export async function listingsOf(vin: string | null, urls: string[]): Promise<Result<KnownRow[]>> {
+  if (!vin && !urls.length) return { ok: true, value: [] };
+  const db = await createSupabase();
+  const cols = "url, source, price, prices, first_seen, last_seen, car";
+  const [a, b] = await Promise.all([
+    vin ? db.from("found_listings").select(cols).eq("vin", vin).limit(50) : Promise.resolve({ data: [], error: null }),
+    urls.length ? db.from("found_listings").select(cols).in("url", urls.slice(0, 5)).limit(10) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (a.error) return fail(a.error);
+  if (b.error) return fail(b.error);
+  // The same listing can be in several searches: keep one row per link (the longest price history).
+  const byUrl = new Map<string, KnownRow>();
+  for (const r of [...(a.data as KnownRow[]), ...(b.data as KnownRow[])]) {
+    const had = byUrl.get(r.url);
+    if (!had || (r.prices?.length ?? 0) > (had.prices?.length ?? 0)) byUrl.set(r.url, r);
+  }
+  return { ok: true, value: [...byUrl.values()] };
 }
 
 /** Adds new listings and updates known ones (price history kept), with the owner's session. Returns how many were new. */
