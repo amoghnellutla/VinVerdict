@@ -15,7 +15,7 @@ import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
 import { searchCsv, yearRecordText } from "@/lib/searches/export";
-import { counterOffer, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
+import { counterOffer, fraudDoubt, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
@@ -159,7 +159,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
     setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
   const checkRank = (r: Reviewed) => (r.check?.level === "ok" ? 0 : r.check?.level === "ask" ? 1 : 2);
-  const pickable = reviewed.filter((r) => !r.stop && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good")).sort((a, b) => checkRank(a) - checkRank(b));
+  const pickable = reviewed.filter((r) => !r.stop && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good")).sort((a, b) => checkRank(a) - checkRank(b));
   const nearest = pickable.find((r) => (away(r) ?? Infinity) <= 250);
   const picks = [...pickable.slice(0, 3), ...(nearest && !pickable.slice(0, 3).includes(nearest) ? [nearest] : [])];
   // This search's headline, kept on the device for the Auto search list ("When you last looked").

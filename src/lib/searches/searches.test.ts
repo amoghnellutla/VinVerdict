@@ -318,3 +318,18 @@ describe("price drops on the cars you're working on", () => {
     expect(d.map((x) => [x.url, x.drop])).toEqual([["https://d1.example.com/car", 600]]); // not untracked, not passed, not a drop before the run
   });
 });
+
+describe("a car with a fraud doubt is never recommended", () => {
+  it("leaves new-deal notices; the doubt is either flag", async () => {
+    const { fraudDoubt, newGoodDeals } = await import("./review");
+    const many = Array.from({ length: 24 }, (_, i) => found(400 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3) }, { firstSeen: "2026-12-06T11:00:00Z" }));
+    const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const best = r.find((x) => x.tier === "great" || x.tier === "good")!;
+    expect(newGoodDeals(r, "2026-12-06T10:00:00Z").some((d) => d.url === best.url)).toBe(true);
+    best.flags.push({ level: "check", text: "A dealer lists this same VIN at $15,900: ..." });
+    expect(fraudDoubt(best)).toBe(true);
+    expect(newGoodDeals(r, "2026-12-06T10:00:00Z").some((d) => d.url === best.url)).toBe(false);
+    expect(fraudDoubt({ flags: [{ level: "check", text: "Miles went down: ..." }] })).toBe(true);
+    expect(fraudDoubt({ flags: [{ level: "check", text: "Heavy use: about 20,000 miles a year" }] })).toBe(false);
+  });
+});

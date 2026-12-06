@@ -1,4 +1,4 @@
-import type { Reviewed } from "./review";
+import { fraudDoubt, type Reviewed } from "./review";
 
 /**
  * "Since your last look" for one saved search: the time of the previous visit (kept on this device), and what changed
@@ -33,7 +33,7 @@ export function sinceLast(reviewed: Reviewed[], since: string): SinceLast {
   const t = Date.parse(since);
   const usable = reviewed.filter((r) => !r.stop && !r.car.miss);
   const fresh = usable.filter((r) => Date.parse(r.firstSeen) > t);
-  const freshDeals = fresh.filter((r) => r.tier === "great" || r.tier === "good").sort((a, b) => (a.tier === b.tier ? (b.below ?? 0) - (a.below ?? 0) : a.tier === "great" ? -1 : 1));
+  const freshDeals = fresh.filter((r) => (r.tier === "great" || r.tier === "good") && !fraudDoubt(r)).sort((a, b) => (a.tier === b.tier ? (b.below ?? 0) - (a.below ?? 0) : a.tier === "great" ? -1 : 1));
   const drops = usable
     .filter((r) => Date.parse(r.firstSeen) <= t && !r.maybeSold)
     .map((r) => {

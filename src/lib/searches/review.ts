@@ -31,6 +31,13 @@ export type Sighting = { vin: string; url: string; price: number; source: string
 export const ODOMETER_GAP = 3_000;
 export const ODOMETER_FLAG = "Miles went down";
 export const VIN_MATCH_TEXT = "The VIN matches the ad (NHTSA)";
+
+/**
+ * A fraud doubt about this exact car: its miles went down against an older listing of the VIN, or a dealer lists the
+ * VIN of this "private seller". Such a car is still listed (with its warning) but never recommended: not in Top picks,
+ * the new-deal notices or phone alerts.
+ */
+export const fraudDoubt = (r: Pick<Reviewed, "flags">) => (r.flags ?? []).some((f) => f.text.startsWith(ODOMETER_FLAG) || f.text.startsWith(DEALER_TOO_FLAG));
 export const DEALER_TOO_FLAG = "A dealer lists this same VIN";
 
 export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
@@ -263,7 +270,7 @@ export type NewDeal = {
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
   const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
-  const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text) || f.text.startsWith(ODOMETER_FLAG) || f.text.startsWith(DEALER_TOO_FLAG));
+  const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text)) || fraudDoubt(r);
   // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
   const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
   return r.tier === "great" && realVin && confirmed && r.car.cleanTitle === true && !accident && !r.stop && r.check?.level !== "stop";
@@ -273,7 +280,7 @@ export function phoneWorthy(r: Reviewed): boolean {
 export function newGoodDeals(reviewed: Reviewed[], since: string): NewDeal[] {
   const t = Date.parse(since);
   return reviewed
-    .filter((r) => Date.parse(r.firstSeen) >= t && !r.stop && !r.car.miss && !r.maybeSold && (r.tier === "great" || r.tier === "good"))
+    .filter((r) => Date.parse(r.firstSeen) >= t && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"))
     .map((r) => ({
       title: carName(r.car, { make: false }),
       price: r.price,
