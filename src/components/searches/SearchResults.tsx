@@ -21,6 +21,7 @@ import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
 import { ValueChart } from "./ValueChart";
 import { YearsCard } from "./YearsCard";
+import { nextVisit, sinceLast } from "@/lib/searches/since";
 import type { YearRow } from "@/lib/searches/years";
 import { TRACK_TEXT, type Track } from "@/lib/searches/match";
 
@@ -88,6 +89,16 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
   // The negotiation tracker, as saved (updated here when a car's tracker is saved).
   const [tracks, setTracks] = useState<Record<number, Track | null>>(() => Object.fromEntries(reviewed.map((r) => [r.id, r.track])));
   // Starred cars, kept on this device for this search.
+  // The previous visit to this search, on this device ("since your last look"); a reload within 30 minutes keeps it.
+  const [lastLook, setLastLook] = useState<string | null>(null);
+  useEffect(() => {
+    const key = `vv-visit:${search.id}`;
+    try {
+      const v = nextVisit(JSON.parse(localStorage.getItem(key) ?? "null"));
+      localStorage.setItem(key, JSON.stringify(v));
+      setLastLook(v.previous); // eslint-disable-line react-hooks/set-state-in-effect
+    } catch {}
+  }, [search.id]);
   const starKey = `vv-stars:${search.id}`;
   const [stars, setStars] = useState<string[]>([]);
   const [starredOnly, setStarredOnly] = useState(false);
@@ -132,6 +143,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
       ? shown
       : [...shown].sort((a, b) => (sort === "otd" ? (otd(a) ?? a.cost) - (otd(b) ?? b.cost) : sort === "drop" ? (b.drop ?? 0) - (a.drop ?? 0) : Date.parse(b.firstSeen) - Date.parse(a.firstSeen)));
   const starred = reviewed.filter((r) => stars.includes(r.url));
+  const modelOn = !!model && model.errorPct <= 15 && model.n >= 40;
   const working = reviewed.filter((r) => tracks[r.id]?.status);
   // Everything shown, as a spreadsheet (Excel / Google Sheets): one row per car, clickable links.
   const download = (rows: Reviewed[]) => {
@@ -176,6 +188,8 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
         {status && <p role="status" className="mt-2 text-sm">{status}</p>}
         <ModelNote model={model} make={search.make} name={`${search.model}${search.hybrid ? " Hybrid" : ""}`} />
       </div>
+
+      {lastLook && <SinceLastLook reviewed={reviewed} since={lastLook} otd={otd} />}
 
       {picks.length > 0 && (
         <div className="card">
@@ -324,7 +338,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                     {[c.city, c.state].filter(Boolean).join(", ") || "Place not shown"}{d != null ? ` (${aboutMiles(d)})` : ""}
                     {c.daysListed != null ? ` · listed ${c.daysListed} days` : ""}
                   </p>
-                  {r.below != null && r.below > 0 && !r.stop && <p className="nums text-sm font-semibold text-good">About {usd(r.below)} under typical for its year and miles</p>}
+                  {r.below != null && r.below > 0 && !r.stop && <p className="nums text-sm font-semibold text-good">About {usd(r.below)} under typical for its year, miles{modelOn ? ", trim and region" : ""}</p>}
                   {r.check && <p className={`text-sm ${r.check.level === "ok" ? "text-good" : r.check.level === "ask" ? "text-warn" : "text-bad"}`}>{r.check.text}</p>}
                   {r.flags.length > 0 && (
                     <ul className="mt-1 space-y-0.5 text-sm">
@@ -355,7 +369,9 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
         </ol>
       )}
       <p className="text-sm text-muted">
-        &quot;Typical&quot; is the middle price of what this search found, moved for each car&apos;s year and miles with slopes measured on the same cars: a guide, not an appraisal.
+        {modelOn
+          ? <>&quot;Typical&quot; is what the price model (above) expects for each car from its age, miles, trim, region and seller, learned from every listing your searches found: a guide, not an appraisal.</>
+          : <>&quot;Typical&quot; is the middle price of what this search found, moved for each car&apos;s year and miles with slopes measured on the same cars: a guide, not an appraisal.</>}
         A VIN is decoded free by NHTSA. Before paying anything: see the car, the title and the seller&apos;s ID in person, and check it in VinVerdict.
       </p>
     </div>
@@ -396,5 +412,37 @@ function ModelNote({ model, make, name }: { model: ModelInfo; make: string; name
         ))}
       </ul>
     </details>
+  );
+}
+
+/** What changed since the last visit to this search (this device): new good deals and price drops, each with its link. */
+function SinceLastLook({ reviewed, since, otd }: { reviewed: Reviewed[]; since: string; otd: (r: Reviewed) => number | null }) {
+  const s = sinceLast(reviewed, since);
+  const when = new Date(since).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  if (!s.fresh.length && !s.drops.length) return <p className="text-sm text-muted">Nothing new since your last look ({when}).</p>;
+  const line = (r: Reviewed) => `${carName(r.car, { make: false })}, ${r.car.miles != null ? mi(r.car.miles) : "miles not shown"}, ${usd(otd(r) ?? r.cost)}${otd(r) ? " out the door" : ""}`;
+  return (
+    <div className="card border-accent">
+      <h3 className="font-semibold">Since your last look ({when})</h3>
+      <p className="mt-1">
+        {s.fresh.length} new car{s.fresh.length === 1 ? "" : "s"}
+        {s.freshDeals.length ? `, ${s.freshDeals.length} of them ${s.freshDeals.length === 1 ? "a good or great deal" : "good or great deals"}` : ""}
+        {s.drops.length ? `; ${s.drops.length} price drop${s.drops.length === 1 ? "" : "s"}` : ""}.
+      </p>
+      <ul className="nums mt-2 space-y-1">
+        {s.freshDeals.slice(0, 3).map((r) => (
+          <li key={`n${r.id}`}>
+            <span className="tag mr-2 bg-good-soft text-good">{SEARCH_TIER_TEXT[r.tier!]}</span>
+            {line(r)} <ExternalLink href={r.url} className="link">Open</ExternalLink>
+          </li>
+        ))}
+        {s.drops.slice(0, 3).map((d) => (
+          <li key={`d${d.r.id}`}>
+            <span className="tag mr-2 bg-good-soft text-good">Down {usd(d.amount)}</span>
+            {line(d.r)} <ExternalLink href={d.r.url} className="link">Open</ExternalLink>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
