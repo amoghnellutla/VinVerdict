@@ -19,12 +19,13 @@ export type KnownCar = {
   /** The biggest drop within one listing: its highest price minus its price now (null when none came down). */
   dropped: number | null;
   /** Every listing of it, cheapest first. */
-  listings: { site: string; where: string; url: string; price: number; miles: number | null; lastSeen: string }[];
+  /** `self`: this is the listing being checked (its link, with or without tracking). */
+  listings: { site: string; where: string; url: string; price: number; miles: number | null; lastSeen: string; self: boolean }[];
   /** The listings' miles disagree by 3,000 or more (odometer or a typo). */
   milesSpread: { low: number; high: number } | null;
 };
 
-export function knownCar(rows: KnownRow[]): KnownCar | null {
+export function knownCar(rows: KnownRow[], self: string[] = []): KnownCar | null {
   if (!rows.length) return null;
   const pointsOf = (r: KnownRow) => (r.prices?.length ? r.prices : [{ p: r.price, at: r.first_seen }]);
   const firstOf = (r: KnownRow) => [...pointsOf(r)].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
@@ -46,7 +47,7 @@ export function knownCar(rows: KnownRow[]): KnownCar | null {
     history: history.length >= 2 ? history : [],
     dropped: drop >= 100 ? drop : null,
     listings: rows
-      .map((r) => ({ site: sourceName(r), where: placeOf(sourceName(r)), url: r.url, price: r.price, miles: r.car?.miles ?? null, lastSeen: r.last_seen }))
+      .map((r) => ({ site: sourceName(r), where: placeOf(sourceName(r)), url: r.url, price: r.price, miles: r.car?.miles ?? null, lastSeen: r.last_seen, self: self.includes(r.url) }))
       .sort((a, b) => a.price - b.price),
     milesSpread: spread,
   };

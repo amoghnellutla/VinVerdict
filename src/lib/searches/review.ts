@@ -25,11 +25,12 @@ import type { FoundListing } from "./store";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
 /** Another listing of a VIN (any of the owner's searches): its link, price, site and miles. */
-export type Sighting = { vin: string; url: string; price: number; source: string; miles?: number | null };
+export type Sighting = { vin: string; url: string; price: number; source: string; miles?: number | null; firstSeen?: string | null };
 
 /** How many more miles another listing of the same VIN must show before this ad's miles are doubted. */
 export const ODOMETER_GAP = 3_000;
 export const ODOMETER_FLAG = "Miles went down";
+export const VIN_MATCH_TEXT = "The VIN matches the ad (NHTSA)";
 export const DEALER_TOO_FLAG = "A dealer lists this same VIN";
 
 export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
@@ -150,7 +151,7 @@ export function reviewFound(
           info.make && c.make && name(info.make) !== name(c.make) ? `make ${info.make}` : null,
           info.model && c.model && !name(info.model).startsWith(name(c.model)) && !name(c.model).startsWith(name(info.model)) ? `model ${info.model}` : null,
         ].filter(Boolean);
-        flags.push(off.length ? { level: "stop", text: `The VIN decodes to a different car (${off.join(", ")}, NHTSA): it may be copied from another car` } : { level: "good", text: "The VIN matches the ad (NHTSA)" });
+        flags.push(off.length ? { level: "stop", text: `The VIN decodes to a different car (${off.join(", ")}, NHTSA): it may be copied from another car` } : { level: "good", text: VIN_MATCH_TEXT });
       }
       const elsewhere = o.sightings.filter((s) => s.vin === vin && s.url !== f.url);
       const other = elsewhere.find((s) => Math.abs(s.price - f.price) >= 300);
@@ -162,7 +163,9 @@ export function reviewFound(
       // dealers here (the big sites mix dealers and private sellers).
       const dealerToo = c.seller === "private" ? elsewhere.find((s) => s.source === "dealer") : undefined;
       if (dealerToo) flags.push({ level: "check", text: `${DEALER_TOO_FLAG} at ${usd(dealerToo.price)}: the "private seller" may be the dealer, or someone using the dealer's car to take a deposit. Ask to see the title in the seller's name before any money` });
-      const more = c.miles != null ? elsewhere.filter((s) => s.miles != null && s.miles - c.miles! >= ODOMETER_GAP).sort((a, b) => b.miles! - a.miles!)[0] : undefined;
+      // Only when the higher-miles listing is the older one: a newer listing with more miles is just a car driven since.
+      const older = (s: Sighting) => !!s.firstSeen && Date.parse(s.firstSeen) <= Date.parse(f.firstSeen);
+      const more = c.miles != null ? elsewhere.filter((s) => s.miles != null && s.miles - c.miles! >= ODOMETER_GAP && older(s)).sort((a, b) => b.miles! - a.miles!)[0] : undefined;
       if (more) flags.push({ level: "check", text: `${ODOMETER_FLAG}: the same VIN is listed with ${more.miles!.toLocaleString("en-US")} miles (${more.source}), ${(more.miles! - c.miles!).toLocaleString("en-US")} more than this ad. Miles never go down: ask for a photo of the odometer and check a history report's mileage before paying (a rolled-back odometer, or a typo in one ad)` });
     }
 
@@ -253,14 +256,17 @@ export type NewDeal = {
 
 /**
  * Worth a phone alert: a Great deal (top of what was found) whose listing gives a real VIN (17 characters, check digit
- * right), states a clean title, mentions no accident, and has no serious or "check" warning about its history. A
+ * right) that NHTSA decodes to the car in the ad, states a clean title, mentions no accident, and has no serious or
+ * "check" warning about its history. A
  * stated clean title is the seller's word, not a history report: the alert says to confirm it.
  */
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
   const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
   const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text) || f.text.startsWith(ODOMETER_FLAG) || f.text.startsWith(DEALER_TOO_FLAG));
-  return r.tier === "great" && realVin && r.car.cleanTitle === true && !accident && !r.stop && r.check?.level !== "stop";
+  // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
+  const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
+  return r.tier === "great" && realVin && confirmed && r.car.cleanTitle === true && !accident && !r.stop && r.check?.level !== "stop";
 }
 
 /** New good or great deals since `since` (no serious warning, fits the search, still listed): for the PC's notice. */

@@ -173,8 +173,9 @@ describe("phone alerts: Great only, real VIN, clean title stated, no accident", 
   it("alerts only when every part of the rule holds", async () => {
     const { phoneWorthy } = await import("./review");
     const [base] = reviewFound([found(1)], search, { vins: {}, sightings: [], now: NOW });
-    const ok = { ...base, tier: "great" as const, vin: "1HGCM82633A004352", stop: false, flags: [], car: { ...base.car, cleanTitle: true as const } };
+    const ok = { ...base, tier: "great" as const, vin: "1HGCM82633A004352", stop: false, flags: [{ level: "good" as const, text: "The VIN matches the ad (NHTSA)" }], car: { ...base.car, cleanTitle: true as const } };
     expect(phoneWorthy(ok)).toBe(true);
+    expect(phoneWorthy({ ...ok, flags: [] })).toBe(false); // NHTSA hasn't confirmed the VIN is this car
     expect(phoneWorthy({ ...ok, tier: "good" })).toBe(false); // Good deals go to the PC notice only
     expect(phoneWorthy({ ...ok, vin: null })).toBe(false); // no VIN in the listing
     expect(phoneWorthy({ ...ok, vin: "1HGCM82643A004352" })).toBe(false); // check digit wrong
@@ -201,19 +202,24 @@ describe("miles that went down", () => {
   it("doubts an ad when the same VIN is listed elsewhere with clearly more miles, and keeps it off phone alerts", async () => {
     const { phoneWorthy } = await import("./review");
     const f = found(1, { vin: VIN, year: 2024, miles: 18_000, cleanTitle: true });
-    const r = reviewFound([f], search, { vins: {}, sightings: [{ vin: VIN, url: "https://fb.example/9", price: 14_000, source: "facebook", miles: 41_500 }], now: NOW });
+    const r = reviewFound([f], search, { vins: {}, sightings: [{ vin: VIN, url: "https://fb.example/9", price: 14_000, source: "facebook", miles: 41_500, firstSeen: "2026-11-15T00:00:00Z" }], now: NOW });
     const flag = r[0].flags.find((x) => x.text.startsWith("Miles went down"));
     expect(flag?.text).toMatch(/41,500 miles \(facebook\), 23,500 more than this ad/);
     expect(phoneWorthy({ ...r[0], tier: "great", vin: "1HGCM82633A004352" })).toBe(false);
   });
   it("stays quiet for small differences, more miles later, unknown miles, or the same listing", () => {
     const f = found(1, { vin: VIN, year: 2024, miles: 18_000 });
-    const quiet = (s: { url: string; miles: number | null }) =>
+    const quiet = (s: { url: string; miles: number | null; firstSeen?: string }) =>
       reviewFound([f], search, { vins: {}, sightings: [{ vin: VIN, price: f.price, source: "cars.com", ...s }], now: NOW })[0].flags.some((x) => x.text.startsWith("Miles went down"));
     expect(quiet({ url: "https://x.example/1", miles: 19_500 })).toBe(false); // under 3,000 more: odometer read at different times
     expect(quiet({ url: "https://x.example/1", miles: 12_000 })).toBe(false); // fewer elsewhere: this ad is the later, higher one
     expect(quiet({ url: "https://x.example/1", miles: null })).toBe(false);
     expect(quiet({ url: f.url, miles: 60_000 })).toBe(false); // its own row
+    // A NEWER listing with more miles is the car driven since (and relisted), not a rollback; no date, no claim.
+    expect(quiet({ url: "https://x.example/2", miles: 60_000, firstSeen: "2026-12-05T00:00:00Z" })).toBe(false);
+    expect(quiet({ url: "https://x.example/3", miles: 60_000 })).toBe(false);
+    expect(quiet({ url: "https://x.example/4", miles: 60_000, firstSeen: "2026-11-01T00:00:00Z" })).toBe(true);
+    expect(quiet({ url: "https://x.example/5", miles: 20_500, firstSeen: "2026-11-01T00:00:00Z" })).toBe(false); // older, but only 2,500 more
   });
 });
 

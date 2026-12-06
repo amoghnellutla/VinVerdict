@@ -7,7 +7,7 @@ const row = (i: number, o: Partial<MarketCar> & { price: number; last_seen?: str
   url: `https://x.example/${i}`, source: o.site ?? "dealer", price: o.price, vin: o.vin ?? null, last_seen: o.last_seen ?? "2026-12-06T12:00:00Z",
   car: { year: 2021, miles: 40_000, hybrid: true, model: "Accord", trim: "EX", state: "FL", fee: undefined, ...o } as MarketCar,
 });
-const me = { year: 2021, miles: 45_000, cost: 18_000, hybrid: true, url: "https://me.example/1", vin: "1HGCV3F1XMA000001" };
+const me = { year: 2021, miles: 45_000, cost: 18_000, hybrid: true, urls: ["https://x.example/10?ref=fb", "https://x.example/10"], vin: "1HGCV3F1XMA000001" };
 
 describe("cheaper similar cars the searches already found", () => {
   it("keeps cheaper, similar, still-listed cars, cheapest first, with what each saves", () => {
@@ -22,6 +22,7 @@ describe("cheaper similar cars the searches already found", () => {
         row(7, { price: 14_000, last_seen: "2026-11-20T00:00:00Z" }), // gone
         row(8, { price: 14_000, vin: me.vin }), // this same car elsewhere
         row(9, { price: 16_000, site: "facebook" }), // same year, miles and price as #1: one row
+        row(10, { price: 12_000 }), // the car being checked, its link without tracking
       ],
       me,
       NOW,

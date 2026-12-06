@@ -342,7 +342,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                     </button>
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
                     {r.tier ? <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span> : null}
-                    {r.check ? <span title={r.check.text} className={`tag ml-2 ${r.check.level === "ok" ? "bg-good-soft text-good" : r.check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{r.check.level === "ok" ? "✓ Checked" : r.check.level === "ask" ? "Ask for VIN" : "Serious"}</span> : null}
+                    {r.check ? <span title={r.check.text} className={`tag ml-2 ${r.check.level === "ok" ? "bg-good-soft text-good" : r.check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{r.check.level === "ok" ? "✓ Checked" : r.check.level === "ask" ? (r.vin ? "VIN not checked yet" : "Ask for VIN") : "Serious"}</span> : null}
                   </p>
                   <p className="font-semibold [overflow-wrap:anywhere]">{carName(c)}</p>
                   <p className="nums">

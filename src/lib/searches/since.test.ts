@@ -7,13 +7,20 @@ const r = (id: number, o: Partial<Reviewed> & { firstSeen?: string }) =>
   ({ id, url: `https://x.example/${id}`, price: 15_000, car: { miss: null }, stop: false, maybeSold: false, tier: "fair", below: 0, prices: [], firstSeen: "2026-12-01T00:00:00Z", ...o }) as unknown as Reviewed;
 
 describe("since your last look", () => {
-  it("remembers the previous visit, and a reload within 30 minutes keeps it", () => {
-    expect(nextVisit(null, NOW)).toEqual({ previous: null, current: NOW.toISOString() });
-    const later = nextVisit({ previous: null, current: "2026-12-06T21:00:00Z" }, NOW);
-    expect(later).toEqual({ previous: "2026-12-06T21:00:00Z", current: NOW.toISOString() });
-    const reload = nextVisit(later, new Date(NOW.getTime() + 5 * 60_000));
-    expect(reload).toEqual(later);
-    expect(nextVisit({ current: "garbage" }, NOW).previous).toBeNull();
+  it("remembers the previous visit; reloads during a visit keep it, however long the visit lasts", () => {
+    expect(nextVisit(null, NOW)).toEqual({ previous: null, seen: NOW.toISOString() });
+    const at = (min: number) => new Date(NOW.getTime() + min * 60_000);
+    const v1 = nextVisit({ previous: null, seen: "2026-12-06T21:00:00Z" }, NOW);
+    expect(v1).toEqual({ previous: "2026-12-06T21:00:00Z", seen: NOW.toISOString() });
+    // Reloads at +20 and +35 minutes: still the same visit (each within 30 minutes of the last load).
+    const v2 = nextVisit(v1, at(20));
+    const v3 = nextVisit(v2, at(35));
+    expect(v3.previous).toBe("2026-12-06T21:00:00Z");
+    // Back after an hour away: the last look is the latest load of the visit before.
+    expect(nextVisit(v3, at(100)).previous).toBe(at(35).toISOString());
+    // The older stored form still works; garbage starts fresh.
+    expect(nextVisit({ previous: null, current: "2026-12-06T21:00:00Z" }, NOW).previous).toBe("2026-12-06T21:00:00Z");
+    expect(nextVisit({ seen: "garbage" }, NOW).previous).toBeNull();
   });
   it("names new good deals and price drops after the last look, not before", () => {
     const since = "2026-12-06T21:00:00Z";

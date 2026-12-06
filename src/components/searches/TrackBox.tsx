@@ -24,8 +24,9 @@ export function TrackBox({ id, track, onSaved }: { id: number; track: Track | nu
           start(async () => {
             const r = await trackAction(id, { status: status || null, quote, note });
             if (!r.ok) return setMsg(r.message);
-            setMsg("Saved.");
-            onSaved({ status: status || null, quote: Number(quote.replace(/[$,\s]/g, "")) || null, note, at: new Date().toISOString() });
+            setMsg(r.track.quote == null && quote.trim() ? "Saved, but that quote isn't a car price ($500 to $500,000), so it was left out." : "Saved.");
+            // What the server stored (the quote checked and rounded), so the page and the database agree.
+            onSaved(r.track);
           });
         }}
       >
@@ -45,7 +46,7 @@ export function TrackBox({ id, track, onSaved }: { id: number; track: Track | nu
           <textarea className="field py-1" rows={2} maxLength={500} placeholder="Spoke to Mike, $699 doc fee, will take $17k" value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
         <button type="submit" className="btn btn-secondary py-1 text-sm" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
-        {msg && <p role="status" className={`[overflow-wrap:anywhere] ${msg === "Saved." ? "text-good" : "text-bad"}`}>{msg}</p>}
+        {msg && <p role="status" className={`[overflow-wrap:anywhere] ${msg.startsWith("Saved") ? "text-good" : "text-bad"}`}>{msg}</p>}
       </form>
     </details>
   );

@@ -13,7 +13,7 @@ export type SimilarCar = { url: string; where: string; title: string; year: numb
 
 export function cheaperFound(
   rows: FoundSimilar[],
-  me: { year: number; miles: number; cost: number; hybrid: boolean; url: string | null; vin: string | null },
+  me: { year: number; miles: number; cost: number; hybrid: boolean; urls: string[]; vin: string | null },
   now = new Date(),
   max = 3,
 ): SimilarCar[] {
@@ -25,7 +25,7 @@ export function cheaperFound(
       if (c.year == null || c.miles == null || Date.parse(r.last_seen) < fresh) return false;
       if ((c.hybrid === true) !== me.hybrid) return false;
       if (Math.abs(c.year - me.year) > 1 || c.miles > me.miles + 25_000) return false;
-      if ((me.url && r.url === me.url) || (me.vin && r.vin === me.vin)) return false;
+      if (me.urls.includes(r.url) || (me.vin && r.vin === me.vin)) return false;
       return costOf({ price: r.price, fee: c.fee }) <= me.cost - 300;
     })
     .map((r) => {

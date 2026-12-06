@@ -28,8 +28,8 @@ export function KnownCar({ vin, url, price, privateSeller }: { vin: string | nul
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const k = got?.key === key ? got.k : null;
   if (!k) return null;
-  const cheapest = k.listings[0];
-  const cheaperElsewhere = price != null && cheapest && cheapest.price <= price - 100 && cheapest.url !== url ? cheapest : null;
+  const cheapest = k.listings.find((l) => !l.self);
+  const cheaperElsewhere = price != null && cheapest && cheapest.price <= price - 100 ? cheapest : null;
   return (
     <div className="card mt-4 text-[0.95rem]">
       <p>

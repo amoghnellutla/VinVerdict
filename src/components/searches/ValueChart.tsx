@@ -1,3 +1,4 @@
+import { ExternalLink } from "@/components/ExternalLink";
 import { carName } from "@/lib/deal/market";
 import type { Reviewed } from "@/lib/searches/review";
 
@@ -65,7 +66,7 @@ function Plot({ pts, W, H }: { pts: Pt[]; W: number; H: number }) {
   const labelLeft = x(best.typical) > W - 170;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Price plus dealer fee against typical price for ${pts.length} cars; the best is ${usd(best.typical - best.r.cost)} under typical.`}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Price plus dealer fee against typical price for ${pts.length} cars; the best is ${usd(Math.abs(best.typical - best.r.cost))} ${best.typical >= best.r.cost ? "under" : "over"} typical.`}>
       {ticks.map((v) => (
         <g key={v}>
           <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--color-border)" strokeWidth={1} />
@@ -86,13 +87,13 @@ function Plot({ pts, W, H }: { pts: Pt[]; W: number; H: number }) {
           </circle>
         );
         return /^https?:\/\//i.test(r.url) ? (
-          <a key={r.id} href={r.url} target="_blank" rel="noopener noreferrer">{dot}</a>
+          <ExternalLink key={r.id} href={r.url} className="">{dot}</ExternalLink>
         ) : (
           <g key={r.id}>{dot}</g>
         );
       })}
       <text x={x(best.typical) + (labelLeft ? -10 : 10)} y={y(best.r.cost)} dy="0.32em" textAnchor={labelLeft ? "end" : "start"} fontSize={12} fontWeight={600} fill="var(--color-foreground)" stroke="var(--color-background)" strokeWidth={4} paintOrder="stroke">
-        {usd(best.r.cost)}, {usd(best.typical - best.r.cost)} under
+        {usd(best.r.cost)}, {usd(Math.abs(best.typical - best.r.cost))} {best.typical >= best.r.cost ? "under" : "over"}
       </text>
     </svg>
   );

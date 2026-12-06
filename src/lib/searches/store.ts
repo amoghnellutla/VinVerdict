@@ -148,7 +148,7 @@ export async function listRecent(make: string, model: string): Promise<Result<Fo
 export async function vinSightings(vins: string[]): Promise<Result<Sighting[]>> {
   if (!vins.length) return { ok: true, value: [] };
   const db = await createSupabase();
-  const { data, error } = await db.from("found_listings").select("vin, url, price, source, miles:car->miles").in("vin", vins.slice(0, 300));
+  const { data, error } = await db.from("found_listings").select("vin, url, price, source, miles:car->miles, firstSeen:first_seen").in("vin", vins.slice(0, 300));
   if (error) return fail(error);
   return { ok: true, value: (data as Sighting[]).map((s) => ({ ...s, miles: typeof s.miles === "number" && Number.isFinite(s.miles) ? s.miles : null })) };
 }
@@ -198,8 +198,9 @@ export async function upsertFound(searchId: number, rows: { url: string; source:
 /** Saves the negotiation tracker for one found car (the owner's own row only: row-level security). */
 export async function setTrack(id: number, track: Track): Promise<Result<true>> {
   const db = await createSupabase();
-  const { error } = await db.from("found_listings").update({ track }).eq("id", id);
-  return error ? fail(error) : { ok: true, value: true };
+  const { data, error } = await db.from("found_listings").update({ track }).eq("id", id).select("id");
+  if (error) return fail(error);
+  return (data as unknown[]).length ? { ok: true, value: true } : { ok: false, reason: "not-found" };
 }
 
 /** A new private collector key: shown once, only its SHA-256 hash is stored (a new key replaces the old one). */

@@ -5,16 +5,20 @@ import type { Reviewed } from "./review";
  * after it: new cars (the good and great ones named), and price drops (biggest first). A visit lasts until 30 minutes
  * away, so reloading the page keeps showing the same summary.
  */
-export type Visit = { previous: string | null; current: string };
+/** `previous`: the last time the page was seen in the visit before this one; `seen`: this visit's latest load. */
+export type Visit = { previous: string | null; seen: string };
 
 const SESSION_MS = 30 * 60_000;
 
 export function nextVisit(stored: unknown, now = new Date()): Visit {
-  const s = stored as Partial<Visit> | null;
+  const s = stored as (Partial<Visit> & { current?: unknown }) | null;
   const valid = (x: unknown): x is string => typeof x === "string" && !Number.isNaN(Date.parse(x));
-  if (!s || !valid(s.current)) return { previous: null, current: now.toISOString() };
-  if (now.getTime() - Date.parse(s.current) < SESSION_MS) return { previous: valid(s.previous) ? s.previous : null, current: s.current };
-  return { previous: s.current, current: now.toISOString() };
+  // (Older stored form: { previous, current }.)
+  const seen = s && (valid(s.seen) ? s.seen : valid(s.current) ? s.current : null);
+  if (!s || !seen) return { previous: null, seen: now.toISOString() };
+  // Still the same visit (the last load was under 30 minutes ago): keep the same "last look", move "seen" on.
+  if (now.getTime() - Date.parse(seen) < SESSION_MS) return { previous: valid(s.previous) ? s.previous : null, seen: now.toISOString() };
+  return { previous: seen, seen: now.toISOString() };
 }
 
 export type SinceLast = {

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { currentUser } from "@/lib/auth/session";
 import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
-import { readSearchForm, readTrack } from "@/lib/searches/match";
+import { readSearchForm, readTrack, type Track } from "@/lib/searches/match";
 import { baseModel, judgeByModel, observation, trainPriceModel, type ModelVerdict } from "@/lib/searches/price-model";
 import { createSearch, deleteSearch, editSearch, getSearch, listingsOf, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
@@ -104,15 +104,19 @@ export async function newCollectorKeyAction(): Promise<{ ok: true; key: string }
 }
 
 /** Saves where things stand with one car's seller (owner only; the fields are checked, the note is plain text). */
-export async function trackAction(id: number, raw: { status?: unknown; quote?: unknown; note?: unknown }): Promise<{ ok: true } | { ok: false; message: string }> {
-  if (!(await currentUser())) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+export async function trackAction(id: number, raw: { status?: unknown; quote?: unknown; note?: unknown }): Promise<{ ok: true; track: Track } | { ok: false; message: string }> {
+  const user = await currentUser();
+  if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  if (!rateLimit(`track:${user.id}`, 30, 60_000)) return { ok: false, message: "Too many saves in a minute. Wait a moment." };
   if (!Number.isInteger(id)) return { ok: false, message: "That car wasn't found." };
-  const r = await setTrack(id, readTrack(raw ?? {}));
+  const track = readTrack(raw ?? {});
+  const r = await setTrack(id, track);
+  if (!r.ok && r.reason === "not-found") return { ok: false, message: "That car wasn't found (it may have been removed by a new search). Reload the page." };
   if (!r.ok) {
     const missing = r.reason === "not-set-up";
     return { ok: false, message: missing ? "The tracker isn't set up yet: run supabase/migrations/20261206d_listing_tracker.sql once in Supabase's SQL editor." : "Couldn't save just now. Try again." };
   }
-  return { ok: true };
+  return { ok: true, track };
 }
 
 const NAME = /^[A-Za-z0-9 .&'-]{1,40}$/;
@@ -151,7 +155,7 @@ export async function knownCarAction(raw: { vin?: unknown; url?: unknown }): Pro
   const urls = typeof raw.url === "string" && raw.url.length <= 600 ? linkForms(raw.url) : [];
   if (!vin && !urls.length) return null;
   const r = await listingsOf(vin, urls);
-  return r.ok ? knownCar(r.value) : null;
+  return r.ok ? knownCar(r.value, urls) : null;
 }
 
 /**
@@ -168,7 +172,7 @@ export async function similarFoundAction(raw: {
   const year = Number(raw.year), miles = Number(raw.miles), cost = Number(raw.cost);
   if (!NAME.test(make) || !NAME.test(model) || !Number.isInteger(year) || year < 1990 || year > 2100 || !(miles >= 0 && miles < 1_000_000) || !(cost >= 500 && cost <= 500_000)) return [];
   const v = typeof raw.vin === "string" ? normalizeVin(raw.vin) : "";
-  const url = typeof raw.url === "string" && raw.url.length <= 600 ? raw.url : null;
+  const urls = typeof raw.url === "string" && raw.url.length <= 600 ? linkForms(raw.url) : [];
   const r = await listRecent(make, model);
-  return r.ok ? cheaperFound(r.value, { year, miles, cost, hybrid: raw.hybrid === true, url, vin: isVinFormat(v) ? v : null }) : [];
+  return r.ok ? cheaperFound(r.value, { year, miles, cost, hybrid: raw.hybrid === true, urls, vin: isVinFormat(v) ? v : null }) : [];
 }

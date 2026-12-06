@@ -4,7 +4,9 @@ import { feeFor } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
 import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
-import { newGoodDeals, reviewFound } from "@/lib/searches/review";
+import { newGoodDeals, reviewFound, type VinInfo } from "@/lib/searches/review";
+import { decodeVin } from "@/lib/nhtsa/client";
+import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
 import { quotaBlock } from "@/lib/usage";
@@ -67,8 +69,21 @@ export async function POST(request: Request) {
     const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
     // The search's own listings are the sightings here (the same VIN on two sites), so a car whose miles went down
     // between sites never makes a phone alert.
-    const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles }));
-    return newGoodDeals(reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model }), since);
+    const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
+    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model });
+    // A phone alert needs NHTSA to confirm the VIN is the car in the ad: decode the new Great deals' VINs (free, cached,
+    // within the page budget) and review again with them.
+    const t = Date.parse(since);
+    const toDecode = [...new Set(first.filter((r) => r.tier === "great" && r.vin && Date.parse(r.firstSeen) >= t).map((r) => r.vin!))].slice(0, 10);
+    if (!toDecode.length) return newGoodDeals(first, since);
+    const vins: Record<string, VinInfo> = {};
+    await Promise.all(
+      toDecode.map(async (v) => {
+        const d = await withinBudget(decodeVin(v), NHTSA_PAGE_BUDGET_MS);
+        if (d) vins[v] = { valid: true, year: d.year, make: d.make, model: d.model };
+      }),
+    );
+    return newGoodDeals(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model }), since);
   };
 
   if (body.op === "dealers") {

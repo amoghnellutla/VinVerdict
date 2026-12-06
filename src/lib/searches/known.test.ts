@@ -17,6 +17,10 @@ describe("what the searches already know about this exact car", () => {
     expect(k.history.map((x) => x.p)).toEqual([19_500, 18_900, 18_200]);
     expect(k.listings.map((l) => [l.site, l.price])).toEqual([["Facebook Marketplace", 17_900], ["Dealer (via MarketCheck)", 18_200]]);
   });
+  it("knows which listing is the one being checked, with or without its tracking", () => {
+    const k = knownCar([row({ url: "https://www.facebook.com/marketplace/item/9/", price: 15_000 }), row({ url: "https://d.example/2", price: 16_000 })], linkForms("https://www.facebook.com/marketplace/item/9/?ref=search"))!;
+    expect(k.listings.map((l) => l.self)).toEqual([true, false]);
+  });
   it("two sites asking different prices isn't a price drop", () => {
     const k = knownCar([row({ price: 15_900 }), row({ url: "https://x.example/2", source: "private seller", price: 17_400 })])!;
     expect(k.dropped).toBeNull();

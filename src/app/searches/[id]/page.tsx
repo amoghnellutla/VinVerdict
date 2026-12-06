@@ -55,8 +55,7 @@ async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: 
   // The same NHTSA name and counts as "Which year?" (a hybrid's own record), so a card and the table always agree.
   const recallCount = new Map<number, Promise<number | null>>();
   const recallsFor = (year: number) => {
-    const known = nhtsa.years[year]?.recalls;
-    if (known) return Promise.resolve(known.length);
+    if (year in nhtsa.years) return Promise.resolve(nhtsa.years[year].recalls?.length ?? null);
     if (!recallCount.has(year)) recallCount.set(year, withinBudget(getRecalls({ year, make, model: nhtsa.name }), NHTSA_PAGE_BUDGET_MS).then((r) => r?.length ?? null));
     return recallCount.get(year)!;
   };
@@ -73,7 +72,9 @@ async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: 
         ? { level: "stop", text: `Serious: ${serious.map((h) => h.title).join(", ")}`, recalls }
         : !r.vin
           ? { level: "ask", text: `Checked: nothing serious in the listing; ask for the VIN to check its history${recallText}`, recalls }
-          : { level: "ok", text: `Checked: nothing serious found${decoded ? ", VIN matches NHTSA's record" : ""}${recallText}`, recalls };
+          : !decoded
+            ? { level: "ask", text: `Nothing serious in the listing, but its VIN couldn't be checked with NHTSA just now (reload later)${recallText}`, recalls }
+            : { level: "ok", text: `Checked: nothing serious found, VIN matches NHTSA's record${recallText}`, recalls };
     }),
   );
 }
@@ -96,11 +97,10 @@ async function yearsNhtsa(make: string, model: string, hybrid: boolean, minYear:
     );
     return out;
   };
-  if (hybrid) {
-    const h = await read(`${model} Hybrid`);
-    if (Object.values(h).some((x) => (x.complaints?.total ?? 0) > 0 || (x.recalls?.length ?? 0) > 0)) return { name: `${model} Hybrid`, years: h };
-  }
-  return { name: model, years: await read(model) };
+  // A hybrid's own record and the plain model's, read at the same time (one budget, not two in a row).
+  const [h, plain] = await Promise.all([hybrid ? read(`${model} Hybrid`) : Promise.resolve(null), read(model)]);
+  if (h && Object.values(h).some((x) => (x.complaints?.total ?? 0) > 0 || (x.recalls?.length ?? 0) > 0)) return { name: `${model} Hybrid`, years: h };
+  return { name: model, years: plain };
 }
 
 async function Results({ id }: { id: number }) {
