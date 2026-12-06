@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { MarketCar } from "@/lib/deal/market";
 import { createSupabase } from "@/lib/supabase/server";
 import type { SavedSearch, SearchInput, SearchMarket, Track } from "./match";
+import type { Sighting } from "./review";
 
 /**
  * Saved searches and what they found, in Supabase, with the logged-in owner's session (row-level security limits
@@ -130,11 +131,12 @@ export async function listTraining(make: string, model: string): Promise<Result<
 }
 
 /** Every VIN the owner has seen across all searches, with its listings (for "listed twice at different prices"). */
-export async function vinSightings(vins: string[]): Promise<Result<{ vin: string; url: string; price: number; source: string }[]>> {
+export async function vinSightings(vins: string[]): Promise<Result<Sighting[]>> {
   if (!vins.length) return { ok: true, value: [] };
   const db = await createSupabase();
-  const { data, error } = await db.from("found_listings").select("vin, url, price, source").in("vin", vins.slice(0, 300));
-  return error ? fail(error) : { ok: true, value: data as { vin: string; url: string; price: number; source: string }[] };
+  const { data, error } = await db.from("found_listings").select("vin, url, price, source, miles:car->miles").in("vin", vins.slice(0, 300));
+  if (error) return fail(error);
+  return { ok: true, value: (data as Sighting[]).map((s) => ({ ...s, miles: typeof s.miles === "number" && Number.isFinite(s.miles) ? s.miles : null })) };
 }
 
 /** Adds new listings and updates known ones (price history kept), with the owner's session. Returns how many were new. */

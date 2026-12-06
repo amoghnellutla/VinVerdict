@@ -192,3 +192,24 @@ describe("negotiation tracker", () => {
     expect(readTrack({ note: "line one\nline two" }, NOW).note).toBe("line one\nline two");
   });
 });
+
+describe("miles that went down", () => {
+  const VIN = "4T1C31AK8RU067425";
+  it("doubts an ad when the same VIN is listed elsewhere with clearly more miles, and keeps it off phone alerts", async () => {
+    const { phoneWorthy } = await import("./review");
+    const f = found(1, { vin: VIN, year: 2024, miles: 18_000, cleanTitle: true });
+    const r = reviewFound([f], search, { vins: {}, sightings: [{ vin: VIN, url: "https://fb.example/9", price: 14_000, source: "facebook", miles: 41_500 }], now: NOW });
+    const flag = r[0].flags.find((x) => x.text.startsWith("Miles went down"));
+    expect(flag?.text).toMatch(/41,500 miles \(facebook\), 23,500 more than this ad/);
+    expect(phoneWorthy({ ...r[0], tier: "great", vin: "1HGCM82633A004352" })).toBe(false);
+  });
+  it("stays quiet for small differences, more miles later, unknown miles, or the same listing", () => {
+    const f = found(1, { vin: VIN, year: 2024, miles: 18_000 });
+    const quiet = (s: { url: string; miles: number | null }) =>
+      reviewFound([f], search, { vins: {}, sightings: [{ vin: VIN, price: f.price, source: "cars.com", ...s }], now: NOW })[0].flags.some((x) => x.text.startsWith("Miles went down"));
+    expect(quiet({ url: "https://x.example/1", miles: 19_500 })).toBe(false); // under 3,000 more: odometer read at different times
+    expect(quiet({ url: "https://x.example/1", miles: 12_000 })).toBe(false); // fewer elsewhere: this ad is the later, higher one
+    expect(quiet({ url: "https://x.example/1", miles: null })).toBe(false);
+    expect(quiet({ url: f.url, miles: 60_000 })).toBe(false); // its own row
+  });
+});

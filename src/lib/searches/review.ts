@@ -24,6 +24,13 @@ import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
 import type { FoundListing } from "./store";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
+/** Another listing of a VIN (any of the owner's searches): its link, price, site and miles. */
+export type Sighting = { vin: string; url: string; price: number; source: string; miles?: number | null };
+
+/** How many more miles another listing of the same VIN must show before this ad's miles are doubted. */
+export const ODOMETER_GAP = 3_000;
+export const ODOMETER_FLAG = "Miles went down";
+
 export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
 export type Reviewed = FoundListing & {
   cost: number;
@@ -77,7 +84,7 @@ const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposi
 export function reviewFound(
   found: FoundListing[],
   search: Pick<SearchInput, "model" | "hybrid"> & Partial<SearchInput> & { market?: SearchMarket | null },
-  o: { vins: Record<string, VinInfo>; sightings: { vin: string; url: string; price: number; source: string }[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null },
+  o: { vins: Record<string, VinInfo>; sightings: Sighting[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null },
 ): Reviewed[] {
   const now = o.now ?? new Date();
   // Each car checked against the search as it is now (its filters may have changed since it was found): it fits, it's
@@ -147,6 +154,10 @@ export function reviewFound(
       const elsewhere = o.sightings.filter((s) => s.vin === vin && s.url !== f.url);
       const other = elsewhere.find((s) => Math.abs(s.price - f.price) >= 300);
       if (other) flags.push({ level: "check", text: `The same VIN is also listed at ${usd(other.price)} (${other.source}): ask which price is real, and who owns it` });
+      // Miles never go down. The same VIN listed elsewhere with clearly more miles than this ad: a rolled-back
+      // odometer, or a typo in one of the ads. Either way the buyer must see the odometer before paying.
+      const more = c.miles != null ? elsewhere.filter((s) => s.miles != null && s.miles - c.miles! >= ODOMETER_GAP).sort((a, b) => b.miles! - a.miles!)[0] : undefined;
+      if (more) flags.push({ level: "check", text: `${ODOMETER_FLAG}: the same VIN is listed with ${more.miles!.toLocaleString("en-US")} miles (${more.source}), ${(more.miles! - c.miles!).toLocaleString("en-US")} more than this ad. Miles never go down: ask for a photo of the odometer and check a history report's mileage before paying (a rolled-back odometer, or a typo in one ad)` });
     }
 
     // The seller's own words (collected listing pages).
@@ -240,7 +251,7 @@ export type NewDeal = {
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
   const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
-  const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text));
+  const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text) || f.text.startsWith(ODOMETER_FLAG));
   return r.tier === "great" && realVin && r.car.cleanTitle === true && !accident && !r.stop && r.check?.level !== "stop";
 }
 
