@@ -20,6 +20,8 @@ import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
 import { ValueChart } from "./ValueChart";
+import { YearsCard } from "./YearsCard";
+import type { YearRow } from "@/lib/searches/years";
 import { TRACK_TEXT, type Track } from "@/lib/searches/match";
 
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
@@ -41,7 +43,7 @@ function checkText(r: Reviewed): string {
 
 type ModelInfo = { n: number; left: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
 
-export function SearchResults({ search, reviewed, model = null }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo }) {
+export function SearchResults({ search, reviewed, model = null, years = [] }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo; years?: YearRow[] }) {
   const router = useRouter();
   const [zip, setZip] = useState<string | null>(search.zip);
   useEffect(() => {
@@ -285,6 +287,7 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
       )}
 
       <ValueChart cars={list} />
+      <YearsCard rows={years} name={`${search.model}${search.hybrid ? " Hybrid" : ""}`} />
 
       {list.length === 0 ? (
         <p className="text-muted">{reviewed.length ? "Nothing matches these choices." : running ? "Searching…" : "Nothing found yet. The first search runs when this page opens; Facebook and Craigslist arrive when your PC collector runs."}</p>

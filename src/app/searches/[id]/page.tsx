@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { SearchResults } from "@/components/searches/SearchResults";
-import { decodeVin, getRecalls } from "@/lib/nhtsa/client";
+import { decodeVin, getComplaintSummary, getRecalls } from "@/lib/nhtsa/client";
+import { yearRows, type YearNhtsa } from "@/lib/searches/years";
 import { carName } from "@/lib/deal/market";
 import { parseListing } from "@/lib/listing/parse";
 import { buildVerdict } from "@/lib/verdict";
@@ -76,6 +77,30 @@ async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: 
   );
 }
 
+/**
+ * NHTSA's free record for each model year of the search (at most 8, newest first; cached). A hybrid search reads the
+ * hybrid's own NHTSA name ("Camry Hybrid"), or the plain model when NHTSA has nothing under it.
+ */
+async function yearsNhtsa(make: string, model: string, hybrid: boolean, minYear: number, maxYear: number): Promise<Record<number, YearNhtsa>> {
+  const years: number[] = [];
+  for (let y = maxYear; y >= minYear && years.length < 8; y--) years.push(y);
+  const read = async (name: string) => {
+    const out: Record<number, YearNhtsa> = {};
+    await Promise.all(
+      years.map(async (year) => {
+        const [r, c] = await Promise.allSettled([getRecalls({ year, make, model: name }), getComplaintSummary({ year, make, model: name })]);
+        out[year] = { recalls: r.status === "fulfilled" ? r.value : null, complaints: c.status === "fulfilled" ? c.value : null };
+      }),
+    );
+    return out;
+  };
+  if (hybrid) {
+    const h = await read(`${model} Hybrid`);
+    if (Object.values(h).some((x) => (x.complaints?.total ?? 0) > 0 || (x.recalls?.length ?? 0) > 0)) return h;
+  }
+  return read(model);
+}
+
 async function Results({ id }: { id: number }) {
   if (!Number.isInteger(id)) return <p>That search wasn&apos;t found. <Link href="/searches" className="link">Back to your searches</Link></p>;
   const s = await getSearch(id);
@@ -83,13 +108,19 @@ async function Results({ id }: { id: number }) {
   const f = await listFound(id);
   if (!f.ok) return <p className="text-bad">Couldn&apos;t load what it found just now. Reload to try again.</p>;
   const vins = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
-  const [info, seen, training] = await Promise.all([vinInfo(vins), vinSightings(vins), listTraining(s.value.make, s.value.model)]);
+  const [info, seen, training, nhtsaYears] = await Promise.all([
+    vinInfo(vins),
+    vinSightings(vins),
+    listTraining(s.value.make, s.value.model),
+    yearsNhtsa(s.value.make, s.value.model, s.value.hybrid === true, s.value.minYear, s.value.maxYear).catch(() => ({})),
+  ]);
   // The price model for this make and model, retrained on every listing seen so far.
   const model = training.ok
     ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true)).map((t) => observation(t.price, t.car)))
     : null;
   const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model });
   await autoCheck(reviewed, info, s.value.make, s.value.model);
+  const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
-  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
+  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }
