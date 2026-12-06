@@ -49,7 +49,7 @@ describe("does a found car fit the search?", () => {
 
 const found = (i: number, o: Partial<MarketCar> = {}, extra: Partial<FoundListing> = {}): FoundListing => {
   const c = car({ id: `f${i}`, url: `https://d${i}.example.com/car`, price: 14_000 + i * 100, miles: 30_000 + i * 2_000, ...o });
-  return { id: i, searchId: 1, url: c.url!, source: "marketcheck", car: c, price: c.price, vin: c.vin, prices: [{ p: c.price, at: "2026-12-01T00:00:00Z" }], firstSeen: "2026-12-01T00:00:00Z", lastSeen: "2026-12-06T00:00:00Z", ...extra };
+  return { id: i, searchId: 1, url: c.url!, source: "marketcheck", car: c, price: c.price, vin: c.vin, prices: [{ p: c.price, at: "2026-12-01T00:00:00Z" }], firstSeen: "2026-12-01T00:00:00Z", lastSeen: "2026-12-06T00:00:00Z", track: null, ...extra };
 };
 
 describe("genuine? and best value first", () => {
@@ -163,5 +163,32 @@ describe("the PC's notice names new good deals only", () => {
     expect(deals.every((d) => d.tier === "great" || d.tier === "good")).toBe(true);
     expect(deals.every((d) => ["https://d200.example.com/car", "https://d201.example.com/car", "https://d202.example.com/car"].includes(d.url))).toBe(true);
     expect(newGoodDeals(r, "2026-12-06T11:30:00Z")).toEqual([]);
+  });
+});
+
+describe("phone alerts: Great only, real VIN, clean title stated, no accident", () => {
+  it("alerts only when every part of the rule holds", async () => {
+    const { phoneWorthy } = await import("./review");
+    const [base] = reviewFound([found(1)], search, { vins: {}, sightings: [], now: NOW });
+    const ok = { ...base, tier: "great" as const, vin: "1HGCM82633A004352", stop: false, flags: [], car: { ...base.car, cleanTitle: true as const } };
+    expect(phoneWorthy(ok)).toBe(true);
+    expect(phoneWorthy({ ...ok, tier: "good" })).toBe(false); // Good deals go to the PC notice only
+    expect(phoneWorthy({ ...ok, vin: null })).toBe(false); // no VIN in the listing
+    expect(phoneWorthy({ ...ok, vin: "1HGCM82643A004352" })).toBe(false); // check digit wrong
+    expect(phoneWorthy({ ...ok, car: { ...ok.car, cleanTitle: null } })).toBe(false); // title not stated
+    expect(phoneWorthy({ ...ok, car: { ...ok.car, accident: "reported" } })).toBe(false);
+    expect(phoneWorthy({ ...ok, flags: [{ level: "check", text: "The listing mentions an accident" }] })).toBe(false);
+    expect(phoneWorthy({ ...ok, check: { level: "stop", text: "Serious: salvage", recalls: null } })).toBe(false);
+  });
+});
+
+describe("negotiation tracker", () => {
+  it("keeps known statuses, a sane quote and a plain-text note", async () => {
+    const { readTrack } = await import("./match");
+    expect(readTrack({ status: "offer", quote: "$17,450", note: "Doc fee $699" }, NOW)).toEqual({ status: "offer", quote: 17_450, note: "Doc fee $699", at: NOW.toISOString() });
+    expect(readTrack({ status: "hacked", quote: "12", note: 5 }, NOW)).toEqual({ status: null, quote: null, note: "", at: NOW.toISOString() });
+    expect(readTrack({ quote: 900_000 }, NOW).quote).toBeNull();
+    expect(readTrack({ note: "a\u0000b\u0007c" + "x".repeat(600) }, NOW).note).toHaveLength(500);
+    expect(readTrack({ note: "line one\nline two" }, NOW).note).toBe("line one\nline two");
   });
 });

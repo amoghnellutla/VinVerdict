@@ -1,0 +1,52 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { trackAction } from "@/app/actions/searches";
+import { TRACK_STATUS, TRACK_TEXT, type Track, type TrackStatus } from "@/lib/searches/match";
+
+/**
+ * The negotiation tracker for one car: where things stand with the seller, the out-the-door number they quoted, and a
+ * note. Saved with the listing (every device), plain text only.
+ */
+export function TrackBox({ id, track, onSaved }: { id: number; track: Track | null; onSaved: (t: Track) => void }) {
+  const [status, setStatus] = useState<TrackStatus | "">(track?.status ?? "");
+  const [quote, setQuote] = useState(track?.quote ? String(track.quote) : "");
+  const [note, setNote] = useState(track?.note ?? "");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  return (
+    <details className="text-sm" open={!!track?.status}>
+      <summary className="cursor-pointer text-muted hover:text-foreground">{track?.status ? `Tracking: ${TRACK_TEXT[track.status]}` : "Track this car"}</summary>
+      <form
+        className="mt-2 space-y-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          start(async () => {
+            const r = await trackAction(id, { status: status || null, quote, note });
+            if (!r.ok) return setMsg(r.message);
+            setMsg("Saved.");
+            onSaved({ status: status || null, quote: Number(quote.replace(/[$,\s]/g, "")) || null, note, at: new Date().toISOString() });
+          });
+        }}
+      >
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">Where things stand</span>
+          <select className="field py-1" value={status} onChange={(e) => setStatus(e.target.value as TrackStatus | "")}>
+            <option value="">Not contacted</option>
+            {TRACK_STATUS.map((s) => <option key={s} value={s}>{TRACK_TEXT[s]}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">Their out-the-door quote</span>
+          <input className="field py-1" inputMode="numeric" placeholder="$17,450" value={quote} onChange={(e) => setQuote(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">Note</span>
+          <textarea className="field py-1" rows={2} maxLength={500} placeholder="Spoke to Mike, $699 doc fee, will take $17k" value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+        <button type="submit" className="btn btn-secondary py-1 text-sm" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        {msg && <p role="status" className={`[overflow-wrap:anywhere] ${msg === "Saved." ? "text-good" : "text-bad"}`}>{msg}</p>}
+      </form>
+    </details>
+  );
+}

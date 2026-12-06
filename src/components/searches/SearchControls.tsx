@@ -138,6 +138,11 @@ export function CollectorSetup({ hasKey, lastUsed }: { hasKey: boolean; lastUsed
               Run it every 6 hours: <code>python tools/auto_collect.py --schedule</code> (adds a Windows Task Scheduler task; <code>--unschedule</code> removes it).
             </li>
             <li>Run it now to try: <code>python tools/auto_collect.py</code>. New finds appear on each search&apos;s page.</li>
+            <li>
+              Optional, alerts on your phone: <code>python tools/auto_collect.py --phone</code>, then follow what it prints (install the free ntfy app and
+              subscribe to the private topic it gives you). You get only Great deals whose listing has a VIN, says clean title and mentions no accident; tap
+              one to open the listing. <code>--phone off</code> stops them.
+            </li>
           </ol>
         </div>
       ) : (

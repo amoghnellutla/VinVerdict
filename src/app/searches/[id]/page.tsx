@@ -3,8 +3,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { SearchResults } from "@/components/searches/SearchResults";
-import { decodeVin } from "@/lib/nhtsa/client";
-import { reviewFound, type VinInfo } from "@/lib/searches/review";
+import { decodeVin, getRecalls } from "@/lib/nhtsa/client";
+import { carName } from "@/lib/deal/market";
+import { parseListing } from "@/lib/listing/parse";
+import { buildVerdict } from "@/lib/verdict";
+import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review";
 import { getSearch, listFound, listTraining, vinSightings } from "@/lib/searches/store";
 import { trainPriceModel } from "@/lib/searches/price-model";
 import { checkVin } from "@/lib/vin";
@@ -31,13 +34,46 @@ async function vinInfo(vins: string[]): Promise<Record<string, VinInfo>> {
       if (!checkVin(v).ok) return void (out[v] = { valid: false });
       try {
         const d = await decodeVin(v);
-        out[v] = { valid: true, year: d.year, make: d.make, model: d.model };
+        out[v] = { valid: true, year: d.year, make: d.make, model: d.model, decoded: d };
       } catch {
         out[v] = { valid: true };
       }
     }),
   );
   return out;
+}
+
+// Findings that don't make a car unsafe to consider (said elsewhere: the missing VIN, a manual gearbox, no price).
+const NOT_SERIOUS = new Set(["no-vin", "no-price", "manual", "accident-unknown"]);
+
+/**
+ * The full free VinVerdict check, by itself, on the good and great deals (at most 30): the same verdict as pasting the
+ * listing (its words when they were read, else its card facts, with the NHTSA decode of its VIN), and the model
+ * year's recall count (NHTSA, cached). Nothing paid is used.
+ */
+async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: string, model: string) {
+  const picks = list.filter((r) => !r.stop && (r.tier === "great" || r.tier === "good")).slice(0, 30);
+  const recallCount = new Map<number, Promise<number | null>>();
+  const recallsFor = (year: number) => {
+    if (!recallCount.has(year)) recallCount.set(year, getRecalls({ year, make, model }).then((r) => r.length, () => null));
+    return recallCount.get(year)!;
+  };
+  await Promise.all(
+    picks.map(async (r) => {
+      const c = r.car;
+      const text = c.adText ?? [carName(c), `$${r.price.toLocaleString("en-US")}`, c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", r.vin ? `VIN ${r.vin}` : "", c.cleanTitle ? "Clean title" : ""].filter(Boolean).join("\n");
+      const decoded = r.vin ? vins[r.vin]?.decoded ?? null : null;
+      const v = buildVerdict({ text, listing: parseListing(text), decoded }, {});
+      const serious = v.hits.filter((h) => h.action === "hide" && !NOT_SERIOUS.has(h.id));
+      const recalls = c.year ? await recallsFor(c.year) : null;
+      const recallText = recalls ? `; ${recalls} recall${recalls === 1 ? "" : "s"} for the ${c.year} model year (ask the dealer which are done, or check by VIN)` : "";
+      r.check = serious.length
+        ? { level: "stop", text: `Serious: ${serious.map((h) => h.title).join(", ")}`, recalls }
+        : !r.vin
+          ? { level: "ask", text: `Checked: nothing serious in the listing; ask for the VIN to check its history${recallText}`, recalls }
+          : { level: "ok", text: `Checked: nothing serious found${decoded ? ", VIN matches NHTSA's record" : ""}${recallText}`, recalls };
+    }),
+  );
 }
 
 async function Results({ id }: { id: number }) {
@@ -50,9 +86,10 @@ async function Results({ id }: { id: number }) {
   const [info, seen, training] = await Promise.all([vinInfo(vins), vinSightings(vins), listTraining(s.value.make, s.value.model)]);
   // The price model for this make and model, retrained on every listing seen so far.
   const model = training.ok
-    ? trainPriceModel(training.value.map((t) => ({ price: t.price, year: t.car.year, miles: t.car.miles, trim: t.car.trim, state: t.car.state, seller: t.car.seller })))
+    ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true)).map((t) => ({ price: t.price, year: t.car.year, miles: t.car.miles, trim: t.car.trim, state: t.car.state, seller: t.car.seller })))
     : null;
   const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model });
+  await autoCheck(reviewed, info, s.value.make, s.value.model);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
   return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} model={model ? { n: model.n, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }

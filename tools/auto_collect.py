@@ -16,6 +16,7 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
   python tools/auto_collect.py --login                log in to Facebook once in the collector's browser
   python tools/auto_collect.py                        one run now (add --show to watch it)
   python tools/auto_collect.py --schedule             run every 6 hours (Windows Task Scheduler); --unschedule
+  python tools/auto_collect.py --phone                phone alerts for Great deals (free ntfy app); --phone off
 The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
 """
 
@@ -25,6 +26,7 @@ import argparse
 import json
 import os
 import random
+import secrets
 import subprocess
 import sys
 import time
@@ -168,6 +170,76 @@ def notify(text: str) -> None:
     subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+NTFY = "https://ntfy.sh"
+
+
+def phone_send(cfg: dict, msg: dict) -> bool:
+    """One push to the owner's private ntfy topic (free, no account). Returns whether ntfy took it."""
+    body = json.dumps({"topic": cfg["phone"], **msg}).encode()
+    req = urllib.request.Request(cfg.get("ntfy", NTFY), data=body, headers={"Content-Type": "application/json", "User-Agent": "VinVerdict-collector/1"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status == 200
+    except Exception as e:
+        print(f"Phone alert not sent ({str(e)[:80]})")
+        return False
+
+
+def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
+    """
+    A phone alert for each new deal that meets the rule (VinVerdict marks it `phone`): a Great deal, a real VIN in the
+    listing, a clean title stated and no accident mentioned. Each alert opens the listing when tapped, and has its link
+    and VIN in the text. A listing is alerted once; at most 5 a run (the rest are on the Auto search page).
+    """
+    if not cfg.get("phone"):
+        return
+    sent = state.setdefault("alerted", [])
+    fresh = [d for d in deals if d.get("phone") and d["url"] not in sent]
+    for d in sorted(fresh, key=lambda d: d["price"])[:5]:
+        miles = f"{d['miles']:,} mi" if d.get("miles") else "miles not shown"
+        text = (
+            f"${d['price']:,}, {miles}{', ' + d['place'] if d.get('place') else ''}.\n"
+            f"VIN {d['vin']}. Listing says clean title; no accident mentioned: confirm with a history report before paying.\n"
+            f"{d['url']}"
+        )
+        ok = phone_send(cfg, {
+            "title": f"Great deal: {d['title']}",
+            "message": text,
+            "click": d["url"],
+            "tags": ["car"],
+            "priority": 4,
+            "actions": [{"action": "view", "label": "Open the listing", "url": d["url"]}],
+        })
+        if ok:
+            sent.append(d["url"])
+            print(f"  Phone alert sent: {d['title']} ${d['price']:,}")
+    state["alerted"] = sent[-1000:]
+
+
+def phone_setup(arg: str) -> int:
+    cfg = load(CONFIG, None)
+    if not cfg or not cfg.get("key"):
+        print("Set up the collector first (--setup with your collector key).")
+        return 2
+    if arg == "off":
+        cfg.pop("phone", None)
+        save(CONFIG, cfg)
+        print("Phone alerts are off.")
+        return 0
+    if not cfg.get("phone"):
+        # A long random topic name: anyone who knows it can read the alerts, so it is never shown on a website.
+        cfg["phone"] = "vinverdict-" + secrets.token_urlsafe(18).replace("-", "a").replace("_", "b")
+        save(CONFIG, cfg)
+    print("Phone alerts for Great deals (free, no account):")
+    print("  1. Install the free ntfy app on your phone (App Store or Google Play: 'ntfy').")
+    print("  2. Open it, tap +, and subscribe to this topic (type it exactly; keep it private):")
+    print(f"       {cfg['phone']}")
+    print("  3. Leave 'Use another server' off (ntfy.sh). A test alert is on its way now.")
+    ok = phone_send(cfg, {"title": "VinVerdict alerts are on", "message": "You'll get a Great deal here when its listing has a VIN, says clean title and mentions no accident. Tap an alert to open the listing.", "tags": ["car"]})
+    print("Test alert sent." if ok else "Couldn't reach ntfy just now; alerts will still be tried on each run.")
+    return 0
+
+
 def run(show: bool) -> int:
     cfg = load(CONFIG, None)
     if not cfg or not cfg.get("key"):
@@ -261,6 +333,7 @@ def run(show: bool) -> int:
                 print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
             pause()
         ctx.close()
+    phone_alerts(cfg, list(deals.values()), state)
     save(STATE, state)
     print(f"Done: {added_total} new listings, {len(deals)} new good or great deals.")
     for d in deals.values():
@@ -317,6 +390,7 @@ def main() -> int:
     ap.add_argument("--show", action="store_true", help="show the browser while it runs")
     ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
     ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
+    ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone alerts for Great deals through the free ntfy app (off: stop them)")
     a = ap.parse_args()
     if a.setup:
         if not a.setup.startswith("vvc_") or len(a.setup) != 52:
@@ -327,6 +401,8 @@ def main() -> int:
         return 0
     if a.login:
         return login()
+    if a.phone:
+        return phone_setup(a.phone)
     if a.schedule or a.unschedule:
         return schedule(a.schedule)
     return run(a.show)

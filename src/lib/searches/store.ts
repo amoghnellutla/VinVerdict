@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { MarketCar } from "@/lib/deal/market";
 import { createSupabase } from "@/lib/supabase/server";
-import type { SavedSearch, SearchInput, SearchMarket } from "./match";
+import type { SavedSearch, SearchInput, SearchMarket, Track } from "./match";
 
 /**
  * Saved searches and what they found, in Supabase, with the logged-in owner's session (row-level security limits
@@ -24,6 +24,8 @@ export type FoundListing = {
   prices: { p: number; at: string }[];
   firstSeen: string;
   lastSeen: string;
+  /** The negotiation tracker (null: nothing tracked yet). */
+  track: Track | null;
 };
 
 type SearchRow = {
@@ -102,8 +104,8 @@ export async function deleteSearch(id: number): Promise<Result<true>> {
   return error ? fail(error) : { ok: true, value: true };
 }
 
-export type FoundRow = { id: number; search_id: number; url: string; source: string; car: MarketCar; price: number; vin: string | null; prices: { p: number; at: string }[]; first_seen: string; last_seen: string };
-export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: r.car, price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen });
+export type FoundRow = { id: number; search_id: number; url: string; source: string; car: MarketCar; price: number; vin: string | null; prices: { p: number; at: string }[]; first_seen: string; last_seen: string; track?: Track | null };
+export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: r.car, price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen, track: r.track ?? null });
 
 /** What a search has found, seen in the last `days` days (older listings have usually sold). */
 export async function listFound(searchId: number, days = 21): Promise<Result<FoundListing[]>> {
@@ -155,6 +157,13 @@ export async function upsertFound(searchId: number, rows: { url: string; source:
     if (up.error) return fail(up.error);
   }
   return { ok: true, value: fresh.length };
+}
+
+/** Saves the negotiation tracker for one found car (the owner's own row only: row-level security). */
+export async function setTrack(id: number, track: Track): Promise<Result<true>> {
+  const db = await createSupabase();
+  const { error } = await db.from("found_listings").update({ track }).eq("id", id);
+  return error ? fail(error) : { ok: true, value: true };
 }
 
 /** A new private collector key: shown once, only its SHA-256 hash is stored (a new key replaces the old one). */

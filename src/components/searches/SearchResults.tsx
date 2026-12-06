@@ -18,6 +18,8 @@ import { searchCsv } from "@/lib/searches/export";
 import { SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
+import { TrackBox } from "./TrackBox";
+import { TRACK_TEXT, type Track } from "@/lib/searches/match";
 
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
 type Sort = "value" | "otd" | "new" | "drop";
@@ -56,7 +58,8 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
   const run = (now: boolean) =>
     start(async () => {
       setStatus(now ? "Searching the whole US…" : null);
-      const r = await runSearchAction(search.id, now);
+      // A dropped connection shouldn't take the results down with it: say so and keep what's shown.
+      const r = await runSearchAction(search.id, now).catch(() => ({ status: "error" as const, message: "Couldn't reach VinVerdict to search just now (check your connection). The cars below are from the last search." }));
       if (r.status === "error") setStatus(r.message);
       else if (r.status === "done") {
         setStatus(
@@ -79,6 +82,8 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
   const [goodOnly, setGoodOnly] = useState(false);
   const [maxAway, setMaxAway] = useState<number | null>(null);
   const [maxOtd, setMaxOtd] = useState("");
+  // The negotiation tracker, as saved (updated here when a car's tracker is saved).
+  const [tracks, setTracks] = useState<Record<number, Track | null>>(() => Object.fromEntries(reviewed.map((r) => [r.id, r.track])));
   // Starred cars, kept on this device for this search.
   const starKey = `vv-stars:${search.id}`;
   const [stars, setStars] = useState<string[]>([]);
@@ -124,16 +129,18 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
       ? shown
       : [...shown].sort((a, b) => (sort === "otd" ? (otd(a) ?? a.cost) - (otd(b) ?? b.cost) : sort === "drop" ? (b.drop ?? 0) - (a.drop ?? 0) : Date.parse(b.firstSeen) - Date.parse(a.firstSeen)));
   const starred = reviewed.filter((r) => stars.includes(r.url));
+  const working = reviewed.filter((r) => tracks[r.id]?.status);
   // Everything shown, as a spreadsheet (Excel / Google Sheets): one row per car, clickable links.
   const download = (rows: Reviewed[]) => {
-    const csv = searchCsv(rows.map((r) => ({ ...r, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)) })), window.location.origin);
+    const csv = searchCsv(rows.map((r) => ({ ...r, track: tracks[r.id] ?? r.track, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)) })), window.location.origin);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = `vinverdict-${search.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "search"}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
-  const pickable = reviewed.filter((r) => !r.stop && !r.maybeSold && !r.car.miss && (r.tier === "great" || r.tier === "good"));
+  const checkRank = (r: Reviewed) => (r.check?.level === "ok" ? 0 : r.check?.level === "ask" ? 1 : 2);
+  const pickable = reviewed.filter((r) => !r.stop && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good")).sort((a, b) => checkRank(a) - checkRank(b));
   const nearest = pickable.find((r) => (away(r) ?? Infinity) <= 250);
   const picks = [...pickable.slice(0, 3), ...(nearest && !pickable.slice(0, 3).includes(nearest) ? [nearest] : [])];
   const counts = { all: reviewed.length, stops: reviewed.filter((r) => r.stop).length, fresh: reviewed.filter(isNew).length, fb: reviewed.filter((r) => r.source === "facebook").length, cl: reviewed.filter((r) => r.source === "craigslist").length };
@@ -164,7 +171,7 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
           <span className="text-sm text-muted">Facebook and Craigslist come from your PC collector (Auto search page).</span>
         </div>
         {status && <p role="status" className="mt-2 text-sm">{status}</p>}
-        <ModelNote model={model} make={search.make} name={search.model} />
+        <ModelNote model={model} make={search.make} name={`${search.model}${search.hybrid ? " Hybrid" : ""}`} />
       </div>
 
       {picks.length > 0 && (
@@ -226,6 +233,28 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
         </div>
       </div>
 
+      {working.length > 0 && (
+        <div className="card">
+          <h3 className="font-semibold">Cars you&apos;re working on</h3>
+          <ul className="mt-2 divide-y divide-border">
+            {working.map((r) => {
+              const t = tracks[r.id]!;
+              const mine = otd(r);
+              return (
+                <li key={r.id} className="nums py-2">
+                  <span className="tag mr-2 bg-surface-muted">{TRACK_TEXT[t.status!]}</span>
+                  {carName(r.car, { make: false })}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}:{" "}
+                  listed {usd(r.price)}{mine ? ` (${usd(mine)} out the door)` : ""}
+                  {t.quote ? <>; their quote <strong>{usd(t.quote)}</strong>{mine && t.quote > mine ? <span className="text-warn"> ({usd(t.quote - mine)} over the listing&apos;s out the door: ask what was added)</span> : null}</> : null}
+                  {t.note ? <span className="block text-sm text-muted">{t.note}</span> : null}{" "}
+                  <ExternalLink href={r.url} className="link text-sm">Open the listing</ExternalLink>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       {starred.length >= 2 && (
         <details className="card" open={starredOnly}>
           <summary className="cursor-pointer font-semibold">Compare your {starred.length} starred cars</summary>
@@ -273,6 +302,7 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
                     </button>
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
                     {r.tier ? <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span> : null}
+                    {r.check ? <span title={r.check.text} className={`tag ml-2 ${r.check.level === "ok" ? "bg-good-soft text-good" : r.check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{r.check.level === "ok" ? "✓ Checked" : r.check.level === "ask" ? "Ask for VIN" : "Serious"}</span> : null}
                   </p>
                   <p className="font-semibold [overflow-wrap:anywhere]">{carName(c)}</p>
                   <p className="nums">
@@ -289,6 +319,7 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
                     {c.daysListed != null ? ` · listed ${c.daysListed} days` : ""}
                   </p>
                   {r.below != null && r.below > 0 && !r.stop && <p className="nums text-sm font-semibold text-good">About {usd(r.below)} under typical for its year and miles</p>}
+                  {r.check && <p className={`text-sm ${r.check.level === "ok" ? "text-good" : r.check.level === "ask" ? "text-warn" : "text-bad"}`}>{r.check.text}</p>}
                   {r.flags.length > 0 && (
                     <ul className="mt-1 space-y-0.5 text-sm">
                       {r.flags.map((f) => (
@@ -305,6 +336,7 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
                       <ExternalLink key={a.url} href={a.url} className="link">Also on {a.source}</ExternalLink>
                     ))}
                   </p>
+                  <TrackBox id={r.id} track={tracks[r.id] ?? null} onSaved={(t) => setTracks((x) => ({ ...x, [r.id]: t }))} />
                   <details className="text-sm">
                     <summary className="cursor-pointer text-muted hover:text-foreground">Message to the {r.car.seller === "private" ? "seller" : "dealer"}</summary>
                     <pre className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{sellerMessage(r, reviewed, otdAt(r))}</pre>

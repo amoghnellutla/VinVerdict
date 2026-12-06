@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { CollectorSetup, NewSearchForm, SearchRowActions } from "@/components/searches/SearchControls";
@@ -29,6 +30,8 @@ const ago = (iso: string | null) => {
 };
 
 async function Searches() {
+  // "How long ago" reads the clock: render per request (Cache Components).
+  await connection();
   const [r, key] = await Promise.all([listSearches(), collectorKeyInfo()]);
   if (!r.ok && r.reason === "not-set-up") return <SetupSteps />;
   if (!r.ok) return <p className="text-bad">Couldn&apos;t load your searches just now. Reload to try again.</p>;

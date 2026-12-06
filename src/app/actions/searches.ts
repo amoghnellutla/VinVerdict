@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { currentUser } from "@/lib/auth/session";
 import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
-import { readSearchForm } from "@/lib/searches/match";
-import { createSearch, deleteSearch, editSearch, getSearch, newCollectorKey, updateSearch, upsertFound } from "@/lib/searches/store";
+import { readSearchForm, readTrack } from "@/lib/searches/match";
+import { createSearch, deleteSearch, editSearch, getSearch, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
 export type SearchFormState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; id: number };
@@ -97,4 +97,16 @@ export async function newCollectorKeyAction(): Promise<{ ok: true; key: string }
   if (!(await currentUser())) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
   const r = await newCollectorKey();
   return r.ok ? { ok: true, key: r.value } : { ok: false, message: r.reason === "not-set-up" ? notSetUp : "Couldn't make a key just now." };
+}
+
+/** Saves where things stand with one car's seller (owner only; the fields are checked, the note is plain text). */
+export async function trackAction(id: number, raw: { status?: unknown; quote?: unknown; note?: unknown }): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!(await currentUser())) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  if (!Number.isInteger(id)) return { ok: false, message: "That car wasn't found." };
+  const r = await setTrack(id, readTrack(raw ?? {}));
+  if (!r.ok) {
+    const missing = r.reason === "not-set-up";
+    return { ok: false, message: missing ? "The tracker isn't set up yet: run supabase/migrations/20261206d_listing_tracker.sql once in Supabase's SQL editor." : "Couldn't save just now. Try again." };
+  }
+  return { ok: true };
 }

@@ -14,6 +14,8 @@
 import { byValue, HEAVY_USE_PER_YEAR, milesPerYear } from "@/lib/deal/insights";
 import type { MarketCar } from "@/lib/deal/market";
 import { carName } from "@/lib/deal/market";
+import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
+import type { DecodedVin } from "@/lib/nhtsa/parse";
 import { modelUsable, predictPrice, type PriceModel } from "./price-model";
 import { slopesFrom } from "@/lib/deal/rank";
 import { parseListing } from "@/lib/listing/parse";
@@ -22,7 +24,7 @@ import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
 import type { FoundListing } from "./store";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
-export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null };
+export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
 export type Reviewed = FoundListing & {
   cost: number;
   perYear: number | null;
@@ -44,6 +46,11 @@ export type Reviewed = FoundListing & {
   tier: "great" | "good" | "fair" | "overpay" | null;
   /** Not seen in the latest searches: it may have sold. */
   maybeSold: boolean;
+  /**
+   * The full free VinVerdict check, run by itself on good and great deals (app/searches/[id]): "ok" nothing serious,
+   * "ask" no VIN yet, "stop" a serious finding; with the model year's recall count.
+   */
+  check?: { level: "ok" | "ask" | "stop"; text: string; recalls: number | null };
 };
 
 export const SEARCH_TIER_TEXT = { great: "Great deal", good: "Good deal", fair: "Fair price", overpay: "Overpay" } as const;
@@ -213,12 +220,45 @@ export function reviewFound(
   return kept.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
 }
 
+export type NewDeal = {
+  title: string;
+  price: number;
+  url: string;
+  tier: "great" | "good";
+  vin: string | null;
+  miles: number | null;
+  place: string;
+  /** Meets the phone-alert rule (Amogh, 2026-12-06): see phoneWorthy. */
+  phone: boolean;
+};
+
+/**
+ * Worth a phone alert: a Great deal (top of what was found) whose listing gives a real VIN (17 characters, check digit
+ * right), states a clean title, mentions no accident, and has no serious or "check" warning about its history. A
+ * stated clean title is the seller's word, not a history report: the alert says to confirm it.
+ */
+export function phoneWorthy(r: Reviewed): boolean {
+  const v = r.vin ? normalizeVin(r.vin) : "";
+  const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
+  const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text));
+  return r.tier === "great" && realVin && r.car.cleanTitle === true && !accident && !r.stop && r.check?.level !== "stop";
+}
+
 /** New good or great deals since `since` (no serious warning, fits the search, still listed): for the PC's notice. */
-export function newGoodDeals(reviewed: Reviewed[], since: string): { title: string; price: number; url: string; tier: "great" | "good" }[] {
+export function newGoodDeals(reviewed: Reviewed[], since: string): NewDeal[] {
   const t = Date.parse(since);
   return reviewed
     .filter((r) => Date.parse(r.firstSeen) >= t && !r.stop && !r.car.miss && !r.maybeSold && (r.tier === "great" || r.tier === "good"))
-    .map((r) => ({ title: carName(r.car, { make: false }), price: r.price, url: r.url, tier: r.tier as "great" | "good" }));
+    .map((r) => ({
+      title: carName(r.car, { make: false }),
+      price: r.price,
+      url: r.url,
+      tier: r.tier as "great" | "good",
+      vin: r.vin,
+      miles: r.car.miles,
+      place: [r.car.city, r.car.state].filter(Boolean).join(", "),
+      phone: phoneWorthy(r),
+    }));
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
