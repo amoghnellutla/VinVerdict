@@ -31,7 +31,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VinVerdict"
+# VV_COLLECTOR_HOME: a different folder for the key, state and browser (tests use one, so the owner's own setup is untouched).
+HOME = Path(os.environ["VV_COLLECTOR_HOME"]) if os.environ.get("VV_COLLECTOR_HOME") else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VinVerdict"
 CONFIG = HOME / "collector.json"
 STATE = HOME / "collector-state.json"
 PROFILE = HOME / "collector-browser"
@@ -44,8 +45,8 @@ CL_SITES = [
     "kansascity", "dallas", "houston", "austin", "sanantonio", "denver", "phoenix", "saltlakecity", "lasvegas", "losangeles",
     "sandiego", "sfbay", "sacramento", "portland", "seattle",
 ]
-PAGES_PER_RUN = 24
-LISTINGS_PER_RUN = 20
+PAGES_PER_RUN = int(os.environ.get("VV_PAGES", "24"))
+LISTINGS_PER_RUN = int(os.environ.get("VV_LISTINGS", "20"))
 
 
 def load(path: Path, default):
@@ -84,7 +85,8 @@ def fb_url(s: dict, hub: str) -> str:
 
 
 def cl_url(s: dict, site: str) -> str:
-    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": "1000", "searchNearby": "2", "sort": "priceasc"}
+    # Craigslist needs every word in the title: the model (and "hybrid") only, not the make.
+    q = {"query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": "1000", "searchNearby": "2", "sort": "priceasc"}
     if s.get("maxPrice"):
         q["max_price"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -169,8 +171,11 @@ def run(show: bool) -> int:
                 state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
                 print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
                 # Open new listings (their miles, VIN and words aren't on the search card).
+                # Only the cards that fit the search (the server says which), and only new ones.
                 seen = state["seen"].setdefault(str(s["id"]), [])
-                fresh = [it["u"] for it in items if it["u"] not in seen][: max(0, LISTINGS_PER_RUN - opened)]
+                norm = lambda u: u.rstrip("/")
+                done = {norm(u) for u in seen}
+                fresh = [u for u in r.get("kept", []) if norm(u) not in done][: max(0, LISTINGS_PER_RUN - opened)]
                 for u in fresh:
                     pause()
                     try:

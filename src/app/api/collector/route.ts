@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { cardToCar, collectSource, COLLECT_MAX, COLLECT_PAGE_CHARS } from "@/lib/deal/collect";
 import { feeFor } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
-import { matches, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
+import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
 import { collectorHash, fromRow } from "@/lib/searches/store";
 import { createSupabase } from "@/lib/supabase/server";
 
@@ -64,13 +64,18 @@ export async function POST(request: Request) {
       .map((card) => cardToCar(card, new URL(card.u).hostname))
       .filter((c): c is NonNullable<typeof c> => c !== null)
       .map((c) => ({ ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded, state: c.state }) }))
-      .filter((c) => matches(c, s as SavedSearch))
+      .flatMap((c) => {
+        if (matches(c, s as SavedSearch)) return [c];
+        const miss = nearMiss(c, s as SavedSearch);
+        return miss ? [{ ...c, miss }] : [];
+      })
       .map((c) => toRow(c, sourceOf(c.url!)))
       .filter((r): r is NonNullable<typeof r> => r !== null)
       .slice(0, 200);
     const added = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: rows, p_run: "collector" });
     if (added.error || (added.data as number) < 0) return bad("Couldn't save the listings.", 503);
-    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number });
+    // Which cards fit: the collector opens those (new ones) for their miles, VIN and words.
+    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number, kept: rows.map((r) => r.url) });
   }
   return bad("Unknown request.");
 }

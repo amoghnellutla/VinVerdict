@@ -13,6 +13,7 @@ import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
+import { searchCsv } from "@/lib/searches/export";
 import type { Reviewed } from "@/lib/searches/review";
 
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
@@ -53,7 +54,9 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
       const r = await runSearchAction(search.id, now);
       if (r.status === "error") setStatus(r.message);
       else if (r.status === "done") {
-        setStatus(`Searched the whole US: ${r.found.toLocaleString("en-US")} dealer listings and ${r.privateFound.toLocaleString("en-US")} private sellers match the make, model, years and price; the cheapest ${r.seen} that fit everything were checked, ${r.added} new. ${r.notes.join(" ")}`);
+        setStatus(
+          `Searched the whole US: ${r.found.toLocaleString("en-US")} dealer listings for these years (any price) and ${r.privateFound.toLocaleString("en-US")} private sellers. Of the cheapest ${r.checked}, ${r.seen} fit all your filters (${r.added} new). ${r.left ?? ""} ${r.notes.join(" ")}`.trim(),
+        );
         router.refresh();
       } else if (now) setStatus(null);
     });
@@ -77,6 +80,15 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
     .filter((r) => source === "all" || (source === "dealer" ? r.car.seller === "dealer" && !/facebook|craigslist/.test(r.source) : source === "private" ? r.car.seller === "private" : r.source === source))
     .filter((r) => !hideStops || !r.stop);
   const list = sort === "value" ? shown : [...shown].sort((a, b) => (sort === "otd" ? (otd(a) ?? a.cost) - (otd(b) ?? b.cost) : Date.parse(b.firstSeen) - Date.parse(a.firstSeen)));
+  // Everything shown, as a spreadsheet (Excel / Google Sheets): one row per car, clickable links.
+  const download = (rows: Reviewed[]) => {
+    const csv = searchCsv(rows.map((r) => ({ ...r, otd: otd(r), distance: away(r) })), window.location.origin);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `vinverdict-${search.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "search"}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
+  };
   const counts = { all: reviewed.length, stops: reviewed.filter((r) => r.stop).length, fresh: reviewed.filter(isNew).length, fb: reviewed.filter((r) => r.source === "facebook").length, cl: reviewed.filter((r) => r.source === "craigslist").length };
 
   return (
@@ -97,6 +109,7 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" className="btn btn-secondary" disabled={running} onClick={() => run(true)}>{running ? "Searching…" : "Search dealers and private sellers now"}</button>
+          <button type="button" className="btn btn-primary" disabled={!list.length} onClick={() => download(list)}>Download spreadsheet ({list.length} cars)</button>
           <span className="text-sm text-muted">Facebook and Craigslist come from your PC collector (Auto search page).</span>
         </div>
         {status && <p role="status" className="mt-2 text-sm">{status}</p>}

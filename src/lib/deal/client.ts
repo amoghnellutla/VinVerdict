@@ -183,7 +183,7 @@ export async function fetchLowMileage(q: MarketQuery, perYear: number): Promise<
  * A saved search's nationwide dealer and private-seller listings (the cheapest first, within its years, price and
  * miles), for the once-a-day refresh. 1 MarketCheck call for dealers and 1 for private sellers, cached a day.
  */
-export async function fetchSavedSearch(f: { make: string; model: string; hybrid: boolean | null; minYear: number; maxYear: number; maxPrice: number | null; maxMiles: number | null; seller: "all" | "dealer" | "private" }): Promise<{ cars: MarketCar[]; found: number; privateFound: number; calls: number; failed: string[] }> {
+export async function fetchSavedSearch(f: { make: string; model: string; hybrid: boolean | null; minYear: number; maxYear: number; maxPrice: number | null; maxMiles: number | null; seller: "all" | "dealer" | "private" }): Promise<{ cars: MarketCar[]; found: number; privateFound: number; calls: number; failed: string[]; stats: PriceStats | null }> {
   const q: MarketQuery = { make: f.make, model: f.model, year: f.maxYear, miles: 0, hybrid: f.hybrid };
   const years = Array.from({ length: f.maxYear - f.minYear + 1 }, (_, i) => f.minYear + i);
   const miles: [number, number] = [0, f.maxMiles ?? 400_000];
@@ -195,10 +195,12 @@ export async function fetchSavedSearch(f: { make: string; model: string; hybrid:
       () => { calls++; failed.push(label); return { cars: [] as MarketCar[], found: 0, stats: null }; },
     );
   const [d, pr] = await Promise.all([
-    f.seller !== "private" ? run({ endpoint: "active", years, miles, cheapest: true, maxPrice: f.maxPrice }, "dealer listings") : Promise.resolve({ cars: [] as MarketCar[], found: 0, stats: null }),
+    // No price cap here: cheapest first, the cars under the cap come first anyway, and the stats then describe every
+    // similar car in the US (the yardstick for "too cheap to trust").
+    f.seller !== "private" ? run({ endpoint: "active", years, miles, cheapest: true, stats: true }, "dealer listings") : Promise.resolve({ cars: [] as MarketCar[], found: 0, stats: null }),
     f.seller !== "dealer" ? run({ endpoint: "fsbo/active", years, miles, cheapest: true, maxPrice: f.maxPrice, powertrain: false }, "private sellers") : Promise.resolve({ cars: [] as MarketCar[], found: 0, stats: null }),
   ]);
-  return { cars: [...d.cars, ...pr.cars.map((c) => ({ ...c, seller: "private" as const }))], found: d.found, privateFound: pr.found, calls, failed };
+  return { cars: [...d.cars, ...pr.cars.map((c) => ({ ...c, seller: "private" as const }))], found: d.found, privateFound: pr.found, calls, failed, stats: d.stats };
 }
 
 // ---------- Dealers' own fees, read from their websites ----------

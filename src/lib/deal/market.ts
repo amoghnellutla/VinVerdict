@@ -50,6 +50,8 @@ export type MarketCar = {
   oneOwner?: true | null;
   /** The listing's own words, when its page was read (the collector): for the scam checks. Plain text, at most 4,000. */
   adText?: string;
+  /** Kept although just outside a saved search (searches/match.ts nearMiss): why. */
+  miss?: "perYear" | "miles" | "price";
 };
 
 export type { Fee } from "./fees";

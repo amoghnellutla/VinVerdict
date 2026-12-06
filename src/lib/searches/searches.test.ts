@@ -78,3 +78,32 @@ describe("genuine? and best value first", () => {
     expect(r[0].flags.map((x) => x.text)).toEqual(expect.arrayContaining(["The VIN matches the ad (NHTSA)", expect.stringMatching(/also listed at \$12,500 \(facebook\)/), "Price down $900 since first seen"]));
   });
 });
+
+describe("the spreadsheet", () => {
+  it("has a row per car with every column, clickable links, and no formula from a listing's words", async () => {
+    const { searchCsv, COLUMNS } = await import("./export");
+    const r = reviewFound([found(1, { vin: "4T1C31AK8RU067425", year: 2024, trim: "=cmd|' /C calc'!A0" }), found(2, { miss: "perYear", miles: 78_000 })], search, { vins: {}, sightings: [], now: NOW });
+    const csv = searchCsv(r.map((x) => ({ ...x, otd: x.price + 1_000, distance: 42 })), "https://vinverdict.vercel.app");
+    const lines = csv.replace(/^﻿/, "").trim().split("\r\n");
+    expect(lines[0].split(",").length).toBe(COLUMNS.length);
+    expect(lines).toHaveLength(3);
+    expect(csv).toContain('"=HYPERLINK(""https://d1.example.com/car"",""Open the listing"")"');
+    expect(csv).toMatch(/=HYPERLINK\(""https:\/\/vinverdict\.vercel\.app\/#check=/);
+    // A trim written like a formula stays text.
+    expect(csv).toContain("'=cmd|");
+    expect(csv).toContain("Just outside");
+    expect(csv).toContain("over your miles a year");
+  });
+});
+
+describe("Facebook bait without miles (real run, Dec 2026)", () => {
+  it("a $1,000 '2024 Camry Hybrid' is too cheap to trust next to the dealer prices the search found", () => {
+    const dealers = Array.from({ length: 8 }, (_, i) => found(10 + i, { price: 13_000 + i * 300 }));
+    const bait = found(1, { price: 1_000, miles: null, url: "https://www.facebook.com/marketplace/item/1/", seller: "private" }, { source: "facebook", url: "https://www.facebook.com/marketplace/item/1/" });
+    const r = reviewFound([...dealers, bait], search, { vins: {}, sightings: [], now: NOW });
+    const b = r.find((x) => x.id === 1)!;
+    expect(b.stop).toBe(true);
+    expect(b.flags.find((f) => f.level === "stop")!.text).toMatch(/too cheap to trust/);
+    expect(r[r.length - 1].id).toBe(1);
+  });
+});

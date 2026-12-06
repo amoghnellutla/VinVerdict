@@ -1,0 +1,95 @@
+/**
+ * A saved search's results as a spreadsheet (Amogh: "all the results in a spreadsheet with links to open and check,
+ * everything mentioned clearly"). CSV that Excel and Google Sheets open directly: one row per car, every fact and
+ * check in its own column, and two clickable links (the listing, and a full check in VinVerdict). Pure.
+ *
+ * Safety: the links are formulas VinVerdict writes itself (=HYPERLINK) from checked https addresses; any other cell
+ * that starts like a formula (=, +, -, @) gets a ' in front, so a listing's words can never run as one.
+ */
+
+import type { Reviewed } from "./review";
+
+export type ExportRow = Reviewed & { otd: number | null; distance: number | null };
+
+const FORMULA_START = /^[=+\-@\t\r]/;
+const cell = (v: string | number | null | undefined): string => {
+  if (v == null || v === "") return "";
+  const s = typeof v === "number" ? String(v) : FORMULA_START.test(v) ? `'${v}` : v;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+/** A clickable link: only an https address Excel can take (its HYPERLINK allows up to 255 characters). */
+const link = (url: string | null, label: string): string => {
+  if (!url) return "";
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+  } catch {
+    return "";
+  }
+  if (url.length > 250 || url.includes('"')) return cell(url);
+  return `"=HYPERLINK(""${url}"",""${label}"")"`;
+};
+
+/** The car's card facts as a paste for VinVerdict's check (short, so the link stays clickable in Excel). */
+export function checkLink(site: string, r: Reviewed): string | null {
+  const c = r.car;
+  const text = [[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" "), `$${r.price.toLocaleString("en-US")}`, c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", c.vin ? `VIN ${c.vin}` : "", c.seller === "private" ? "Private seller" : ""]
+    .filter(Boolean)
+    .join("\n");
+  const url = `${site.replace(/\/$/, "")}/#check=${encodeURIComponent(text)}`;
+  return url.length <= 250 ? url : null;
+}
+
+export const COLUMNS = [
+  "Rank", "Fits your search", "Why not", "Serious warnings", "Things to check", "Good signs", "Where from", "Seller", "Year", "Make", "Model", "Trim", "Hybrid",
+  "Asking price", "Dealer fee", "Dealer fee from", "Out the door", "Under typical for its year and miles", "Miles", "Miles a year", "City", "State",
+  "Distance (miles)", "Days listed", "VIN", "Price history", "First found", "Last seen", "Open the listing", "Check in VinVerdict",
+] as const;
+
+const FEE_FROM: Record<string, string> = { you: "you entered it", private: "private seller (none)", included: "included in the price", ad: "the ad", dealer: "the dealer's website", cap: "the state's legal maximum", unknown: "not known" };
+const MISS: Record<string, string> = { perYear: "over your miles a year", miles: "over your miles", price: "up to 10% over your price" };
+const day = (iso: string) => iso.slice(0, 10);
+
+export function searchCsv(rows: ExportRow[], site: string): string {
+  const lines = [COLUMNS.map(cell).join(",")];
+  rows.forEach((r, i) => {
+    const c = r.car;
+    const list = (level: "stop" | "check" | "good") => r.flags.filter((f) => f.level === level).map((f) => f.text).join("; ");
+    lines.push(
+      [
+        cell(i + 1),
+        cell(r.stop ? "No (serious warning)" : c.miss ? "Just outside" : "Yes"),
+        cell(c.miss ? MISS[c.miss] : ""),
+        cell(list("stop")),
+        cell(list("check")),
+        cell(list("good")),
+        cell(r.source === "facebook" ? "Facebook Marketplace" : r.source === "craigslist" ? "Craigslist" : c.seller === "private" ? "Private seller (MarketCheck)" : `Dealer (MarketCheck)`),
+        cell(c.seller === "private" ? "Private" : c.dealer ?? "Dealer"),
+        cell(c.year),
+        cell(c.make),
+        cell(c.model),
+        cell(c.trim),
+        cell(c.hybrid ? "Yes" : c.hybrid === false ? "No" : ""),
+        cell(r.price),
+        cell(c.fee?.amount ?? null),
+        cell(c.fee ? FEE_FROM[c.fee.source] ?? "" : ""),
+        cell(r.otd),
+        cell(r.below != null && r.below > 0 ? Math.round(r.below) : ""),
+        cell(c.miles),
+        cell(r.perYear),
+        cell(c.city),
+        cell(c.state),
+        cell(r.distance != null ? Math.round(r.distance) : null),
+        cell(c.daysListed),
+        cell(r.vin ?? c.vin),
+        cell(r.prices.map((p) => `${day(p.at)} $${p.p.toLocaleString("en-US")}`).join(" → ")),
+        cell(day(r.firstSeen)),
+        cell(day(r.lastSeen)),
+        link(r.url, "Open the listing"),
+        link(checkLink(site, r), "Check in VinVerdict"),
+      ].join(","),
+    );
+  });
+  // Excel reads UTF-8 with a byte-order mark; lines end with CRLF.
+  return `﻿${lines.join("\r\n")}\r\n`;
+}

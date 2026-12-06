@@ -5,7 +5,9 @@ import { currentUser } from "@/lib/auth/session";
 import { dealerFees, fetchSavedSearch } from "@/lib/deal/client";
 import { dealerSite, feeFor } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
-import { matches, readSearchForm, toRow } from "@/lib/searches/match";
+import { milesPerYear } from "@/lib/deal/insights";
+import { priceAt } from "@/lib/deal/national";
+import { MISS_TEXT, nearMiss, readSearchForm, toRow, whyNot, type Miss } from "@/lib/searches/match";
 import { createSearch, deleteSearch, getSearch, newCollectorKey, updateSearch, upsertFound } from "@/lib/searches/store";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
@@ -41,7 +43,10 @@ export async function setSearchActiveAction(id: number, active: boolean): Promis
   return { ok: r.ok };
 }
 
-export type RunState = { status: "error"; message: string } | { status: "skipped"; next: string } | { status: "done"; added: number; seen: number; found: number; privateFound: number; notes: string[] };
+export type RunState =
+  | { status: "error"; message: string }
+  | { status: "skipped"; next: string }
+  | { status: "done"; added: number; seen: number; checked: number; found: number; privateFound: number; notes: string[]; left: string | null };
 
 /** Hours between automatic refreshes of a saved search's dealer and private-seller listings. */
 const EVERY_HOURS = 20;
@@ -68,25 +73,43 @@ export async function runSearchAction(id: number, now = false): Promise<RunState
   const r = await fetchSavedSearch(s);
   await recordUsage({ marketcheck: r.calls });
   const book = await dealerFees(r.cars.map((c) => c.url), 30);
-  const rows = r.cars
-    .map((c) => {
-      const read = book[dealerSite(c.url) ?? ""];
-      return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: read?.fee }) };
+  const withFees = r.cars.map((c) => {
+    const read = book[dealerSite(c.url) ?? ""];
+    return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: read?.fee }) };
+  });
+  // What the filters left out, said plainly ("all 39 are over your miles a year: the least driven is 21,400 a year").
+  const misses = new Map<Miss, number>();
+  for (const c of withFees) {
+    const m = whyNot(c, s);
+    if (m) misses.set(m, (misses.get(m) ?? 0) + 1);
+  }
+  const overUse = withFees.filter((c) => whyNot(c, s) === "perYear" && c.miles != null && c.year != null).map((c) => milesPerYear(c.miles!, c.year!));
+  const left = misses.size
+    ? `Left out: ${[...misses].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${n} ${MISS_TEXT[m]}`).join(", ")}.` +
+      (overUse.length ? ` The least driven of those over your miles a year averages ${Math.min(...overUse).toLocaleString("en-US")} a year.` : "")
+    : null;
+  const rows = withFees
+    .flatMap((c) => {
+      if (whyNot(c, s) === null) return [c];
+      const miss = nearMiss(c, s);
+      return miss ? [{ ...c, miss }] : [];
     })
-    .filter((c) => matches(c, s))
     .map((c) => toRow(c, c.seller === "private" ? "private seller" : "dealer"))
     .filter((x): x is NonNullable<typeof x> => x !== null);
   const up = await upsertFound(id, rows);
   if (!up.ok) return { status: "error", message: up.reason === "not-set-up" ? notSetUp : "Couldn't save what was found just now." };
-  await updateSearch(id, { lastDealerRun: new Date().toISOString() });
+  const market = r.stats ? { n: r.stats.n, p10: Math.round(priceAt(r.stats, 10)), p25: Math.round(priceAt(r.stats, 25)), median: Math.round(r.stats.median), at: new Date().toISOString() } : undefined;
+  await updateSearch(id, { lastDealerRun: new Date().toISOString(), market });
   revalidatePath(`/searches/${id}`);
   return {
     status: "done",
     added: up.value,
-    seen: rows.length,
+    seen: rows.filter((c) => !c.car.miss).length,
+    checked: withFees.length,
     found: r.found,
     privateFound: r.privateFound,
     notes: r.failed.length ? [`MarketCheck's ${r.failed.join(" and ")} didn't load just now.`] : [],
+    left,
   };
 }
 

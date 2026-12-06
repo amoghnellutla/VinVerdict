@@ -8,6 +8,9 @@ import type { MarketCar } from "@/lib/deal/market";
 
 export type Seller = "all" | "dealer" | "private";
 
+/** The national price picture from a search's last daily run: every similar car for sale in the US. */
+export type SearchMarket = { n: number; p10: number; p25: number; median: number; at: string };
+
 export type SavedSearch = {
   id: number;
   name: string;
@@ -27,9 +30,10 @@ export type SavedSearch = {
   active: boolean;
   lastDealerRun: string | null;
   lastCollectorRun: string | null;
+  market?: SearchMarket | null;
 };
 
-export type SearchInput = Omit<SavedSearch, "id" | "active" | "lastDealerRun" | "lastCollectorRun">;
+export type SearchInput = Omit<SavedSearch, "id" | "active" | "lastDealerRun" | "lastCollectorRun" | "market">;
 
 const key = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(plugin)?hybrid$/, "");
 
@@ -77,20 +81,54 @@ export function readSearchForm(get: (k: string) => string | null, now = new Date
  * for them) unless the search limits miles; a car of unknown powertrain isn't a match for a hybrids-only search.
  */
 export function matches(c: MarketCar, s: SearchInput, now = new Date()): boolean {
-  if (key(c.model) && key(c.model) !== key(s.model) && !key(c.model).startsWith(key(s.model))) return false;
-  if (c.make && key(c.make) !== key(s.make)) return false;
-  if (c.year == null || c.year < s.minYear || c.year > s.maxYear) return false;
-  if (s.maxPrice != null && c.price > s.maxPrice) return false;
-  if (s.hybrid === true && c.hybrid !== true) return false;
-  if (s.hybrid === false && c.hybrid === true) return false;
-  if (s.seller !== "all" && c.seller !== s.seller) return false;
-  if (s.cleanTitle && c.cleanTitle !== true) return false;
-  if (c.accident === "reported") return false;
+  return whyNot(c, s, now) === null;
+}
+
+/** Why a found car doesn't fit the search (the first reason), or null when it does: said when few or none fit. */
+export type Miss = "model" | "year" | "price" | "powertrain" | "seller" | "title" | "accident" | "miles" | "perYear";
+export const MISS_TEXT: Record<Miss, string> = {
+  model: "a different model",
+  year: "outside your years",
+  price: "over your price",
+  powertrain: "not stated as a hybrid",
+  seller: "a different kind of seller",
+  title: "no clean title stated",
+  accident: "an accident reported",
+  miles: "over your miles",
+  perYear: "over your miles a year",
+};
+export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | null {
+  if (key(c.model) && key(c.model) !== key(s.model) && !key(c.model).startsWith(key(s.model))) return "model";
+  if (c.make && key(c.make) !== key(s.make)) return "model";
+  if (c.year == null || c.year < s.minYear || c.year > s.maxYear) return "year";
+  if (s.maxPrice != null && c.price > s.maxPrice) return "price";
+  if (s.hybrid === true && c.hybrid !== true) return "powertrain";
+  if (s.hybrid === false && c.hybrid === true) return "powertrain";
+  if (s.seller !== "all" && c.seller !== s.seller) return "seller";
+  if (s.cleanTitle && c.cleanTitle !== true) return "title";
+  if (c.accident === "reported") return "accident";
   if (c.miles != null) {
-    if (s.maxMiles != null && c.miles > s.maxMiles) return false;
-    if (s.maxPerYear != null && milesPerYear(c.miles, c.year, now) > s.maxPerYear) return false;
+    if (s.maxMiles != null && c.miles > s.maxMiles) return "miles";
+    if (s.maxPerYear != null && milesPerYear(c.miles, c.year, now) > s.maxPerYear) return "perYear";
   }
-  return true;
+  return null;
+}
+
+/**
+ * A car just outside the search (over the miles a year or miles, or up to 10% over the price) and nothing else
+ * wrong: kept and shown after the ones that fit, with the reason, so strict filters don't leave the buyer with nothing.
+ */
+export function nearMiss(c: MarketCar, s: SearchInput, now = new Date()): "perYear" | "miles" | "price" | null {
+  const m = whyNot(c, s, now);
+  // Just outside means close: at most 25% over the miles a year, 15% over the miles (a car driven twice as hard
+  // isn't "just outside").
+  if (m === "perYear") return c.miles != null && c.year != null && s.maxPerYear != null && milesPerYear(c.miles, c.year, now) <= s.maxPerYear * 1.25 ? m : null;
+  if (m === "miles") return c.miles != null && s.maxMiles != null && c.miles <= s.maxMiles * 1.15 ? m : null;
+  if (m === "price" && s.maxPrice != null && c.price <= s.maxPrice * 1.1) {
+    // Over the price only: the rest must fit.
+    return whyNot({ ...c, price: s.maxPrice }, s, now) === null ? "price" : null;
+  }
+  return null;
 }
 
 /** What's stored for a found car (its listing's own text only when it was collected from its page). */

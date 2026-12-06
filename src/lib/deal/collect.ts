@@ -9,6 +9,7 @@
  */
 
 import { parseListing } from "@/lib/listing/parse";
+import { isStateCode } from "@/lib/geo/zip";
 import { hybridFrom, type MarketCar } from "./market";
 
 export const COLLECT_HASH = "#collect=";
@@ -124,6 +125,8 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     }
   })();
   const privateSite = /facebook\.com|craigslist\.org|offerup\.com/.test(host);
+  // A card's own place line ("Miami, FL" on Facebook, "Edison, NJ" elsewhere).
+  const place = text.split("\n").map((x) => x.trim()).map((x) => /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x)).find((m) => m && isStateCode(m[2]));
   return {
     id: `you:${card.u}`,
     source: "you",
@@ -138,8 +141,8 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     feesIncluded: null,
     color: l.exteriorColor,
     dealer: host,
-    city: null,
-    state: null,
+    city: place ? place[1] : null,
+    state: place ? place[2] : null,
     lat: null,
     lng: null,
     url: card.u,

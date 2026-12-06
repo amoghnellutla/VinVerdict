@@ -16,7 +16,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { slopesFrom } from "@/lib/deal/rank";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
-import type { SearchInput } from "./match";
+import { nearMiss, type SearchInput, type SearchMarket } from "./match";
 import type { FoundListing } from "./store";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
@@ -46,10 +46,15 @@ const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposi
 
 export function reviewFound(
   found: FoundListing[],
-  search: Pick<SearchInput, "model" | "hybrid">,
+  search: Pick<SearchInput, "model" | "hybrid"> & Partial<SearchInput> & { market?: SearchMarket | null },
   o: { vins: Record<string, VinInfo>; sightings: { vin: string; url: string; price: number; source: string }[]; now?: Date },
 ): Reviewed[] {
   const now = o.now ?? new Date();
+  // Cars kept as "just outside" under an older, looser rule are dropped when they're no longer close.
+  if (search.make && search.minYear != null && search.maxYear != null) {
+    const full = search as SearchInput;
+    found = found.filter((f) => !f.car.miss || nearMiss({ ...f.car, price: f.price }, full, now) !== null);
+  }
   const cars = found.map((f) => ({ ...f.car, price: f.price, url: f.url })) as MarketCar[];
   const withMiles = cars.filter((c) => c.miles != null && c.year != null);
   const base = {
@@ -59,6 +64,15 @@ export function reviewFound(
   };
   const slopes = withMiles.length >= 6 ? slopesFrom(withMiles, { price: base.middle, miles: base.miles, year: base.year, hybrid: search.hybrid, model: search.model }) : { per10kMiles: null, perYear: null };
   const valued = new Map(byValue(cars, base, slopes).map((c) => [c.url, c]));
+  // The yardstick for "too cheap to trust": the national picture from the last daily search, else the dealer prices
+  // this search has found (MarketCheck: the cheapest in the US, so a low yardstick, never a harsh one).
+  const dealerPrices = found.filter((f) => !/facebook|craigslist/.test(f.source) && f.car.seller === "dealer").map((f) => f.price).sort((a, b) => a - b);
+  const ref: { p10: number; said: string } | null =
+    search.market && search.market.n >= 5
+      ? { p10: search.market.p10, said: `10% of ${search.market.n.toLocaleString("en-US")} similar cars for sale in the US are listed under ${usd(search.market.p10)}` }
+      : dealerPrices.length >= 5
+        ? { p10: dealerPrices[Math.floor(dealerPrices.length * 0.1)], said: `10% of the ${dealerPrices.length} cheapest dealer listings this search found nationwide are under ${usd(dealerPrices[Math.floor(dealerPrices.length * 0.1)])}` }
+        : null;
 
   const out = found.map((f): Reviewed => {
     const c = valued.get(f.url)!;
@@ -94,10 +108,18 @@ export function reviewFound(
     }
 
     // Price.
-    if (c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
+    const m = ref;
+    if (m && c.price < 0.5 * m.p10) {
+      // Under half of what the cheapest tenth of similar cars in the whole US ask: bait, a down payment shown as the
+      // price, or a car with a serious problem.
+      flags.push({ level: "stop", text: `Under half of what the cheapest similar cars ask (${m.said}): too cheap to trust, often bait or a down payment shown as the price` });
+    } else if (c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
     const first = f.prices[0]?.p;
     const drop = first != null && first > f.price ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });
+
+    // Just outside the search.
+    if (c.miss) flags.push({ level: "check", text: `Just outside your search: ${c.miss === "perYear" ? `over your miles a year${perYear != null ? ` (about ${perYear.toLocaleString("en-US")})` : ""}` : c.miss === "miles" ? "over your miles" : "up to 10% over your price"}` });
 
     // Use and history.
     if (perYear != null && perYear > HEAVY_USE_PER_YEAR) flags.push({ level: "check", text: `Heavy use: about ${perYear.toLocaleString("en-US")} miles a year` });
@@ -110,5 +132,7 @@ export function reviewFound(
   });
 
   // Best value first; anything with a serious flag last.
-  return out.sort((a, b) => Number(a.stop) - Number(b.stop) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
+  // Cars that fit first, then those just outside the search, then anything with a serious warning; best value first in each.
+  const group = (r: Reviewed) => (r.stop ? 2 : r.car.miss ? 1 : 0);
+  return out.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
 }

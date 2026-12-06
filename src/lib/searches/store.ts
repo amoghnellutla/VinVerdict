@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { MarketCar } from "@/lib/deal/market";
 import { createSupabase } from "@/lib/supabase/server";
-import type { SavedSearch, SearchInput } from "./match";
+import type { SavedSearch, SearchInput, SearchMarket } from "./match";
 
 /**
  * Saved searches and what they found, in Supabase, with the logged-in owner's session (row-level security limits
@@ -30,12 +30,13 @@ type SearchRow = {
   id: number; name: string; make: string; model: string; hybrid: boolean | null; min_year: number; max_year: number;
   max_price: number | null; max_miles: number | null; max_per_year: number | null; seller: "all" | "dealer" | "private";
   clean_title: boolean; zip: string | null; active: boolean; last_dealer_run: string | null; last_collector_run: string | null;
+  market?: SearchMarket | null;
 };
 
 export const fromRow = (r: SearchRow): SavedSearch => ({
   id: r.id, name: r.name, make: r.make, model: r.model, hybrid: r.hybrid, minYear: r.min_year, maxYear: r.max_year,
   maxPrice: r.max_price, maxMiles: r.max_miles, maxPerYear: r.max_per_year, seller: r.seller, cleanTitle: r.clean_title,
-  zip: r.zip, active: r.active, lastDealerRun: r.last_dealer_run, lastCollectorRun: r.last_collector_run,
+  zip: r.zip, active: r.active, lastDealerRun: r.last_dealer_run, lastCollectorRun: r.last_collector_run, market: r.market ?? null,
 });
 
 const missing = (e: { code?: string; message?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|schema cache/i.test(e.message ?? ""));
@@ -70,12 +71,15 @@ export async function createSearch(s: SearchInput): Promise<Result<number>> {
   return error ? fail(error) : { ok: true, value: (data as { id: number }).id };
 }
 
-export async function updateSearch(id: number, patch: { active?: boolean; lastDealerRun?: string }): Promise<Result<true>> {
+export async function updateSearch(id: number, patch: { active?: boolean; lastDealerRun?: string; market?: SearchMarket }): Promise<Result<true>> {
   const db = await createSupabase();
-  const { error } = await db
-    .from("saved_searches")
-    .update({ ...(patch.active !== undefined ? { active: patch.active } : {}), ...(patch.lastDealerRun ? { last_dealer_run: patch.lastDealerRun } : {}) })
-    .eq("id", id);
+  const base = { ...(patch.active !== undefined ? { active: patch.active } : {}), ...(patch.lastDealerRun ? { last_dealer_run: patch.lastDealerRun } : {}) };
+  const { error } = await db.from("saved_searches").update(patch.market ? { ...base, market: patch.market } : base).eq("id", id);
+  // Before the market column exists (20261206b_search_market.sql not run yet), save the rest without it.
+  if (error && patch.market && /market/.test(error.message ?? "")) {
+    const again = await db.from("saved_searches").update(base).eq("id", id);
+    return again.error ? fail(again.error) : { ok: true, value: true };
+  }
   return error ? fail(error) : { ok: true, value: true };
 }
 
