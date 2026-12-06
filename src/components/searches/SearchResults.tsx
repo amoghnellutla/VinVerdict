@@ -15,7 +15,7 @@ import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
 import { searchCsv } from "@/lib/searches/export";
-import { SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
+import { counterOffer, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
@@ -265,6 +265,17 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                   {t.quote ? <>; their quote <strong>{usd(t.quote)}</strong>{mine && t.quote > mine ? <span className="text-warn"> ({usd(t.quote - mine)} over the listing&apos;s out the door: ask what was added)</span> : null}</> : null}
                   {t.note ? <span className="block text-sm text-muted">{t.note}</span> : null}{" "}
                   <ExternalLink href={r.url} className="link text-sm">Open the listing</ExternalLink>
+                  {(() => {
+                    const c = t.quote && r.car.seller !== "private" ? counterOffer(r, reviewed, t.quote, otdAt(r)) : null;
+                    if (!c) return null;
+                    return (
+                      <details className="mt-1 text-sm">
+                        <summary className="cursor-pointer font-semibold text-good">Counter at {usd(c.target)} out the door{c.feeKnown ? "" : " plus a documented doc fee"} ({c.basis === "comparable" ? "backed by a cheaper comparable car" : "the advertised price with nothing added"})</summary>
+                        <p className="mt-1 whitespace-pre-line">{c.message}</p>
+                        <CopyButton text={c.message} label="Copy the counter" />
+                      </details>
+                    );
+                  })()}
                 </li>
               );
             })}

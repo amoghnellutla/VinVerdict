@@ -353,3 +353,38 @@ export function sellerMessage(r: Reviewed, all: Reviewed[], otdAt: (price: numbe
   lines.push("Thanks.");
   return lines.join("\n");
 }
+
+/**
+ * The counter to a dealer's out-the-door quote (the negotiation tracker): a target the buyer can prove, the lowest of
+ * the listing's own out the door (the advertised price plus tax, title and registration, no add-ons) and the out the
+ * door at the cheapest comparable car's price (`cheaperComparables`, with its link). Null when the quote is already at
+ * or under the target, or the out the door can't be worked out (no buyer ZIP).
+ */
+export function counterOffer(r: Reviewed, all: Reviewed[], quote: number, otdAt: (price: number) => number | null): { target: number; over: number; basis: "listing" | "comparable"; feeKnown: boolean; message: string } | null {
+  const listing = otdAt(r.price);
+  if (listing == null) return null;
+  const comp = cheaperComparables(r, all, 1)[0];
+  const compOtd = comp ? otdAt(comp.price) : null;
+  const byComp = compOtd != null && compOtd < listing;
+  const target = byComp ? compOtd! : listing;
+  const over = quote - target;
+  if (over < 100) return null;
+  // The dealer's own doc fee, when it isn't known, can be part of the gap: say so, and accept a documented one.
+  const feeKnown = r.car.fee?.amount != null;
+  const plusFee = feeKnown ? "" : " plus your documented doc fee";
+  const lines = [`Thanks for the quote of ${money(quote)} out the door on the ${title(r.car)}.`];
+  if (quote > listing + 100) {
+    lines.push(
+      feeKnown
+        ? `At the advertised ${money(r.price)}, with the ${money(r.car.fee!.amount!)} fee, tax, title and registration come to ${money(listing)} out the door, so ${money(quote - listing)} has been added. Please send an itemized breakdown; I'm not buying any add-ons.`
+        : `At the advertised ${money(r.price)}, tax, title and registration come to ${money(listing)} out the door before any doc fee, so the quote is ${money(quote - listing)} more. Please send an itemized breakdown: I'll pay a documented doc fee, but no add-ons.`,
+    );
+  }
+  if (byComp) {
+    lines.push(`A comparable ${title(comp.car)} with ${comp.car.miles!.toLocaleString("en-US")} miles is listed at ${money(comp.price)}: ${comp.url}`);
+    lines.push(`I can do ${money(target)} out the door${plusFee}, no add-ons, and I'm ready to buy this week.`);
+  } else {
+    lines.push(`I can do ${money(target)} out the door${plusFee}, the advertised price with tax, title and registration and nothing else, and I'm ready to buy this week.`);
+  }
+  return { target, over, basis: byComp ? "comparable" : "listing", feeKnown, message: lines.join("\n") };
+}

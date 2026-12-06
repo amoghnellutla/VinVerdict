@@ -253,3 +253,31 @@ describe("a private seller whose VIN a dealer also lists", () => {
     expect(sellerAsks({ ...r, alsoOn: [{ source: "Dealer (via MarketCheck)", url: "https://dealer.example/7", price: 10_000 }] }).lines[0]).toMatch(/listed by a dealer for \$10,000/);
   });
 });
+
+describe("counter to a dealer's quote", () => {
+  it("targets the listing's own out the door, or a cheaper comparable's, and asks what was added", async () => {
+    const { counterOffer } = await import("./review");
+    const otdAt = (p: number) => Math.round(p * 1.07 + 400);
+    const [car] = reviewFound([found(1, { price: 18_000, miles: 40_000, year: 2022 })], { ...search, maxPrice: 25_000 }, { vins: {}, sightings: [], now: NOW });
+    // Quote above the listing's out the door, no cheaper car: the target is the listing's out the door.
+    const a = counterOffer(car, [car], 21_000, otdAt)!;
+    expect(a).toMatchObject({ target: otdAt(18_000), basis: "listing", over: 21_000 - otdAt(18_000) });
+    // Its dealer fee isn't known: the gap may include a doc fee, so a documented one is accepted.
+    expect(a.message).toContain(`before any doc fee, so the quote is $${(21_000 - otdAt(18_000)).toLocaleString("en-US")} more`);
+    expect(a.message).toContain("plus your documented doc fee");
+    const withFee = { ...car, car: { ...car.car, fee: { amount: 499, source: "ad" } as never } };
+    const f = counterOffer(withFee, [withFee], 21_000, otdAt)!;
+    expect(f.message).toContain("with the $499 fee");
+    expect(f.message).toContain("has been added");
+    expect(f.message).not.toContain("documented doc fee");
+    // A comparable car for less: the target is its out the door, with its link.
+    const cheap = reviewFound([found(1, { price: 18_000, miles: 40_000, year: 2022 }), found(2, { price: 16_500, miles: 45_000, year: 2022 })], { ...search, maxPrice: 25_000 }, { vins: {}, sightings: [], now: NOW });
+    const me = cheap.find((x) => x.id === 1)!;
+    const b = counterOffer(me, cheap, 20_000, otdAt)!;
+    expect(b).toMatchObject({ target: otdAt(16_500), basis: "comparable" });
+    expect(b.message).toContain("https://d2.example.com/car");
+    // At or under the target: nothing to counter. No out the door: nothing said.
+    expect(counterOffer(car, [car], otdAt(18_000), otdAt)).toBeNull();
+    expect(counterOffer(car, [car], 21_000, () => null)).toBeNull();
+  });
+});
