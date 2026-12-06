@@ -13,6 +13,8 @@
 
 import { byValue, HEAVY_USE_PER_YEAR, milesPerYear } from "@/lib/deal/insights";
 import type { MarketCar } from "@/lib/deal/market";
+import { carName } from "@/lib/deal/market";
+import { modelUsable, predictPrice, type PriceModel } from "./price-model";
 import { slopesFrom } from "@/lib/deal/rank";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
@@ -68,7 +70,7 @@ const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposi
 export function reviewFound(
   found: FoundListing[],
   search: Pick<SearchInput, "model" | "hybrid"> & Partial<SearchInput> & { market?: SearchMarket | null },
-  o: { vins: Record<string, VinInfo>; sightings: { vin: string; url: string; price: number; source: string }[]; now?: Date; lastDealerRun?: string | null },
+  o: { vins: Record<string, VinInfo>; sightings: { vin: string; url: string; price: number; source: string }[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null },
 ): Reviewed[] {
   const now = o.now ?? new Date();
   // Each car checked against the search as it is now (its filters may have changed since it was found): it fits, it's
@@ -94,6 +96,18 @@ export function reviewFound(
   // price, moved by model year when that was measured.
   const slopes = cars.length >= 3 && measured.per10kMiles == null ? { per10kMiles: 0, perYear: measured.perYear ?? 0 } : measured;
   const valued = new Map(byValue(cars, base, slopes).map((c) => [c.url, c]));
+  // The trained price model (age, miles, trim, region, seller), when it's good enough: its typical price replaces the
+  // simpler yardstick, so each car is judged against its own trim and region.
+  const model = modelUsable(o.model ?? null) ? o.model! : null;
+  if (model) {
+    for (const c of valued.values()) {
+      const t = predictPrice(model, { year: c.year, miles: c.miles, trim: c.trim, state: c.state, seller: c.seller }, now);
+      if (t != null) {
+        c.typical = t;
+        c.below = t - c.cost;
+      }
+    }
+  }
   // The yardstick for "too cheap to trust": the national picture from the last daily search, else the dealer prices
   // this search has found (MarketCheck: the cheapest in the US, so a low yardstick, never a harsh one).
   const dealerPrices = found.filter((f) => !/facebook|craigslist/.test(f.source) && f.car.seller === "dealer").map((f) => f.price).sort((a, b) => a - b);
@@ -143,7 +157,7 @@ export function reviewFound(
       // Under half of what the cheapest tenth of similar cars in the whole US ask: bait, a down payment shown as the
       // price, or a car with a serious problem.
       flags.push({ level: "stop", text: `Under half of what the cheapest similar cars ask (${m.said}): too cheap to trust, often bait or a down payment shown as the price` });
-    } else if (measured.per10kMiles != null && c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
+    } else if ((model || measured.per10kMiles != null) && c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
     const first = f.prices[0]?.p;
     const drop = first != null && first > f.price ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });
@@ -204,11 +218,11 @@ export function newGoodDeals(reviewed: Reviewed[], since: string): { title: stri
   const t = Date.parse(since);
   return reviewed
     .filter((r) => Date.parse(r.firstSeen) >= t && !r.stop && !r.car.miss && !r.maybeSold && (r.tier === "great" || r.tier === "good"))
-    .map((r) => ({ title: [r.car.year, r.car.model, r.car.hybrid ? "Hybrid" : null, r.car.trim].filter(Boolean).join(" "), price: r.price, url: r.url, tier: r.tier as "great" | "good" }));
+    .map((r) => ({ title: carName(r.car, { make: false }), price: r.price, url: r.url, tier: r.tier as "great" | "good" }));
 }
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-const title = (c: MarketCar) => [c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ");
+const title = (c: MarketCar) => carName(c);
 
 /**
  * The cars to quote when asking this seller to come down: found by this same search, a model year either side,

@@ -57,6 +57,18 @@ export type MarketCar = {
 export type { Fee } from "./fees";
 import type { Fee } from "./fees";
 
+/**
+ * A car's name for people: "2021 Honda Accord Hybrid EX-L". "Hybrid" once, whether the feed puts it in the model
+ * ("Accord Hybrid"), the trim ("Hybrid EX-L"), both, or neither (a hybrid flag only).
+ */
+export function carName(c: { year: number | null; make?: string | null; model: string | null; trim: string | null; hybrid: boolean | null }, o: { make?: boolean } = {}): string {
+  const model = c.model ?? "";
+  const inModel = /\bhybrid\b/i.test(model);
+  const trim = inModel ? (c.trim ?? "").replace(/^\s*hybrid\b\s*/i, "").trim() : c.trim ?? "";
+  const inTrim = /\bhybrid\b/i.test(trim);
+  return [c.year, o.make === false ? null : c.make, model || null, c.hybrid && !inModel && !inTrim ? "Hybrid" : null, trim || null].filter(Boolean).join(" ");
+}
+
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
 const httpUrl = (v: unknown): string | null => {

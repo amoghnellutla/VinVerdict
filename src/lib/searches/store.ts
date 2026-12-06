@@ -113,6 +113,20 @@ export async function listFound(searchId: number, days = 21): Promise<Result<Fou
   return error ? fail(error) : { ok: true, value: (data as FoundRow[]).map(foundFrom) };
 }
 
+/**
+ * Every listing ever seen for this make and model, across all the owner's searches (any age: older listings still
+ * teach what such a car was priced at): the price model's training data. At most 5,000, newest first.
+ */
+export async function listTraining(make: string, model: string): Promise<Result<{ car: MarketCar; price: number }[]>> {
+  const db = await createSupabase();
+  const s = await db.from("saved_searches").select("id").ilike("make", make).ilike("model", model);
+  if (s.error) return fail(s.error);
+  const ids = (s.data as { id: number }[]).map((x) => x.id);
+  if (!ids.length) return { ok: true, value: [] };
+  const { data, error } = await db.from("found_listings").select("car, price").in("search_id", ids).order("last_seen", { ascending: false }).limit(5000);
+  return error ? fail(error) : { ok: true, value: data as { car: MarketCar; price: number }[] };
+}
+
 /** Every VIN the owner has seen across all searches, with its listings (for "listed twice at different prices"). */
 export async function vinSightings(vins: string[]): Promise<Result<{ vin: string; url: string; price: number; source: string }[]>> {
   if (!vins.length) return { ok: true, value: [] };

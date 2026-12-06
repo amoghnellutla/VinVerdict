@@ -13,6 +13,7 @@ import { FEE_SOURCE_TEXT, feeFor, feeIsExact, type Fee } from "@/lib/deal/fees";
 import { betterForTheMoney, byValue, HEAVY_USE_PER_YEAR, milesPerYear, soldSummary, underPressure } from "@/lib/deal/insights";
 import { nationalRank, priceAt, shareBelow } from "@/lib/deal/national";
 import type { MarketCar } from "@/lib/deal/market";
+import { carName } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "@/lib/deal/offer";
 import { rankDeal, slopesFrom, TIER_MEANS, TIER_TEXT, type DealTier, type RankedCar } from "@/lib/deal/rank";
 import type { DealSummary } from "@/lib/deal/summary";
@@ -25,7 +26,7 @@ import { colorIn } from "@/lib/listing/parse";
 
 const TIER_TONE: Record<DealTier, string> = { great: "bg-good-soft text-good", good: "bg-good-soft text-good", fair: "bg-warn-soft text-warn", overpay: "bg-bad-soft text-bad", suspect: "bg-bad-soft text-bad" };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-const carTitle = (c: MarketCar) => [c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ");
+const carTitle = (c: MarketCar) => carName(c);
 const feeKey = (vin: string | null, rest: string) => `vv-dealer-fee:${vin ?? rest}`;
 
 /**

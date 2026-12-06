@@ -8,6 +8,7 @@
  */
 
 import { SEARCH_TIER_TEXT, sourceName, type Reviewed } from "./review";
+import { carName } from "@/lib/deal/market";
 
 export type ExportRow = Reviewed & { otd: number | null; distance: number | null; message?: string };
 
@@ -33,7 +34,7 @@ const link = (url: string | null, label: string): string => {
 /** The car's card facts as a paste for VinVerdict's check (short, so the link stays clickable in Excel). */
 export function checkLink(site: string, r: Reviewed): string | null {
   const c = r.car;
-  const text = [[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" "), `$${r.price.toLocaleString("en-US")}`, c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", c.vin ? `VIN ${c.vin}` : "", c.seller === "private" ? "Private seller" : ""]
+  const text = [carName(c), `$${r.price.toLocaleString("en-US")}`, c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", c.vin ? `VIN ${c.vin}` : "", c.seller === "private" ? "Private seller" : ""]
     .filter(Boolean)
     .join("\n");
   const url = `${site.replace(/\/$/, "")}/#check=${encodeURIComponent(text)}`;

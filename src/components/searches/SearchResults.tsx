@@ -8,6 +8,7 @@ import { ExternalLink } from "@/components/ExternalLink";
 import { readBuyerZip } from "@/lib/buyer-zip";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { FEE_SOURCE_TEXT, feeIsExact } from "@/lib/deal/fees";
+import { carName } from "@/lib/deal/market";
 import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
 import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
@@ -29,13 +30,15 @@ function checkText(r: Reviewed): string {
   const c = r.car;
   return (
     c.adText ??
-    [`${[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}`, `$${r.price.toLocaleString("en-US")}`, c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", c.vin ? `VIN ${c.vin}` : "", c.seller === "private" ? "Private seller" : c.dealer ? `Dealer: ${c.dealer}` : "", [c.city, c.state].filter(Boolean).join(", "), r.url]
+    [carName(c), `$${r.price.toLocaleString("en-US")}`, c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", c.vin ? `VIN ${c.vin}` : "", c.seller === "private" ? "Private seller" : c.dealer ? `Dealer: ${c.dealer}` : "", [c.city, c.state].filter(Boolean).join(", "), r.url]
       .filter(Boolean)
       .join("\n")
   );
 }
 
-export function SearchResults({ search, reviewed }: { search: SavedSearch; reviewed: Reviewed[] }) {
+type ModelInfo = { n: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
+
+export function SearchResults({ search, reviewed, model = null }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo }) {
   const router = useRouter();
   const [zip, setZip] = useState<string | null>(search.zip);
   useEffect(() => {
@@ -161,6 +164,7 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
           <span className="text-sm text-muted">Facebook and Craigslist come from your PC collector (Auto search page).</span>
         </div>
         {status && <p role="status" className="mt-2 text-sm">{status}</p>}
+        <ModelNote model={model} make={search.make} name={search.model} />
       </div>
 
       {picks.length > 0 && (
@@ -171,7 +175,7 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
             {picks.map((r) => (
               <li key={r.id} className="nums">
                 <span className="tag mr-2 bg-good-soft text-good">{r.tier ? SEARCH_TIER_TEXT[r.tier] : ""}</span>
-                <strong>{usd(otd(r) ?? r.cost)}</strong> {otd(r) ? "out the door" : ""}: {[r.car.year, r.car.model, r.car.hybrid ? "Hybrid" : null, r.car.trim].filter(Boolean).join(" ")}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}
+                <strong>{usd(otd(r) ?? r.cost)}</strong> {otd(r) ? "out the door" : ""}: {carName(r.car, { make: false })}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}
                 {r.perYear != null ? ` (${r.perYear.toLocaleString("en-US")} a year${r.perYear > HEAVY_USE_PER_YEAR ? ": heavy use" : ""})` : ""}
                 {r.below != null && r.below > 0 ? `, about ${usd(r.below)} under typical` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}
                 {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}{" "}
@@ -233,7 +237,7 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
               <tbody>
                 {[...starred].sort((a, b) => (otd(a) ?? a.cost) - (otd(b) ?? b.cost)).map((r) => (
                   <tr key={r.id} className="border-t border-border align-top">
-                    <td className="py-1.5 pr-2">{[r.car.year, r.car.model, r.car.trim].filter(Boolean).join(" ")}<span className="block text-muted">{sourceName(r)}</span></td>
+                    <td className="py-1.5 pr-2">{carName(r.car, { make: false })}<span className="block text-muted">{sourceName(r)}</span></td>
                     <td className="pr-2">{r.tier ? SEARCH_TIER_TEXT[r.tier] : r.stop ? "Too risky" : ""}</td>
                     <td className="pr-2">{usd(otd(r) ?? r.cost)}{r.drop ? <span className="block text-good">down {usd(r.drop)}</span> : null}</td>
                     <td className="pr-2">{r.car.miles != null ? r.car.miles.toLocaleString("en-US") : "?"}</td>
@@ -270,7 +274,7 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
                     {r.tier ? <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span> : null}
                   </p>
-                  <p className="font-semibold [overflow-wrap:anywhere]">{[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}</p>
+                  <p className="font-semibold [overflow-wrap:anywhere]">{carName(c)}</p>
                   <p className="nums">
                     <strong className="text-lg">{usd(total ?? r.cost)}</strong>
                     <span className="text-sm text-muted"> {total ? "out the door" : "price + fee"}{c.fee?.amount == null && c.seller !== "private" ? " + dealer fee" : ""}</span>
@@ -326,4 +330,24 @@ function Photo({ src, alt }: { src: string | null; alt: string }) {
   // A dealer's own photo, shown as-is (no referrer sent).
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt={alt} referrerPolicy="no-referrer" loading="lazy" onError={() => setBroken(true)} className="aspect-[4/3] w-full bg-surface-muted object-cover" />;
+}
+
+/** What the price model learned, in words, and how accurate it is on listings it didn't see. */
+function ModelNote({ model, make, name }: { model: ModelInfo; make: string; name: string }) {
+  if (!model) return <p className="mt-2 text-sm text-muted">Price model: not enough listings yet (it needs 40 of this make and model); deals are judged against the middle price of what was found. It learns from every search and collector run.</p>;
+  const pct = (b: number) => `${b >= 0 ? "+" : "−"}${Math.abs(Math.round((Math.exp(b) - 1) * 100))}%`;
+  const usable = model.errorPct <= 15;
+  return (
+    <details className="mt-2 text-sm">
+      <summary className="cursor-pointer text-muted hover:text-foreground">
+        Price model: trained on {model.n.toLocaleString("en-US")} {make} {name} listings, typical error ±{model.errorPct}% on listings it didn&apos;t see{usable ? "" : " (too rough to judge by yet)"}
+      </summary>
+      <p className="mt-1 text-muted">It predicts what each car should be listed at from its age, miles, trim, region and seller, and is retrained from every listing seen so far each time this page opens. What it learned:</p>
+      <ul className="nums mt-1">
+        {model.features.slice(1).map((f, i) => (
+          <li key={f}>{f}: {pct(model.coef[i + 1])}</li>
+        ))}
+      </ul>
+    </details>
+  );
 }

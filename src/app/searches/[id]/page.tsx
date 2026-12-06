@@ -5,7 +5,8 @@ import { OwnerHub } from "@/components/cars/OwnerHub";
 import { SearchResults } from "@/components/searches/SearchResults";
 import { decodeVin } from "@/lib/nhtsa/client";
 import { reviewFound, type VinInfo } from "@/lib/searches/review";
-import { getSearch, listFound, vinSightings } from "@/lib/searches/store";
+import { getSearch, listFound, listTraining, vinSightings } from "@/lib/searches/store";
+import { trainPriceModel } from "@/lib/searches/price-model";
 import { checkVin } from "@/lib/vin";
 
 export const metadata: Metadata = { title: "Auto search results" };
@@ -46,8 +47,12 @@ async function Results({ id }: { id: number }) {
   const f = await listFound(id);
   if (!f.ok) return <p className="text-bad">Couldn&apos;t load what it found just now. Reload to try again.</p>;
   const vins = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
-  const [info, seen] = await Promise.all([vinInfo(vins), vinSightings(vins)]);
-  const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun });
+  const [info, seen, training] = await Promise.all([vinInfo(vins), vinSightings(vins), listTraining(s.value.make, s.value.model)]);
+  // The price model for this make and model, retrained on every listing seen so far.
+  const model = training.ok
+    ? trainPriceModel(training.value.map((t) => ({ price: t.price, year: t.car.year, miles: t.car.miles, trim: t.car.trim, state: t.car.state, seller: t.car.seller })))
+    : null;
+  const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model });
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
-  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} />;
+  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} model={model ? { n: model.n, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }
