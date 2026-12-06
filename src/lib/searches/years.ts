@@ -1,4 +1,4 @@
-import type { ComplaintSummary, Recall } from "@/lib/nhtsa/parse";
+import type { ComplaintSummary, Recall, SafetyRating } from "@/lib/nhtsa/parse";
 import type { Reviewed } from "./review";
 
 /**
@@ -19,9 +19,18 @@ export type YearRow = {
   complaints: number | null;
   crashOrFire: number | null;
   topProblem: string | null;
+  /** NHTSA's overall crash rating for that year ("5★", or "4–5★" across body styles); null: not rated or not known. */
+  stars: string | null;
 };
 
-export type YearNhtsa = { recalls: Recall[] | null; complaints: ComplaintSummary | null };
+export type YearNhtsa = { recalls: Recall[] | null; complaints: ComplaintSummary | null; ratings?: SafetyRating[] | null };
+
+/** The overall star ratings NHTSA gave a model year's body styles, as one short label. */
+export function starsLabel(ratings: SafetyRating[] | null | undefined): string | null {
+  const all = [...new Set((ratings ?? []).map((r) => r.overall).filter((x): x is number => typeof x === "number" && x >= 1 && x <= 5))].sort();
+  if (!all.length) return null;
+  return all.length === 1 ? `${all[0]}★` : `${all[0]}–${all[all.length - 1]}★`;
+}
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -45,6 +54,7 @@ export function yearRows(minYear: number, maxYear: number, found: Reviewed[], nh
       complaints: c ? c.total : null,
       crashOrFire: c ? (c.crashOrFire ?? c.crashes + c.fires) : null,
       topProblem: c?.topComponents[0] ? title(c.topComponents[0].component) : null,
+      stars: starsLabel(n?.ratings),
     });
   }
   return rows;

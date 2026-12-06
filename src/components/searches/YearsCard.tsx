@@ -27,7 +27,8 @@ export function YearsCard({ rows, name }: { rows: YearRow[]; name: string }) {
               <th className="py-1.5 pr-3 font-medium">Recalls</th>
               <th className="py-1.5 pr-3 font-medium">Complaints</th>
               <th className="py-1.5 pr-3 font-medium">Crash or fire</th>
-              <th className="py-1.5 font-medium">Most reported</th>
+              <th className="py-1.5 pr-3 font-medium">Most reported</th>
+              <th className="py-1.5 font-medium">Crash rating</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border border-y border-border">
@@ -40,14 +41,15 @@ export function YearsCard({ rows, name }: { rows: YearRow[]; name: string }) {
                 <td className={`py-1.5 pr-3 ${r.parkIt ? "font-semibold text-bad" : ""}`}>{r.recalls ?? "–"}{r.parkIt ? " (park it)" : ""}</td>
                 <td className="py-1.5 pr-3">{r.complaints?.toLocaleString("en-US") ?? "–"}</td>
                 <td className="py-1.5 pr-3">{r.crashOrFire ?? "–"}</td>
-                <td className="py-1.5">{r.topProblem ?? "–"}</td>
+                <td className="py-1.5 pr-3">{r.topProblem ?? "–"}</td>
+                <td className="py-1.5">{r.stars ?? "–"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <p className="mt-2 text-sm text-muted">
-        Prices are price plus dealer fee among the cars this search found that fit (no serious warnings). Recalls and owner complaints are NHTSA&apos;s for each model year; counts grow with how many were sold and how long they&apos;ve been on the road, so compare years close together.{" "}
+        Prices are price plus dealer fee among the cars this search found that fit (no serious warnings). Recalls, owner complaints and the overall crash rating (5 stars is best) are NHTSA&apos;s for each model year; counts grow with how many were sold and how long they&apos;ve been on the road, so compare years close together.{" "}
         <ExternalLink href={REF.nhtsaRecalls.href} className="link">{REF.nhtsaRecalls.name}</ExternalLink> (check a car&apos;s open recalls by its VIN).
       </p>
     </details>

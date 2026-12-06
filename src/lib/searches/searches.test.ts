@@ -295,7 +295,7 @@ describe("the spreadsheet's typical price and model year record", () => {
   it("writes the typical price and each car's model year NHTSA record", async () => {
     const { searchCsv, yearRecordText, COLUMNS } = await import("./export");
     const r = reviewFound(Array.from({ length: 12 }, (_, i) => found(300 + i, { price: 12_000 + i * 300, year: 2021 + (i % 2), miles: 30_000 + (i % 5) * 2_000 })), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
-    const rec = yearRecordText({ year: 2021, cars: 6, middle: null, cheapest: null, recalls: 2, parkIt: true, complaints: 516, crashOrFire: 21, topProblem: "Engine" });
+    const rec = yearRecordText({ year: 2021, cars: 6, middle: null, cheapest: null, recalls: 2, parkIt: true, complaints: 516, crashOrFire: 21, topProblem: "Engine", stars: "5★" });
     expect(rec).toBe("2021: 2 recalls (one says park it until fixed), 516 owner complaints (21 crash or fire), most about engine (NHTSA)");
     expect(yearRecordText(undefined)).toBe("");
     const csv = searchCsv(r.map((x) => ({ ...x, otd: null, distance: null, yearRecord: x.car.year === 2021 ? rec : "" })), "https://vinverdict.vercel.app");

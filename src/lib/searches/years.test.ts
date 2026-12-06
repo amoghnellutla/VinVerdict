@@ -11,12 +11,13 @@ describe("which year?", () => {
   it("puts what the search found beside NHTSA's record for each year", async () => {
     const found = [car(2021, 18_000), car(2021, 20_000), car(2021, 22_000), car(2022, 21_000), car(2022, 9_000, { stop: true })];
     const rows = yearRows(2020, 2022, found, {
-      2021: { recalls: [recall(), recall({ parkOutside: true })], complaints: complaints(140, "POWER TRAIN") },
+      2021: { recalls: [recall(), recall({ parkOutside: true })], complaints: complaints(140, "POWER TRAIN"), ratings: [{ vehicleId: 1, description: "4 DR FWD", overall: 5, front: 4, side: 5, rollover: 4 }] },
       2022: { recalls: [], complaints: complaints(30) },
     });
     expect(rows.map((r) => r.year)).toEqual([2020, 2021, 2022]);
     expect(rows[0]).toMatchObject({ cars: 0, middle: null, recalls: null, complaints: null });
-    expect(rows[1]).toMatchObject({ cars: 3, middle: 20_000, cheapest: 18_000, recalls: 2, parkIt: true, complaints: 140, crashOrFire: 1, topProblem: "Power Train" });
+    expect(rows[1]).toMatchObject({ cars: 3, middle: 20_000, cheapest: 18_000, recalls: 2, parkIt: true, complaints: 140, crashOrFire: 1, topProblem: "Power Train", stars: "5★" });
+    expect(rows[2].stars).toBeNull(); // not rated (or not known yet): never a guess
     expect(rows[2]).toMatchObject({ cars: 1, cheapest: 21_000, parkIt: false }); // the serious-warning car isn't counted
     const notes = yearNotes(rows);
     const { yearWarnings } = await import("./years");
@@ -33,5 +34,16 @@ describe("which year?", () => {
     expect(yearNotes(close)).toEqual([]);
     const { yearWarnings } = await import("./years");
     expect(yearWarnings(close).size).toBe(0);
+  });
+});
+
+describe("crash ratings by year", () => {
+  it("one label for a year's body styles, only from NHTSA's own stars", async () => {
+    const { starsLabel } = await import("./years");
+    const r = (overall: number | null) => ({ vehicleId: 1, description: "", overall, front: null, side: null, rollover: null });
+    expect(starsLabel([r(5), r(5)])).toBe("5★");
+    expect(starsLabel([r(4), r(5)])).toBe("4–5★");
+    expect(starsLabel([r(null)])).toBeNull();
+    expect(starsLabel(null)).toBeNull();
   });
 });
