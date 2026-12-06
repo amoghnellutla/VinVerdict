@@ -364,10 +364,16 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
 
 function Photo({ src, alt }: { src: string | null; alt: string }) {
   const [broken, setBroken] = useState(false);
+  // A photo that failed before the page came alive (server-rendered) never fires onError: check once on mount.
+  const img = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const el = img.current;
+    if (el && el.complete && el.naturalWidth === 0) setBroken(true);
+  }, []);
   if (!src || broken) return <div className="flex aspect-[4/3] w-full items-center justify-center bg-surface-muted text-sm text-muted">{src ? "Photo on the listing" : "No photo"}</div>;
   // A dealer's own photo, shown as-is (no referrer sent).
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} referrerPolicy="no-referrer" loading="lazy" onError={() => setBroken(true)} className="aspect-[4/3] w-full bg-surface-muted object-cover" />;
+  return <img ref={img} src={src} alt={alt} referrerPolicy="no-referrer" loading="lazy" onError={() => setBroken(true)} className="aspect-[4/3] w-full bg-surface-muted object-cover" />;
 }
 
 /** What the price model learned, in words, and how accurate it is on listings it didn't see. */

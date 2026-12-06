@@ -52,11 +52,14 @@ const NOT_SERIOUS = new Set(["no-vin", "no-price", "manual", "accident-unknown"]
  * listing (its words when they were read, else its card facts, with the NHTSA decode of its VIN), and the model
  * year's recall count (NHTSA, cached). Nothing paid is used.
  */
-async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: string, model: string) {
+async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: string, nhtsa: { name: string; years: Record<number, YearNhtsa> }) {
   const picks = list.filter((r) => !r.stop && (r.tier === "great" || r.tier === "good")).slice(0, 30);
+  // The same NHTSA name and counts as "Which year?" (a hybrid's own record), so a card and the table always agree.
   const recallCount = new Map<number, Promise<number | null>>();
   const recallsFor = (year: number) => {
-    if (!recallCount.has(year)) recallCount.set(year, getRecalls({ year, make, model }).then((r) => r.length, () => null));
+    const known = nhtsa.years[year]?.recalls;
+    if (known) return Promise.resolve(known.length);
+    if (!recallCount.has(year)) recallCount.set(year, getRecalls({ year, make, model: nhtsa.name }).then((r) => r.length, () => null));
     return recallCount.get(year)!;
   };
   await Promise.all(
@@ -81,7 +84,7 @@ async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: 
  * NHTSA's free record for each model year of the search (at most 8, newest first; cached). A hybrid search reads the
  * hybrid's own NHTSA name ("Camry Hybrid"), or the plain model when NHTSA has nothing under it.
  */
-async function yearsNhtsa(make: string, model: string, hybrid: boolean, minYear: number, maxYear: number): Promise<Record<number, YearNhtsa>> {
+async function yearsNhtsa(make: string, model: string, hybrid: boolean, minYear: number, maxYear: number): Promise<{ name: string; years: Record<number, YearNhtsa> }> {
   const years: number[] = [];
   for (let y = maxYear; y >= minYear && years.length < 8; y--) years.push(y);
   const read = async (name: string) => {
@@ -96,9 +99,9 @@ async function yearsNhtsa(make: string, model: string, hybrid: boolean, minYear:
   };
   if (hybrid) {
     const h = await read(`${model} Hybrid`);
-    if (Object.values(h).some((x) => (x.complaints?.total ?? 0) > 0 || (x.recalls?.length ?? 0) > 0)) return h;
+    if (Object.values(h).some((x) => (x.complaints?.total ?? 0) > 0 || (x.recalls?.length ?? 0) > 0)) return { name: `${model} Hybrid`, years: h };
   }
-  return read(model);
+  return { name: model, years: await read(model) };
 }
 
 async function Results({ id }: { id: number }) {
@@ -112,15 +115,15 @@ async function Results({ id }: { id: number }) {
     vinInfo(vins),
     vinSightings(vins),
     listTraining(s.value.make, s.value.model),
-    yearsNhtsa(s.value.make, s.value.model, s.value.hybrid === true, s.value.minYear, s.value.maxYear).catch(() => ({})),
+    yearsNhtsa(s.value.make, s.value.model, s.value.hybrid === true, s.value.minYear, s.value.maxYear).catch(() => ({ name: s.value.model, years: {} as Record<number, YearNhtsa> })),
   ]);
   // The price model for this make and model, retrained on every listing seen so far.
   const model = training.ok
     ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true)).map((t) => observation(t.price, t.car)))
     : null;
   const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model });
-  await autoCheck(reviewed, info, s.value.make, s.value.model);
-  const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears);
+  await autoCheck(reviewed, info, s.value.make, nhtsaYears);
+  const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
   return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }
