@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { SearchResults } from "@/components/searches/SearchResults";
 import { decodeVin, getComplaintSummary, getRecalls } from "@/lib/nhtsa/client";
+import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { yearRows, type YearNhtsa } from "@/lib/searches/years";
 import { carName } from "@/lib/deal/market";
 import { parseListing } from "@/lib/listing/parse";
@@ -33,12 +34,9 @@ async function vinInfo(vins: string[]): Promise<Record<string, VinInfo>> {
   await Promise.all(
     vins.slice(0, 60).map(async (v) => {
       if (!checkVin(v).ok) return void (out[v] = { valid: false });
-      try {
-        const d = await decodeVin(v);
-        out[v] = { valid: true, year: d.year, make: d.make, model: d.model, decoded: d };
-      } catch {
-        out[v] = { valid: true };
-      }
+      // NHTSA within the page's budget: a late or failed decode is "not decoded" this time (cached for next time).
+      const d = await withinBudget(decodeVin(v), NHTSA_PAGE_BUDGET_MS);
+      out[v] = d ? { valid: true, year: d.year, make: d.make, model: d.model, decoded: d } : { valid: true };
     }),
   );
   return out;
@@ -59,7 +57,7 @@ async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: 
   const recallsFor = (year: number) => {
     const known = nhtsa.years[year]?.recalls;
     if (known) return Promise.resolve(known.length);
-    if (!recallCount.has(year)) recallCount.set(year, getRecalls({ year, make, model: nhtsa.name }).then((r) => r.length, () => null));
+    if (!recallCount.has(year)) recallCount.set(year, withinBudget(getRecalls({ year, make, model: nhtsa.name }), NHTSA_PAGE_BUDGET_MS).then((r) => r?.length ?? null));
     return recallCount.get(year)!;
   };
   await Promise.all(
@@ -91,8 +89,9 @@ async function yearsNhtsa(make: string, model: string, hybrid: boolean, minYear:
     const out: Record<number, YearNhtsa> = {};
     await Promise.all(
       years.map(async (year) => {
-        const [r, c] = await Promise.allSettled([getRecalls({ year, make, model: name }), getComplaintSummary({ year, make, model: name })]);
-        out[year] = { recalls: r.status === "fulfilled" ? r.value : null, complaints: c.status === "fulfilled" ? c.value : null };
+        // NHTSA within the page's budget (some of its lookups time out after 30 seconds): late is "–" this time.
+        const [recalls, complaints] = await Promise.all([withinBudget(getRecalls({ year, make, model: name }), NHTSA_PAGE_BUDGET_MS), withinBudget(getComplaintSummary({ year, make, model: name }), NHTSA_PAGE_BUDGET_MS)]);
+        out[year] = { recalls, complaints };
       }),
     );
     return out;
