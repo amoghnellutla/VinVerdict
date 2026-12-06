@@ -198,7 +198,6 @@ export function decide(d: DecisionInput): Decision {
 
   // ----- Car condition -----
   const carUnknown: string[] = [];
-  const historyKnown = d.report.damage !== "unknown" || d.listingStatesHistory;
   // When the ad already says something, the "not checked" line says what it claims, so it can't read as if it was missed.
   if (d.report.damage === "unknown") {
     const adAccident = findings.some((f) => baseId(f.id) === "accident-reported");
@@ -224,17 +223,25 @@ export function decide(d: DecisionInput): Decision {
   if (!d.decoded) carUnknown.push("The car itself: no VIN decoded yet");
   carUnknown.push("A mechanic's inspection");
   const cw = worst("car");
+  // OK only when a history record covers both the title and accidents. A decoded VIN and NHTSA's records say nothing
+  // about either (a total-loss car decodes fine), and the ad's own claim isn't a record: never "OK" on those
+  // (Amogh, 2026-12-06, after "nothing serious found" on an NICB total-loss car).
   const clean = d.report.damage === "none" && d.report.title === "clean";
+  const partial = [d.report.title === "clean" ? "clean title" : null, d.report.damage === "none" ? "no damage" : null].filter(Boolean);
   const car: AreaRow = {
     area: "car",
-    status: cw ? cw.severity as AreaStatus : historyKnown || d.decoded ? "ok" : "unchecked",
+    status: cw ? cw.severity as AreaStatus : clean ? "ok" : "unchecked",
     line: cw
       ? cw.title
       : clean
         ? "Your history report: no damage, clean title"
-        : d.decoded
-          ? "No problems found in the records checked"
-          : "Not checked yet",
+        : partial.length
+          ? `Your history report: ${partial.join(", ")}; ${d.report.title === "clean" ? "accidents" : "title"} not checked yet`
+          : d.listingStatesHistory
+            ? "Title and accidents: only the ad's word so far, no record checked"
+            : d.decoded
+              ? "Title and accident history: not checked yet (the VIN decodes and NHTSA shows no problem, but NHTSA has no title or accident records)"
+              : "Not checked yet",
     unknown: carUnknown,
   };
 
@@ -334,8 +341,12 @@ export function decide(d: DecisionInput): Decision {
     level = "investigate";
     title = "Worth investigating";
     text = d.kind === "vin"
-      ? "A VIN shows the car, not the deal. Nothing wrong found in the records checked; paste the ad too for the seller and scam checks."
-      : "Nothing wrong found in what was checked. That isn't the same as checked clean: see what's still unknown below.";
+      ? clean
+        ? "Your history report shows a clean title and no damage, and NHTSA's records show no problem. Paste the ad too for the seller and scam checks."
+        : "NHTSA's records show no problem, but its title and accident history aren't checked yet: a total-loss or rebuilt car passes NHTSA. Get the history report before anything else, and paste the ad for the seller and scam checks."
+      : clean
+        ? "Nothing wrong found, and your history report shows a clean title and no damage. Still see it in person with a mechanic."
+        : "Nothing wrong found in the ad and NHTSA's records, but its title and accident history aren't checked yet: get the history report before anything else.";
   }
   return { level, title, text, areas, findings };
 }

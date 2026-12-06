@@ -68,8 +68,16 @@ describe("decide: the next step", () => {
   it("a VIN-only check isn't a verdict on the deal", () => {
     const d = run({ kind: "vin", hasPrice: false });
     expect(d.level).toBe("investigate");
-    expect(d.text).toMatch(/shows the car, not the deal/);
+    expect(d.text).toMatch(/title and accident history aren't checked yet/);
     expect(d.areas.find((a) => a.area === "listing")!.status).toBe("unchecked");
+  });
+
+  it("never calls the car OK without a history record covering the title and accidents (a total-loss car decodes fine)", () => {
+    const decodedOnly = run({ kind: "vin", hasPrice: false, decoded: true });
+    const car = (d: ReturnType<typeof run>) => d.areas.find((a) => a.area === "car")!;
+    expect(car(decodedOnly).status).not.toBe("ok");
+    expect(car(decodedOnly).line).not.toMatch(/no problems found|nothing serious/i);
+    expect(decodedOnly.text).not.toMatch(/nothing wrong found in the records checked/i);
   });
 });
 

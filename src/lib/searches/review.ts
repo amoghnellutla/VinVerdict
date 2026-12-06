@@ -18,6 +18,7 @@ import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import type { DecodedVin } from "@/lib/nhtsa/parse";
 import { modelUsable, predictPrice, type PriceModel } from "./price-model";
 import { slopesFrom } from "@/lib/deal/rank";
+import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
 import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
@@ -40,13 +41,8 @@ export const VIN_MATCH_TEXT = "The VIN matches the ad (NHTSA)";
 export const fraudDoubt = (r: Pick<Reviewed, "flags">) => (r.flags ?? []).some((f) => f.text.startsWith(ODOMETER_FLAG) || f.text.startsWith(DEALER_TOO_FLAG));
 export const DEALER_TOO_FLAG = "A dealer lists this same VIN";
 
-/**
- * How far under a typical price (a share of it) a car is priced like a rebuilt or salvage one when no clean title is
- * on record. Set from real cases (Amogh, 2026-12-06): three 2021-22 Accord Hybrids at 18.7%, 21.5% and 29% under, all
- * branded (NICB total loss; salvage-auction records; a dealer's own "rebuilt title due to theft recovery"), while their
- * dealers' pages said nothing (one said "one owner car"); the next car down was 14.7% under.
- */
-export const TITLE_RISK_SHARE = 0.15;
+/** The shared "priced like a rebuilt or salvage car" rule (lib/deal/title-risk.ts). */
+export { TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
 
 /** Where this car's clean title is on record: the owner's own history check, Carfax via the dealer feed, or the listing. */
@@ -222,8 +218,8 @@ export function reviewFound(
     // on record is priced like a rebuilt or salvage one (its dealer's page rarely says so).
     if (f.track?.history === "problem") flags.push({ level: "stop", text: "Your history check found a problem (salvage, rebuilt, total loss or accident): skip it" });
     else if (f.track?.history === "clean") flags.push({ level: "good", text: "Your history check: clean title, no accidents" });
-    const gap = c.typical ? (c.typical - c.cost) / c.typical : 0;
-    const titleRisk = !flags.some((x) => x.level === "stop") && gap >= TITLE_RISK_SHARE && !cleanTitleFrom({ source: f.source, car: c, track: f.track });
+    const gap = shareUnder(c.cost, c.typical);
+    const titleRisk = !flags.some((x) => x.level === "stop") && pricedLikeBranded(c.cost, c.typical, !!cleanTitleFrom({ source: f.source, car: c, track: f.track }));
     if (titleRisk) {
       flags.push({
         level: "check",

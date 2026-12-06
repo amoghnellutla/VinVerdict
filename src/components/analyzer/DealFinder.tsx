@@ -16,6 +16,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { carName } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "@/lib/deal/offer";
 import { rankDeal, slopesFrom, TIER_MEANS, TIER_TEXT, type DealTier, type RankedCar } from "@/lib/deal/rank";
+import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
 import type { DealSummary } from "@/lib/deal/summary";
 import { DealChart } from "./DealChart";
 import { ModelPrice } from "./ModelPrice";
@@ -227,10 +228,15 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
     });
   };
   const notBait = <T extends { cost: number; typical: number | null }>(c: T) => c.typical == null || c.cost >= 0.75 * c.typical;
+  // Never suggest a car priced like a rebuilt or salvage one with no clean title on record (lib/deal/title-risk).
+  const titleOk = <T extends { cost: number; typical: number | null; cleanTitle: boolean | null }>(c: T) => !pricedLikeBranded(c.cost, c.typical, c.cleanTitle === true);
   const lowValued = lowMiles && base ? byValue(lowMiles.cars, base, slopes).filter((c) => c.url) : [];
-  const lowDeals = perDealer(lowValued.filter(notBait)).slice(0, 8);
-  const lowLeftOut = lowValued.filter((c) => !notBait(c)).length;
-  const betterShown = base ? perDealer(byValue(better, base, slopes).filter(notBait), 1).sort((a, b) => b.year! - a.year! || a.miles! - b.miles!).slice(0, 3) : [];
+  const lowDeals = perDealer(lowValued.filter(notBait).filter(titleOk)).slice(0, 8);
+  const lowLeftOut = lowValued.filter((c) => !notBait(c) || !titleOk(c)).length;
+  const betterShown = base ? perDealer(byValue(better, base, slopes).filter(notBait).filter(titleOk), 1).sort((a, b) => b.year! - a.year! || a.miles! - b.miles!).slice(0, 3) : [];
+  // This car: a Great or Good price this far under the middle, with no clean title in the ad, is a title question first.
+  const thisCost = rank?.cost ?? (price != null ? price + (fee.amount ?? 0) : null);
+  const titleQuestion = !!head && thisCost != null && (head.tier === "great" || head.tier === "good") && pricedLikeBranded(thisCost, head.middle, l.titleStatus === "clean");
 
   if (price == null) return null;
   const tierNow = head?.tier;
@@ -253,6 +259,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
         {head && offerOtd && walkOtd ? (
           <>
             <span className={`tag ${TIER_TONE[head.tier]}`}>{TIER_TEXT[head.tier]}{head.national ? " · nationwide" : ""}</span>
+            {titleQuestion && <span className="tag ml-2 bg-warn-soft text-warn">Check the title first</span>}
             {head.tier === "suspect" ? (
               <p className="mt-3 text-2xl font-semibold text-bad">Make sure this car is real before you offer anything.</p>
             ) : head.offers.alreadyCheapest ? (
@@ -281,6 +288,12 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
               {nearCheaper ? `; ${nearCheaper} cheaper one${nearCheaper === 1 ? " is" : "s are"} within 200 miles of you` : ""}. {TIER_TEXT[head.tier].replace(": avoid", "")} means {TIER_MEANS[head.tier]}.
             </p>
             {head.tierNote && <p className={head.tier === "suspect" ? "mt-2 font-semibold text-bad" : "mt-1 text-sm text-muted"}>{head.tierNote}</p>}
+            {titleQuestion && thisCost != null && (
+              <p className="mt-2 font-semibold text-warn">
+                Priced like a rebuilt or salvage car: about {Math.round(shareUnder(thisCost, head.middle) * 100)}% under the middle price of similar cars, and the ad doesn&apos;t say clean title.
+                Rebuilt and total-loss cars sell at about this discount and their ads rarely say so. Before you offer: NICB VINCheck (free), a web search of the VIN for salvage-auction records, and the dealer&apos;s free Carfax or AutoCheck.
+              </p>
+            )}
           </>
         ) : (
           <p className="nums text-2xl font-semibold">
@@ -471,7 +484,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
           {lowMiles && lowMiles.perYear === (perYearCap ?? HEAVY_USE_PER_YEAR) && (
             <p className="mt-2 text-sm text-muted">
               The best of the cheapest {lowMiles.cars.length} that qualify, of {lowMiles.found.toLocaleString("en-US")} similar listings in the US with that many miles or fewer; at most two from one dealer.
-              {lowLeftOut ? ` ${lowLeftOut} priced far under typical for their year and miles were left out (a branded title, damage, or bait).` : ""}
+              {lowLeftOut ? ` ${lowLeftOut} priced far under typical for their year and miles were left out (priced like a rebuilt or salvage car with no clean title on record, damage, or bait).` : ""}
               {slopes.per10kMiles != null ? ` "Typical" is the national middle price moved about ${pct(Math.abs(slopes.per10kMiles))} per 10,000 miles${slopes.perYear ? ` and ${pct(slopes.perYear)} per model year` : ""}, measured on the cars found: a guide, not an appraisal.` : ""}
             </p>
           )}
