@@ -90,7 +90,7 @@ function aiActions(keys: AskAction[], c: PageContext): Action[] {
     // Never suggest a step that's already done.
     if ((k === "price-check" && c.priced) || (k === "add-history" && c.historyRead)) continue;
     if (k === "price-check") out.push({ kind: "go", label: "Run the price check", target: "#price-check" });
-    else if (k === "add-history") out.push({ kind: "attach", label: "Add a history report" });
+    else if (k === "add-history") out.push({ kind: "attach", label: "Add a history report (PDF, Word or screenshot)" });
     else if (k === "recall-lookup" && c.recallLookup) out.push({ kind: "link", label: "Open the recall lookup", href: c.recallLookup });
     else if (k === "check-dealers") out.push({ kind: "go", label: "See where it's been listed", target: "#listing-history" });
     else if (k === "seller-questions" || k === "inspection") out.push({ kind: "go", label: k === "inspection" ? "See the inspection list" : "See the questions to ask", target: "#before-you-buy" });
@@ -136,6 +136,14 @@ export function Assistant(props: {
   const waiting = useRef<{ ask: string } | { read: { text: string; label: string; thumb: string | null } } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+  // After a file is attached, keep the newest message in view (its progress, then what was read).
+  const follow = useRef(false);
+  useEffect(() => {
+    if (!follow.current) return;
+    const last = listRef.current?.lastElementChild ?? boxRef.current;
+    last?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [thread.length, busy]);
 
   // The "What VinVerdict knows" panel asks for a fact ("They're asking $") or a report.
   useEffect(() => {
@@ -153,11 +161,28 @@ export function Assistant(props: {
       });
     };
     const attachReport = () => fileRef.current?.click();
+    // A report, screenshot or PDF dropped anywhere on the result (not on a box that takes its own drops) is added
+    // here, instead of the browser leaving the page to open the file.
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e) || e.defaultPrevented) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e) || e.defaultPrevented) return;
+      e.preventDefault();
+      void attachRef.current(e.dataTransfer?.files ?? null);
+    };
     window.addEventListener(TELL_EVENT, tell);
     window.addEventListener(ATTACH_EVENT, attachReport);
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
     return () => {
       window.removeEventListener(TELL_EVENT, tell);
       window.removeEventListener(ATTACH_EVENT, attachReport);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
     };
   }, []);
   // After something is applied, say what changed once the page has re-rendered.
@@ -368,7 +393,7 @@ export function Assistant(props: {
       case "link":
         return say({
           text: `VinVerdict doesn't open links (${route.host} and most sites block it, and it keeps you safe). Open the listing, press Ctrl+A then Ctrl+C (on a phone: Select all, Copy), and paste the page here.`,
-          actions: [{ kind: "attach", label: "Or attach screenshots" }],
+          actions: [{ kind: "attach", label: "Or attach a file (PDF, Word, screenshot)" }],
         });
       case "small-talk":
         return reply(smallTalk(text));
@@ -385,12 +410,22 @@ export function Assistant(props: {
     await handle(text, "Pasted text", null);
   }
 
+  // The latest attach for the page-wide drop listener (set up once).
+  const attachRef = useRef<(list: FileList | null) => Promise<void>>(async () => {});
+  useEffect(() => {
+    attachRef.current = attach;
+  });
   async function attach(list: FileList | null) {
     if (!list || busy) return;
     const { files } = pickFiles(list);
-    if (!files.length) return say({ text: "Pick screenshots, a PDF or a Word file (.docx)." });
-    setThread((t) => [...t, { id: uid(), who: "you", text: `Attached ${files.length} screenshot${files.length > 1 ? "s" : ""}` }]);
-    setBusy("Reading the screenshots on this device…");
+    // Bring the assistant into view: the file may come from "Add the report" higher up the page, or a drop anywhere,
+    // and its progress and result show here (followed until the reply is in).
+    follow.current = true;
+    window.setTimeout(() => { follow.current = false; }, 60_000);
+    if (!files.length) return say({ text: "That file type can't be read. Attach a PDF, a Word file (.docx), a screenshot or photo (JPG, PNG), or text." });
+    const named = files.length === 1 ? files[0].name || "a screenshot" : `${files.length} files`;
+    setThread((t) => [...t, { id: uid(), who: "you", text: `Attached ${named}` }]);
+    setBusy(`Reading ${named} on this device…`);
     try {
       const texts = (await readFiles(files, (p: OcrProgress) => setBusy(p.loading ? "Getting the reader ready…" : `Reading ${p.of > 1 ? `${p.image} of ${p.of}` : ""}… ${p.pct}%`))).map((r) => r.text);
       setBusy(null);
@@ -400,8 +435,10 @@ export function Assistant(props: {
         const fit = screenshotFit(routeMessage(text, ctx.vin), text);
         if (fit === "unreadable") {
           say({
-            text: `Couldn't read much from ${files.length > 1 ? `screenshot ${i + 1}` : "that screenshot"}.`,
-            points: ["Zoom in so the text is large, and crop to the part that matters.", "Light mode reads better than dark mode.", "Or copy the text itself and paste it here."],
+            text: `Couldn't read much from ${f.name || (files.length > 1 ? `file ${i + 1}` : "that file")}.`,
+            points: /\.(pdf|docx)$/i.test(f.name)
+              ? ["If it's a PDF of photos or a scan, a sharper copy reads better.", "Or open the report, select all its text (Ctrl+A, Ctrl+C) and paste it here."]
+              : ["Zoom in so the text is large, and crop to the part that matters.", "Light mode reads better than dark mode.", "Or copy the text itself and paste it here."],
           });
           continue;
         }
@@ -421,7 +458,7 @@ export function Assistant(props: {
       }
     } catch {
       setBusy(null);
-      say({ text: "Couldn't read those screenshots on this device. Paste the page's text instead." });
+      say({ text: "Couldn't read that file on this device. Open it, copy its text (Ctrl+A, Ctrl+C) and paste it here instead." });
     }
   }
 
@@ -471,7 +508,7 @@ export function Assistant(props: {
               {s}
             </button>
           ))}
-          {!ctx.historyRead && <button type="button" className="btn btn-secondary text-sm" disabled={!!busy} onClick={() => fileRef.current?.click()}>Add the Carfax (screenshot)</button>}
+          {!ctx.historyRead && <button type="button" className="btn btn-secondary text-sm" disabled={!!busy} onClick={() => fileRef.current?.click()}>Add the Carfax (PDF, Word or screenshot)</button>}
         </div>
       )}
 
@@ -492,7 +529,7 @@ export function Assistant(props: {
       )}
 
       {thread.length > 0 && (
-        <ol className="mt-4 space-y-3" aria-live="polite">
+        <ol ref={listRef} className="mt-4 space-y-3" aria-live="polite">
           {thread.map((m) => (
             <li key={m.id} className={m.who === "you" ? "ml-auto max-w-[85%] rounded-lg bg-surface-muted px-3 py-2" : "max-w-[95%]"}>
               <p className={m.who === "you" ? "whitespace-pre-line text-sm" : "whitespace-pre-line"}>{m.text}</p>
@@ -564,7 +601,7 @@ export function Assistant(props: {
       {ai && guest && <div className="mt-2"><Turnstile key={attempt} action="ai" onToken={setToken} /></div>}
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <button type="button" className="btn btn-primary" disabled={!input.trim() || !!busy} onClick={() => void send()}>Send</button>
-        <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => fileRef.current?.click()}>Attach screenshots</button>
+        <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => fileRef.current?.click()}>Attach a file (PDF, Word, screenshot)</button>
         <input ref={fileRef} type="file" accept={FILE_ACCEPT} multiple className="sr-only" tabIndex={-1} aria-label="Attach screenshots, a PDF or a Word file" onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
         {ai && guest && <span className="text-xs text-muted">The free AI is used only when needed (5 a day per visitor).</span>}
       </div>

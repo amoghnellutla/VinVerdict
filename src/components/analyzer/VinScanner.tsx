@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { pickImages, readVinPhoto, type VinReadProgress } from "@/lib/ocr";
+import { readVinFile } from "@/lib/vin-file";
+import { FILE_ACCEPT, pickFiles } from "@/lib/read-files";
+import type { VinReadProgress } from "@/lib/ocr";
 import { confirmVin, resolveVins } from "@/lib/confirm-vin";
 import { barcodeVin, vinCandidates } from "@/lib/vin-read";
 
@@ -177,7 +179,7 @@ export function VinScanner({ onVin, label = "Scan the VIN", hint = "Point at the
   async function readText(file: File) {
     setStatus("Reading the VIN on this device…");
     try {
-      const vins = await readVinPhoto(file, (p) => setStatus(vinProgress(p)), vinCandidates);
+      const vins = await readVinFile(file, (p) => setStatus(vinProgress(p)), vinCandidates);
       if (vins.length === 1) return void accept(vins[0]);
       if (vins.length > 1) {
         // Several read (or a misread with more than one reading): NHTSA says which are real cars.
@@ -211,7 +213,7 @@ export function VinScanner({ onVin, label = "Scan the VIN", hint = "Point at the
   }
 
   async function readPhoto(list: FileList | null) {
-    const f = pickImages(list).files[0];
+    const f = pickFiles(list, 1).files[0];
     if (f) await readText(f);
   }
 
@@ -244,8 +246,8 @@ export function VinScanner({ onVin, label = "Scan the VIN", hint = "Point at the
             )}
             {/* The live camera is freed first: the phone's camera app can't open while this page holds it. */}
             <label className="btn btn-secondary cursor-pointer text-sm" onClick={() => stop()}>
-              Use a photo
-              <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { void readPhoto(e.target.files); e.target.value = ""; }} />
+              Use a photo or file
+              <input type="file" accept={FILE_ACCEPT} className="sr-only" aria-label="A photo, PDF or Word file with the VIN" onChange={(e) => { void readPhoto(e.target.files); e.target.value = ""; }} />
             </label>
             <button type="button" className="btn btn-secondary text-sm" onClick={() => { stop(); setOpen(false); setStatus(null); setFound([]); }}>Close</button>
           </div>

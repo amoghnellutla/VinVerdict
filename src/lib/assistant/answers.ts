@@ -137,7 +137,7 @@ function nextSteps(c: PageContext): { points: string[]; actions: Action[] } {
   if (!c.historyRead) {
     points.push(c.carfax ? "Open the dealer's free Carfax and add it here (paste it or attach a screenshot): accidents, owners and title change everything." : "Get the Carfax or AutoCheck and add it here (paste it or attach a screenshot).");
     if (c.carfax) actions.push({ kind: "link", label: "Open the free Carfax", href: c.carfax });
-    actions.push({ kind: "attach", label: "Add a history report" });
+    actions.push({ kind: "attach", label: "Add a history report (PDF, Word or screenshot)" });
   }
   if (!c.priced && c.vin) {
     points.push("Run the price check for an estimate from similar cars nearby.");
@@ -337,7 +337,7 @@ export function answerIntent(intent: string, c: PageContext, question = ""): Rep
             ],
             actions: [
               ...(c.carfax ? [{ kind: "link" as const, label: "Open the free Carfax", href: c.carfax }] : []),
-              { kind: "attach", label: "Add a history report" },
+              { kind: "attach", label: "Add a history report (PDF, Word or screenshot)" },
               ...(c.nicbLink ? [{ kind: "link" as const, label: "Free NICB check", href: c.nicbLink }] : []),
               ...(c.seller.listings ? [{ kind: "go" as const, label: "See where it's been listed", target: "#listing-history" as const }] : []),
             ],
@@ -469,5 +469,5 @@ export const SMALL_TALK: Reply = {
     "Paste the full listing, the auction record, or the Carfax (or attach screenshots)",
     "Ask \"is the price fair?\", \"what should I ask the dealer?\" or \"what's next?\"",
   ],
-  actions: [{ kind: "attach", label: "Attach screenshots" }],
+  actions: [{ kind: "attach", label: "Attach a file (PDF, Word, screenshot)" }],
 };

@@ -8,7 +8,9 @@ import type { RuleHit } from "@/lib/scam/rules";
 import { VIN_PLACE, vinCandidates, vinsInText, type VinPlace } from "@/lib/vin-read";
 import { normalizeVin, vinFromTypo } from "@/lib/vin";
 import { confirmVin, resolveVins } from "@/lib/confirm-vin";
-import { pickImages, readVinPhoto } from "@/lib/ocr";
+import { pickImages } from "@/lib/ocr";
+import { FILE_ACCEPT, pickFiles } from "@/lib/read-files";
+import { readVinFile } from "@/lib/vin-file";
 import { shrink } from "./AiHistoryRead";
 import { VinScanner, vinProgress } from "./VinScanner";
 
@@ -71,11 +73,11 @@ export function AtTheCar(props: {
   }
 
   async function fromPhoto(place: Place, list: FileList | null) {
-    const f = pickImages(list).files[0];
+    const f = pickFiles(list, 1).files[0];
     if (!f) return;
     setReading(place);
     try {
-      const found = await readVinPhoto(f, (pr) => setNote((n) => ({ ...n, [place]: vinProgress(pr) })), vinCandidates);
+      const found = await readVinFile(f, (pr) => setNote((n) => ({ ...n, [place]: vinProgress(pr) })), vinCandidates);
       setChoices((c) => ({ ...c, [place]: [] }));
       if (found.length === 1) await confirmAndSet(place, found[0]);
       else if (found.length > 1) {
@@ -144,8 +146,8 @@ export function AtTheCar(props: {
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <VinScanner className="btn btn-secondary text-sm" label="Scan" hint={how} onVin={(v, name) => { if (name) setNames((x) => ({ ...x, [v]: name })); setVin(place, v); say(place, ""); }} />
                 <label className={`btn btn-secondary cursor-pointer text-sm ${reading ? "pointer-events-none opacity-60" : ""}`}>
-                  {reading === place ? "Reading…" : "Photo"}
-                  <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { void fromPhoto(place, e.target.files); e.target.value = ""; }} />
+                  {reading === place ? "Reading…" : "Photo or file"}
+                  <input type="file" accept={FILE_ACCEPT} className="sr-only" aria-label={`A photo, PDF or Word file of the ${VIN_PLACE[place]}`} onChange={(e) => { void fromPhoto(place, e.target.files); e.target.value = ""; }} />
                 </label>
                 <span className="flex items-center gap-1">
                   <label className="sr-only" htmlFor={`vin-${place}`}>Type the VIN from the {VIN_PLACE[place]}</label>

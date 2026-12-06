@@ -121,7 +121,7 @@ describe("answers built from the page", () => {
   it("'thinking of buying' gets the verdict and the next steps as buttons", () => {
     const r = answerIntent("overview", ctx);
     expect(r.text).toContain("Worth investigating");
-    expect(r.actions.map((a) => a.label)).toEqual(["Open the free Carfax", "Add a history report", "Run the price check", "Open the recall lookup"]);
+    expect(r.actions.map((a) => a.label)).toEqual(["Open the free Carfax", "Add a history report (PDF, Word or screenshot)", "Run the price check", "Open the recall lookup"]);
   });
 
   it("the price answer explains a wholesale auction price instead of guessing", () => {
