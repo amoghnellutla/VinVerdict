@@ -6,8 +6,9 @@ import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { readSearchForm, readTrack } from "@/lib/searches/match";
 import { baseModel, judgeByModel, observation, trainPriceModel, type ModelVerdict } from "@/lib/searches/price-model";
-import { createSearch, deleteSearch, editSearch, getSearch, listingsOf, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
+import { createSearch, deleteSearch, editSearch, getSearch, listingsOf, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
+import { cheaperFound, type SimilarCar } from "@/lib/searches/similar";
 import { isVinFormat, normalizeVin } from "@/lib/vin";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
@@ -151,4 +152,23 @@ export async function knownCarAction(raw: { vin?: unknown; url?: unknown }): Pro
   if (!vin && !urls.length) return null;
   const r = await listingsOf(vin, urls);
   return r.ok ? knownCar(r.value) : null;
+}
+
+/**
+ * Cheaper similar cars the owner's searches already found for the car being checked (a model year either side, at
+ * most 25,000 more miles, still listed, $300+ cheaper by price plus fee): free evidence for the offer. Owner only;
+ * inputs checked; nothing saved.
+ */
+export async function similarFoundAction(raw: {
+  make?: unknown; model?: unknown; hybrid?: unknown; year?: unknown; miles?: unknown; cost?: unknown; url?: unknown; vin?: unknown;
+}): Promise<SimilarCar[]> {
+  if (!(await currentUser())) return [];
+  const make = typeof raw.make === "string" ? raw.make.trim() : "";
+  const model = typeof raw.model === "string" ? baseModel(raw.model) : "";
+  const year = Number(raw.year), miles = Number(raw.miles), cost = Number(raw.cost);
+  if (!NAME.test(make) || !NAME.test(model) || !Number.isInteger(year) || year < 1990 || year > 2100 || !(miles >= 0 && miles < 1_000_000) || !(cost >= 500 && cost <= 500_000)) return [];
+  const v = typeof raw.vin === "string" ? normalizeVin(raw.vin) : "";
+  const url = typeof raw.url === "string" && raw.url.length <= 600 ? raw.url : null;
+  const r = await listRecent(make, model);
+  return r.ok ? cheaperFound(r.value, { year, miles, cost, hybrid: raw.hybrid === true, url, vin: isVinFormat(v) ? v : null }) : [];
 }

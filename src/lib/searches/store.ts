@@ -5,6 +5,7 @@ import { createSupabase } from "@/lib/supabase/server";
 import type { SavedSearch, SearchInput, SearchMarket, Track } from "./match";
 import type { Sighting } from "./review";
 import type { KnownRow } from "./known";
+import type { FoundSimilar } from "./similar";
 
 /**
  * Saved searches and what they found, in Supabase, with the logged-in owner's session (row-level security limits
@@ -129,6 +130,18 @@ export async function listTraining(make: string, model: string): Promise<Result<
   if (!ids.length) return { ok: true, value: [] };
   const { data, error } = await db.from("found_listings").select("car, price").in("search_id", ids).order("last_seen", { ascending: false }).limit(5000);
   return error ? fail(error) : { ok: true, value: data as { car: MarketCar; price: number }[] };
+}
+
+/** This make and model's listings the owner's searches saw in the last 7 days (still listed), at most 2,000. */
+export async function listRecent(make: string, model: string): Promise<Result<FoundSimilar[]>> {
+  const db = await createSupabase();
+  const s = await db.from("saved_searches").select("id").ilike("make", make).ilike("model", model);
+  if (s.error) return fail(s.error);
+  const ids = (s.data as { id: number }[]).map((x) => x.id);
+  if (!ids.length) return { ok: true, value: [] };
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data, error } = await db.from("found_listings").select("url, source, car, price, vin, last_seen").in("search_id", ids).gte("last_seen", since).order("price").limit(2000);
+  return error ? fail(error) : { ok: true, value: data as FoundSimilar[] };
 }
 
 /** Every VIN the owner has seen across all searches, with its listings (for "listed twice at different prices"). */

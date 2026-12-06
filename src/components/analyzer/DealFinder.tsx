@@ -20,6 +20,7 @@ import type { DealSummary } from "@/lib/deal/summary";
 import { DealChart } from "./DealChart";
 import { ModelPrice } from "./ModelPrice";
 import { KnownCar } from "./KnownCar";
+import { SimilarFound } from "./SimilarFound";
 import { mi, usd } from "@/lib/format";
 import { PRIVATE } from "@/lib/value/estimate";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
@@ -242,6 +243,9 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
       {owner && <KnownCar vin={l.vin} url={l.url} price={price} privateSeller={l.sellerType === "private"} />}
       {owner && ready && (
         <ModelPrice make={make!} model={model!} hybrid={hybrid} year={year!} miles={miles!} trim={myTrimName ?? null} state={dealerState} seller={l.sellerType === "private" ? "private" : l.sellerType === "dealer" ? "dealer" : null} price={price!} fee={feeAmt} feeKnown={feeKnown} />
+      )}
+      {owner && ready && (
+        <SimilarFound make={make!} model={model!} hybrid={hybrid} year={year!} miles={miles!} cost={price! + feeAmt} feeKnown={feeKnown} url={l.url} vin={l.vin} />
       )}
 
       {/* The answer first */}
