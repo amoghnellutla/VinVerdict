@@ -15,6 +15,7 @@ import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { checkVin } from "@/lib/vin";
 import { researcher } from "@/lib/ai/researchers";
 import { researchFor } from "@/lib/ai/research-auto";
+import { dealerHistoryLinks } from "@/lib/deal/history-link-fetch";
 import { allResearch } from "@/lib/ai/research-store";
 import { dealerRecord, trainTitleModel } from "@/lib/searches/title-model";
 
@@ -84,6 +85,27 @@ async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: 
 }
 
 /**
+ * The free Carfax or AutoCheck report each top dealer car's own listing page links (the one free source that settles
+ * its title and accidents): the best 15 dealer cars that fit, read within the page's budget, cached a week a page.
+ */
+async function dealerReports(list: Reviewed[]) {
+  // Title questions and the best deals first: they need the report most.
+  const rank = (r: Reviewed) => (r.titleRisk || r.tier === "great" ? 0 : r.tier === "good" ? 1 : 2);
+  const top = list
+    .filter((r) => !r.stop && !r.maybeSold && !r.car.miss && r.source === "dealer" && r.car.seller !== "private" && !r.car.carfaxUrl)
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, 15);
+  await Promise.all(
+    top.map(async (r) => {
+      const links = await withinBudget(dealerHistoryLinks(r.url), NHTSA_PAGE_BUDGET_MS).catch(() => null);
+      if (links?.carfax) r.dealerReport = { url: links.carfax, label: "Carfax" };
+      else if (links?.autocheck) r.dealerReport = { url: links.autocheck, label: "AutoCheck" };
+    }),
+  );
+  for (const r of list) if (!r.dealerReport && r.car.carfaxUrl) r.dealerReport = { url: r.car.carfaxUrl, label: "Carfax" };
+}
+
+/**
  * NHTSA's free record for each model year of the search (at most 8, newest first; cached). A hybrid search reads the
  * hybrid's own NHTSA name ("Camry Hybrid"), or the plain model when NHTSA has nothing under it.
  */
@@ -139,7 +161,7 @@ async function Results({ id }: { id: number }) {
   const labelled = research ? await allResearch() : null;
   const title = labelled ? { dealers: dealerRecord(labelled), model: trainTitleModel(labelled) } : undefined;
   if (research && (Object.keys(research).length || title)) reviewed = reviewFound(f.value, s.value, { ...base, research, title });
-  await autoCheck(reviewed, info, s.value.make, nhtsaYears);
+  await Promise.all([autoCheck(reviewed, info, s.value.make, nhtsaYears), dealerReports(reviewed)]);
   const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
   return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} canResearch={canResearch && research != null}model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;

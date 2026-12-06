@@ -84,6 +84,7 @@ const COLUMNS: { h: string; w: number; s?: Style }[] = [
   { h: "Found on", w: 20 },
   { h: "Open the listing", w: 17 },
   { h: "Check in VinVerdict", w: 19 },
+  { h: "Dealer's free report", w: 17 },
   { h: "Free title check", w: 17 },
   { h: "Search the VIN", w: 15 },
   { h: "Serious warnings", w: 42, s: "wrap" },
@@ -145,6 +146,7 @@ function listingRow(r: ExportRow, site: string): Cell[] {
     sourceName(r),
     { v: "Open the listing", link: r.url },
     check ? { v: "Check this car", link: check } : null,
+    r.dealerReport ? { v: `Free ${r.dealerReport.label}`, link: r.dealerReport.url } : c.seller === "private" ? "" : "ask the dealer",
     search ? { v: "NICB VINCheck", link: NICB_VINCHECK } : "ask for the VIN",
     search ? { v: "Search the VIN", link: search } : null,
     list("stop"),
@@ -241,6 +243,7 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
     kv("Open the listing", { v: "Open the listing", link: p.url });
     const ck = checkLink(site, p);
     if (ck) kv("Check in VinVerdict", { v: "Check this car", link: ck });
+    if (p.dealerReport) kv("Free history report", { v: `The dealer's free ${p.dealerReport.label} report: open it first (it must say clean title and no accidents)`, link: p.dealerReport.url });
     const vs = vinSearchLink(p.vin ?? p.car.vin);
     if (vs) {
       kv("Free title check", { v: "NICB VINCheck (paste the VIN above)", link: NICB_VINCHECK });

@@ -88,6 +88,8 @@ export type Reviewed = FoundListing & {
    * record: no deal label, never recommended, until the owner's history check says clean.
    */
   titleRisk: boolean;
+  /** The free Carfax or AutoCheck report the dealer links from its listing page (found when the results open). */
+  dealerReport?: { url: string; label: "Carfax" | "AutoCheck" } | null;
   /** What a web search for this VIN found (owners only), or null when it hasn't been researched. */
   research: ResearchNote | null;
   /**

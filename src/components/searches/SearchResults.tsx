@@ -401,6 +401,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                   )}
                   <p className="mt-auto flex flex-wrap gap-x-3 pt-2 text-sm">
                     <ExternalLink href={r.url} className="link font-semibold">Open the listing</ExternalLink>
+                    {r.dealerReport && <ExternalLink href={r.dealerReport.url} className="link font-semibold">Free {r.dealerReport.label} from the dealer</ExternalLink>}
                     <a href={`/#check=${encodeURIComponent(checkText(r))}`} className="link">Check this car</a>
                     {vinSearchLink(r.vin ?? c.vin) && (
                       <>
