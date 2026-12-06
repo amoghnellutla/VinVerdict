@@ -397,3 +397,21 @@ export function counterOffer(r: Reviewed, all: Reviewed[], quote: number, otdAt:
   }
   return { target, over, basis: byComp ? "comparable" : "listing", feeKnown, message: lines.join("\n") };
 }
+
+/**
+ * Price drops since `since` on the cars the owner is working on (tracked as contacted, replied, offer made or test
+ * drive booked; not bought, passed or maybe-sold): leverage mid-negotiation, for the PC's notice. The drop is from the
+ * car's price just before `since` to its price now.
+ */
+export function trackedDrops(reviewed: Reviewed[], since: string): { title: string; price: number; drop: number; url: string }[] {
+  const t = Date.parse(since);
+  const ACTIVE = new Set(["contacted", "replied", "offer", "test-drive"]);
+  return reviewed
+    .filter((r) => r.track?.status && ACTIVE.has(r.track.status) && !r.maybeSold)
+    .map((r) => {
+      const before = [...(r.prices ?? [])].filter((x) => Date.parse(x.at) < t).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+      return { title: carName(r.car, { make: false }), price: r.price, drop: before ? before.p - r.price : 0, url: r.url };
+    })
+    .filter((d) => d.drop >= 100)
+    .sort((a, b) => b.drop - a.drop);
+}

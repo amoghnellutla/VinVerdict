@@ -270,10 +270,15 @@ def run(show: bool) -> int:
 
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     deals: dict[str, dict] = {}
+    drops: dict[str, dict] = {}
 
-    def keep(found) -> None:
+    def keep(found, dropped=None) -> None:
         for d in found or []:
             deals[d["url"]] = d
+        # Price drops on cars you're working on (the tracker): the biggest drop seen for each car this run.
+        for d in dropped or []:
+            if d["url"] not in drops or d["drop"] > drops[d["url"]]["drop"]:
+                drops[d["url"]] = d
 
     # The daily dealer and private-seller search (MarketCheck) for any search that's due: on VinVerdict's server,
     # inside the free quota, so Auto search stays fresh even when no one opens it.
@@ -281,7 +286,7 @@ def run(show: bool) -> int:
         r = api(cfg, {"op": "dealers", "search": s["id"], "since": since})
         for x in r.get("searches", []):
             print(f"{x['name']}: dealers and private sellers: {x['note'] if x['ran'] else 'skipped (' + x['note'] + ')'}")
-            keep(x.get("deals"))
+            keep(x.get("deals"), x.get("drops"))
         if "error" in r:
             print(f"{s['name']}: dealer search: {r['error']}")
 
@@ -315,7 +320,7 @@ def run(show: bool) -> int:
                     page.wait_for_timeout(700)
                 items = collect_page(page, script)
                 r = api(cfg, {"op": "add", "search": s["id"], "items": items, "since": since}) if items else {"added": 0, "matched": 0}
-                keep(r.get("deals"))
+                keep(r.get("deals"), r.get("drops"))
                 added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
                 state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
                 print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
@@ -332,7 +337,8 @@ def run(show: bool) -> int:
                         page.goto(u, wait_until="domcontentloaded", timeout=45000)
                         page.wait_for_timeout(4000)
                         text = page.evaluate("() => document.body.innerText")[:6000]
-                        keep(api(cfg, {"op": "add", "search": s["id"], "items": [{"u": u, "t": text, "p": 1}], "since": since}).get("deals"))
+                        got = api(cfg, {"op": "add", "search": s["id"], "items": [{"u": u, "t": text, "p": 1}], "since": since})
+                        keep(got.get("deals"), got.get("drops"))
                     except Exception as e:
                         print("  couldn't open a listing:", str(e)[:80])
                     seen.append(u)
@@ -348,6 +354,11 @@ def run(show: bool) -> int:
     print(f"Done: {added_total} new listings, {len(deals)} new good or great deals.")
     for d in deals.values():
         print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {d['title']} ${d['price']:,}  {d['url']}")
+    for d in drops.values():
+        print(f"  Price drop on a car you're working on: {d['title']} now ${d['price']:,} (down ${d['drop']:,})  {d['url']}")
+    if drops:
+        top = sorted(drops.values(), key=lambda d: -d["drop"])[0]
+        notify(f"Price dropped on a car you're working on: {top['title']} now ${top['price']:,} (down ${top['drop']:,}). Open Auto search.")
     if deals:
         best = sorted(deals.values(), key=lambda d: (d["tier"] != "great", d["price"]))[:2]
         notify(f"{len(deals)} new good deal{'s' if len(deals) != 1 else ''}: " + "; ".join(f"{d['title']} ${d['price']:,}" + (f" (${d['under']:,} under typical)" if d.get("under") else "") for d in best) + ". Open Auto search.")

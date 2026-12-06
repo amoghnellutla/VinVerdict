@@ -306,3 +306,15 @@ describe("the spreadsheet's typical price and model year record", () => {
     expect(COLUMNS.length).toBe(head.replace(/^\uFEFF/, "").split(",").length);
   });
 });
+
+describe("price drops on the cars you're working on", () => {
+  it("names a drop since the run started on an active tracked car only", async () => {
+    const { trackedDrops } = await import("./review");
+    const since = "2026-12-06T10:00:00Z";
+    const prices = [{ p: 15_000, at: "2026-12-01T00:00:00Z" }, { p: 14_400, at: "2026-12-06T11:00:00Z" }];
+    const mk = (i: number, status: string | null, o: Partial<FoundListing> = {}) => found(i, { price: 14_400, miles: 30_000 }, { prices, track: status ? ({ status, quote: null, note: "", at: since } as never) : null, ...o });
+    const r = reviewFound([mk(1, "offer"), mk(2, null), mk(3, "passed"), mk(4, "contacted", { prices: [{ p: 15_000, at: "2026-12-01T00:00:00Z" }, { p: 14_400, at: "2026-12-05T00:00:00Z" }] })], search, { vins: {}, sightings: [], now: NOW });
+    const d = trackedDrops(r, since);
+    expect(d.map((x) => [x.url, x.drop])).toEqual([["https://d1.example.com/car", 600]]); // not untracked, not passed, not a drop before the run
+  });
+});

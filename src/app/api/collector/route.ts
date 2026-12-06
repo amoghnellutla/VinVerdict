@@ -4,7 +4,7 @@ import { feeFor } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
 import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
-import { newGoodDeals, reviewFound, type VinInfo } from "@/lib/searches/review";
+import { newGoodDeals, reviewFound, trackedDrops, type VinInfo } from "@/lib/searches/review";
 import { decodeVin } from "@/lib/nhtsa/client";
 import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
@@ -86,8 +86,17 @@ export async function POST(request: Request) {
     return newGoodDeals(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model }), since);
   };
 
+  // Price drops since the run started on the cars the owner is working on (the tracker), for the PC's notice.
+  const dropsFor = async (s: SavedSearch) => {
+    const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+    if (f.error || !Array.isArray(f.data)) return [];
+    const rows = (f.data as FoundRow[]).map(foundFrom);
+    if (!rows.some((x) => x.track?.status)) return [];
+    return trackedDrops(reviewFound(rows, s, { vins: {}, sightings: [], lastDealerRun: s.lastDealerRun }), since);
+  };
+
   if (body.op === "dealers") {
-    const out: { search: number; name: string; ran: boolean; note: string; deals: Awaited<ReturnType<typeof dealsFor>> }[] = [];
+    const out: { search: number; name: string; ran: boolean; note: string; deals: Awaited<ReturnType<typeof dealsFor>>; drops?: Awaited<ReturnType<typeof dropsFor>> }[] = [];
     // One search per request when it names one (each takes 10-20 seconds).
     for (const s of typeof body.search === "number" ? searches.filter((x) => x.id === body.search) : searches) {
       const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
@@ -109,7 +118,7 @@ export async function POST(request: Request) {
         if (r.rows.length === 0) break;
       }
       if (r.market) await db.rpc("collector_set_market", { p_key_hash: hash, p_search: s.id, p_market: r.market });
-      out.push({ search: s.id, name: s.name, ran: true, note: `${r.fit} of the cheapest ${r.checked} fit (${added} new). ${r.left ?? ""} ${r.notes.join(" ")}`.trim(), deals: await dealsFor(s) });
+      out.push({ search: s.id, name: s.name, ran: true, note: `${r.fit} of the cheapest ${r.checked} fit (${added} new). ${r.left ?? ""} ${r.notes.join(" ")}`.trim(), deals: await dealsFor(s), drops: await dropsFor(s) });
     }
     return NextResponse.json({ searches: out });
   }
@@ -144,7 +153,7 @@ export async function POST(request: Request) {
     const added = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: rows, p_run: "collector" });
     if (added.error || (added.data as number) < 0) return bad("Couldn't save the listings.", 503);
     // Which cards fit: the collector opens those (new ones) for their miles, VIN and words. And the new good deals.
-    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number, kept: rows.map((r) => r.url), deals: (added.data as number) > 0 ? await dealsFor(s) : [] });
+    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number, kept: rows.map((r) => r.url), deals: (added.data as number) > 0 ? await dealsFor(s) : [], drops: rows.length > 0 ? await dropsFor(s) : [] });
   }
   return bad("Unknown request.");
 }
