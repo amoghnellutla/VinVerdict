@@ -104,6 +104,20 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
     startTransition(() => formAction(data));
   }
 
+  // "Check this car" from an Auto search result: the listing's facts arrive in the address's fragment ("#check=…",
+  // never sent to a server) and are checked straight away, once.
+  const fromLink = useRef(false);
+  useEffect(() => {
+    if (fromLink.current || !window.location.hash.startsWith("#check=")) return;
+    fromLink.current = true;
+    let t = "";
+    try {
+      t = decodeURIComponent(window.location.hash.slice("#check=".length)).slice(0, MAX_LISTING_CHARS);
+    } catch {}
+    window.history.replaceState(null, "", window.location.pathname);
+    if (t.trim()) check(t);
+  });
+
   // "Paste & check": read the clipboard (the browser asks permission once),
   // so the whole flow is Ctrl+A, Ctrl+C on the listing, then one click here.
   async function pasteAndCheck() {

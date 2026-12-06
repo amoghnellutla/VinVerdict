@@ -1,0 +1,146 @@
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import type { MarketCar } from "@/lib/deal/market";
+import { createSupabase } from "@/lib/supabase/server";
+import type { SavedSearch, SearchInput } from "./match";
+
+/**
+ * Saved searches and what they found, in Supabase, with the logged-in owner's session (row-level security limits
+ * every query to their own rows; supabase/migrations/20261206_saved_searches.sql). The PC collector writes through
+ * the collector_add function with its key instead (app/api/collector). Before the migration is run, every function
+ * says "not-set-up" instead of throwing.
+ */
+
+export type Result<T> = { ok: true; value: T } | { ok: false; reason: "not-set-up" | "error" | "not-found" };
+
+export type FoundListing = {
+  id: number;
+  searchId: number;
+  url: string;
+  source: string;
+  car: MarketCar;
+  price: number;
+  vin: string | null;
+  prices: { p: number; at: string }[];
+  firstSeen: string;
+  lastSeen: string;
+};
+
+type SearchRow = {
+  id: number; name: string; make: string; model: string; hybrid: boolean | null; min_year: number; max_year: number;
+  max_price: number | null; max_miles: number | null; max_per_year: number | null; seller: "all" | "dealer" | "private";
+  clean_title: boolean; zip: string | null; active: boolean; last_dealer_run: string | null; last_collector_run: string | null;
+};
+
+export const fromRow = (r: SearchRow): SavedSearch => ({
+  id: r.id, name: r.name, make: r.make, model: r.model, hybrid: r.hybrid, minYear: r.min_year, maxYear: r.max_year,
+  maxPrice: r.max_price, maxMiles: r.max_miles, maxPerYear: r.max_per_year, seller: r.seller, cleanTitle: r.clean_title,
+  zip: r.zip, active: r.active, lastDealerRun: r.last_dealer_run, lastCollectorRun: r.last_collector_run,
+});
+
+const missing = (e: { code?: string; message?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|schema cache/i.test(e.message ?? ""));
+const fail = <T,>(e: { code?: string; message?: string } | null): Result<T> => {
+  if (!missing(e)) console.error("saved searches", e?.code ?? "", (e?.message ?? "").slice(0, 120));
+  return { ok: false, reason: missing(e) ? "not-set-up" : "error" };
+};
+
+export async function listSearches(): Promise<Result<SavedSearch[]>> {
+  const db = await createSupabase();
+  const { data, error } = await db.from("saved_searches").select("*").order("created_at", { ascending: false });
+  return error ? fail(error) : { ok: true, value: (data as SearchRow[]).map(fromRow) };
+}
+
+export async function getSearch(id: number): Promise<Result<SavedSearch>> {
+  const db = await createSupabase();
+  const { data, error } = await db.from("saved_searches").select("*").eq("id", id).maybeSingle();
+  if (error) return fail(error);
+  return data ? { ok: true, value: fromRow(data as SearchRow) } : { ok: false, reason: "not-found" };
+}
+
+export async function createSearch(s: SearchInput): Promise<Result<number>> {
+  const db = await createSupabase();
+  const { data, error } = await db
+    .from("saved_searches")
+    .insert({
+      name: s.name, make: s.make, model: s.model, hybrid: s.hybrid, min_year: s.minYear, max_year: s.maxYear, max_price: s.maxPrice,
+      max_miles: s.maxMiles, max_per_year: s.maxPerYear, seller: s.seller, clean_title: s.cleanTitle, zip: s.zip,
+    })
+    .select("id")
+    .single();
+  return error ? fail(error) : { ok: true, value: (data as { id: number }).id };
+}
+
+export async function updateSearch(id: number, patch: { active?: boolean; lastDealerRun?: string }): Promise<Result<true>> {
+  const db = await createSupabase();
+  const { error } = await db
+    .from("saved_searches")
+    .update({ ...(patch.active !== undefined ? { active: patch.active } : {}), ...(patch.lastDealerRun ? { last_dealer_run: patch.lastDealerRun } : {}) })
+    .eq("id", id);
+  return error ? fail(error) : { ok: true, value: true };
+}
+
+export async function deleteSearch(id: number): Promise<Result<true>> {
+  const db = await createSupabase();
+  const { error } = await db.from("saved_searches").delete().eq("id", id);
+  return error ? fail(error) : { ok: true, value: true };
+}
+
+type FoundRow = { id: number; search_id: number; url: string; source: string; car: MarketCar; price: number; vin: string | null; prices: { p: number; at: string }[]; first_seen: string; last_seen: string };
+const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: r.car, price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen });
+
+/** What a search has found, seen in the last `days` days (older listings have usually sold). */
+export async function listFound(searchId: number, days = 21): Promise<Result<FoundListing[]>> {
+  const db = await createSupabase();
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const { data, error } = await db.from("found_listings").select("*").eq("search_id", searchId).gte("last_seen", since).order("price").limit(500);
+  return error ? fail(error) : { ok: true, value: (data as FoundRow[]).map(foundFrom) };
+}
+
+/** Every VIN the owner has seen across all searches, with its listings (for "listed twice at different prices"). */
+export async function vinSightings(vins: string[]): Promise<Result<{ vin: string; url: string; price: number; source: string }[]>> {
+  if (!vins.length) return { ok: true, value: [] };
+  const db = await createSupabase();
+  const { data, error } = await db.from("found_listings").select("vin, url, price, source").in("vin", vins.slice(0, 300));
+  return error ? fail(error) : { ok: true, value: data as { vin: string; url: string; price: number; source: string }[] };
+}
+
+/** Adds new listings and updates known ones (price history kept), with the owner's session. Returns how many were new. */
+export async function upsertFound(searchId: number, rows: { url: string; source: string; car: MarketCar; price: number; vin: string | null }[]): Promise<Result<number>> {
+  if (!rows.length) return { ok: true, value: 0 };
+  const db = await createSupabase();
+  const { data: had, error } = await db.from("found_listings").select("id, url, price, prices, vin").eq("search_id", searchId).in("url", rows.map((r) => r.url));
+  if (error) return fail(error);
+  const known = new Map((had as { id: number; url: string; price: number; prices: { p: number; at: string }[]; vin: string | null }[]).map((r) => [r.url, r]));
+  const now = new Date().toISOString();
+  const fresh = rows.filter((r) => !known.has(r.url));
+  if (fresh.length) {
+    const ins = await db.from("found_listings").insert(fresh.map((r) => ({ search_id: searchId, url: r.url, source: r.source, car: r.car, price: r.price, vin: r.vin, prices: [{ p: r.price, at: now }] })));
+    if (ins.error) return fail(ins.error);
+  }
+  for (const r of rows.filter((x) => known.has(x.url))) {
+    const k = known.get(r.url)!;
+    const prices = k.price !== r.price ? [...(Array.isArray(k.prices) ? k.prices : []).slice(-39), { p: r.price, at: now }] : k.prices;
+    const up = await db.from("found_listings").update({ car: r.car, price: r.price, prices, vin: r.vin ?? k.vin, last_seen: now }).eq("id", k.id);
+    if (up.error) return fail(up.error);
+  }
+  return { ok: true, value: fresh.length };
+}
+
+/** A new private collector key: shown once, only its SHA-256 hash is stored (a new key replaces the old one). */
+export async function newCollectorKey(): Promise<Result<string>> {
+  const db = await createSupabase();
+  const key = `vvc_${randomBytes(24).toString("hex")}`;
+  const del = await db.from("collector_keys").delete().not("key_hash", "is", null);
+  if (del.error) return fail(del.error);
+  const { error } = await db.from("collector_keys").insert({ key_hash: collectorHash(key) });
+  return error ? fail(error) : { ok: true, value: key };
+}
+
+export async function collectorKeyInfo(): Promise<Result<{ createdAt: string; lastUsed: string | null } | null>> {
+  const db = await createSupabase();
+  const { data, error } = await db.from("collector_keys").select("created_at, last_used").maybeSingle();
+  if (error) return fail(error);
+  return { ok: true, value: data ? { createdAt: (data as { created_at: string }).created_at, lastUsed: (data as { last_used: string | null }).last_used } : null };
+}
+
+export const collectorHash = (key: string) => createHash("sha256").update(key).digest("hex");

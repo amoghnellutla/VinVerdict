@@ -48,6 +48,8 @@ export type MarketCar = {
   soldAt?: string | null;
   /** Carfax says one owner (MarketCheck's carfax_1_owner); null = not stated. */
   oneOwner?: true | null;
+  /** The listing's own words, when its page was read (the collector): for the scam checks. Plain text, at most 4,000. */
+  adText?: string;
 };
 
 export type { Fee } from "./fees";

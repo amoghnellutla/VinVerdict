@@ -83,14 +83,15 @@ describe("the visitors' guide card", () => {
 });
 
 describe("the My cars hub header", () => {
-  it("shows the four tabs with the current one marked", () => {
+  it("shows the five tabs with the current one marked", () => {
     const html = renderToStaticMarkup(<OwnerHub active="/shortlist" description="x" />);
-    for (const [href, label] of [["/checked", "Cars"], ["/shortlist", "Shortlist"], ["/compare", "Compare"], ["/settings", "Settings"]]) {
+    for (const [href, label] of [["/checked", "Cars"], ["/searches", "Auto search"], ["/shortlist", "Shortlist"], ["/compare", "Compare"], ["/settings", "Settings"]]) {
       expect(html).toContain(`href="${href}"`);
       expect(html).toContain(label);
     }
     expect(html).toMatch(/<a aria-current="page"[^>]*href="\/shortlist"/);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(html).not.toContain("/search");
+    // The old hidden Search page isn't linked (Auto search is /searches).
+    expect(html).not.toContain('href="/search"');
   });
 });

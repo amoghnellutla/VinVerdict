@@ -1,0 +1,98 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { currentUser } from "@/lib/auth/session";
+import { dealerFees, fetchSavedSearch } from "@/lib/deal/client";
+import { dealerSite, feeFor } from "@/lib/deal/fees";
+import { rateLimit } from "@/lib/rate-limit";
+import { matches, readSearchForm, toRow } from "@/lib/searches/match";
+import { createSearch, deleteSearch, getSearch, newCollectorKey, updateSearch, upsertFound } from "@/lib/searches/store";
+import { quotaBlock, recordUsage } from "@/lib/usage";
+
+export type SearchFormState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; id: number };
+
+const notSetUp = "Saved searches need their tables: run supabase/migrations/20261206_saved_searches.sql in Supabase once (steps in Settings).";
+
+/** New saved search (owner only). */
+export async function createSearchAction(_prev: SearchFormState, form: FormData): Promise<SearchFormState> {
+  if (!(await currentUser())) return { status: "error", message: "Your login has expired. Reload the page and log in again." };
+  const read = readSearchForm((k) => {
+    const v = form.get(k);
+    return typeof v === "string" ? v : null;
+  });
+  if (!read.ok) return { status: "error", message: read.error };
+  const r = await createSearch(read.value);
+  if (!r.ok) return { status: "error", message: r.reason === "not-set-up" ? notSetUp : "Couldn't save the search just now. Try again." };
+  revalidatePath("/searches");
+  return { status: "done", id: r.value };
+}
+
+export async function deleteSearchAction(id: number): Promise<{ ok: boolean }> {
+  if (!(await currentUser()) || !Number.isInteger(id)) return { ok: false };
+  const r = await deleteSearch(id);
+  revalidatePath("/searches");
+  return { ok: r.ok };
+}
+
+export async function setSearchActiveAction(id: number, active: boolean): Promise<{ ok: boolean }> {
+  if (!(await currentUser()) || !Number.isInteger(id)) return { ok: false };
+  const r = await updateSearch(id, { active: active === true });
+  revalidatePath("/searches");
+  return { ok: r.ok };
+}
+
+export type RunState = { status: "error"; message: string } | { status: "skipped"; next: string } | { status: "done"; added: number; seen: number; found: number; privateFound: number; notes: string[] };
+
+/** Hours between automatic refreshes of a saved search's dealer and private-seller listings. */
+const EVERY_HOURS = 20;
+
+/**
+ * Refreshes a saved search's nationwide dealer and private-seller listings (MarketCheck: up to 2 calls, cached a
+ * day). Runs by itself when the search page is opened and the last run was 20+ hours ago; `now` runs it anyway (the
+ * owner's "Search now"), at most a few times a minute.
+ */
+export async function runSearchAction(id: number, now = false): Promise<RunState> {
+  const user = await currentUser();
+  if (!user) return { status: "error", message: "Your login has expired. Reload the page and log in again." };
+  if (!Number.isInteger(id)) return { status: "error", message: "That search wasn't found." };
+  if (!rateLimit(`saved-search:${user.id}`, 4, 60_000)) return { status: "error", message: "Too many searches in a minute. Wait a moment." };
+  const got = await getSearch(id);
+  if (!got.ok) return { status: "error", message: got.reason === "not-set-up" ? notSetUp : "That search wasn't found." };
+  const s = got.value;
+  const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
+  if (!now && Date.now() - last < EVERY_HOURS * 3_600_000) return { status: "skipped", next: new Date(last + EVERY_HOURS * 3_600_000).toISOString() };
+
+  const calls = s.seller === "all" ? 2 : 1;
+  const blocked = await quotaBlock({ marketcheck: calls });
+  if (blocked) return { status: "error", message: blocked };
+  const r = await fetchSavedSearch(s);
+  await recordUsage({ marketcheck: r.calls });
+  const book = await dealerFees(r.cars.map((c) => c.url), 30);
+  const rows = r.cars
+    .map((c) => {
+      const read = book[dealerSite(c.url) ?? ""];
+      return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: read?.fee }) };
+    })
+    .filter((c) => matches(c, s))
+    .map((c) => toRow(c, c.seller === "private" ? "private seller" : "dealer"))
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+  const up = await upsertFound(id, rows);
+  if (!up.ok) return { status: "error", message: up.reason === "not-set-up" ? notSetUp : "Couldn't save what was found just now." };
+  await updateSearch(id, { lastDealerRun: new Date().toISOString() });
+  revalidatePath(`/searches/${id}`);
+  return {
+    status: "done",
+    added: up.value,
+    seen: rows.length,
+    found: r.found,
+    privateFound: r.privateFound,
+    notes: r.failed.length ? [`MarketCheck's ${r.failed.join(" and ")} didn't load just now.`] : [],
+  };
+}
+
+/** A new private key for the PC collector (shown once; a new one replaces the old). */
+export async function newCollectorKeyAction(): Promise<{ ok: true; key: string } | { ok: false; message: string }> {
+  if (!(await currentUser())) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  const r = await newCollectorKey();
+  return r.ok ? { ok: true, key: r.value } : { ok: false, message: r.reason === "not-set-up" ? notSetUp : "Couldn't make a key just now." };
+}

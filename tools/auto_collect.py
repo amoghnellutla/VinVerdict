@@ -1,0 +1,253 @@
+"""VinVerdict auto-collector: searches Facebook Marketplace and Craigslist nationwide for the owner's saved searches,
+on the owner's own PC, and sends what it finds to VinVerdict (Auto search page).
+
+Why on the PC: Facebook needs the owner's login and both sites block servers. It runs in its own browser profile
+(the owner logs in to Facebook there once), reads only search results and listing pages, slowly, and never
+messages or posts. Facebook's rules don't allow automated searching, so there is some risk to that Facebook account.
+
+Nationwide: Facebook from 12 hub cities at 500 miles each (radius=805 km, checked on the live site Dec 2026; that
+covers the lower 48), Craigslist from 35 regional sites with nearby areas included. Each run does the stalest 24
+(search, site, hub) pages, cheapest first, with a pause of 5-11 seconds between pages, and opens up to 20 new
+listings to read their miles, VIN and description. Every 6 hours (--schedule) that covers every hub about daily.
+
+Usage (from the VinVerdict folder; needs: python -m pip install playwright && python -m playwright install chromium):
+  python tools/auto_collect.py --setup vvc_...        save the collector key from Auto search (and --base URL)
+  python tools/auto_collect.py --login                log in to Facebook once in the collector's browser
+  python tools/auto_collect.py                        one run now (add --show to watch it)
+  python tools/auto_collect.py --schedule             run every 6 hours (Windows Task Scheduler); --unschedule
+The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VinVerdict"
+CONFIG = HOME / "collector.json"
+STATE = HOME / "collector-state.json"
+PROFILE = HOME / "collector-browser"
+TASK = "VinVerdict collector"
+
+FB_HUBS = ["nyc", "atlanta", "miami", "chicago", "minneapolis", "kansascity", "dallas", "denver", "phoenix", "la", "sanfrancisco", "seattle"]
+CL_SITES = [
+    "newyork", "philadelphia", "boston", "washingtondc", "baltimore", "pittsburgh", "atlanta", "charlotte", "raleigh", "nashville",
+    "miami", "tampa", "orlando", "chicago", "detroit", "cleveland", "columbus", "indianapolis", "minneapolis", "stlouis",
+    "kansascity", "dallas", "houston", "austin", "sanantonio", "denver", "phoenix", "saltlakecity", "lasvegas", "losangeles",
+    "sandiego", "sfbay", "sacramento", "portland", "seattle",
+]
+PAGES_PER_RUN = 24
+LISTINGS_PER_RUN = 20
+
+
+def load(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def save(path: Path, data) -> None:
+    HOME.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def api(cfg: dict, payload: dict) -> dict:
+    """POST to VinVerdict's collector API with the key; never prints the key."""
+    body = json.dumps({"key": cfg["key"], **payload}).encode()
+    req = urllib.request.Request(cfg["base"].rstrip("/") + "/api/collector", data=body, headers={"Content-Type": "application/json", "User-Agent": "VinVerdict-collector/1"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            return {"error": json.loads(e.read().decode("utf-8")).get("error", f"HTTP {e.code}")}
+        except Exception:
+            return {"error": f"HTTP {e.code}"}
+
+
+def fb_url(s: dict, hub: str) -> str:
+    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "sortBy": "price_ascend", "minPrice": "1000", "minYear": s["minYear"], "maxYear": s["maxYear"]}
+    if s.get("maxPrice"):
+        q["maxPrice"] = s["maxPrice"]
+    if s.get("maxMiles"):
+        q["maxMileage"] = s["maxMiles"]
+    return f"https://www.facebook.com/marketplace/{hub}/search?" + urllib.parse.urlencode(q)
+
+
+def cl_url(s: dict, site: str) -> str:
+    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": "1000", "searchNearby": "2", "sort": "priceasc"}
+    if s.get("maxPrice"):
+        q["max_price"] = s["maxPrice"]
+    if s.get("maxMiles"):
+        q["max_auto_miles"] = s["maxMiles"]
+    if s.get("seller") == "private":
+        q["purveyor"] = "owner"
+    elif s.get("seller") == "dealer":
+        q["purveyor"] = "dealer"
+    return f"https://{site}.craigslist.org/search/cta?" + urllib.parse.urlencode(q)
+
+
+def pause() -> None:
+    time.sleep(random.uniform(5, 11))
+
+
+def collect_page(page, script: str) -> list[dict]:
+    """Run the Collect bookmark's own code on the open page and take what it would have sent."""
+    page.evaluate("() => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; }")
+    page.evaluate(script)
+    sent = page.evaluate("() => window.__vv || null")
+    if not sent:
+        return []
+    return json.loads(urllib.parse.unquote(sent.split("#collect=", 1)[1])).get("items", [])
+
+
+def notify(text: str) -> None:
+    """A Windows notification (no extra modules); ignored elsewhere."""
+    if os.name != "nt":
+        return
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; "
+        "$n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; "
+        f"$n.ShowBalloonTip(10000, 'VinVerdict', '{text.replace(chr(39), '')}', 'Info'); Start-Sleep 11; $n.Dispose()"
+    )
+    subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def run(show: bool) -> int:
+    cfg = load(CONFIG, None)
+    if not cfg or not cfg.get("key"):
+        print("No collector key yet: make one on VinVerdict's Auto search page, then run --setup <key>.")
+        return 2
+    got = api(cfg, {"op": "searches"})
+    if "error" in got:
+        print("VinVerdict said:", got["error"])
+        return 1
+    searches = got.get("searches", [])
+    if not searches:
+        print(got.get("note", "No active searches."))
+        return 0
+    script = api(cfg, {"op": "script"}).get("script")
+    if not script:
+        print("Couldn't get the collector's reader from VinVerdict.")
+        return 1
+
+    state = load(STATE, {"done": {}, "seen": {}})
+    queue = [(s, "fb", hub, fb_url(s, hub)) for s in searches for hub in FB_HUBS] + [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
+    queue.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
+    todo = queue[:PAGES_PER_RUN]
+
+    from playwright.sync_api import sync_playwright
+
+    added_total = 0
+    opened = 0
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(str(PROFILE), headless=not show, viewport={"width": 1280, "height": 900}, locale="en-US")
+        page = ctx.new_page()
+        for s, kind, hub, url in todo:
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                page.wait_for_timeout(5000)
+                if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
+                    print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
+                    todo = [t for t in todo if t[1] != "fb"]
+                    continue
+                for _ in range(6):
+                    page.mouse.wheel(0, 1400)
+                    page.wait_for_timeout(700)
+                items = collect_page(page, script)
+                r = api(cfg, {"op": "add", "search": s["id"], "items": items}) if items else {"added": 0, "matched": 0}
+                added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
+                state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
+                print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
+                # Open new listings (their miles, VIN and words aren't on the search card).
+                seen = state["seen"].setdefault(str(s["id"]), [])
+                fresh = [it["u"] for it in items if it["u"] not in seen][: max(0, LISTINGS_PER_RUN - opened)]
+                for u in fresh:
+                    pause()
+                    try:
+                        page.goto(u, wait_until="domcontentloaded", timeout=45000)
+                        page.wait_for_timeout(4000)
+                        text = page.evaluate("() => document.body.innerText")[:6000]
+                        api(cfg, {"op": "add", "search": s["id"], "items": [{"u": u, "t": text, "p": 1}]})
+                    except Exception as e:
+                        print("  couldn't open a listing:", str(e)[:80])
+                    seen.append(u)
+                    opened += 1
+                state["seen"][str(s["id"])] = seen[-3000:]
+                save(STATE, state)
+            except Exception as e:
+                print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
+            pause()
+        ctx.close()
+    save(STATE, state)
+    print(f"Done: {added_total} new listings.")
+    if added_total:
+        notify(f"{added_total} new listing{'s' if added_total != 1 else ''} found. Open Auto search to see them.")
+    return 0
+
+
+def login() -> int:
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(str(PROFILE), headless=False, viewport={"width": 1280, "height": 900}, locale="en-US")
+        page = ctx.new_page()
+        page.goto("https://www.facebook.com/login")
+        print("Log in to Facebook in the window that opened, then close the window.")
+        try:
+            page.wait_for_event("close", timeout=0)
+        except Exception:
+            pass
+        ctx.close()
+    print("Saved. The collector will use this login.")
+    return 0
+
+
+def schedule(on: bool) -> int:
+    if os.name != "nt":
+        print("Scheduling is for Windows; on another system use cron to run this script every 6 hours.")
+        return 1
+    if not on:
+        r = subprocess.run(["schtasks", "/Delete", "/TN", TASK, "/F"], capture_output=True, text=True)
+        print("Removed." if r.returncode == 0 else r.stderr.strip())
+        return r.returncode
+    cmd = f'"{sys.executable}" "{Path(__file__).resolve()}"'
+    r = subprocess.run(["schtasks", "/Create", "/SC", "HOURLY", "/MO", "6", "/TN", TASK, "/TR", cmd, "/F"], capture_output=True, text=True)
+    print("Scheduled every 6 hours (while this PC is on)." if r.returncode == 0 else r.stderr.strip())
+    return r.returncode
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--setup", metavar="KEY", help="save the collector key from VinVerdict's Auto search page")
+    ap.add_argument("--base", default="https://vinverdict.vercel.app", help="VinVerdict's address (default: the live site)")
+    ap.add_argument("--login", action="store_true", help="log in to Facebook once in the collector's browser")
+    ap.add_argument("--show", action="store_true", help="show the browser while it runs")
+    ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
+    ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
+    a = ap.parse_args()
+    if a.setup:
+        if not a.setup.startswith("vvc_") or len(a.setup) != 52:
+            print("That doesn't look like a collector key (it starts with vvc_ and is 52 characters).")
+            return 2
+        save(CONFIG, {"key": a.setup, "base": a.base})
+        print(f"Saved in {CONFIG}.")
+        return 0
+    if a.login:
+        return login()
+    if a.schedule or a.unschedule:
+        return schedule(a.schedule)
+    return run(a.show)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

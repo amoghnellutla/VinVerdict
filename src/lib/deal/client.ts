@@ -42,6 +42,8 @@ type McSearch = {
   sold?: boolean;
   /** Filter by powertrain (private-seller rows rarely carry it, so that search leaves it off). */
   powertrain?: boolean;
+  /** Highest asking price (a saved search's limit). */
+  maxPrice?: number | null;
 };
 
 /** One MarketCheck search, nationwide. */
@@ -54,7 +56,7 @@ async function mcSearch(q: MarketQuery, s: McSearch): Promise<{ cars: MarketCar[
     api_key: key, make: q.make.toLowerCase(), model: q.model.toLowerCase(), year: s.years.join(","), car_type: "used",
     miles_range: `${Math.max(0, s.miles[0])}-${s.miles[1]}`, rows: "50",
     // Only listings with a price (many dealer rows have none, and an unpriced car can't be compared).
-    price_range: "1000-250000",
+    price_range: `1000-${s.maxPrice ?? 250_000}`,
   });
   if (s.powertrain !== false && q.hybrid === true) p.set("powertrain_type", "HEV");
   if (s.powertrain !== false && q.hybrid === false) p.set("powertrain_type", "Combustion");
@@ -175,6 +177,28 @@ export async function fetchLowMileage(q: MarketQuery, perYear: number): Promise<
   } catch {
     return { cars: [], found: 0, failed: true };
   }
+}
+
+/**
+ * A saved search's nationwide dealer and private-seller listings (the cheapest first, within its years, price and
+ * miles), for the once-a-day refresh. 1 MarketCheck call for dealers and 1 for private sellers, cached a day.
+ */
+export async function fetchSavedSearch(f: { make: string; model: string; hybrid: boolean | null; minYear: number; maxYear: number; maxPrice: number | null; maxMiles: number | null; seller: "all" | "dealer" | "private" }): Promise<{ cars: MarketCar[]; found: number; privateFound: number; calls: number; failed: string[] }> {
+  const q: MarketQuery = { make: f.make, model: f.model, year: f.maxYear, miles: 0, hybrid: f.hybrid };
+  const years = Array.from({ length: f.maxYear - f.minYear + 1 }, (_, i) => f.minYear + i);
+  const miles: [number, number] = [0, f.maxMiles ?? 400_000];
+  const failed: string[] = [];
+  let calls = 0;
+  const run = (s: McSearch, label: string) =>
+    mcSearch(q, s).then(
+      (r) => { calls++; return r; },
+      () => { calls++; failed.push(label); return { cars: [] as MarketCar[], found: 0, stats: null }; },
+    );
+  const [d, pr] = await Promise.all([
+    f.seller !== "private" ? run({ endpoint: "active", years, miles, cheapest: true, maxPrice: f.maxPrice }, "dealer listings") : Promise.resolve({ cars: [] as MarketCar[], found: 0, stats: null }),
+    f.seller !== "dealer" ? run({ endpoint: "fsbo/active", years, miles, cheapest: true, maxPrice: f.maxPrice, powertrain: false }, "private sellers") : Promise.resolve({ cars: [] as MarketCar[], found: 0, stats: null }),
+  ]);
+  return { cars: [...d.cars, ...pr.cars.map((c) => ({ ...c, seller: "private" as const }))], found: d.found, privateFound: pr.found, calls, failed };
 }
 
 // ---------- Dealers' own fees, read from their websites ----------

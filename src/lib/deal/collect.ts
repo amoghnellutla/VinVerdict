@@ -149,6 +149,8 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     daysListed: null,
     seller: privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
     seenAt: now.toISOString(),
+    // A listing's whole page (not a card): keep its words for the scam checks.
+    ...(card.t.length > 600 ? { adText: text.slice(0, 4_000) } : {}),
   };
 }
 
