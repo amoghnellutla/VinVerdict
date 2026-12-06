@@ -28,7 +28,7 @@ describe("Research this VIN online", () => {
     expect(findings.some((f) => /Salvage Certificate/.test(f.text) && f.level === "stop")).toBe(true);
     expect(findings.some((f) => /Flood/.test(f.text))).toBe(false); // the neighbouring VIN's page
     expect(findings.some((f) => /One owner car/.test(f.text))).toBe(false); // a dealer's claim isn't a finding
-    for (const f of findings) expect(pages[0].text + pages[0].title + pages[1].text + pages[1].title).toContain(f.text); // never a paraphrase
+    for (const f of findings.filter((x) => x.quote)) expect(pages[0].text + pages[0].title + pages[1].text + pages[1].title).toContain(f.text); // quotes are never paraphrased
     expect(verdictOf(findings)).toBe("problem");
     expect(researchHeadline({ verdict: "problem", findings, sources })).toMatch(/^Online record for this VIN \(bid\.cars\): /);
   });
@@ -52,5 +52,44 @@ describe("Research this VIN online", () => {
     expect(carriesVin(VIN, `https://x.example/lot/${VIN.toLowerCase()}`)).toBe(true);
     expect(carriesVin(VIN, "https://x.example/lot/123", `2021 Honda Accord | ${VIN}`)).toBe(true);
     expect(carriesVin(VIN, "https://x.example/lot/1HGCV3F48MA020932")).toBe(false);
+  });
+});
+
+describe("auction-sale records (sites that keep Copart and IAA sales)", () => {
+  it("counts a VIN on an auction-record site even when its snippet names no damage (the live miss, 2026-12-06)", async () => {
+    const { isAuctionRecordSite } = await import("./vin-research");
+    // What the live search returned for the salvage Accord: titles only, no damage words.
+    const live: Page[] = [
+      { title: `2021 Honda Accord, Hybrid Ex | ${VIN} | Bid History`, url: `https://bid.cars/en/lot/1-41234567/2021-Honda-Accord-${VIN}`, text: `2021 Honda Accord Hybrid Ex ${VIN} bid history and photos.` },
+      { title: `Honda Accord 2021 ${VIN} из США`, url: "https://carfast.express/lot/9", text: `VIN ${VIN}, пробег 129 000 км` },
+    ];
+    const { findings, records } = findingsFrom(VIN, live);
+    expect(isAuctionRecordSite("https://en.bid.cars/x")).toBe(true);
+    expect(isAuctionRecordSite("https://notbid.cars.example.com/x")).toBe(false);
+    expect(verdictOf(findings)).toBe("problem");
+    expect(findings[0]).toMatchObject({ kind: "salvage auction", quote: false, level: "stop" });
+    expect(findings[0].text).toMatch(/^This VIN has a sale record on bid\.cars, a site that keeps Copart and IAA/);
+    expect(records.every((r) => r.auction)).toBe(true);
+    expect(records[1].miles).toBeNull(); // kilometres are never read as miles
+  });
+
+  it("an ordinary page carrying the VIN isn't an auction record", () => {
+    const { findings } = findingsFrom(VIN, [{ title: "Used 2021 Honda Accord Hybrid", url: "https://dealer.example/1", text: `VIN ${VIN}. 80,382 miles.` }]);
+    expect(findings).toEqual([]);
+  });
+
+  it("reads miles, dates and the title document's state", async () => {
+    const { milesIn, dateIn, docIn } = await import("./vin-research");
+    expect(milesIn("Odometer: 68,126 mi (actual)")).toBe(68_126);
+    expect(milesIn("auctioned again at 80,362 miles")).toBe(80_362);
+    expect(milesIn("пробег 129 000 км")).toBeNull();
+    expect(milesIn("Lot 41234567")).toBeNull();
+    expect(dateIn("Sale date: 2026-09-14")).toBe("2026-09-14");
+    expect(dateIn("sold 9/14/2026")).toBe("2026-09-14");
+    expect(dateIn("auctioned in September 2026")).toBe("2026-09");
+    expect(docIn("Sale document: AL - Salvage Certificate")).toEqual({ state: "AL", kind: "salvage certificate" });
+    expect(docIn("Title: NY MV-907A")).toEqual({ state: "NY", kind: "salvage certificate" });
+    expect(docIn("Engine: 2.0L - Clean and runs")).toBeNull(); // "2.0L" isn't a state
+    expect(docIn("ZZ - Salvage")).toBeNull();
   });
 });

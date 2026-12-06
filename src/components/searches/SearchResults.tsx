@@ -15,7 +15,7 @@ import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
 import { NICB_VINCHECK, titleText, vinSearchLink, yearRecordText } from "@/lib/searches/export";
-import { searchWorkbook } from "@/lib/searches/workbook";
+import { order, searchWorkbook } from "@/lib/searches/workbook";
 import { writeXlsx } from "@/lib/xlsx";
 import { cleanTitleFrom, counterOffer, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
@@ -168,7 +168,8 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
   // Good and great deals; only those with a clean title on record and no accident seen are picks (three "deals" with
   // nothing on record turned out salvage, rebuilt and a total loss): the rest are to title-check first.
   const goodDeals = reviewed.filter((r) => !r.stop && !r.titleRisk && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"));
-  const pickable = goodDeals.filter((r) => cleanTitleFrom(r) != null && noAccidentSeen(r)).sort((a, b) => checkRank(a) - checkRank(b));
+  // The workbook's order: not heavy use (fewer miles a year among heavy ones), then a checked VIN, then the saving.
+  const pickable = goodDeals.filter((r) => cleanTitleFrom(r) != null && noAccidentSeen(r)).sort((a, b) => order(a, b) || checkRank(a) - checkRank(b));
   const toTitleCheck = goodDeals.length - pickable.length;
   const nearest = pickable.find((r) => (away(r) ?? Infinity) <= 250);
   const picks = [...pickable.slice(0, 3), ...(nearest && !pickable.slice(0, 3).includes(nearest) ? [nearest] : [])];
@@ -414,7 +415,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                     ))}
                   </p>
                   {canResearch && (r.vin ?? c.vin) && <ResearchPanel vin={(r.vin ?? c.vin)!} note={r.research} listing={listingFacts(r)} compact />}
-                  <TrackBox id={r.id} track={tracks[r.id] ?? null} onSaved={(t) => setTracks((x) => ({ ...x, [r.id]: t }))} />
+                  <TrackBox id={r.id} vin={r.vin ?? c.vin} track={tracks[r.id] ?? null} onSaved={(t) => setTracks((x) => ({ ...x, [r.id]: t }))} />
                   <details className="text-sm">
                     <summary className="cursor-pointer text-muted hover:text-foreground">Message to the {r.car.seller === "private" ? "seller" : "dealer"}</summary>
                     <pre className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{sellerMessage(r, reviewed, otdAt(r))}</pre>

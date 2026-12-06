@@ -36,7 +36,7 @@ const titled = (r: Reviewed) => cleanTitleFrom(r) != null && noAccidentSeen(r);
  * Safest first among equals: not heavy use (and, when both are, the fewer miles a year: a 40,000-a-year car is no
  * pick), then a checked VIN, then the biggest saving.
  */
-const order = (a: Reviewed, b: Reviewed) =>
+export const order = (a: Reviewed, b: Reviewed) =>
   Number(heavy(a)) - Number(heavy(b)) ||
   (heavy(a) && heavy(b) ? (a.perYear ?? Infinity) - (b.perYear ?? Infinity) : 0) ||
   Number(confirmed(b)) - Number(confirmed(a)) ||

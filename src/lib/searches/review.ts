@@ -48,7 +48,7 @@ export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
 
 /** Where this car's clean title is on record: the owner's own history check, Carfax via the dealer feed, or the listing. */
 export function cleanTitleFrom(r: Pick<Reviewed, "source" | "car" | "track">): "you" | "carfax" | "listing" | null {
-  if (r.track?.history === "problem") return null;
+  if (r.track?.history === "problem" || r.track?.nicb === "record") return null;
   if (r.track?.history === "clean") return "you";
   if (r.car.cleanTitle !== true) return null;
   return r.source === "dealer" || r.source === "private seller" ? "carfax" : "listing";
@@ -59,7 +59,14 @@ export const noAccidentSeen = (r: Pick<Reviewed, "car" | "flags">) => r.car.acci
 
 /** A VIN's web research (lib/ai/vin-research), as the review needs it. */
 /** `source`: the page the first finding came from (null when nothing was found). */
-export type ResearchNote = { verdict: "problem" | "damage" | "none"; headline: string; at: string; source?: { label: string; url: string } | null };
+export type ResearchNote = {
+  verdict: "problem" | "damage" | "none";
+  headline: string;
+  at: string;
+  source?: { label: string; url: string } | null;
+  /** Facts from pages carrying the VIN: auction-sale records, miles, dates, title documents (lib/ai/vin-research). */
+  records?: { site: string; auction: boolean; miles: number | null; date: string | null; doc: { state: string; kind: string } | null }[];
+};
 
 export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
 export type Reviewed = FoundListing & {
@@ -229,7 +236,21 @@ export function reviewFound(
     // is a check (and counts as an accident). Finding nothing adds no flag: it isn't proof of anything.
     const vinNow = f.vin ?? c.vin;
     const research = vinNow ? o.research?.[vinNow] ?? null : null;
-    if (research?.verdict === "problem") flags.push({ level: "stop", text: research.headline });
+    if (research?.verdict === "problem") {
+      // A car sold through an insurance auction and now on a dealer's lot: the usual rebuilt flip.
+      const sold = research.records?.find((x) => x.auction);
+      flags.push({ level: "stop", text: sold && c.seller !== "private" ? `${research.headline.replace(/[.\s]+$/, "")}. Sold at auction${sold.date ? ` (${sold.date})` : ""} and now on a dealer's lot: the usual rebuilt flip` : research.headline });
+    }
+    // Miles on a record of this VIN (an auction sale, another listing) higher than this ad's: miles never go down.
+    const higher = c.miles != null ? (research?.records ?? []).filter((x) => x.miles != null && x.miles - c.miles! >= ODOMETER_GAP).sort((a, b) => b.miles! - a.miles!)[0] : undefined;
+    // An auction-record page is one car; another page (an inventory list) could hold several, so only a check.
+    if (higher) flags.push({ level: higher.auction ? "stop" : "check", text: `${ODOMETER_FLAG}: ${higher.site} recorded ${higher.miles!.toLocaleString("en-US")} miles${higher.date ? ` (${higher.date})` : ""}, ${(higher.miles! - c.miles!).toLocaleString("en-US")} more than this ad. Miles never go down: a rolled-back odometer or a typo; see the odometer and a history report before paying` });
+    // A branded title document from one state, the car now for sale in another: brands can drop off when a car is
+    // retitled elsewhere (title washing).
+    const doc = (research?.records ?? []).map((x) => x.doc ? { ...x.doc, site: x.site, auction: x.auction } : null).find((d) => d && d.kind !== "clean");
+    if (doc && c.state && doc.state !== c.state.toUpperCase()) flags.push({ level: doc.auction ? "stop" : "check", text: `Title washing risk: ${doc.site} shows a ${doc.state} ${doc.kind} for this VIN, and it's now for sale in ${c.state}. A brand can drop off when a car is retitled in another state: the title in hand must still say it, and NICB VINCheck shows the loss` });
+    // The owner's NICB VINCheck result (one click in the tracker).
+    if (f.track?.nicb === "record") flags.push({ level: "stop", text: "NICB VINCheck (your check): a total-loss or theft record for this VIN: skip it" });
     else if (research?.verdict === "damage") flags.push({ level: "check", text: `${research.headline}: ask the seller about it and see the history report` });
     if (f.track?.history === "problem") flags.push({ level: "stop", text: "Your history check found a problem (salvage, rebuilt, total loss or accident): skip it" });
     else if (f.track?.history === "clean") flags.push({ level: "good", text: "Your history check: clean title, no accidents" });

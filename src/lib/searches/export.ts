@@ -43,6 +43,7 @@ export const vinSearchLink = (vin: string | null | undefined) => (vin && /^[A-HJ
 /** Where the car's title stands, in words for a column. */
 export function titleText(r: Reviewed): string {
   if (r.track?.history === "problem") return "Problem (your check)";
+  if (r.track?.nicb === "record") return "Problem (NICB, your check)";
   const from = cleanTitleFrom(r);
   if (from === "you") return "Clean (your check)";
   if (from === "carfax") return "Clean (Carfax, via feed)";

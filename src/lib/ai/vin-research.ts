@@ -20,7 +20,10 @@
 export type Level = "stop" | "check" | "info";
 export type Page = { title: string; url: string; text: string };
 export type Source = { label: string; url: string; title: string; vinTied: boolean };
-export type Finding = { text: string; level: Level; kind: string; source: Source };
+/** `quote`: the page's own words; otherwise VinVerdict's statement about what kind of site carries the VIN. */
+export type Finding = { text: string; level: Level; kind: string; source: Source; quote: boolean };
+/** Facts a page carrying the VIN gives: whether it's an auction-sale record, and the miles, date and title document. */
+export type VinRecord = { site: string; url: string; auction: boolean; miles: number | null; date: string | null; doc: { state: string; kind: string } | null };
 export type VinResearch = {
   vin: string;
   at: string;
@@ -29,6 +32,8 @@ export type VinResearch = {
   query: string;
   sources: Source[];
   findings: Finding[];
+  /** Facts from each page carrying the VIN (older stored results don't have them). */
+  records?: VinRecord[];
   /**
    * problem: a salvage, total-loss, theft, flood or brand record on a page carrying this VIN; damage: a damage or
    * accident record on one; none: nothing on pages carrying this VIN (not proof of anything).
@@ -54,6 +59,50 @@ const KIND: [RegExp, string][] = [
 ];
 // "No salvage record", "never in an accident", "clean title": not findings against the car.
 const NEGATED = /\b(no|not|never|without|none|zero|0)\b[^.;]{0,40}\b(salvage|rebuilt|total|theft|stolen|flood|damage|accident|auction|brand|records?)\b/i;
+
+/**
+ * Sites that keep Copart and IAA sale records (the US insurance and salvage auctions) and the export brokers that list
+ * their lots. A VIN on one of them was sold through those auctions, where most cars are insurance write-offs: a finding
+ * on its own, whatever the snippet says (Amogh's case: bid.cars and three export sites carried a salvage Accord's VIN,
+ * none of their snippets said "salvage").
+ */
+export const AUCTION_RECORD_SITES = [
+  "copart.com", "iaai.com", "bid.cars", "stat.vin", "carsbidshistory.com", "bidfax.info", "poctra.com", "autoastat.com", "plc.auction",
+  "salvagebid.com", "autobidmaster.com", "salvagereseller.com", "abetter.bid", "autoauctionhistory.com", "carfast.express", "bidmotors.bg", "auctionauto.kg",
+];
+export const isAuctionRecordSite = (url: string) => {
+  const h = host(url);
+  return AUCTION_RECORD_SITES.some((d) => h === d || h.endsWith(`.${d}`));
+};
+
+const US_STATES = new Set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" "));
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+
+/** The miles a record gives ("Odometer: 68,126 mi", "at 80,362 miles"); never kilometres. */
+export function milesIn(text: string): number | null {
+  if (/\bkm\b|км|kilomet/i.test(text)) return null;
+  const m = /\b(?:odometer|mileage)\s*[:\-]?\s*([\d,]{3,7})\b|\b([\d,]{4,7})\s*(?:mi\b|miles\b)/i.exec(text);
+  const n = m ? Number((m[1] ?? m[2]).replace(/,/g, "")) : NaN;
+  return Number.isFinite(n) && n >= 100 && n <= 500_000 ? n : null;
+}
+
+/** The first date a record gives, as YYYY-MM-DD or YYYY-MM. */
+export function dateIn(text: string): string | null {
+  let m = /\b(20\d{2})-(\d{2})-(\d{2})\b/.exec(text);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = /\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/.exec(text);
+  if (m) return `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  m = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(?:\d{1,2},?\s+)?(20\d{2})\b/i.exec(text);
+  if (m) return `${m[2]}-${String(MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, "0")}`;
+  return null;
+}
+
+/** A title document with its state ("Sale document: AL - Salvage Certificate", "NY MV-907A" = New York's salvage certificate). */
+export function docIn(text: string): { state: string; kind: string } | null {
+  if (/\bNY\b[^.]{0,20}\bMV-?907A\b/i.test(text)) return { state: "NY", kind: "salvage certificate" };
+  const m = /\b([A-Z]{2})\s*[-–:]\s*((?:salvage|rebuilt|reconstructed|junk|non[- ]?repairable|certificate of destruction|clean)(?:\s+(?:certificate|title|cert|title certificate))?)\b/i.exec(text);
+  return m && US_STATES.has(m[1].toUpperCase()) && m[1] === m[1].toUpperCase() ? { state: m[1], kind: m[2].toLowerCase() } : null;
+}
 
 /** A page is about this VIN when its address, title or text carries the VIN (any case). */
 export const carriesVin = (vin: string, ...texts: (string | null | undefined)[]) => texts.some((t) => !!t && t.toUpperCase().includes(vin.toUpperCase()));
@@ -84,24 +133,41 @@ export function levelOf(sentence: string): Level {
  * The findings: from each page that carries this VIN, its sentences that report a problem (salvage, total loss,
  * theft, flood, a title brand, damage), at most 3 a page, 12 in all. Pages without the VIN give none.
  */
-export function findingsFrom(vin: string, pages: Page[]): { sources: Source[]; findings: Finding[] } {
+export function findingsFrom(vin: string, pages: Page[]): { sources: Source[]; findings: Finding[]; records: VinRecord[] } {
   const sources: Source[] = [];
   const findings: Finding[] = [];
+  const records: VinRecord[] = [];
   for (const p of pages.slice(0, 15)) {
     const source: Source = { label: host(p.url), url: p.url, title: p.title.slice(0, 160), vinTied: carriesVin(vin, p.url, p.title, p.text) };
     sources.push(source);
     if (!source.vinTied) continue;
     // A page title like "2021 Honda Accord, Hybrid Ex | 1HGCV3F48MA020931 - Primary damage: Rear" reads as a sentence too.
     const said = [...new Set([p.title, ...sentences(p.text)].map((s) => s.trim()).filter(Boolean))];
+    const all = `${p.title}. ${p.text}`;
+    const record: VinRecord = { site: source.label, url: p.url, auction: isAuctionRecordSite(p.url), miles: milesIn(all), date: dateIn(all), doc: docIn(all) };
+    records.push(record);
     let n = 0;
     for (const s of said) {
       const level = levelOf(s);
       if (level === "info" || n >= 3) continue;
-      findings.push({ text: s, level, kind: KIND.find(([re]) => re.test(s))?.[1] ?? "other", source });
+      findings.push({ text: s, level, kind: KIND.find(([re]) => re.test(s))?.[1] ?? "other", source, quote: true });
       n++;
     }
+    // A sale record on an auction-record site is a finding even when its snippet names no damage.
+    if (record.auction && !findings.some((f) => f.source === source && f.level === "stop")) {
+      const facts = [record.date ? `dated ${record.date}` : null, record.miles != null ? `at ${record.miles.toLocaleString("en-US")} miles` : null, record.doc ? `title document: ${record.doc.state} ${record.doc.kind}` : null].filter(Boolean);
+      findings.push({
+        text: `This VIN has a sale record on ${source.label}, a site that keeps Copart and IAA (insurance and salvage auction) sales${facts.length ? ` (${facts.join(", ")})` : ""}. Most cars sold there are insurance write-offs: open the record for its damage and title document`,
+        level: "stop",
+        kind: "salvage auction",
+        source,
+        quote: false,
+      });
+    }
   }
-  return { sources, findings: findings.slice(0, 12) };
+  // Auction records first: they're the strongest finding.
+  findings.sort((a, b) => Number(b.kind === "salvage auction") - Number(a.kind === "salvage auction"));
+  return { sources, findings: findings.slice(0, 12), records: records.slice(0, 10) };
 }
 
 export function verdictOf(findings: Finding[]): VinResearch["verdict"] {
@@ -115,7 +181,7 @@ export function researchHeadline(r: Pick<VinResearch, "verdict" | "findings" | "
   const first = (level: Level) => r.findings.find((f) => f.level === level);
   if (r.verdict === "problem") {
     const f = first("stop")!;
-    return `Online record for this VIN (${f.source.label}): ${f.text}`;
+    return f.quote ? `Online record for this VIN (${f.source.label}): ${f.text}` : `Online record for this VIN: ${f.text}`;
   }
   if (r.verdict === "damage") {
     const f = first("check")!;

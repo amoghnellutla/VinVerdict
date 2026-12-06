@@ -39,6 +39,6 @@ export async function researchVin(vin: string, now = new Date()): Promise<Resear
       ? [{ url: r.url.slice(0, 500), title: typeof r.title === "string" ? r.title : "", text: typeof r.content === "string" ? r.content.slice(0, 4_000) : "" }]
       : [];
   });
-  const { sources, findings } = findingsFrom(vin, pages);
-  return { ok: true, research: { vin, at: now.toISOString(), engine: "Tavily", query, sources, findings, verdict: verdictOf(findings) } };
+  const { sources, findings, records } = findingsFrom(vin, pages);
+  return { ok: true, research: { vin, at: now.toISOString(), engine: "Tavily", query, sources, findings, records, verdict: verdictOf(findings) } };
 }

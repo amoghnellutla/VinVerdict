@@ -163,13 +163,18 @@ export const TRACK_TEXT: Record<TrackStatus, string> = { contacted: "Contacted",
 export const HISTORY = ["clean", "problem"] as const;
 export type History = (typeof HISTORY)[number];
 export const HISTORY_TEXT: Record<History, string> = { clean: "Clean title, no accidents", problem: "Problem found (salvage, rebuilt, total loss or accident)" };
-export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null };
+/** The owner's NICB VINCheck result: a total-loss or theft record, or none found (not proof of a clean title). */
+export const NICB = ["record", "none"] as const;
+export type Nicb = (typeof NICB)[number];
+export const NICB_TEXT: Record<Nicb, string> = { record: "Total-loss or theft record found", none: "No record found (not proof it's clean)" };
+export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null; nicb?: Nicb | null };
 
 /** The tracker's fields, checked (plain text note, at most 500 characters; a quote from $500 to $500,000). */
-export function readTrack(raw: { status?: unknown; quote?: unknown; note?: unknown; history?: unknown }, now = new Date()): Track {
+export function readTrack(raw: { status?: unknown; quote?: unknown; note?: unknown; history?: unknown; nicb?: unknown }, now = new Date()): Track {
   const status = TRACK_STATUS.find((x) => x === raw.status) ?? null;
   const q = typeof raw.quote === "number" ? raw.quote : typeof raw.quote === "string" ? Number(raw.quote.replace(/[$,\s]/g, "")) : NaN;
   const note = typeof raw.note === "string" ? raw.note.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, 500) : "";
   const history = HISTORY.find((x) => x === raw.history) ?? null;
-  return { status, quote: Number.isFinite(q) && q >= 500 && q <= 500_000 ? Math.round(q) : null, note, at: now.toISOString(), history };
+  const nicb = NICB.find((x) => x === raw.nicb) ?? null;
+  return { status, quote: Number.isFinite(q) && q >= 500 && q <= 500_000 ? Math.round(q) : null, note, at: now.toISOString(), history, nicb };
 }

@@ -40,7 +40,17 @@ export function ResearchPanel({ vin, listing, note, onDone, compact = false }: {
       )}
       {shown && shown.result.findings.length > 0 && (
         <ul className="mt-1 space-y-1">
-          {shown.result.findings.map((f, i) => (
+          {/* Auction-record sites on one line (VinVerdict's statement, not a quote); the pages' own words in quotes. */}
+          {shown.result.findings.some((f) => !f.quote) && (
+            <li className="text-bad [overflow-wrap:anywhere]">
+              Sale records for this VIN on sites that keep Copart and IAA (insurance and salvage auction) sales:{" "}
+              {shown.result.findings.filter((f) => !f.quote).map((f, i) => (
+                <span key={i}>{i ? ", " : ""}<ExternalLink href={f.source.url} className="link">{f.source.label}</ExternalLink></span>
+              ))}
+              . Open one for the damage and the title document.
+            </li>
+          )}
+          {shown.result.findings.filter((f) => f.quote).map((f, i) => (
             <li key={i} className={`[overflow-wrap:anywhere] ${LEVEL[f.level]}`}>
               &ldquo;{f.text}&rdquo; <ExternalLink href={f.source.url} className="link">{f.source.label}</ExternalLink>
             </li>

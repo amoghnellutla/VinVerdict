@@ -173,8 +173,8 @@ describe("phone alerts: Great only, real VIN, clean title stated, no accident", 
 describe("negotiation tracker", () => {
   it("keeps known statuses, a sane quote and a plain-text note", async () => {
     const { readTrack } = await import("./match");
-    expect(readTrack({ status: "offer", quote: "$17,450", note: "Doc fee $699" }, NOW)).toEqual({ status: "offer", quote: 17_450, note: "Doc fee $699", at: NOW.toISOString(), history: null });
-    expect(readTrack({ status: "hacked", quote: "12", note: 5, history: "trust me" }, NOW)).toEqual({ status: null, quote: null, note: "", at: NOW.toISOString(), history: null });
+    expect(readTrack({ status: "offer", quote: "$17,450", note: "Doc fee $699" }, NOW)).toEqual({ status: "offer", quote: 17_450, note: "Doc fee $699", at: NOW.toISOString(), history: null, nicb: null });
+    expect(readTrack({ status: "hacked", quote: "12", note: 5, history: "trust me" }, NOW)).toEqual({ status: null, quote: null, note: "", at: NOW.toISOString(), history: null, nicb: null });
     expect(readTrack({ history: "clean" }, NOW).history).toBe("clean");
     expect(readTrack({ history: "problem" }, NOW).history).toBe("problem");
     expect(readTrack({ quote: 900_000 }, NOW).quote).toBeNull();
@@ -463,6 +463,58 @@ describe("priced like a rebuilt or salvage car (Amogh's three branded Accords)",
     // And it never clears a car priced like a rebuilt one.
     const risky = reviewFound(cars(), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW, research: { [vin]: { verdict: "none", headline: "x", at } } });
     expect(cheap(risky).titleRisk).toBe(true);
+  });
+
+  it("reads the auction record's facts: the flip, miles that went down, and a title from another state", async () => {
+    const { fraudDoubt } = await import("./review");
+    const at = NOW.toISOString();
+    const vin = "1HGCV3F56MA000119";
+    const record = (o: object) => ({ site: "bid.cars", auction: true, miles: null, date: "2026-09-14", doc: null, ...o });
+    const run = (records: object[], verdict: "problem" | "none" = "problem") =>
+      cheap(reviewFound(cars({ cleanTitle: true }), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW, research: { [vin]: { verdict, headline: "Online record for this VIN: This VIN has a sale record on bid.cars", at, records: records as never } } }));
+    // Sold at auction, now at a dealer (the test car is a dealer's, 42,000 miles, in NJ).
+    expect(run([record({})]).flags.some((f) => f.level === "stop" && /Sold at auction \(2026-09-14\) and now on a dealer's lot: the usual rebuilt flip/.test(f.text))).toBe(true);
+    // The auction recorded more miles than the ad shows.
+    const rolled = run([record({ miles: 68_126 })]);
+    expect(rolled.flags.find((f) => f.text.startsWith("Miles went down"))?.text).toMatch(/bid\.cars recorded 68,126 miles \(2026-09-14\), 26,126 more than this ad/);
+    expect(fraudDoubt(rolled)).toBe(true);
+    // A miles figure on an ordinary page (it could be another car's) is only a check.
+    expect(run([record({ auction: false, site: "dealer.example", miles: 68_126 })], "none").flags.find((f) => f.text.startsWith("Miles went down"))?.level).toBe("check");
+    // An Alabama salvage certificate, the car now for sale in New Jersey.
+    expect(run([record({ doc: { state: "AL", kind: "salvage certificate" } })]).flags.some((f) => /^Title washing risk: bid\.cars shows a AL salvage certificate for this VIN, and it's now for sale in NJ/.test(f.text))).toBe(true);
+    expect(run([record({ doc: { state: "NJ", kind: "salvage certificate" } })]).flags.some((f) => f.text.startsWith("Title washing"))).toBe(false);
+  });
+
+  it("the owner's NICB result: a record is serious and cancels any clean-title claim; none found clears nothing", async () => {
+    const { cleanTitleFrom } = await import("./review");
+    const track = (nicb: "record" | "none") => ({ status: null, quote: null, note: "", at: NOW.toISOString(), nicb });
+    const bad = cheap(reviewFound(cars({ cleanTitle: true }, track("record")), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW }));
+    expect(bad.stop).toBe(true);
+    expect(cleanTitleFrom(bad)).toBeNull();
+    const none = cheap(reviewFound(cars({}, track("none")), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW }));
+    expect(none.titleRisk).toBe(true); // still priced like a rebuilt car with no clean title on record
+    const { readTrack } = await import("./match");
+    expect(readTrack({ nicb: "record" }, NOW).nicb).toBe("record");
+    expect(readTrack({ nicb: "maybe" }, NOW).nicb).toBeNull();
+  });
+
+  it("picks one random car a day for research, and scores how often each group had records", async () => {
+    const { randomPick, scorecard } = await import("@/lib/ai/research-facts");
+    const many = reviewFound(Array.from({ length: 9 }, (_, i) => found(1 + i, { vin: `1HGCV3F5${i}MA00011${i}`, miles: 30_013 + i * 911 })), search, { vins: {}, sightings: [], now: NOW });
+    const a = randomPick(many, new Map(), NOW);
+    expect(a).not.toBeNull();
+    expect(randomPick(many, new Map(), NOW)?.url).toBe(a!.url); // the same all day
+    expect(randomPick(many, new Map(), NOW, [a!])?.url).not.toBe(a!.url);
+    const s = scorecard([
+      { verdict: "problem", listing: { titleRisk: true } },
+      { verdict: "none", listing: { titleRisk: true } },
+      { verdict: "none", listing: { sample: "random" } },
+      { verdict: "damage", listing: { tier: "good" } },
+    ]);
+    expect(s.total).toBe(4);
+    expect(s.records).toBe(2);
+    expect(s.rows.find((r) => r.group.startsWith("Flagged"))).toMatchObject({ researched: 2, records: 1 });
+    expect(s.rows.find((r) => r.group.startsWith("Random"))).toMatchObject({ researched: 1, records: 0 });
   });
 
   it("researches deals and title questions first, once a month at most", async () => {

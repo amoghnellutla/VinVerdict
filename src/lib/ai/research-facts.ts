@@ -19,3 +19,37 @@ export function toResearch(reviewed: Reviewed[], known: Map<string, { searchedAt
     .filter((r) => !known.has(vinOf(r)!) || now.getTime() - Date.parse(known.get(vinOf(r)!)!.searchedAt) >= 30 * 86_400_000)
     .sort((a, b) => rank(a) - rank(b) || (b.below ?? 0) - (a.below ?? 0));
 }
+
+/**
+ * One car picked at random (the same pick all day) from those that fit and have a VIN, whatever their price: so the
+ * title-risk model and the scorecard see ordinary cars too, not only suspicious ones (cars researched because they
+ * looked risky would teach it that everything is risky).
+ */
+export function randomPick(reviewed: Reviewed[], known: Map<string, { searchedAt: string }>, now = new Date(), exclude: Reviewed[] = []): Reviewed | null {
+  const day = now.toISOString().slice(0, 10);
+  const hash = (s: string) => [...s].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0, 7);
+  const pool = reviewed.filter((r) => !r.stop && !r.maybeSold && !r.car.miss && !!(r.vin ?? r.car.vin) && !known.has((r.vin ?? r.car.vin)!) && !exclude.includes(r));
+  return pool.length ? [...pool].sort((a, b) => hash(day + (a.vin ?? a.car.vin)) - hash(day + (b.vin ?? b.car.vin)))[0] : null;
+}
+
+export type Scorecard = { rows: { group: string; researched: number; records: number }[]; total: number; records: number };
+
+/**
+ * How often research found a record, by why the car was researched: the self-audit (are the rules catching the right
+ * cars?). "Flagged" = VinVerdict had already raised a title question; "random" = the daily random pick (the base rate).
+ */
+export function scorecard(rows: { verdict: "problem" | "damage" | "none"; listing: Record<string, unknown> | null }[]): Scorecard {
+  const groups: Record<string, { researched: number; records: number }> = {};
+  const add = (g: string, hit: boolean) => {
+    groups[g] ??= { researched: 0, records: 0 };
+    groups[g].researched++;
+    if (hit) groups[g].records++;
+  };
+  for (const r of rows) {
+    const hit = r.verdict !== "none";
+    const l = r.listing ?? {};
+    add(r.listing == null ? "Researched by hand (testing page)" : l.sample === "random" ? "Random pick (the base rate)" : l.titleRisk === true ? "Flagged \"Check title first\" before research" : l.tier === "great" || l.tier === "good" ? "Great or Good deal, not flagged" : "Other", hit);
+  }
+  const list = Object.entries(groups).map(([group, v]) => ({ group, ...v }));
+  return { rows: list, total: rows.length, records: rows.filter((r) => r.verdict !== "none").length };
+}
