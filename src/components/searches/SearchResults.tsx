@@ -14,7 +14,9 @@ import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
 import { searchCsv } from "@/lib/searches/export";
-import { sourceName, type Reviewed } from "@/lib/searches/review";
+import { SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
+import { CopyButton } from "@/components/CopyButton";
+import { NewSearchForm } from "./SearchControls";
 
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
 type Sort = "value" | "otd" | "new";
@@ -69,26 +71,43 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
   const [source, setSource] = useState<Source>("all");
   const [sort, setSort] = useState<Sort>("value");
   const [hideStops, setHideStops] = useState(false);
+  const [hideOutside, setHideOutside] = useState(false);
+  const [hideGone, setHideGone] = useState(false);
+  const [goodOnly, setGoodOnly] = useState(false);
+  const [maxAway, setMaxAway] = useState<number | null>(null);
+  const [maxOtd, setMaxOtd] = useState("");
   const otd = (r: Reviewed) =>
     state && r.car.year
       ? Math.round(outTheDoor({ state, price: r.price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total)
       : null;
   const away = (r: Reviewed) => (home && r.car.lat != null && r.car.lng != null ? milesBetween(home, { lat: r.car.lat, lng: r.car.lng }) : null);
   const isNew = (r: Reviewed) => r.isNew;
+  // Out the door for this car at another price (its own fee, tax and state fees): for the offer in the message.
+  const otdAt = (r: Reviewed) => (price: number) =>
+    state && r.car.year ? Math.round(outTheDoor({ state, price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total) : null;
+  const otdCap = Number(maxOtd.replace(/[$,\s]/g, "")) || null;
 
   const shown = reviewed
     .filter((r) => source === "all" || (source === "dealer" ? r.car.seller === "dealer" && !/facebook|craigslist/.test(r.source) : source === "private" ? r.car.seller === "private" : r.source === source))
-    .filter((r) => !hideStops || !r.stop);
+    .filter((r) => !hideStops || !r.stop)
+    .filter((r) => !hideOutside || !r.car.miss)
+    .filter((r) => !hideGone || !r.maybeSold)
+    .filter((r) => !goodOnly || r.tier === "great" || r.tier === "good")
+    .filter((r) => maxAway == null || (away(r) ?? Infinity) <= maxAway)
+    .filter((r) => otdCap == null || (otd(r) ?? r.cost) <= otdCap);
   const list = sort === "value" ? shown : [...shown].sort((a, b) => (sort === "otd" ? (otd(a) ?? a.cost) - (otd(b) ?? b.cost) : Date.parse(b.firstSeen) - Date.parse(a.firstSeen)));
   // Everything shown, as a spreadsheet (Excel / Google Sheets): one row per car, clickable links.
   const download = (rows: Reviewed[]) => {
-    const csv = searchCsv(rows.map((r) => ({ ...r, otd: otd(r), distance: away(r) })), window.location.origin);
+    const csv = searchCsv(rows.map((r) => ({ ...r, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)) })), window.location.origin);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = `vinverdict-${search.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "search"}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
+  const pickable = reviewed.filter((r) => !r.stop && !r.maybeSold && !r.car.miss && (r.tier === "great" || r.tier === "good"));
+  const nearest = pickable.find((r) => (away(r) ?? Infinity) <= 250);
+  const picks = [...pickable.slice(0, 3), ...(nearest && !pickable.slice(0, 3).includes(nearest) ? [nearest] : [])];
   const counts = { all: reviewed.length, stops: reviewed.filter((r) => r.stop).length, fresh: reviewed.filter(isNew).length, fb: reviewed.filter((r) => r.source === "facebook").length, cl: reviewed.filter((r) => r.source === "craigslist").length };
 
   return (
@@ -102,6 +121,10 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
           {search.seller !== "all" ? `, ${search.seller === "dealer" ? "dealers" : "private sellers"} only` : ""}{search.cleanTitle ? ", clean title stated" : ""}.{" "}
           <Link href="/searches" className="link">All searches</Link>
         </p>
+        <details className="mt-2">
+          <summary className="cursor-pointer text-muted hover:text-foreground">Change this search</summary>
+          <div className="mt-2"><NewSearchForm initial={search} /></div>
+        </details>
         <p className="nums mt-2">
           <strong>{counts.all}</strong> found in the last 3 weeks{counts.fresh ? `, ${counts.fresh} new` : ""}{counts.fb || counts.cl ? ` (${counts.fb} Facebook, ${counts.cl} Craigslist)` : ""}
           {counts.stops ? `; ${counts.stops} with a serious warning, listed last` : ""}.
@@ -114,6 +137,25 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
         </div>
         {status && <p role="status" className="mt-2 text-sm">{status}</p>}
       </div>
+
+      {picks.length > 0 && (
+        <div className="card">
+          <h3 className="font-semibold">Top picks</h3>
+          <p className="text-sm text-muted">The best value for their year and miles, with no serious warning and seen in the latest searches{nearest ? "; and the best within 250 miles of you" : ""}.</p>
+          <ol className="mt-2 space-y-1.5">
+            {picks.map((r) => (
+              <li key={r.id} className="nums">
+                <span className="tag mr-2 bg-good-soft text-good">{r.tier ? SEARCH_TIER_TEXT[r.tier] : ""}</span>
+                <strong>{usd(otd(r) ?? r.cost)}</strong> {otd(r) ? "out the door" : ""}: {[r.car.year, r.car.model, r.car.hybrid ? "Hybrid" : null, r.car.trim].filter(Boolean).join(" ")}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}
+                {r.perYear != null ? ` (${r.perYear.toLocaleString("en-US")} a year${r.perYear > HEAVY_USE_PER_YEAR ? ": heavy use" : ""})` : ""}
+                {r.below != null && r.below > 0 ? `, about ${usd(r.below)} under typical` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}
+                {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}{" "}
+                <ExternalLink href={r.url} className="link">Open</ExternalLink>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-end gap-4 text-[0.95rem]">
         <label className="flex flex-col gap-1">
@@ -134,7 +176,23 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
             <option value="new">Newest found</option>
           </select>
         </label>
-        <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideStops} onChange={(e) => setHideStops(e.target.checked)} />Hide cars with a serious warning</label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm text-muted">Distance from you</span>
+          <select className="field py-1" value={maxAway ?? ""} disabled={!home} onChange={(e) => setMaxAway(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Nationwide</option>
+            {[500, 250, 100, 50].map((n) => <option key={n} value={n}>{`Within ${n} miles`}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm text-muted">Out the door at most</span>
+          <input className="field w-32 py-1" inputMode="numeric" placeholder="$18,000" value={maxOtd} onChange={(e) => setMaxOtd(e.target.value)} />
+        </label>
+        <div className="flex flex-col gap-1 text-[0.95rem]">
+          <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={goodOnly} onChange={(e) => setGoodOnly(e.target.checked)} />Good and great deals only</label>
+          <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideStops} onChange={(e) => setHideStops(e.target.checked)} />Hide cars with a serious warning</label>
+          <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideOutside} onChange={(e) => setHideOutside(e.target.checked)} />Hide cars just outside my search</label>
+          <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideGone} onChange={(e) => setHideGone(e.target.checked)} />Hide cars that may have sold</label>
+        </div>
       </div>
 
       {list.length === 0 ? (
@@ -152,6 +210,7 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
                   <p className="text-sm text-muted">
                     {sourceName(r)}{c.dealer && !/facebook|craigslist/.test(r.source) && c.seller !== "private" ? ` · ${c.dealer}` : ""}
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
+                    {r.tier ? <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span> : null}
                   </p>
                   <p className="font-semibold [overflow-wrap:anywhere]">{[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}</p>
                   <p className="nums">
@@ -184,6 +243,11 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
                       <ExternalLink key={a.url} href={a.url} className="link">Also on {a.source}</ExternalLink>
                     ))}
                   </p>
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-muted hover:text-foreground">Message to the {r.car.seller === "private" ? "seller" : "dealer"}</summary>
+                    <pre className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{sellerMessage(r, reviewed, otdAt(r))}</pre>
+                    <CopyButton text={sellerMessage(r, reviewed, otdAt(r))} label="Copy" className="btn btn-secondary mt-1 py-1 text-sm" />
+                  </details>
                 </div>
               </li>
             );

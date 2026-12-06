@@ -119,3 +119,36 @@ describe("the same car on several sites", () => {
     expect(merged.flags.some((f) => /Also listed on .* at \$15,[79]00/.test(f.text))).toBe(true);
   });
 });
+
+describe("deal labels, may be sold, and the message to the seller", () => {
+  const many = Array.from({ length: 24 }, (_, i) => found(100 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3) }));
+  it("labels every judged car by Amogh's lines among what the search found", () => {
+    const wide = { ...search, maxPrice: 20_000 };
+    const r = reviewFound(many, wide, { vins: {}, sightings: [], now: NOW });
+    const tiers = r.map((x) => x.tier);
+    expect(tiers.filter((t) => t === "great")).toHaveLength(1);
+    expect(tiers.filter((t) => t === "good").length).toBeGreaterThanOrEqual(4);
+    expect(tiers).toContain("overpay");
+    // Fewer than 20 cars: never Great.
+    expect(reviewFound(many.slice(0, 10), wide, { vins: {}, sightings: [], now: NOW }).some((x) => x.tier === "great")).toBe(false);
+  });
+  it("flags a listing gone from the latest searches", () => {
+    const old = found(1, {}, { lastSeen: "2026-11-30T00:00:00Z" });
+    const r = reviewFound([old, found(2, { miles: 60_000 })], search, { vins: {}, sightings: [], now: NOW, lastDealerRun: "2026-12-06T08:00:00Z" });
+    expect(r.find((x) => x.id === 1)!.maybeSold).toBe(true);
+    expect(r.find((x) => x.id === 2)!.maybeSold).toBe(false);
+  });
+  it("a dealer gets an out-the-door offer with cheaper comparable cars; a private seller is asked for the VIN and title first", async () => {
+    const { sellerMessage } = await import("./review");
+    const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const priciest = [...r].sort((a, b) => b.cost - a.cost)[0];
+    const m = sellerMessage(priciest, r, (p) => p + 1_000);
+    expect(m).toMatch(/I can do \$[\d,]+ out the door \(\$[\d,]+ for the car/);
+    expect(m).toMatch(/Similar cars listed for less:\n- .+https:\/\/d\d+\.example\.com\/car/);
+    const priv = { ...priciest, car: { ...priciest.car, seller: "private" as const }, vin: null };
+    const pm = sellerMessage(priv, r, () => null);
+    expect(pm).toMatch(/send the VIN and a photo of the title/);
+    expect(pm).toMatch(/at a bank, after seeing it with my mechanic/);
+    expect(pm).not.toMatch(/out the door/);
+  });
+});

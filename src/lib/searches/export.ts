@@ -7,9 +7,9 @@
  * that starts like a formula (=, +, -, @) gets a ' in front, so a listing's words can never run as one.
  */
 
-import { sourceName, type Reviewed } from "./review";
+import { SEARCH_TIER_TEXT, sourceName, type Reviewed } from "./review";
 
-export type ExportRow = Reviewed & { otd: number | null; distance: number | null };
+export type ExportRow = Reviewed & { otd: number | null; distance: number | null; message?: string };
 
 const FORMULA_START = /^[=+\-@\t\r]/;
 const cell = (v: string | number | null | undefined): string => {
@@ -41,9 +41,9 @@ export function checkLink(site: string, r: Reviewed): string | null {
 }
 
 export const COLUMNS = [
-  "Rank", "Fits your search", "Why not", "Serious warnings", "Things to check", "Good signs", "Where from", "Seller", "Year", "Make", "Model", "Trim", "Hybrid",
+  "Rank", "Deal", "Fits your search", "Why not", "Serious warnings", "Things to check", "Good signs", "Where from", "Seller", "Year", "Make", "Model", "Trim", "Hybrid",
   "Asking price", "Dealer fee", "Dealer fee from", "Out the door", "Under typical for its year and miles", "Miles", "Miles a year", "City", "State",
-  "Distance (miles)", "Days listed", "VIN", "Price history", "First found", "Last seen", "Open the listing", "Check in VinVerdict", "Also listed on",
+  "Distance (miles)", "Days listed", "VIN", "Price history", "First found", "Last seen", "Open the listing", "Check in VinVerdict", "Also listed on", "May have sold", "Message to the seller",
 ] as const;
 
 const FEE_FROM: Record<string, string> = { you: "you entered it", private: "private seller (none)", included: "included in the price", ad: "the ad", dealer: "the dealer's website", cap: "the state's legal maximum", unknown: "not known" };
@@ -58,6 +58,7 @@ export function searchCsv(rows: ExportRow[], site: string): string {
     lines.push(
       [
         cell(i + 1),
+        cell(r.tier ? SEARCH_TIER_TEXT[r.tier] : r.stop ? "Too risky to judge" : ""),
         cell(r.stop ? "No (serious warning)" : c.miss ? "Just outside" : "Yes"),
         cell(c.miss ? MISS[c.miss] : ""),
         cell(list("stop")),
@@ -88,6 +89,8 @@ export function searchCsv(rows: ExportRow[], site: string): string {
         link(r.url, "Open the listing"),
         link(checkLink(site, r), "Check in VinVerdict"),
         cell(r.alsoOn.map((a) => `${a.source} $${a.price.toLocaleString("en-US")}: ${a.url}`).join(" | ")),
+        cell(r.maybeSold ? `Yes (last seen ${day(r.lastSeen)})` : ""),
+        cell(r.message ?? ""),
       ].join(","),
     );
   });

@@ -16,7 +16,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { slopesFrom } from "@/lib/deal/rank";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
-import { nearMiss, type SearchInput, type SearchMarket } from "./match";
+import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
 import type { FoundListing } from "./store";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
@@ -34,7 +34,17 @@ export type Reviewed = FoundListing & {
   isNew: boolean;
   /** The same car on other sites (same year, miles and price): one row, these links too. */
   alsoOn: { source: string; url: string; price: number }[];
+  /**
+   * Its deal among everything this search found, by how far under a typical price for its year and miles it is
+   * (Amogh's lines: Great = top 1% with 20+ cars, Good = top quarter, Fair = middle half, Overpay = priciest quarter).
+   * Null when it can't be judged (a serious warning, or no typical price).
+   */
+  tier: "great" | "good" | "fair" | "overpay" | null;
+  /** Not seen in the latest searches: it may have sold. */
+  maybeSold: boolean;
 };
+
+export const SEARCH_TIER_TEXT = { great: "Great deal", good: "Good deal", fair: "Fair price", overpay: "Overpay" } as const;
 
 /** Where a found car came from, in words: MarketCheck's rows, Facebook, Craigslist, or the site's name. */
 export function sourceName(f: Pick<FoundListing, "source" | "car">): string {
@@ -58,13 +68,19 @@ const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposi
 export function reviewFound(
   found: FoundListing[],
   search: Pick<SearchInput, "model" | "hybrid"> & Partial<SearchInput> & { market?: SearchMarket | null },
-  o: { vins: Record<string, VinInfo>; sightings: { vin: string; url: string; price: number; source: string }[]; now?: Date },
+  o: { vins: Record<string, VinInfo>; sightings: { vin: string; url: string; price: number; source: string }[]; now?: Date; lastDealerRun?: string | null },
 ): Reviewed[] {
   const now = o.now ?? new Date();
-  // Cars kept as "just outside" under an older, looser rule are dropped when they're no longer close.
+  // Each car checked against the search as it is now (its filters may have changed since it was found): it fits, it's
+  // just outside (said), or it's dropped.
   if (search.make && search.minYear != null && search.maxYear != null) {
     const full = search as SearchInput;
-    found = found.filter((f) => !f.car.miss || nearMiss({ ...f.car, price: f.price }, full, now) !== null);
+    found = found.flatMap((f): FoundListing[] => {
+      const car = { ...f.car, price: f.price };
+      if (whyNot(car, full, now) === null) return [{ ...f, car: { ...f.car, miss: undefined } }];
+      const miss = nearMiss(car, full, now);
+      return miss ? [{ ...f, car: { ...f.car, miss } }] : [];
+    });
   }
   const cars = found.map((f) => ({ ...f.car, price: f.price, url: f.url })) as MarketCar[];
   const withMiles = cars.filter((c) => c.miles != null && c.year != null);
@@ -73,7 +89,10 @@ export function reviewFound(
     miles: median(withMiles.map((c) => c.miles!)),
     year: Math.round(median(withMiles.map((c) => c.year!))),
   };
-  const slopes = withMiles.length >= 6 ? slopesFrom(withMiles, { price: base.middle, miles: base.miles, year: base.year, hybrid: search.hybrid, model: search.model }) : { per10kMiles: null, perYear: null };
+  const measured = withMiles.length >= 6 ? slopesFrom(withMiles, { price: base.middle, miles: base.miles, year: base.year, hybrid: search.hybrid, model: search.model }) : { per10kMiles: null, perYear: null };
+  // No measurable mileage slope (too few cars, or prices that don't fall with miles here): compare with the middle
+  // price, moved by model year when that was measured.
+  const slopes = cars.length >= 3 && measured.per10kMiles == null ? { per10kMiles: 0, perYear: measured.perYear ?? 0 } : measured;
   const valued = new Map(byValue(cars, base, slopes).map((c) => [c.url, c]));
   // The yardstick for "too cheap to trust": the national picture from the last daily search, else the dealer prices
   // this search has found (MarketCheck: the cheapest in the US, so a low yardstick, never a harsh one).
@@ -124,7 +143,7 @@ export function reviewFound(
       // Under half of what the cheapest tenth of similar cars in the whole US ask: bait, a down payment shown as the
       // price, or a car with a serious problem.
       flags.push({ level: "stop", text: `Under half of what the cheapest similar cars ask (${m.said}): too cheap to trust, often bait or a down payment shown as the price` });
-    } else if (c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
+    } else if (measured.per10kMiles != null && c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
     const first = f.prices[0]?.p;
     const drop = first != null && first > f.price ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });
@@ -139,7 +158,14 @@ export function reviewFound(
     if (c.oneOwner) flags.push({ level: "good", text: "One owner (Carfax)" });
     if (c.cleanTitle) flags.push({ level: "good", text: "Clean title stated" });
 
-    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [] };
+    // Gone from the latest searches: MarketCheck rows not in its last daily run; collected ones (Facebook, Craigslist,
+    // the big sites, which the PC visits in turn about daily) not seen for 3 days.
+    const fromFeed = f.source === "dealer" || f.source === "private seller";
+    const maybeSold = fromFeed
+      ? !!o.lastDealerRun && Date.parse(f.lastSeen) < Date.parse(o.lastDealerRun) - 3_600_000
+      : now.getTime() - Date.parse(f.lastSeen) > 3 * 86_400_000;
+    if (maybeSold) flags.push({ level: "check", text: `Not seen in the latest searches (last seen ${f.lastSeen.slice(0, 10)}): it may have sold; check it's still there before going` });
+    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [], tier: null, maybeSold };
   });
 
   // The same car on several sites (same year and miles, price within $300, or the same VIN): one row, the others as
@@ -159,8 +185,61 @@ export function reviewFound(
     if (other) k.flags.push({ level: "good", text: `Also listed on ${other.source} at $${other.price.toLocaleString("en-US")}: ask for the lower price` });
   }
 
-  // Best value first; anything with a serious flag last.
+  // Deal labels: rank by how far under typical (as a share of it) among the cars that can be judged.
+  const judged = kept.filter((r) => !r.stop && r.typical != null && r.typical > 0);
+  const ratio = (r: Reviewed) => r.cost / r.typical!;
+  const sorted = [...judged].sort((a, b) => ratio(a) - ratio(b));
+  sorted.forEach((r, i) => {
+    const share = sorted.length > 1 ? i / (sorted.length - 1) : 0.5;
+    r.tier = share <= 0.01 && sorted.length >= 20 ? "great" : share <= 0.25 ? "good" : share <= 0.75 ? "fair" : "overpay";
+  });
+
   // Cars that fit first, then those just outside the search, then anything with a serious warning; best value first in each.
   const group = (r: Reviewed) => (r.stop ? 2 : r.car.miss ? 1 : 0);
   return kept.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
+}
+
+const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const title = (c: MarketCar) => [c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ");
+
+/**
+ * The cars to quote when asking this seller to come down: found by this same search, a model year either side,
+ * within 25,000 miles, cheaper than it, with no serious warning and not maybe-sold. Cheapest first.
+ */
+export function cheaperComparables(r: Reviewed, all: Reviewed[], max = 2): Reviewed[] {
+  const c = r.car;
+  return all
+    .filter((x) => x.id !== r.id && !x.stop && !x.maybeSold && x.car.year != null && c.year != null && Math.abs(x.car.year - c.year) <= 1 && x.car.miles != null && c.miles != null && Math.abs(x.car.miles - c.miles) <= 25_000 && x.cost < r.cost)
+    .sort((a, b) => a.cost - b.cost)
+    .slice(0, max);
+}
+
+/**
+ * A ready message to this car's seller. A dealer: an out-the-door offer at the cheapest comparable car's price plus
+ * this car's fee and the state's tax and fees, with those cars' links (or, with none cheaper, a request for the
+ * out-the-door breakdown); a private seller: the VIN and a title photo first, then a price paid at a bank.
+ */
+export function sellerMessage(r: Reviewed, all: Reviewed[], otdAt: (price: number) => number | null): string {
+  const c = r.car;
+  const cheaper = cheaperComparables(r, all);
+  const lines = [`Hi, I'm interested in the ${title(c)}${c.miles != null ? ` with ${c.miles.toLocaleString("en-US")} miles` : ""} listed at ${money(r.price)}. Is it still available?`];
+  if (c.seller === "private") {
+    if (!r.vin) lines.push("Could you send the VIN and a photo of the title (front), so I can check its history?");
+    else lines.push("Could you send a photo of the title (front), so I can check it's in your name?");
+    if (cheaper.length) {
+      lines.push(`Similar cars are listed for less (${cheaper.map((x) => `${money(x.price)}: ${x.url}`).join("; ")}). I could pay ${money(cheaper[0].price)}, at a bank, after seeing it with my mechanic.`);
+    } else lines.push("If it checks out, I'd like to see it with my mechanic and can pay at a bank the same day.");
+    return lines.join("\n");
+  }
+  if (cheaper.length) {
+    const offer = cheaper[0].price;
+    const total = otdAt(offer);
+    lines.push(`I can do ${total ? `${money(total)} out the door (${money(offer)} for the car plus tax, title and registration` : `${money(offer)} for the car (plus tax, title and registration`}, no add-ons). Similar cars listed for less:`);
+    for (const x of cheaper) lines.push(`- ${title(x.car)}, ${x.car.miles!.toLocaleString("en-US")} miles, ${money(x.price)}: ${x.url}`);
+  } else {
+    lines.push("Before I come in, could you send the out-the-door price with every fee itemized, and the VIN?");
+  }
+  if (!r.vin && cheaper.length) lines.push("And could you send the VIN?");
+  lines.push("Thanks.");
+  return lines.join("\n");
 }

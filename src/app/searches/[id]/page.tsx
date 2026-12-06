@@ -47,6 +47,7 @@ async function Results({ id }: { id: number }) {
   if (!f.ok) return <p className="text-bad">Couldn&apos;t load what it found just now. Reload to try again.</p>;
   const vins = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
   const [info, seen] = await Promise.all([vinInfo(vins), vinSightings(vins)]);
-  const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [] });
-  return <SearchResults search={s.value} reviewed={reviewed} />;
+  const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun });
+  // Remounted when the search is changed (its last run cleared), so it searches again by itself.
+  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} />;
 }

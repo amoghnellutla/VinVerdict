@@ -8,7 +8,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { milesPerYear } from "@/lib/deal/insights";
 import { priceAt } from "@/lib/deal/national";
 import { MISS_TEXT, nearMiss, readSearchForm, toRow, whyNot, type Miss } from "@/lib/searches/match";
-import { createSearch, deleteSearch, getSearch, newCollectorKey, updateSearch, upsertFound } from "@/lib/searches/store";
+import { createSearch, deleteSearch, editSearch, getSearch, newCollectorKey, updateSearch, upsertFound } from "@/lib/searches/store";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
 export type SearchFormState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; id: number };
@@ -27,6 +27,23 @@ export async function createSearchAction(_prev: SearchFormState, form: FormData)
   if (!r.ok) return { status: "error", message: r.reason === "not-set-up" ? notSetUp : "Couldn't save the search just now. Try again." };
   revalidatePath("/searches");
   return { status: "done", id: r.value };
+}
+
+/** Change a saved search's filters (owner only); it searches again with them on the next visit. */
+export async function editSearchAction(_prev: SearchFormState, form: FormData): Promise<SearchFormState> {
+  if (!(await currentUser())) return { status: "error", message: "Your login has expired. Reload the page and log in again." };
+  const id = Number(form.get("id"));
+  if (!Number.isInteger(id)) return { status: "error", message: "That search wasn't found." };
+  const read = readSearchForm((k) => {
+    const v = form.get(k);
+    return typeof v === "string" ? v : null;
+  });
+  if (!read.ok) return { status: "error", message: read.error };
+  const r = await editSearch(id, read.value);
+  if (!r.ok) return { status: "error", message: r.reason === "not-set-up" ? notSetUp : "Couldn't save the changes just now. Try again." };
+  revalidatePath(`/searches/${id}`);
+  revalidatePath("/searches");
+  return { status: "done", id };
 }
 
 export async function deleteSearchAction(id: number): Promise<{ ok: boolean }> {

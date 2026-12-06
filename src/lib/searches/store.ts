@@ -83,6 +83,19 @@ export async function updateSearch(id: number, patch: { active?: boolean; lastDe
   return error ? fail(error) : { ok: true, value: true };
 }
 
+/** New filters for a search; its last dealer run is cleared so the next visit searches again with them. */
+export async function editSearch(id: number, s: SearchInput): Promise<Result<true>> {
+  const db = await createSupabase();
+  const { error } = await db
+    .from("saved_searches")
+    .update({
+      name: s.name, make: s.make, model: s.model, hybrid: s.hybrid, min_year: s.minYear, max_year: s.maxYear, max_price: s.maxPrice,
+      max_miles: s.maxMiles, max_per_year: s.maxPerYear, seller: s.seller, clean_title: s.cleanTitle, zip: s.zip, last_dealer_run: null,
+    })
+    .eq("id", id);
+  return error ? fail(error) : { ok: true, value: true };
+}
+
 export async function deleteSearch(id: number): Promise<Result<true>> {
   const db = await createSupabase();
   const { error } = await db.from("saved_searches").delete().eq("id", id);

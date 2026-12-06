@@ -2,56 +2,61 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, useTransition } from "react";
-import { createSearchAction, deleteSearchAction, newCollectorKeyAction, setSearchActiveAction, type SearchFormState } from "@/app/actions/searches";
+import { createSearchAction, deleteSearchAction, editSearchAction, newCollectorKeyAction, setSearchActiveAction, type SearchFormState } from "@/app/actions/searches";
+import type { SavedSearch } from "@/lib/searches/match";
 import { CopyButton } from "@/components/CopyButton";
 
 const thisYear = new Date().getFullYear();
 
 /** What to shop for: make and model, years, and optional limits (price, miles, miles a year, seller, title). */
-export function NewSearchForm() {
+export function NewSearchForm({ initial }: { initial?: SavedSearch } = {}) {
   const router = useRouter();
-  const [state, action, pending] = useActionState<SearchFormState, FormData>(createSearchAction, { status: "idle" });
+  const [state, action, pending] = useActionState<SearchFormState, FormData>(initial ? editSearchAction : createSearchAction, { status: "idle" });
   useEffect(() => {
-    if (state.status === "done") router.push(`/searches/${state.id}`);
-  }, [state, router]);
+    if (state.status !== "done") return;
+    if (initial) router.refresh();
+    else router.push(`/searches/${state.id}`);
+  }, [state, router, initial]);
+  const v = (x: number | string | null | undefined) => (x == null ? undefined : String(x));
   return (
-    <form action={action} className="card grid max-w-3xl gap-3 sm:grid-cols-2">
+    <form action={action} key={initial ? JSON.stringify(initial) : "new"} className="card grid max-w-3xl gap-3 sm:grid-cols-2">
+      {initial && <input type="hidden" name="id" value={initial.id} />}
       <label className="flex flex-col gap-1">
         <span className="text-sm text-muted">Make</span>
-        <input name="make" className="field" placeholder="Toyota" required autoComplete="off" />
+        <input name="make" className="field" placeholder="Toyota" required autoComplete="off" defaultValue={initial?.make} />
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-sm text-muted">Model (add &quot;Hybrid&quot; for hybrids only)</span>
-        <input name="model" className="field" placeholder="Camry Hybrid" required autoComplete="off" />
+        <input name="model" className="field" placeholder="Camry Hybrid" required autoComplete="off" defaultValue={initial ? `${initial.model}${initial.hybrid ? " Hybrid" : ""}` : undefined} />
       </label>
       <div className="flex gap-3">
         <label className="flex flex-1 flex-col gap-1">
           <span className="text-sm text-muted">From year</span>
-          <input name="minYear" inputMode="numeric" className="field" placeholder={String(thisYear - 6)} />
+          <input name="minYear" inputMode="numeric" className="field" placeholder={String(thisYear - 6)} defaultValue={v(initial?.minYear)} />
         </label>
         <label className="flex flex-1 flex-col gap-1">
           <span className="text-sm text-muted">To year</span>
-          <input name="maxYear" inputMode="numeric" className="field" placeholder={String(thisYear - 2)} />
+          <input name="maxYear" inputMode="numeric" className="field" placeholder={String(thisYear - 2)} defaultValue={v(initial?.maxYear)} />
         </label>
       </div>
       <label className="flex flex-col gap-1">
         <span className="text-sm text-muted">Highest listing price</span>
-        <input name="maxPrice" inputMode="numeric" className="field" placeholder="$15,000" />
+        <input name="maxPrice" inputMode="numeric" className="field" placeholder="$15,000" defaultValue={v(initial?.maxPrice)} />
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-sm text-muted">Miles a year at most (over 15,000 is heavy use)</span>
-        <select name="maxPerYear" className="field" defaultValue="15000">
+        <select name="maxPerYear" className="field" defaultValue={initial ? v(initial.maxPerYear) ?? "" : "15000"}>
           <option value="">Any</option>
           {[20_000, 15_000, 12_000, 10_000].map((n) => <option key={n} value={n}>{n.toLocaleString("en-US")}</option>)}
         </select>
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-sm text-muted">Most miles (optional)</span>
-        <input name="maxMiles" inputMode="numeric" className="field" placeholder="80,000" />
+        <input name="maxMiles" inputMode="numeric" className="field" placeholder="80,000" defaultValue={v(initial?.maxMiles)} />
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-sm text-muted">Seller</span>
-        <select name="seller" className="field" defaultValue="all">
+        <select name="seller" className="field" defaultValue={initial?.seller ?? "all"}>
           <option value="all">Dealers and private sellers</option>
           <option value="dealer">Dealers only</option>
           <option value="private">Private sellers only</option>
@@ -59,17 +64,17 @@ export function NewSearchForm() {
       </label>
       <label className="flex flex-col gap-1">
         <span className="text-sm text-muted">Your ZIP (for distances and out-the-door tax)</span>
-        <input name="zip" inputMode="numeric" className="field" placeholder="08540" maxLength={5} />
+        <input name="zip" inputMode="numeric" className="field" placeholder="08540" maxLength={5} defaultValue={v(initial?.zip)} />
       </label>
       <label className="flex items-center gap-2 sm:col-span-2">
-        <input type="checkbox" name="cleanTitle" /> Only cars whose listing states a clean title (most don&apos;t say, so this finds far fewer)
+        <input type="checkbox" name="cleanTitle" defaultChecked={initial?.cleanTitle} /> Only cars whose listing states a clean title (most don&apos;t say, so this finds far fewer)
       </label>
       <label className="flex flex-col gap-1 sm:col-span-2">
         <span className="text-sm text-muted">Name (optional)</span>
-        <input name="name" className="field" placeholder="Camry Hybrid under $15k" maxLength={80} />
+        <input name="name" className="field" placeholder="Camry Hybrid under $15k" maxLength={80} defaultValue={initial?.name} />
       </label>
       <div className="sm:col-span-2">
-        <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? "Saving…" : "Save and search the whole US"}</button>
+        <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? "Saving…" : initial ? "Save changes and search again" : "Save and search the whole US"}</button>
         {state.status === "error" && <p role="alert" className="mt-2 text-bad">{state.message}</p>}
       </div>
     </form>
