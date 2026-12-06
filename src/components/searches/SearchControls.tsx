@@ -5,6 +5,7 @@ import { useActionState, useEffect, useState, useTransition } from "react";
 import { createSearchAction, deleteSearchAction, editSearchAction, newCollectorKeyAction, setSearchActiveAction, type SearchFormState } from "@/app/actions/searches";
 import type { SavedSearch } from "@/lib/searches/match";
 import { CopyButton } from "@/components/CopyButton";
+import { LocalTime } from "@/components/LocalTime";
 
 const thisYear = new Date().getFullYear();
 
@@ -116,7 +117,7 @@ export function CollectorSetup({ hasKey, lastUsed }: { hasKey: boolean; lastUsed
         messages or posts. Facebook&apos;s rules don&apos;t allow automated searching, so there is some risk to the Facebook account you log in with.
       </p>
       <p className="text-sm text-muted">
-        {hasKey ? `Your collector key is set${lastUsed ? `, last used ${new Date(lastUsed).toLocaleString()}` : ", not used yet"}.` : "No collector key yet."}
+        {hasKey ? <>Your collector key is set{lastUsed ? <>, last used <LocalTime iso={lastUsed} /></> : ", not used yet"}.</> : "No collector key yet."}
       </p>
       {key ? (
         <div className="space-y-2">
