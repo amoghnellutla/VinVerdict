@@ -5,7 +5,8 @@ import { currentUser } from "@/lib/auth/session";
 import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { readSearchForm, readTrack } from "@/lib/searches/match";
-import { createSearch, deleteSearch, editSearch, getSearch, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
+import { baseModel, judgeByModel, observation, trainPriceModel, type ModelVerdict } from "@/lib/searches/price-model";
+import { createSearch, deleteSearch, editSearch, getSearch, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
 export type SearchFormState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; id: number };
@@ -109,4 +110,29 @@ export async function trackAction(id: number, raw: { status?: unknown; quote?: u
     return { ok: false, message: missing ? "The tracker isn't set up yet: run supabase/migrations/20261206d_listing_tracker.sql once in Supabase's SQL editor." : "Couldn't save just now. Try again." };
   }
   return { ok: true };
+}
+
+const NAME = /^[A-Za-z0-9 .&'-]{1,40}$/;
+
+/**
+ * Any car the owner checks, against the price model trained on every listing his saved searches have found for that
+ * make and model (no API calls: his own stored listings). Null when there's no usable model (too few listings, or
+ * too rough), or the car isn't described well enough. Inputs are checked; nothing is saved.
+ */
+export async function modelPriceAction(raw: {
+  make?: unknown; model?: unknown; hybrid?: unknown; year?: unknown; miles?: unknown; trim?: unknown; state?: unknown; seller?: unknown; cost?: unknown;
+}): Promise<ModelVerdict | null> {
+  if (!(await currentUser())) return null;
+  const make = typeof raw.make === "string" ? raw.make.trim() : "";
+  const model = typeof raw.model === "string" ? baseModel(raw.model) : "";
+  const year = Number(raw.year), miles = Number(raw.miles), cost = Number(raw.cost);
+  if (!NAME.test(make) || !NAME.test(model) || !Number.isInteger(year) || year < 1990 || year > 2100 || !(miles >= 0 && miles < 1_000_000) || !(cost >= 500 && cost <= 500_000)) return null;
+  const hybrid = raw.hybrid === true;
+  const trim = typeof raw.trim === "string" && raw.trim.length <= 60 ? raw.trim : null;
+  const state = typeof raw.state === "string" && /^[A-Z]{2}$/.test(raw.state) ? raw.state : null;
+  const seller = raw.seller === "private" ? "private" : raw.seller === "dealer" ? "dealer" : null;
+  const t = await listTraining(make, model);
+  if (!t.ok) return null;
+  const m = trainPriceModel(t.value.filter((x) => (hybrid ? x.car.hybrid === true : x.car.hybrid !== true)).map((x) => observation(x.price, x.car)));
+  return judgeByModel(m, { year, miles, trim, state, seller }, cost);
 }

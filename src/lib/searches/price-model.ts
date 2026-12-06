@@ -168,3 +168,31 @@ export function predictPrice(m: PriceModel, o: Omit<Obs, "price">, now = new Dat
 
 /** Whether the model is good enough to judge deals by. */
 export const modelUsable = (m: PriceModel | null): m is PriceModel => !!m && m.n >= MIN_LISTINGS && m.errorPct <= MAX_ERROR_PCT;
+
+export type ModelVerdict = {
+  /** Typical price plus dealer fee for this car, by the model. */
+  typical: number;
+  /** How far under (+) or over (−) typical this car's cost is, as a share of typical. */
+  gapPct: number;
+  /** "under"/"over" only when the gap is bigger than the model's own tested error; else "about". */
+  verdict: "under" | "over" | "about";
+  n: number;
+  errorPct: number;
+  left: number;
+};
+
+/**
+ * One car against a usable model: its typical cost, and whether it's clearly under or over it. A gap inside the
+ * model's tested error is "about typical": the model can't tell it apart from a fair price, so it doesn't say more.
+ */
+export function judgeByModel(m: PriceModel | null, car: Omit<Obs, "price">, cost: number, now = new Date()): ModelVerdict | null {
+  if (!modelUsable(m) || !(cost > 0)) return null;
+  const typical = predictPrice(m, car, now);
+  if (typical == null || typical <= 0) return null;
+  const gapPct = Math.round(((typical - cost) / typical) * 1000) / 10;
+  const verdict = Math.abs(gapPct) <= m.errorPct ? "about" : gapPct > 0 ? "under" : "over";
+  return { typical, gapPct, verdict, n: m.n, errorPct: m.errorPct, left: m.left };
+}
+
+/** "Camry Hybrid" / "camry" → "Camry" (saved searches keep the hybrid flag apart from the model). */
+export const baseModel = (model: string) => model.replace(/\bhybrid\b/gi, " ").replace(/\s+/g, " ").trim();

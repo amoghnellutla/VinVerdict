@@ -72,3 +72,20 @@ describe("bait in the training data", () => {
     expect(m.errorPct).toBeLessThan(5);
   });
 });
+
+describe("judging one car by the model (any car checked, not only Auto search)", () => {
+  it("says under or over only beyond the model's tested error", async () => {
+    const { judgeByModel, baseModel } = await import("./price-model");
+    const m = trainPriceModel(market(200), NOW)!;
+    const car = { year: 2022, miles: 50_000, trim: "LE", state: "NJ", seller: "dealer" as const };
+    const typical = predictPrice(m, car, NOW)!;
+    expect(judgeByModel(m, car, typical, NOW)!.verdict).toBe("about");
+    expect(judgeByModel(m, car, Math.round(typical * 0.8), NOW)).toMatchObject({ verdict: "under", gapPct: 20 });
+    expect(judgeByModel(m, car, Math.round(typical * 1.25), NOW)!.verdict).toBe("over");
+    expect(judgeByModel(null, car, 20_000, NOW)).toBeNull();
+    expect(judgeByModel(trainPriceModel(market(200, 0.6), NOW), car, 20_000, NOW)).toBeNull(); // too rough to judge by
+    expect(judgeByModel(m, { ...car, miles: null }, 20_000, NOW)).toBeNull();
+    expect(baseModel("Camry Hybrid")).toBe("Camry");
+    expect(baseModel("accord hybrid sport")).toBe("accord sport");
+  });
+});
