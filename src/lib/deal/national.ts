@@ -11,6 +11,7 @@
  */
 
 import type { MarketCar } from "./market";
+import { PRIVATE } from "@/lib/value/estimate";
 import { costOf, TOO_CHEAP, type DealTier } from "./rank";
 
 /** MarketCheck's `stats=price` answer: every matching car's asking price, summarised. */
@@ -86,7 +87,7 @@ const down100 = (n: number) => Math.floor(n / 100) * 100;
  * This car's place among every similar car for sale nationwide. `cheapest` are the cheapest cars of the same search,
  * sorted by price (each with its fee when known); `stats` summarise all `n` of them.
  */
-export function nationalRank(t: { price: number; fee?: number | null }, stats: PriceStats, cheapest: MarketCar[]): NationalRank | null {
+export function nationalRank(t: { price: number; fee?: number | null; privateSeller?: boolean }, stats: PriceStats, cheapest: MarketCar[]): NationalRank | null {
   if (stats.n < 1) return null;
   const tFee = t.fee ?? 0;
   const tCost = t.price + tFee;
@@ -105,9 +106,12 @@ export function nationalRank(t: { price: number; fee?: number | null }, stats: P
     tierNote = `It's among the cheapest of the ${stats.n} similar cars for sale in the US, but a top-1% call needs at least 20 of them.`;
   }
   const lines = { p10: Math.round(priceAt(stats, 10)), p25: Math.round(priceAt(stats, 25)), p50: Math.round(stats.median), cheapest: rows.length ? Math.min(...rows.map(costOf)) : Math.round(stats.min) };
-  if (stats.n >= 3 && tCost <= (1 - TOO_CHEAP) * stats.median) {
+  // Too cheap to trust: 30%+ under the middle AND in the cheapest 5% nationwide. The middle is dealers' asking
+  // prices, so a private seller is held to it less the usual private-sale discount (no dealer markup).
+  const middle = stats.median * (t.privateSeller ? 1 + PRIVATE : 1);
+  if (stats.n >= 3 && tCost <= (1 - TOO_CHEAP) * middle && tCost < priceAt(stats, 5)) {
     tier = "suspect";
-    tierNote = `${Math.round((1 - tCost / stats.median) * 100)}% below the middle asking price of the ${stats.n} similar cars for sale in the US. That can be real (damage, a seller in a hurry), but it's the bait fake listings use: see the car, the title and the seller's ID in person before any money changes hands.`;
+    tierNote = `${Math.round((1 - tCost / middle) * 100)}% below the middle asking price of the ${stats.n} similar cars for sale in the US${t.privateSeller ? " (less the usual private-sale discount)" : ""}. That can be real (damage, a seller in a hurry), but it's the bait fake listings use: see the car, the title and the seller's ID in person before any money changes hands.`;
   }
   // Opening: the cheapest similar car in the country (with its fee). Walk away above the price a quarter of them are
   // listed under, plus this car's own fee; aim for the 10% line plus its fee. Never above this car's own cost.

@@ -56,3 +56,21 @@ describe("the national picture: every similar car in the US", () => {
     expect(nationalRank({ price: 15_500, fee: 0 }, { ...stats, n: 12 }, [car(1, 16_000)])!.tier).toBe("good");
   });
 });
+
+describe("real cases from the test account (Dec 2026)", () => {
+  // 2007 Camry nationwide: 142 for sale, cheapest $2,850, a quarter under $5,709, middle $6,353.
+  const old = { n: 142, min: 2_850, max: 12_000, median: 6_353, pct: [[5, 3_900], [25, 5_709], [75, 7_400], [95, 9_500]] as [number, number][] };
+  it("an honest $4,000 private sale isn't 'too cheap to trust': dealers' middle less the private-sale discount", () => {
+    const r = nationalRank({ price: 4_000, fee: 0, privateSeller: true }, old, [car(1, 2_850), car(2, 3_900)])!;
+    expect(r.tier).not.toBe("suspect");
+    // The same price from a dealer, in the cheapest 5%, is.
+    expect(nationalRank({ price: 3_500, fee: 0 }, old, [car(1, 2_850), car(2, 3_900)])!.tier).toBe("suspect");
+  });
+  it("a feed's 0,0 location is 'not known', not a car 5,400 miles away", async () => {
+    const { parseAutoDev, parseMarketCheck } = await import("./market");
+    const ad = parseAutoDev({ data: [{ vin: "4T1BE46K97U123456", location: [0, 0], vehicle: { year: 2007, make: "Toyota", model: "Camry" }, retailListing: { price: 3_900, miles: 142_995, city: "Louisville", state: "KY" } }] });
+    expect(ad[0]).toMatchObject({ lat: null, lng: null, city: "Louisville" });
+    const mc = parseMarketCheck({ listings: [{ id: "1", price: 5_000, dealer: { latitude: 38.79, longitude: -90.28 } }, { id: "2", price: 5_000, dealer: { latitude: 0, longitude: 0 } }] });
+    expect(mc.map((c) => c.lat)).toEqual([38.79, null]);
+  });
+});

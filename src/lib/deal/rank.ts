@@ -18,6 +18,7 @@
  */
 
 import type { MarketCar } from "./market";
+import { PRIVATE as PRIVATE_DISCOUNT } from "@/lib/value/estimate";
 
 export type DealTier = "great" | "good" | "fair" | "overpay" | "suspect";
 export const TIER_TEXT: Record<DealTier, string> = { great: "Great deal", good: "Good deal", fair: "Fair deal", overpay: "Overpay: avoid", suspect: "Too cheap to trust" };
@@ -43,6 +44,8 @@ export type DealTarget = {
   price: number; miles: number; year: number; hybrid: boolean | null; model: string;
   /** This car's dealer fee (0 for a private seller or when the price includes it); null = not known. */
   fee?: number | null;
+  /** Sold by a private seller: held to dealers' prices less the usual private-sale discount for "too cheap". */
+  privateSeller?: boolean;
 };
 
 /** cost = price + the dealer's fee when known; adjusted = that cost moved to this car's miles and year. */
@@ -203,7 +206,8 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
   }
   const lines = { cheapest: adj[0], p01: Math.round(quantile(adj, 0.01)), p10: Math.round(quantile(adj, 0.1)), p25: Math.round(quantile(adj, 0.25)), p50: Math.round(quantile(adj, 0.5)), p75: Math.round(quantile(adj, 0.75)) };
   const alreadyCheapest = tCost <= lines.cheapest;
-  const belowMiddle = lines.p50 > 0 ? 1 - tCost / lines.p50 : 0;
+  const middle = lines.p50 * (t.privateSeller ? 1 + PRIVATE_DISCOUNT : 1);
+  const belowMiddle = middle > 0 ? 1 - tCost / middle : 0;
   if (n >= TOO_CHEAP_MIN_CARS && belowMiddle >= TOO_CHEAP) {
     tier = "suspect";
     tierNote = `${Math.round(belowMiddle * 100)}% below the middle price of the ${n} similar cars. That can be real (damage, a seller in a hurry), but it's the bait fake listings use: see the car, the title and the seller's ID in person before any money changes hands.`;
@@ -242,4 +246,15 @@ export function rankDeal(t: DealTarget, market: MarketCar[]): DealRank | null {
 /** The 3–5 cars to show the dealer: cheapest after adjustment, with a working link, closest miles first among ties. */
 export function evidence(r: DealRank, max = 5): RankedCar[] {
   return r.cars.filter((c) => c.url).slice(0, max);
+}
+
+/**
+ * How price moves with miles and model year, measured on a WIDE set of similar cars (for sale, sold, low-mileage:
+ * many years and mileages), not the narrow ranked group, whose cars are too alike to show it. Same kind, no reported
+ * accidents, within two model years. Null when it can't be measured.
+ */
+export function slopesFrom(cars: MarketCar[], t: DealTarget): { per10kMiles: number | null; perYear: number | null } {
+  const pool = cars.filter((c) => sameKind(c, t) && c.accident !== "reported" && c.miles != null && c.year != null && Math.abs(c.year - t.year) <= 2);
+  const { b, c } = fit(pool, t);
+  return { per10kMiles: b ? Math.exp(b) - 1 : null, perYear: c ? Math.exp(c) - 1 : null };
 }

@@ -3,6 +3,7 @@ import { cacheLife } from "next/cache";
 import { MAX_LISTING_CHARS, parseListing } from "@/lib/listing/parse";
 import { dealerSite, dealerSiteFee, dealerSiteIncludesFee } from "./fees";
 import { parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
+import { milesCap } from "./insights";
 import { parseStats, type PriceStats } from "./national";
 import { feesIncluded } from "./offer";
 
@@ -159,6 +160,21 @@ export async function fetchMarket(q: MarketQuery): Promise<MarketFetch> {
     calls,
     notes: notes.filter(Boolean),
   };
+}
+
+/**
+ * The cheapest similar cars nationwide that averaged `perYear` miles a year or less (a model year either side, each
+ * held to its own year's limit), and how many matched. One MarketCheck call, cached a day.
+ */
+export async function fetchLowMileage(q: MarketQuery, perYear: number): Promise<{ cars: MarketCar[]; found: number; failed: boolean }> {
+  const years = [q.year - 1, q.year, q.year + 1];
+  const cap = (y: number) => milesCap(y, perYear);
+  try {
+    const page = await mcSearch(q, { endpoint: "active", years, miles: [0, cap(q.year - 1)], cheapest: true });
+    return { cars: page.cars.filter((c) => c.year != null && c.miles != null && c.miles <= cap(c.year)), found: page.found, failed: false };
+  } catch {
+    return { cars: [], found: 0, failed: true };
+  }
 }
 
 // ---------- Dealers' own fees, read from their websites ----------

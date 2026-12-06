@@ -106,18 +106,22 @@ export function dealerMessage(o: {
   addOns: string[];
   days: number | null;
   dropped: number | null;
+  /** A private seller: an offer on the price (the buyer pays tax and fees at the DMV), no buyer's order. */
+  privateSeller?: boolean;
 }): string {
   const lines = [
     `Hi, I'm interested in the ${o.car}${o.vinTail ? ` (VIN ending ${o.vinTail})` : ""} and ready to buy this week.`,
-    `I can do ${money(o.offerOtd)} out the door: that's ${money(o.offerPrice)} for the car plus the state's tax, title and registration, with no add-ons${o.addOns.length ? ` (no ${o.addOns.join(", ")})` : ""}.`,
+    o.privateSeller
+      ? `I can offer ${money(o.offerPrice)}, paid at a bank once I've seen the car and the title in your name.`
+      : `I can do ${money(o.offerOtd)} out the door: that's ${money(o.offerPrice)} for the car plus the state's tax, title and registration, with no add-ons${o.addOns.length ? ` (no ${o.addOns.join(", ")})` : ""}.`,
   ];
   if (!o.evidence.length) {
-    lines.push("From what's listed across the US, yours is already one of the cheapest, so I'm not asking for a lower price: just that out-the-door total, with nothing added.");
+    lines.push(o.privateSeller ? "From what's listed across the US, yours is already one of the cheapest, so that's close to your price." : "From what's listed across the US, yours is already one of the cheapest, so I'm not asking for a lower price: just that out-the-door total, with nothing added.");
   } else {
     lines.push("Similar cars listed right now, for less:");
     for (const c of o.evidence.slice(0, 3)) lines.push(`- ${[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}, ${c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "miles not listed"}, ${money(c.price)}${c.city ? ` (${c.city}${c.state ? `, ${c.state}` : ""})` : ""}: ${c.url}`);
   }
   if (o.days && o.days >= 30) lines.push(`It's been listed ${o.days} days${o.dropped ? ` and already dropped ${money(o.dropped)}` : ""}.`);
-  lines.push("If that works, please send a buyer's order with the out-the-door total and I'll come in to sign.");
+  lines.push(o.privateSeller ? "If that works, when could I see it? I'd like my mechanic to look at it before we finish." : "If that works, please send a buyer's order with the out-the-door total and I'll come in to sign.");
   return lines.join("\n");
 }

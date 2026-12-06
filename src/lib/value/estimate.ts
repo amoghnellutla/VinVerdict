@@ -115,7 +115,8 @@ const ACCIDENT_LOW = -0.12;
 const ACCIDENT_HIGH = -0.03;
 const ACCIDENT = (ACCIDENT_LOW + ACCIDENT_HIGH) / 2;
 const BRANDED = -0.35;
-const PRIVATE = -0.12;
+/** A private seller asks about this much less than a dealer for the same car (no dealer markup). */
+export const PRIVATE = -0.12;
 const FLEET = -0.05;
 
 const round100 = (n: number) => Math.round(n / 100) * 100;

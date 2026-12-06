@@ -1,7 +1,7 @@
 "use server";
 
 import { currentUser } from "@/lib/auth/session";
-import { dealerFees, fetchMarket, MAX_MARKET_CALLS, safePublicUrl, type NationalSearch } from "@/lib/deal/client";
+import { dealerFees, fetchLowMileage, fetchMarket, MAX_MARKET_CALLS, safePublicUrl, type NationalSearch } from "@/lib/deal/client";
 import { dealerSite, feeFor } from "@/lib/deal/fees";
 import { mergeMarket, type MarketCar } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
@@ -78,4 +78,35 @@ export async function findMarketAction(input: { vin: string | null; make: string
     notes: got.notes,
     targetDealerFee: ownSite && read ? { fee: read.fee, included: read.included, site: ownSite } : null,
   };
+}
+
+export type LowMileageState = { status: "error"; message: string } | { status: "done"; cars: MarketCar[]; found: number; perYear: number };
+
+/**
+ * Nationwide deals among cars that weren't driven hard (Amogh: "if I want less than 15k miles per year these are
+ * deals across nationwide"): the cheapest similar cars in the US at `perYear` miles a year or less, each with its
+ * dealer's fee. Owner only; 1 MarketCheck call, cached a day, checked against the free quota first.
+ */
+export async function findLowMileageAction(input: { make: string; model: string; year: number; hybrid: boolean | null; perYear: number }): Promise<LowMileageState> {
+  const user = await currentUser();
+  if (!user) return { status: "error", message: "Log in as the owner to search nationwide." };
+  if (!rateLimit(`deal-lowmiles:${user.id}`, 6, 60_000)) return { status: "error", message: "Too many searches in a minute. Wait a moment." };
+  const make = typeof input.make === "string" ? input.make.trim().slice(0, 40) : "";
+  const model = typeof input.model === "string" ? input.model.trim().replace(/\s+hybrid$/i, "").slice(0, 60) : "";
+  const thisYear = new Date().getFullYear();
+  if (!/^[a-z][a-z -]{1,39}$/i.test(make) || !/^[a-z0-9][a-z0-9 .-]{0,59}$/i.test(model)) return { status: "error", message: "The car's make and model weren't read." };
+  if (!Number.isInteger(input.year) || input.year < 1990 || input.year > thisYear + 1) return { status: "error", message: "The car's model year wasn't read." };
+  const perYear = [10_000, 12_000, 15_000, 20_000].includes(input.perYear) ? input.perYear : 15_000;
+  const hybrid = input.hybrid === true ? true : input.hybrid === false ? false : null;
+  const blocked = await quotaBlock({ marketcheck: 1 });
+  if (blocked) return { status: "error", message: blocked };
+  const got = await fetchLowMileage({ make, model, year: input.year, miles: 0, hybrid }, perYear);
+  await recordUsage({ marketcheck: 1, autodev: 0 });
+  if (got.failed) return { status: "error", message: "MarketCheck didn't answer just now. Try again in a minute." };
+  const book = await dealerFees(got.cars.map((c) => c.url), 30);
+  const cars = got.cars.map((c) => {
+    const read = book[dealerSite(c.url) ?? ""];
+    return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: read?.fee }) };
+  });
+  return { status: "done", cars, found: got.found, perYear };
 }

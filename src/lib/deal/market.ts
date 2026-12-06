@@ -46,6 +46,8 @@ export type MarketCar = {
   fee?: Fee;
   /** Sold listings (MarketCheck "recents"): the last asking price before it left the market, and when. */
   soldAt?: string | null;
+  /** Carfax says one owner (MarketCheck's carfax_1_owner); null = not stated. */
+  oneOwner?: true | null;
 };
 
 export type { Fee } from "./fees";
@@ -64,6 +66,9 @@ const httpUrl = (v: unknown): string | null => {
   }
 };
 const VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
+/** A place in the US (feeds send 0,0 or nothing when they don't know): else not known, so no distance is made up. */
+const usPoint = (lat: number | null, lng: number | null): { lat: number | null; lng: number | null } =>
+  lat != null && lng != null && lat >= 17 && lat <= 72 && lng >= -180 && lng <= -60 ? { lat, lng } : { lat: null, lng: null };
 /** The first https photo in MarketCheck's media.photo_links. */
 const firstPhoto = (media: unknown): string | null => {
   const links = (media as { photo_links?: unknown } | null)?.photo_links;
@@ -117,8 +122,7 @@ export function parseMarketCheck(body: unknown): MarketCar[] {
       dealer: str(d.name),
       city: str(d.city),
       state: str(d.state),
-      lat: num(d.latitude),
-      lng: num(d.longitude),
+      ...usPoint(num(d.latitude), num(d.longitude)),
       url: httpUrl(x.vdp_url),
       carfaxUrl: null,
       cleanTitle: x.carfax_clean_title === true ? true : null,
@@ -126,6 +130,7 @@ export function parseMarketCheck(body: unknown): MarketCar[] {
       daysListed: num(x.dom_active) ?? num(x.dom),
       seller: str(x.seller_type) === "private" || str(x.seller_type) === "fsbo" ? "private" : "dealer",
       photo: firstPhoto(x.media),
+      oneOwner: x.carfax_1_owner === true ? true : null,
       soldAt: str(x.last_seen_at_date),
     }];
   });
@@ -159,8 +164,7 @@ export function parseAutoDev(body: unknown): MarketCar[] {
       dealer: str(r.dealer),
       city: str(r.city),
       state: str(r.state),
-      lat: loc ? num(loc[1]) : null,
-      lng: loc ? num(loc[0]) : null,
+      ...usPoint(loc ? num(loc[1]) : null, loc ? num(loc[0]) : null),
       url: httpUrl(r.vdp),
       carfaxUrl: httpUrl(r.carfaxUrl),
       cleanTitle: null,

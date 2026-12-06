@@ -61,3 +61,40 @@ export function soldSummary(sold: MarketCar[], t: DealTarget): SoldSummary | nul
 export function underPressure(daysListed: number | null, soldDays: number | null): boolean {
   return daysListed != null && soldDays != null && daysListed >= soldDays * 1.5 && daysListed - soldDays >= 14;
 }
+
+/** US average, about 13,500 miles a year (FHWA, REF.fhwa); Amogh's line for heavy use (rideshare, long commutes). */
+export const HEAVY_USE_PER_YEAR = 15_000;
+
+/** A car's age in years, from January 1 of its model year (about when most go into service); never under half a year. */
+export function carAgeYears(modelYear: number, now = new Date()): number {
+  return Math.max(0.5, (now.getTime() - Date.UTC(modelYear, 0, 1)) / (365.25 * 86_400_000));
+}
+
+/** Miles a year so far (rounded to the nearest 100). */
+export function milesPerYear(miles: number, modelYear: number, now = new Date()): number {
+  return Math.round(miles / carAgeYears(modelYear, now) / 100) * 100;
+}
+
+/** The most miles a car of `modelYear` can have and still average `perYear` or less. */
+export function milesCap(modelYear: number, perYear: number, now = new Date()): number {
+  return Math.floor(perYear * carAgeYears(modelYear, now));
+}
+
+/**
+ * Cars ranked by how far below a typical price for THEIR year and miles they are, out the door with their fee: the
+ * typical price is the national middle for this car, moved along the slopes measured on the same cars (per 10,000
+ * miles and per model year). Best value first; null when the slopes couldn't be measured (then cheapest first).
+ */
+export function byValue<T extends MarketCar>(cars: T[], base: { middle: number; miles: number; year: number }, slopes: { per10kMiles: number | null; perYear: number | null }): (T & { cost: number; typical: number | null; below: number | null })[] {
+  const typical = (c: MarketCar) =>
+    slopes.per10kMiles == null || c.miles == null || c.year == null
+      ? null
+      : Math.round(base.middle * Math.pow(1 + slopes.per10kMiles, (c.miles - base.miles) / 10_000) * Math.pow(1 + (slopes.perYear ?? 0), c.year - base.year));
+  return cars
+    .map((c) => {
+      const t = typical(c);
+      const cost = costOf(c);
+      return { ...c, cost, typical: t, below: t == null ? null : t - cost };
+    })
+    .sort((a, b) => (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
+}

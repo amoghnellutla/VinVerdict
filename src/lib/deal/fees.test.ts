@@ -103,3 +103,48 @@ describe("the Collect bookmark on a listing's own page", () => {
     expect(cardToCar(got.items[0], "facebook.com")).toMatchObject({ year: 2007, price: 4_000, miles: 148_000, seller: "private" });
   });
 });
+
+describe("miles a year (Amogh: over 15,000 a year is heavy use)", () => {
+  const now = new Date("2026-12-06T12:00:00Z");
+  it("dates a car's use from January 1 of its model year", async () => {
+    const { carAgeYears, milesPerYear, milesCap } = await import("./insights");
+    expect(carAgeYears(2023, now)).toBeCloseTo(3.93, 1);
+    // The real CarGurus Camry Hybrid: 104,552 miles on a 2023 is about 26,600 a year.
+    expect(milesPerYear(104_552, 2023, now)).toBe(26_600);
+    expect(milesCap(2023, 15_000, now)).toBe(58_952);
+    expect(carAgeYears(2027, now)).toBe(0.5);
+  });
+  it("ranks low-mileage cars by how far under a typical price for their own year and miles they are", async () => {
+    const { byValue } = await import("./insights");
+    const cars = [car(1, { year: 2023, miles: 40_000, price: 22_000 }), car(2, { year: 2023, miles: 20_000, price: 23_000 }), car(3, { year: 2024, miles: 30_000, price: 24_500 })];
+    const ranked = byValue(cars, { middle: 20_000, miles: 100_000, year: 2023 }, { per10kMiles: -0.03, perYear: 0.08 });
+    // Typical: 2023 at 40k ≈ 24,006 (2,006 under); at 20k ≈ 25,518 (2,518 under); 2024 at 30k ≈ 26,730 (2,230 under).
+    expect(ranked.map((c) => c.id)).toEqual(["c2", "c3", "c1"]);
+    expect(ranked[0].below).toBeGreaterThan(2_000);
+    // No slopes: cheapest first.
+    expect(byValue(cars, { middle: 20_000, miles: 100_000, year: 2023 }, { per10kMiles: null, perYear: null }).map((c) => c.id)).toEqual(["c1", "c2", "c3"]);
+  });
+});
+
+describe("price slopes measured on a wide set of cars", () => {
+  it("finds about 5% per 10,000 miles and 8% per model year when the market moves that way", async () => {
+    const { slopesFrom } = await import("./rank");
+    const cars = Array.from({ length: 40 }, (_, i) => {
+      const y = 2022 + (i % 3);
+      const m = 20_000 + (i % 10) * 10_000;
+      return car(200 + i, { year: y, miles: m, price: Math.round(25_000 * Math.pow(0.95, (m - 60_000) / 10_000) * Math.pow(1.08, y - 2023)) });
+    });
+    const s = slopesFrom(cars, { price: 20_000, miles: 60_000, year: 2023, hybrid: true, model: "Camry" });
+    expect(s.per10kMiles!).toBeCloseTo(-0.05, 2);
+    expect(s.perYear!).toBeCloseTo(0.08, 2);
+  });
+});
+
+describe("the message to a private seller", () => {
+  it("offers a price, paid at a bank after seeing the car and title; no buyer's order or add-ons", async () => {
+    const { dealerMessage } = await import("./offer");
+    const m = dealerMessage({ car: "2007 Toyota Camry", vinTail: null, offerOtd: 3_092, offerPrice: 2_800, evidence: [], addOns: [], days: null, dropped: null, privateSeller: true });
+    expect(m).toContain("I can offer $2,800, paid at a bank");
+    expect(m).not.toMatch(/buyer's order|add-ons|out the door/);
+  });
+});
