@@ -14,7 +14,9 @@ import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
-import { searchCsv, yearRecordText } from "@/lib/searches/export";
+import { yearRecordText } from "@/lib/searches/export";
+import { searchWorkbook } from "@/lib/searches/workbook";
+import { writeXlsx } from "@/lib/xlsx";
 import { counterOffer, fraudDoubt, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
@@ -151,10 +153,12 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
   // Everything shown, as a spreadsheet (Excel / Google Sheets): one row per car, clickable links.
   const download = (rows: Reviewed[]) => {
     const byYear = new Map(years.map((y) => [y.year, y]));
-    const csv = searchCsv(rows.map((r) => ({ ...r, track: tracks[r.id] ?? r.track, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)), yearRecord: r.car.year != null ? yearRecordText(byYear.get(r.car.year)) : "" })), window.location.origin);
+    const exportRows = rows.map((r) => ({ ...r, track: tracks[r.id] ?? r.track, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)), yearRecord: r.car.year != null ? yearRecordText(byYear.get(r.car.year)) : "", yearWarning: r.car.year != null ? yearWarn.get(r.car.year) : undefined }));
+    // An Excel workbook: "Our pick", then dealers and private sellers on their own tabs.
+    const file = writeXlsx(searchWorkbook({ searchName: search.name, rows: exportRows, site: window.location.origin, state: state ? STATES[state] ?? state : null, when: new Date() }));
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `vinverdict-${search.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "search"}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.href = URL.createObjectURL(new Blob([file as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = `vinverdict-${search.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "search"}-${new Date().toISOString().slice(0, 10)}.xlsx`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
@@ -197,7 +201,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" className="btn btn-secondary" disabled={running} onClick={() => run(true)}>{running ? "Searching…" : "Search dealers and private sellers now"}</button>
-          <button type="button" className="btn btn-primary" disabled={!list.length} onClick={() => download(list)}>Download spreadsheet ({list.length} cars)</button>
+          <button type="button" className="btn btn-primary" disabled={!list.length} onClick={() => download(list)}>Download Excel workbook ({list.length} cars)</button>
           <span className="text-sm text-muted">Facebook and Craigslist come from your PC collector (Auto search page).</span>
         </div>
         {status && <p role="status" className="mt-2 text-sm">{status}</p>}

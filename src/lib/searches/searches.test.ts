@@ -79,22 +79,6 @@ describe("genuine? and best value first", () => {
   });
 });
 
-describe("the spreadsheet", () => {
-  it("has a row per car with every column, clickable links, and no formula from a listing's words", async () => {
-    const { searchCsv, COLUMNS } = await import("./export");
-    const r = reviewFound([found(1, { vin: "4T1C31AK8RU067425", year: 2024, trim: "=cmd|' /C calc'!A0" }), found(2, { miss: "perYear", miles: 78_000 })], search, { vins: {}, sightings: [], now: NOW });
-    const csv = searchCsv(r.map((x) => ({ ...x, otd: x.price + 1_000, distance: 42 })), "https://vinverdict.vercel.app");
-    const lines = csv.replace(/^﻿/, "").trim().split("\r\n");
-    expect(lines[0].split(",").length).toBe(COLUMNS.length);
-    expect(lines).toHaveLength(3);
-    expect(csv).toContain('"=HYPERLINK(""https://d1.example.com/car"",""Open the listing"")"');
-    expect(csv).toMatch(/=HYPERLINK\(""https:\/\/vinverdict\.vercel\.app\/#check=/);
-    // A trim written like a formula stays text.
-    expect(csv).toContain("'=cmd|");
-    expect(csv).toContain("Just outside");
-    expect(csv).toContain("over your miles a year");
-  });
-});
 
 describe("Facebook bait without miles (real run, Dec 2026)", () => {
   it("a $1,000 '2024 Camry Hybrid' is too cheap to trust next to the dealer prices the search found", () => {
@@ -291,21 +275,6 @@ describe("counter to a dealer's quote", () => {
   });
 });
 
-describe("the spreadsheet's typical price and model year record", () => {
-  it("writes the typical price and each car's model year NHTSA record", async () => {
-    const { searchCsv, yearRecordText, COLUMNS } = await import("./export");
-    const r = reviewFound(Array.from({ length: 12 }, (_, i) => found(300 + i, { price: 12_000 + i * 300, year: 2021 + (i % 2), miles: 30_000 + (i % 5) * 2_000 })), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
-    const rec = yearRecordText({ year: 2021, cars: 6, middle: null, cheapest: null, recalls: 2, parkIt: true, complaints: 516, crashOrFire: 21, topProblem: "Engine", stars: "5★" });
-    expect(rec).toBe("2021: 2 recalls (one says park it until fixed), 516 owner complaints (21 crash or fire), most about engine, 5★ crash rating (NHTSA)");
-    expect(yearRecordText(undefined)).toBe("");
-    const csv = searchCsv(r.map((x) => ({ ...x, otd: null, distance: null, yearRecord: x.car.year === 2021 ? rec : "" })), "https://vinverdict.vercel.app");
-    const head = csv.split("\r\n")[0];
-    expect(head).toContain("Typical price + fee,Under typical");
-    expect(head).toContain("Model year record");
-    expect(csv).toContain("516 owner complaints");
-    expect(COLUMNS.length).toBe(head.replace(/^\uFEFF/, "").split(",").length);
-  });
-});
 
 describe("price drops on the cars you're working on", () => {
   it("names a drop since the run started on an active tracked car only", async () => {
@@ -331,5 +300,79 @@ describe("a car with a fraud doubt is never recommended", () => {
     expect(newGoodDeals(r, "2026-12-06T10:00:00Z").some((d) => d.url === best.url)).toBe(false);
     expect(fraudDoubt({ flags: [{ level: "check", text: "Miles went down: ..." }] })).toBe(true);
     expect(fraudDoubt({ flags: [{ level: "check", text: "Heavy use: about 20,000 miles a year" }] })).toBe(false);
+  });
+});
+
+describe("the same car on two sites is one row", () => {
+  it("joins a dealer's listing and an aggregator's (exact odometer, or rounded miles at the same price), not different cars", async () => {
+    const { sameCar } = await import("./review");
+    const c = (o: Partial<MarketCar>, price: number, vin: string | null = null) => ({ vin, price, car: { ...car(), ...o } });
+    // Real pairs from the test account's spreadsheet.
+    expect(sameCar(c({ year: 2022, trim: "LE", miles: 122_903 }, 15_495, "4T1C31AK3NU577272"), c({ year: 2022, trim: "LE", miles: 122_903 }, 16_315))).toBe(true);
+    expect(sameCar(c({ year: 2023, trim: "LE", miles: 85_000 }, 18_790), c({ year: 2023, trim: "LE", miles: 85_515 }, 18_790))).toBe(true);
+    expect(sameCar(c({ year: 2020, trim: "LE", miles: 135_000 }, 15_769), c({ year: 2020, trim: "LE", miles: 135_477 }, 15_769, "4T1C31AK9LU545441"))).toBe(true);
+    // Different cars: two VINs; another year; another trim; round miles at different prices; just similar miles.
+    expect(sameCar(c({ year: 2021, miles: 94_561 }, 14_500, "4T1C31AK1MU023856"), c({ year: 2021, miles: 94_561 }, 14_500, "4T1C31AK3MU022434"))).toBe(false);
+    expect(sameCar(c({ year: 2021, miles: 122_903 }, 15_000), c({ year: 2022, miles: 122_903 }, 15_000))).toBe(false);
+    expect(sameCar(c({ year: 2022, trim: "LE", miles: 122_903 }, 15_000), c({ year: 2022, trim: "SE", miles: 122_903 }, 15_000))).toBe(false);
+    expect(sameCar(c({ year: 2022, miles: 120_000 }, 18_510), c({ year: 2022, miles: 120_000 }, 19_400))).toBe(false);
+    expect(sameCar(c({ year: 2022, miles: 122_903 }, 15_495), c({ year: 2022, miles: 122_950 }, 15_495))).toBe(false); // two exact readings 47 apart: two cars
+  });
+});
+
+describe("the Excel workbook", () => {
+  const SITE = "https://vinverdict.vercel.app";
+  const asRows = (r: ReturnType<typeof reviewFound>) => r.map((x) => ({ ...x, otd: x.price + 1_000, distance: 42 }));
+  const text = (b: Uint8Array) => new TextDecoder().decode(b);
+
+  it("has Our pick, Dealers and Private sellers; links; a listing's words stay text, never a formula", async () => {
+    const { searchWorkbook } = await import("./workbook");
+    const { writeXlsx } = await import("@/lib/xlsx");
+    const many = Array.from({ length: 24 }, (_, i) =>
+      found(500 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3), seller: i % 4 === 0 ? "private" : "dealer", trim: i === 1 ? "=cmd|' /C calc'!A0" : "LE" }),
+    );
+    const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const sheets = searchWorkbook({ searchName: "Camry Hybrid", rows: asRows(r), site: SITE, state: "New Jersey", when: NOW });
+    expect(sheets.map((x) => x.name)).toEqual(["Our pick", "Dealers", "Private sellers"]);
+    expect(sheets[1].rows.length - 1 + sheets[2].rows.length - 1).toBe(r.length);
+    expect(sheets[2].rows.slice(1).length).toBe(r.filter((x) => x.car.seller === "private").length);
+    const file = text(writeXlsx(sheets));
+    expect(file).toContain("xl/worksheets/sheet3.xml");
+    expect(file).toContain('Target="https://d500.example.com/car" TargetMode="External"');
+    expect(file).toMatch(/Target="https:\/\/vinverdict\.vercel\.app\/#check=/);
+    expect(file).toContain("=cmd|&apos;".replace("&apos;", "'")); // the words are there as text
+    expect(file).not.toMatch(/<f>/); // and nothing is a formula
+  });
+
+  it("recommends a Great deal (top 1%) when there is one, else says it's the best deal in the sheet", async () => {
+    const { recommend, searchWorkbook } = await import("./workbook");
+    const many = Array.from({ length: 24 }, (_, i) => found(600 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3) }));
+    const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const rec = recommend(r);
+    expect(rec.kind).toBe("great");
+    expect(rec.pick?.tier).toBe("great");
+    expect(rec.also.length).toBeGreaterThan(0);
+    const pick = searchWorkbook({ searchName: "s", rows: asRows(r), site: SITE, state: null, when: NOW })[0];
+    expect(JSON.stringify(pick.rows)).toContain("Our pick: a Great deal, in the top 1%");
+    // Fewer than 20 cars: no Great label, so the pick is the best in the sheet.
+    const few = reviewFound(many.slice(0, 10), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    expect(recommend(few).kind).toBe("best");
+    expect(JSON.stringify(searchWorkbook({ searchName: "s", rows: asRows(few), site: SITE, state: null, when: NOW })[0].rows)).toContain("the best deal in this sheet");
+  });
+
+  it("never recommends a car with a serious warning or a fraud doubt; prefers a checked VIN and light use", async () => {
+    const { recommend } = await import("./workbook");
+    const many = Array.from({ length: 24 }, (_, i) => found(700 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3) }));
+    const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const first = recommend(r).pick!;
+    first.flags.push({ level: "check", text: "Miles went down: ..." });
+    expect(recommend(r).pick).not.toBe(first);
+  });
+
+  it("writes each model year's NHTSA record", async () => {
+    const { yearRecordText } = await import("./export");
+    const rec = yearRecordText({ year: 2021, cars: 6, middle: null, cheapest: null, recalls: 2, parkIt: true, complaints: 516, crashOrFire: 21, topProblem: "Engine", stars: "5★" });
+    expect(rec).toBe("2021: 2 recalls (one says park it until fixed), 516 owner complaints (21 crash or fire), most about engine, 5★ crash rating (NHTSA)");
+    expect(yearRecordText(undefined)).toBe("");
   });
 });

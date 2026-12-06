@@ -221,10 +221,7 @@ export function reviewFound(
   const score = (r: Reviewed) => (r.vin ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null ? 1 : 0);
   const kept: Reviewed[] = [];
   for (const r of [...out].sort((a, b) => score(b) - score(a))) {
-    const twin = kept.find((k) =>
-      (k.vin && r.vin && k.vin === r.vin) ||
-      (k.car.miles != null && r.car.miles != null && k.car.year === r.car.year && k.car.miles === r.car.miles && Math.abs(k.price - r.price) <= 300 && k.url !== r.url),
-    );
+    const twin = kept.find((k) => k.url !== r.url && sameCar(k, r));
     if (twin) twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
     else kept.push(r);
   }
@@ -274,6 +271,24 @@ export function phoneWorthy(r: Reviewed): boolean {
   // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
   const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
   return r.tier === "great" && realVin && confirmed && r.car.cleanTitle === true && !accident && !r.stop && r.check?.level !== "stop";
+}
+
+/**
+ * The same car listed twice (a dealer's own site and CarGurus, Autotrader or Cars.com, which often hide the VIN, round
+ * the miles and show a different price): the same VIN; or the same year (and trim, when both give one) with either the
+ * very same odometer reading (not a round number: a 122,903-mile car is one car, whatever each site asks), or a
+ * rounded reading within 1,000 miles of the other at the same price (within $300).
+ */
+export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car">, b: Pick<Reviewed, "vin" | "price" | "car">): boolean {
+  if (a.vin && b.vin) return a.vin === b.vin;
+  const ma = a.car.miles, mb = b.car.miles;
+  if (ma == null || mb == null || !a.car.year || a.car.year !== b.car.year) return false;
+  const ta = (a.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase();
+  const tb = (b.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase();
+  if (ta && tb && ta !== tb) return false;
+  if (ma === mb) return ma % 1000 !== 0 || Math.abs(a.price - b.price) <= 300;
+  const rounded = ma % 1000 === 0 || mb % 1000 === 0;
+  return rounded && Math.abs(ma - mb) < 1000 && Math.abs(a.price - b.price) <= 300;
 }
 
 /** New good or great deals since `since` (no serious warning, fits the search, still listed): for the PC's notice. */
