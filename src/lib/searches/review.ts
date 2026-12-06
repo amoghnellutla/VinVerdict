@@ -30,6 +30,7 @@ export type Sighting = { vin: string; url: string; price: number; source: string
 /** How many more miles another listing of the same VIN must show before this ad's miles are doubted. */
 export const ODOMETER_GAP = 3_000;
 export const ODOMETER_FLAG = "Miles went down";
+export const DEALER_TOO_FLAG = "A dealer lists this same VIN";
 
 export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
 export type Reviewed = FoundListing & {
@@ -156,6 +157,11 @@ export function reviewFound(
       if (other) flags.push({ level: "check", text: `The same VIN is also listed at ${usd(other.price)} (${other.source}): ask which price is real, and who owns it` });
       // Miles never go down. The same VIN listed elsewhere with clearly more miles than this ad: a rolled-back
       // odometer, or a typo in one of the ads. Either way the buyer must see the odometer before paying.
+      // A "private seller" whose car's VIN a dealer also lists: the dealer posing as a private seller (curbstoning), or
+      // someone using a dealer's car (its VIN and photos) to take a deposit. Only MarketCheck's dealer rows count as
+      // dealers here (the big sites mix dealers and private sellers).
+      const dealerToo = c.seller === "private" ? elsewhere.find((s) => s.source === "dealer") : undefined;
+      if (dealerToo) flags.push({ level: "check", text: `${DEALER_TOO_FLAG} at ${usd(dealerToo.price)}: the "private seller" may be the dealer, or someone using the dealer's car to take a deposit. Ask to see the title in the seller's name before any money` });
       const more = c.miles != null ? elsewhere.filter((s) => s.miles != null && s.miles - c.miles! >= ODOMETER_GAP).sort((a, b) => b.miles! - a.miles!)[0] : undefined;
       if (more) flags.push({ level: "check", text: `${ODOMETER_FLAG}: the same VIN is listed with ${more.miles!.toLocaleString("en-US")} miles (${more.source}), ${(more.miles! - c.miles!).toLocaleString("en-US")} more than this ad. Miles never go down: ask for a photo of the odometer and check a history report's mileage before paying (a rolled-back odometer, or a typo in one ad)` });
     }
@@ -251,7 +257,7 @@ export type NewDeal = {
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
   const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
-  const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text) || f.text.startsWith(ODOMETER_FLAG));
+  const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text) || f.text.startsWith(ODOMETER_FLAG) || f.text.startsWith(DEALER_TOO_FLAG));
   return r.tier === "great" && realVin && r.car.cleanTitle === true && !accident && !r.stop && r.check?.level !== "stop";
 }
 
@@ -292,19 +298,50 @@ export function cheaperComparables(r: Reviewed, all: Reviewed[], max = 2): Revie
  * this car's fee and the state's tax and fees, with those cars' links (or, with none cheaper, a request for the
  * out-the-door breakdown); a private seller: the VIN and a title photo first, then a price paid at a bank.
  */
+/**
+ * What this car's own findings say to ask, in the seller's words (facts VinVerdict already has): the same car listed
+ * for less on another site, miles that went down on another listing, miles not shown, and the model year's recalls.
+ */
+/** Where another listing is, in words for a message to a seller ("by a dealer", "on Facebook Marketplace"). */
+const placeOf = (source: string) => (/^Dealer \(/.test(source) ? "by a dealer" : /^Private seller \(/.test(source) ? "by a private seller" : `on ${source}`);
+
+export function sellerAsks(r: Reviewed): { lower: { source: string; url: string; price: number } | null; lines: string[] } {
+  const lower = r.alsoOn.filter((a) => a.price <= r.price - 100).sort((a, b) => a.price - b.price)[0] ?? null;
+  const lines: string[] = [];
+  if (lower) lines.push(`I see the same car listed ${placeOf(lower.source)} for ${money(lower.price)} (${lower.url}). Can you match that price?`);
+  if (r.flags.some((f) => f.text.startsWith(ODOMETER_FLAG))) lines.push("Another listing of this VIN shows more miles than yours. Could you send a clear photo of the odometer?");
+  if (r.car.miles == null) lines.push("How many miles does it have?");
+  const recalls = r.check?.recalls ?? 0;
+  if (recalls > 0 && r.car.year) {
+    lines.push(
+      r.car.seller === "private"
+        ? `NHTSA lists ${recalls} recall${recalls === 1 ? "" : "s"} for the ${r.car.year} model year. Do you know if ${recalls === 1 ? "it was" : "they were"} done? (A dealer does recall repairs free.)`
+        : `NHTSA lists ${recalls} recall${recalls === 1 ? "" : "s"} for the ${r.car.year} model year: please confirm ${recalls === 1 ? "it's" : "they're"} done on this car before the sale.`,
+    );
+  }
+  return { lower, lines };
+}
+
 export function sellerMessage(r: Reviewed, all: Reviewed[], otdAt: (price: number) => number | null): string {
   const c = r.car;
   const cheaper = cheaperComparables(r, all);
+  const asks = sellerAsks(r);
   const lines = [`Hi, I'm interested in the ${title(c)}${c.miles != null ? ` with ${c.miles.toLocaleString("en-US")} miles` : ""} listed at ${money(r.price)}. Is it still available?`];
   if (c.seller === "private") {
     if (!r.vin) lines.push("Could you send the VIN and a photo of the title (front), so I can check its history?");
     else lines.push("Could you send a photo of the title (front), so I can check it's in your name?");
-    if (cheaper.length) {
+    lines.push(...asks.lines);
+    if (cheaper.length && !asks.lower) {
       lines.push(`Similar cars are listed for less (${cheaper.map((x) => `${money(x.price)}: ${x.url}`).join("; ")}). I could pay ${money(cheaper[0].price)}, at a bank, after seeing it with my mechanic.`);
     } else lines.push("If it checks out, I'd like to see it with my mechanic and can pay at a bank the same day.");
     return lines.join("\n");
   }
-  if (cheaper.length) {
+  if (c.daysListed != null && c.daysListed >= 45) lines.push(`I see it's been listed for ${c.daysListed} days.`);
+  lines.push(...asks.lines);
+  if (asks.lower) {
+    const total = otdAt(asks.lower.price);
+    lines.push(total ? `At ${money(asks.lower.price)} that's ${money(total)} out the door with tax, title and registration, no add-ons: I'm ready to buy at that.` : "Please send the out-the-door price at that price, with every fee itemized.");
+  } else if (cheaper.length) {
     const offer = cheaper[0].price;
     const total = otdAt(offer);
     lines.push(`I can do ${total ? `${money(total)} out the door (${money(offer)} for the car plus tax, title and registration` : `${money(offer)} for the car (plus tax, title and registration`}, no add-ons). Similar cars listed for less:`);

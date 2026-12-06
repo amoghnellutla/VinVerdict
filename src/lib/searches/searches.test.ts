@@ -213,3 +213,43 @@ describe("miles that went down", () => {
     expect(quiet({ url: f.url, miles: 60_000 })).toBe(false); // its own row
   });
 });
+
+describe("the message asks what this car's own findings say to ask", () => {
+  it("the same car cheaper elsewhere, odometer doubt, missing miles, recalls, and a long listing", async () => {
+    const { sellerMessage, sellerAsks } = await import("./review");
+    const [base] = reviewFound([found(1, { daysListed: 70 })], search, { vins: {}, sightings: [], now: NOW });
+    const dealer = {
+      ...base,
+      alsoOn: [{ source: "Cars.com", url: "https://cars.example/9", price: base.price - 600 }, { source: "CarMax", url: "https://carmax.example/1", price: base.price + 500 }],
+      flags: [...base.flags, { level: "check" as const, text: "Miles went down: the same VIN is listed with 60,000 miles (facebook)" }],
+      check: { level: "ok" as const, text: "", recalls: 2 },
+    };
+    const m = sellerMessage(dealer, [dealer], (p) => p + 1_200);
+    expect(m).toContain(`listed on Cars.com for $${(base.price - 600).toLocaleString("en-US")} (https://cars.example/9). Can you match that price?`);
+    expect(m).toContain(`that's $${(base.price - 600 + 1_200).toLocaleString("en-US")} out the door`);
+    expect(m).toContain("clear photo of the odometer");
+    expect(m).toContain("NHTSA lists 2 recalls for the 2022 model year: please confirm they're done");
+    expect(m).toContain("listed for 70 days");
+    expect(m).not.toContain("CarMax"); // a pricier listing isn't quoted
+    const priv = { ...dealer, car: { ...dealer.car, seller: "private" as const, miles: null } };
+    const pm = sellerMessage(priv, [priv], () => null);
+    expect(pm).toContain("How many miles does it have?");
+    expect(pm).toContain("A dealer does recall repairs free");
+    expect(sellerAsks({ ...base, alsoOn: [], check: undefined }).lines).toEqual([]);
+  });
+});
+
+describe("a private seller whose VIN a dealer also lists", () => {
+  it("is flagged (curbstoning or a borrowed car), kept off phone alerts, and a dealer listing reads 'by a dealer'", async () => {
+    const { phoneWorthy, sellerAsks } = await import("./review");
+    const VIN = "4T1C31AK8RU067425";
+    const f = found(1, { vin: VIN, year: 2024, seller: "private", cleanTitle: true }, { source: "facebook" });
+    const [r] = reviewFound([f], search, { vins: {}, sightings: [{ vin: VIN, url: "https://dealer.example/7", price: 15_900, source: "dealer", miles: 30_000 }], now: NOW });
+    expect(r.flags.find((x) => x.text.startsWith("A dealer lists this same VIN"))?.text).toMatch(/at \$15,900: the "private seller" may be the dealer/);
+    expect(phoneWorthy({ ...r, tier: "great", vin: "1HGCM82633A004352" })).toBe(false);
+    // A dealer car seen at another dealer isn't flagged; nor a private car seen only on Facebook again.
+    const d = reviewFound([found(2, { vin: VIN, year: 2024 })], search, { vins: {}, sightings: [{ vin: VIN, url: "https://dealer.example/8", price: 15_900, source: "dealer" }], now: NOW })[0];
+    expect(d.flags.some((x) => x.text.startsWith("A dealer lists"))).toBe(false);
+    expect(sellerAsks({ ...r, alsoOn: [{ source: "Dealer (via MarketCheck)", url: "https://dealer.example/7", price: 10_000 }] }).lines[0]).toMatch(/listed by a dealer for \$10,000/);
+  });
+});
