@@ -197,8 +197,9 @@ def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
     fresh = [d for d in deals if d.get("phone") and d["url"] not in sent]
     for d in sorted(fresh, key=lambda d: d["price"])[:5]:
         miles = f"{d['miles']:,} mi" if d.get("miles") else "miles not shown"
+        under = f" About ${d['under']:,} under a typical price for cars like it." if d.get("under") else ""
         text = (
-            f"${d['price']:,}, {miles}{', ' + d['place'] if d.get('place') else ''}.\n"
+            f"${d['price']:,}, {miles}{', ' + d['place'] if d.get('place') else ''}.{under}\n"
             f"VIN {d['vin']}. Listing says clean title; no accident mentioned: confirm with a history report before paying.\n"
             f"{d['url']}"
         )
@@ -340,7 +341,7 @@ def run(show: bool) -> int:
         print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {d['title']} ${d['price']:,}  {d['url']}")
     if deals:
         best = sorted(deals.values(), key=lambda d: (d["tier"] != "great", d["price"]))[:2]
-        notify(f"{len(deals)} new good deal{'s' if len(deals) != 1 else ''}: " + "; ".join(f"{d['title']} ${d['price']:,}" for d in best) + ". Open Auto search.")
+        notify(f"{len(deals)} new good deal{'s' if len(deals) != 1 else ''}: " + "; ".join(f"{d['title']} ${d['price']:,}" + (f" (${d['under']:,} under typical)" if d.get("under") else "") for d in best) + ". Open Auto search.")
     elif added_total:
         notify(f"{added_total} new listing{'s' if added_total != 1 else ''} found (no new good deals). Open Auto search to see them.")
     return 0

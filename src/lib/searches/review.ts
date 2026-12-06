@@ -245,6 +245,8 @@ export type NewDeal = {
   vin: string | null;
   miles: number | null;
   place: string;
+  /** How far under a typical price plus fee it is (null when it can't be judged). */
+  under: number | null;
   /** Meets the phone-alert rule (Amogh, 2026-12-06): see phoneWorthy. */
   phone: boolean;
 };
@@ -274,6 +276,7 @@ export function newGoodDeals(reviewed: Reviewed[], since: string): NewDeal[] {
       vin: r.vin,
       miles: r.car.miles,
       place: [r.car.city, r.car.state].filter(Boolean).join(", "),
+      under: r.below != null && r.below >= 100 ? Math.round(r.below) : null,
       phone: phoneWorthy(r),
     }));
 }
