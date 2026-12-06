@@ -199,6 +199,14 @@ export function reviewFound(
   return kept.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
 }
 
+/** New good or great deals since `since` (no serious warning, fits the search, still listed): for the PC's notice. */
+export function newGoodDeals(reviewed: Reviewed[], since: string): { title: string; price: number; url: string; tier: "great" | "good" }[] {
+  const t = Date.parse(since);
+  return reviewed
+    .filter((r) => Date.parse(r.firstSeen) >= t && !r.stop && !r.car.miss && !r.maybeSold && (r.tier === "great" || r.tier === "good"))
+    .map((r) => ({ title: [r.car.year, r.car.model, r.car.hybrid ? "Hybrid" : null, r.car.trim].filter(Boolean).join(" "), price: r.price, url: r.url, tier: r.tier as "great" | "good" }));
+}
+
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const title = (c: MarketCar) => [c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ");
 

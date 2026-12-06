@@ -33,9 +33,19 @@ export async function recordUsage(counts: Partial<Record<Provider, number>>): Pr
   }
 }
 
-export async function getUsage(): Promise<Record<Provider, number> | null> {
+export async function getUsage(o: { strict?: boolean } = {}): Promise<Record<Provider, number> | null> {
   const db = await createSupabase();
   try {
+    // Every login's calls this month (one API key serves them all): 20261206c_collector_automation.sql.
+    const total = await db.rpc("api_usage_total");
+    if (!total.error && Array.isArray(total.data)) {
+      const out: Record<Provider, number> = { marketcheck: 0, autodev: 0 };
+      for (const r of total.data as { provider: string; calls: number }[]) if (r.provider === "marketcheck" || r.provider === "autodev") out[r.provider] = Number(r.calls) || 0;
+      return out;
+    }
+    // Without a login (the PC collector), "own rows" would read as nothing used: refuse instead.
+    if (o.strict) return null;
+    // Before that file is run: this login's own rows.
     const { data, error } = await db.from("api_usage").select("provider, calls").eq("month", month());
     if (error) return null;
     const out: Record<Provider, number> = { marketcheck: 0, autodev: 0 };
@@ -60,13 +70,16 @@ const RESERVE = 0.05;
  * If the meter can't be read, the paid call doesn't happen. VinVerdict never
  * spends what it can't prove is inside the free quota.
  */
-export async function quotaBlock(needs: Partial<Record<Provider, number>>): Promise<string | null> {
-  const used = await getUsage();
-  if (!used) return "Can't confirm the free lookup quota right now, so this lookup is skipped (VinVerdict never risks a paid call). Try again in a minute.";
-  // Demo visitors' live checks this month (~2 MarketCheck + 2 Auto.dev each).
+export async function quotaBlock(needs: Partial<Record<Provider, number>>, o: { strict?: boolean } = {}): Promise<string | null> {
+  const used = await getUsage(o);
+  const cant = "Can't confirm the free lookup quota right now, so this lookup is skipped (VinVerdict never risks a paid call). Try again in a minute.";
+  if (!used) return cant;
+  // Demo visitors' live checks this month (~2 MarketCheck + 2 Auto.dev each). `strict` (the PC collector, no login):
+  // a count that can't be read refuses the call instead of counting as 0.
   const guest = await guestMonthChecks();
-  used.marketcheck += guest * 2;
-  used.autodev += guest * 2;
+  if (guest == null && o.strict) return cant;
+  used.marketcheck += (guest ?? 0) * 2;
+  used.autodev += (guest ?? 0) * 2;
   for (const [provider, n] of Object.entries(needs) as [Provider, number][]) {
     if (n && used[provider] + n > MONTHLY_LIMIT[provider] * (1 - RESERVE)) {
       const name = provider === "marketcheck" ? "MarketCheck" : "Auto.dev";
@@ -76,12 +89,13 @@ export async function quotaBlock(needs: Partial<Record<Provider, number>>): Prom
   return null;
 }
 
-async function guestMonthChecks(): Promise<number> {
+/** Demo visitors' live price checks this month; null when it can't be read. */
+async function guestMonthChecks(): Promise<number | null> {
   const db = await createSupabase();
   try {
     const { data, error } = await db.rpc("guest_month_usage");
-    return !error && typeof data === "number" && data >= 0 ? data : 0;
+    return !error && typeof data === "number" && data >= 0 ? data : null;
   } catch {
-    return 0;
+    return null;
   }
 }

@@ -102,8 +102,8 @@ export async function deleteSearch(id: number): Promise<Result<true>> {
   return error ? fail(error) : { ok: true, value: true };
 }
 
-type FoundRow = { id: number; search_id: number; url: string; source: string; car: MarketCar; price: number; vin: string | null; prices: { p: number; at: string }[]; first_seen: string; last_seen: string };
-const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: r.car, price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen });
+export type FoundRow = { id: number; search_id: number; url: string; source: string; car: MarketCar; price: number; vin: string | null; prices: { p: number; at: string }[]; first_seen: string; last_seen: string };
+export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: r.car, price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen });
 
 /** What a search has found, seen in the last `days` days (older listings have usually sold). */
 export async function listFound(searchId: number, days = 21): Promise<Result<FoundListing[]>> {

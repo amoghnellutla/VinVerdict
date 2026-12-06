@@ -19,7 +19,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
-type Sort = "value" | "otd" | "new";
+type Sort = "value" | "otd" | "new" | "drop";
 
 const TONE = { stop: "text-bad", check: "text-warn", good: "text-good" } as const;
 const MARK = { stop: "Serious", check: "Check", good: "Good" } as const;
@@ -76,6 +76,26 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
   const [goodOnly, setGoodOnly] = useState(false);
   const [maxAway, setMaxAway] = useState<number | null>(null);
   const [maxOtd, setMaxOtd] = useState("");
+  // Starred cars, kept on this device for this search.
+  const starKey = `vv-stars:${search.id}`;
+  const [stars, setStars] = useState<string[]>([]);
+  const [starredOnly, setStarredOnly] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(starKey) ?? "[]");
+      // Reading this device's own list: an outside source, read once.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (Array.isArray(raw)) setStars(raw.filter((x) => typeof x === "string").slice(0, 200));
+    } catch {}
+  }, [starKey]);
+  const toggleStar = (url: string) =>
+    setStars((cur) => {
+      const next = cur.includes(url) ? cur.filter((u) => u !== url) : [...cur, url];
+      try {
+        localStorage.setItem(starKey, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   const otd = (r: Reviewed) =>
     state && r.car.year
       ? Math.round(outTheDoor({ state, price: r.price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total)
@@ -94,8 +114,13 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
     .filter((r) => !hideGone || !r.maybeSold)
     .filter((r) => !goodOnly || r.tier === "great" || r.tier === "good")
     .filter((r) => maxAway == null || (away(r) ?? Infinity) <= maxAway)
-    .filter((r) => otdCap == null || (otd(r) ?? r.cost) <= otdCap);
-  const list = sort === "value" ? shown : [...shown].sort((a, b) => (sort === "otd" ? (otd(a) ?? a.cost) - (otd(b) ?? b.cost) : Date.parse(b.firstSeen) - Date.parse(a.firstSeen)));
+    .filter((r) => otdCap == null || (otd(r) ?? r.cost) <= otdCap)
+    .filter((r) => !starredOnly || stars.includes(r.url));
+  const list =
+    sort === "value"
+      ? shown
+      : [...shown].sort((a, b) => (sort === "otd" ? (otd(a) ?? a.cost) - (otd(b) ?? b.cost) : sort === "drop" ? (b.drop ?? 0) - (a.drop ?? 0) : Date.parse(b.firstSeen) - Date.parse(a.firstSeen)));
+  const starred = reviewed.filter((r) => stars.includes(r.url));
   // Everything shown, as a spreadsheet (Excel / Google Sheets): one row per car, clickable links.
   const download = (rows: Reviewed[]) => {
     const csv = searchCsv(rows.map((r) => ({ ...r, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)) })), window.location.origin);
@@ -174,6 +199,7 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
             <option value="value">Best value for its year and miles</option>
             <option value="otd">Lowest out the door</option>
             <option value="new">Newest found</option>
+            <option value="drop">Biggest price drop</option>
           </select>
         </label>
         <label className="flex flex-col gap-1">
@@ -188,12 +214,41 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
           <input className="field w-32 py-1" inputMode="numeric" placeholder="$18,000" value={maxOtd} onChange={(e) => setMaxOtd(e.target.value)} />
         </label>
         <div className="flex flex-col gap-1 text-[0.95rem]">
+          <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={starredOnly} onChange={(e) => setStarredOnly(e.target.checked)} />Starred only ({stars.length})</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={goodOnly} onChange={(e) => setGoodOnly(e.target.checked)} />Good and great deals only</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideStops} onChange={(e) => setHideStops(e.target.checked)} />Hide cars with a serious warning</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideOutside} onChange={(e) => setHideOutside(e.target.checked)} />Hide cars just outside my search</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideGone} onChange={(e) => setHideGone(e.target.checked)} />Hide cars that may have sold</label>
         </div>
       </div>
+
+      {starred.length >= 2 && (
+        <details className="card" open={starredOnly}>
+          <summary className="cursor-pointer font-semibold">Compare your {starred.length} starred cars</summary>
+          <div className="mt-2 overflow-x-auto">
+            <table className="nums w-full text-left text-sm">
+              <thead>
+                <tr className="text-muted"><th className="py-1 pr-2">Car</th><th className="pr-2">Deal</th><th className="pr-2">Out the door</th><th className="pr-2">Miles</th><th className="pr-2">A year</th><th className="pr-2">Where</th><th className="pr-2">Listed</th><th className="pr-2">Warnings</th><th></th></tr>
+              </thead>
+              <tbody>
+                {[...starred].sort((a, b) => (otd(a) ?? a.cost) - (otd(b) ?? b.cost)).map((r) => (
+                  <tr key={r.id} className="border-t border-border align-top">
+                    <td className="py-1.5 pr-2">{[r.car.year, r.car.model, r.car.trim].filter(Boolean).join(" ")}<span className="block text-muted">{sourceName(r)}</span></td>
+                    <td className="pr-2">{r.tier ? SEARCH_TIER_TEXT[r.tier] : r.stop ? "Too risky" : ""}</td>
+                    <td className="pr-2">{usd(otd(r) ?? r.cost)}{r.drop ? <span className="block text-good">down {usd(r.drop)}</span> : null}</td>
+                    <td className="pr-2">{r.car.miles != null ? r.car.miles.toLocaleString("en-US") : "?"}</td>
+                    <td className={`pr-2 ${r.perYear != null && r.perYear > HEAVY_USE_PER_YEAR ? "text-warn" : ""}`}>{r.perYear != null ? r.perYear.toLocaleString("en-US") : "?"}</td>
+                    <td className="pr-2">{[r.car.city, r.car.state].filter(Boolean).join(", ")}{away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}</td>
+                    <td className="pr-2">{r.car.daysListed != null ? `${r.car.daysListed} days` : ""}{r.maybeSold ? <span className="block text-warn">may have sold</span> : null}</td>
+                    <td className="pr-2">{r.flags.filter((f) => f.level === "stop").length ? <span className="text-bad">{r.flags.filter((f) => f.level === "stop").length} serious</span> : ""} {r.flags.filter((f) => f.level === "check").length ? `${r.flags.filter((f) => f.level === "check").length} to check` : ""}</td>
+                    <td><ExternalLink href={r.url} className="link">Open</ExternalLink></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
 
       {list.length === 0 ? (
         <p className="text-muted">{reviewed.length ? "Nothing matches these choices." : running ? "Searching…" : "Nothing found yet. The first search runs when this page opens; Facebook and Craigslist arrive when your PC collector runs."}</p>
@@ -209,6 +264,9 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
                 <div className="flex flex-1 flex-col gap-1 p-3">
                   <p className="text-sm text-muted">
                     {sourceName(r)}{c.dealer && !/facebook|craigslist/.test(r.source) && c.seller !== "private" ? ` · ${c.dealer}` : ""}
+                    <button type="button" aria-pressed={stars.includes(r.url)} aria-label={stars.includes(r.url) ? "Unstar this car" : "Star this car"} onClick={() => toggleStar(r.url)} className={`mr-2 text-base ${stars.includes(r.url) ? "text-warn" : "text-muted hover:text-foreground"}`}>
+                      {stars.includes(r.url) ? "★" : "☆"}
+                    </button>
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
                     {r.tier ? <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span> : null}
                   </p>

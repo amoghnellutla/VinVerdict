@@ -152,3 +152,16 @@ describe("deal labels, may be sold, and the message to the seller", () => {
     expect(pm).not.toMatch(/out the door/);
   });
 });
+
+describe("the PC's notice names new good deals only", () => {
+  it("new since the run started, good or great, no warning, fits the search", async () => {
+    const { newGoodDeals } = await import("./review");
+    const many = Array.from({ length: 24 }, (_, i) => found(200 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3) }, { firstSeen: i < 3 ? "2026-12-06T11:00:00Z" : "2026-12-01T00:00:00Z" }));
+    const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const deals = newGoodDeals(r, "2026-12-06T10:00:00Z");
+    expect(deals.length).toBeGreaterThan(0);
+    expect(deals.every((d) => d.tier === "great" || d.tier === "good")).toBe(true);
+    expect(deals.every((d) => ["https://d200.example.com/car", "https://d201.example.com/car", "https://d202.example.com/car"].includes(d.url))).toBe(true);
+    expect(newGoodDeals(r, "2026-12-06T11:30:00Z")).toEqual([]);
+  });
+});

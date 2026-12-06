@@ -186,6 +186,23 @@ def run(show: bool) -> int:
         print("Couldn't get the collector's reader from VinVerdict.")
         return 1
 
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    deals: dict[str, dict] = {}
+
+    def keep(found) -> None:
+        for d in found or []:
+            deals[d["url"]] = d
+
+    # The daily dealer and private-seller search (MarketCheck) for any search that's due: on VinVerdict's server,
+    # inside the free quota, so Auto search stays fresh even when no one opens it.
+    for s in searches:
+        r = api(cfg, {"op": "dealers", "search": s["id"], "since": since})
+        for x in r.get("searches", []):
+            print(f"{x['name']}: dealers and private sellers: {x['note'] if x['ran'] else 'skipped (' + x['note'] + ')'}")
+            keep(x.get("deals"))
+        if "error" in r:
+            print(f"{s['name']}: dealer search: {r['error']}")
+
     state = load(STATE, {"done": {}, "seen": {}})
     queue = (
         [(s, "web", site, site_url(s, site)) for s in searches for site in SITES]
@@ -215,7 +232,8 @@ def run(show: bool) -> int:
                     page.mouse.wheel(0, 1400)
                     page.wait_for_timeout(700)
                 items = collect_page(page, script)
-                r = api(cfg, {"op": "add", "search": s["id"], "items": items}) if items else {"added": 0, "matched": 0}
+                r = api(cfg, {"op": "add", "search": s["id"], "items": items, "since": since}) if items else {"added": 0, "matched": 0}
+                keep(r.get("deals"))
                 added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
                 state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
                 print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
@@ -232,7 +250,7 @@ def run(show: bool) -> int:
                         page.goto(u, wait_until="domcontentloaded", timeout=45000)
                         page.wait_for_timeout(4000)
                         text = page.evaluate("() => document.body.innerText")[:6000]
-                        api(cfg, {"op": "add", "search": s["id"], "items": [{"u": u, "t": text, "p": 1}]})
+                        keep(api(cfg, {"op": "add", "search": s["id"], "items": [{"u": u, "t": text, "p": 1}], "since": since}).get("deals"))
                     except Exception as e:
                         print("  couldn't open a listing:", str(e)[:80])
                     seen.append(u)
@@ -244,9 +262,14 @@ def run(show: bool) -> int:
             pause()
         ctx.close()
     save(STATE, state)
-    print(f"Done: {added_total} new listings.")
-    if added_total:
-        notify(f"{added_total} new listing{'s' if added_total != 1 else ''} found. Open Auto search to see them.")
+    print(f"Done: {added_total} new listings, {len(deals)} new good or great deals.")
+    for d in deals.values():
+        print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {d['title']} ${d['price']:,}  {d['url']}")
+    if deals:
+        best = sorted(deals.values(), key=lambda d: (d["tier"] != "great", d["price"]))[:2]
+        notify(f"{len(deals)} new good deal{'s' if len(deals) != 1 else ''}: " + "; ".join(f"{d['title']} ${d['price']:,}" for d in best) + ". Open Auto search.")
+    elif added_total:
+        notify(f"{added_total} new listing{'s' if added_total != 1 else ''} found (no new good deals). Open Auto search to see them.")
     return 0
 
 
@@ -282,6 +305,11 @@ def schedule(on: bool) -> int:
 
 
 def main() -> int:
+    # Listing titles carry dashes and emoji the Windows console can't show: never let that stop a run.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--setup", metavar="KEY", help="save the collector key from VinVerdict's Auto search page")
     ap.add_argument("--base", default="https://vinverdict.vercel.app", help="VinVerdict's address (default: the live site)")

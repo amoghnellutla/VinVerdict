@@ -2,12 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { currentUser } from "@/lib/auth/session";
-import { dealerFees, fetchSavedSearch } from "@/lib/deal/client";
-import { dealerSite, feeFor } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
-import { milesPerYear } from "@/lib/deal/insights";
-import { priceAt } from "@/lib/deal/national";
-import { MISS_TEXT, nearMiss, readSearchForm, toRow, whyNot, type Miss } from "@/lib/searches/match";
+import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
+import { readSearchForm } from "@/lib/searches/match";
 import { createSearch, deleteSearch, editSearch, getSearch, newCollectorKey, updateSearch, upsertFound } from "@/lib/searches/store";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
@@ -84,50 +81,15 @@ export async function runSearchAction(id: number, now = false): Promise<RunState
   const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
   if (!now && Date.now() - last < EVERY_HOURS * 3_600_000) return { status: "skipped", next: new Date(last + EVERY_HOURS * 3_600_000).toISOString() };
 
-  const calls = s.seller === "all" ? 3 : s.seller === "dealer" ? 2 : 1;
-  const blocked = await quotaBlock({ marketcheck: calls });
+  const blocked = await quotaBlock({ marketcheck: dealerCalls(s) });
   if (blocked) return { status: "error", message: blocked };
-  const r = await fetchSavedSearch(s);
+  const r = await dealerRun(s);
   await recordUsage({ marketcheck: r.calls });
-  const book = await dealerFees(r.cars.map((c) => c.url), 30);
-  const withFees = r.cars.map((c) => {
-    const read = book[dealerSite(c.url) ?? ""];
-    return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: read?.fee }) };
-  });
-  // What the filters left out, said plainly ("all 39 are over your miles a year: the least driven is 21,400 a year").
-  const misses = new Map<Miss, number>();
-  for (const c of withFees) {
-    const m = whyNot(c, s);
-    if (m) misses.set(m, (misses.get(m) ?? 0) + 1);
-  }
-  const overUse = withFees.filter((c) => whyNot(c, s) === "perYear" && c.miles != null && c.year != null).map((c) => milesPerYear(c.miles!, c.year!));
-  const left = misses.size
-    ? `Left out: ${[...misses].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${n} ${MISS_TEXT[m]}`).join(", ")}.` +
-      (overUse.length ? ` The least driven of those over your miles a year averages ${Math.min(...overUse).toLocaleString("en-US")} a year.` : "")
-    : null;
-  const rows = withFees
-    .flatMap((c) => {
-      if (whyNot(c, s) === null) return [c];
-      const miss = nearMiss(c, s);
-      return miss ? [{ ...c, miss }] : [];
-    })
-    .map((c) => toRow(c, c.seller === "private" ? "private seller" : "dealer"))
-    .filter((x): x is NonNullable<typeof x> => x !== null);
-  const up = await upsertFound(id, rows);
+  const up = await upsertFound(id, r.rows);
   if (!up.ok) return { status: "error", message: up.reason === "not-set-up" ? notSetUp : "Couldn't save what was found just now." };
-  const market = r.stats ? { n: r.stats.n, p10: Math.round(priceAt(r.stats, 10)), p25: Math.round(priceAt(r.stats, 25)), median: Math.round(r.stats.median), at: new Date().toISOString() } : undefined;
-  await updateSearch(id, { lastDealerRun: new Date().toISOString(), market });
+  await updateSearch(id, { lastDealerRun: new Date().toISOString(), market: r.market });
   revalidatePath(`/searches/${id}`);
-  return {
-    status: "done",
-    added: up.value,
-    seen: rows.filter((c) => !c.car.miss).length,
-    checked: withFees.length,
-    found: r.found,
-    privateFound: r.privateFound,
-    notes: r.failed.length ? [`MarketCheck's ${r.failed.join(" and ")} didn't load just now.`] : [],
-    left,
-  };
+  return { status: "done", added: up.value, seen: r.fit, checked: r.checked, found: r.found, privateFound: r.privateFound, notes: r.notes, left: r.left };
 }
 
 /** A new private key for the PC collector (shown once; a new one replaces the old). */

@@ -3,7 +3,10 @@ import { cardToCar, collectSource, COLLECT_MAX, COLLECT_PAGE_CHARS } from "@/lib
 import { feeFor } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
 import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
-import { collectorHash, fromRow } from "@/lib/searches/store";
+import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
+import { newGoodDeals, reviewFound } from "@/lib/searches/review";
+import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
+import { quotaBlock } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
 
 /**
@@ -11,8 +14,17 @@ import { createSupabase } from "@/lib/supabase/server";
  * collector key made in Settings, and is refused without it. It can only (1) read the key owner's active saved
  * searches, (2) get the Collect bookmark's code (so the PC reads pages exactly like the tested bookmark), and
  * (3) add cards it found to one of those searches, through the collector_add database function (the tables are
- * otherwise closed to it). Cards are read and matched here, the same way the Collect page reads them.
+ * otherwise closed to it), and (4) run the once-a-day dealer search for searches that are due, so Auto search keeps
+ * itself fresh without the owner opening a page (MarketCheck, inside the free quota: the check counts every login and
+ * the demo visitors, and refuses when it can't read them). Cards are read and matched here, the same way the Collect
+ * page reads them. Answers include the new good and great deals since `since`, for the PC's notice.
  */
+
+/** Hours between a search's automatic dealer searches (the same as opening its page). */
+const EVERY_HOURS = 20;
+
+// A dealer search reads MarketCheck and up to 30 dealer pages (5 seconds each, in parallel).
+export const maxDuration = 60;
 
 const MAX_BODY = 1_500_000;
 const KEY = /^vvc_[0-9a-f]{48}$/;
@@ -22,7 +34,7 @@ const bad = (message: string, status = 400) => NextResponse.json({ error: messag
 export async function POST(request: Request) {
   const raw = await request.text();
   if (raw.length > MAX_BODY) return bad("Too large.", 413);
-  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown };
+  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -44,6 +56,42 @@ export async function POST(request: Request) {
   if (!searches.length) return bad("Unknown key, or no active searches.", 401);
 
   if (body.op === "script") return NextResponse.json({ script: collectSource(new URL(request.url).origin) });
+
+  // New good and great deals for a search since the collector's run started.
+  const since = typeof body.since === "string" && !Number.isNaN(Date.parse(body.since)) ? body.since : new Date(Date.now() - 3_600_000).toISOString();
+  const dealsFor = async (s: SavedSearch) => {
+    const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+    if (f.error || !Array.isArray(f.data)) return [];
+    return newGoodDeals(reviewFound((f.data as FoundRow[]).map(foundFrom), s, { vins: {}, sightings: [], lastDealerRun: s.lastDealerRun }), since);
+  };
+
+  if (body.op === "dealers") {
+    const out: { search: number; name: string; ran: boolean; note: string; deals: Awaited<ReturnType<typeof dealsFor>> }[] = [];
+    // One search per request when it names one (each takes 10-20 seconds).
+    for (const s of typeof body.search === "number" ? searches.filter((x) => x.id === body.search) : searches) {
+      const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
+      if (Date.now() - last < EVERY_HOURS * 3_600_000) {
+        out.push({ search: s.id, name: s.name, ran: false, note: "searched in the last 20 hours", deals: [] });
+        continue;
+      }
+      const blocked = await quotaBlock({ marketcheck: dealerCalls(s) }, { strict: true });
+      if (blocked) {
+        out.push({ search: s.id, name: s.name, ran: false, note: blocked, deals: [] });
+        continue;
+      }
+      const r = await dealerRun(s);
+      await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: "marketcheck", p_calls: r.calls });
+      let added = 0;
+      for (let i = 0; i < r.rows.length || i === 0; i += 200) {
+        const a = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: r.rows.slice(i, i + 200), p_run: "dealer" });
+        added += typeof a.data === "number" && a.data > 0 ? a.data : 0;
+        if (r.rows.length === 0) break;
+      }
+      if (r.market) await db.rpc("collector_set_market", { p_key_hash: hash, p_search: s.id, p_market: r.market });
+      out.push({ search: s.id, name: s.name, ran: true, note: `${r.fit} of the cheapest ${r.checked} fit (${added} new). ${r.left ?? ""} ${r.notes.join(" ")}`.trim(), deals: await dealsFor(s) });
+    }
+    return NextResponse.json({ searches: out });
+  }
 
   if (body.op === "add") {
     const s = searches.find((x) => x.id === body.search);
@@ -74,8 +122,8 @@ export async function POST(request: Request) {
       .slice(0, 200);
     const added = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: rows, p_run: "collector" });
     if (added.error || (added.data as number) < 0) return bad("Couldn't save the listings.", 503);
-    // Which cards fit: the collector opens those (new ones) for their miles, VIN and words.
-    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number, kept: rows.map((r) => r.url) });
+    // Which cards fit: the collector opens those (new ones) for their miles, VIN and words. And the new good deals.
+    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number, kept: rows.map((r) => r.url), deals: (added.data as number) > 0 ? await dealsFor(s) : [] });
   }
   return bad("Unknown request.");
 }
