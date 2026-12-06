@@ -44,6 +44,8 @@ type McSearch = {
   powertrain?: boolean;
   /** Highest asking price (a saved search's limit). */
   maxPrice?: number | null;
+  /** Which row to start at (MarketCheck pages are 50 rows). */
+  start?: number;
 };
 
 /** One MarketCheck search, nationwide. */
@@ -65,6 +67,7 @@ async function mcSearch(q: MarketQuery, s: McSearch): Promise<{ cars: MarketCar[
     p.set("sort_order", "asc");
   }
   if (s.stats) p.set("stats", "price");
+  if (s.start) p.set("start", String(s.start));
   if (s.sold) {
     p.set("sold", "true");
     p.set("state", ALL_STATES);
@@ -200,7 +203,9 @@ export async function fetchSavedSearch(f: { make: string; model: string; hybrid:
     f.seller !== "private" ? run({ endpoint: "active", years, miles, cheapest: true, stats: true }, "dealer listings") : Promise.resolve({ cars: [] as MarketCar[], found: 0, stats: null }),
     f.seller !== "dealer" ? run({ endpoint: "fsbo/active", years, miles, cheapest: true, maxPrice: f.maxPrice, powertrain: false }, "private sellers") : Promise.resolve({ cars: [] as MarketCar[], found: 0, stats: null }),
   ]);
-  return { cars: [...d.cars, ...pr.cars.map((c) => ({ ...c, seller: "private" as const }))], found: d.found, privateFound: pr.found, calls, failed, stats: d.stats };
+  // The next 50 cheapest dealer cars when there are more (1 more call).
+  const more = f.seller !== "private" && d.found > 50 ? await run({ endpoint: "active", years, miles, cheapest: true, start: 50 }, "more dealer listings") : { cars: [] as MarketCar[], found: 0, stats: null };
+  return { cars: [...d.cars, ...more.cars, ...pr.cars.map((c) => ({ ...c, seller: "private" as const }))], found: d.found, privateFound: pr.found, calls, failed, stats: d.stats };
 }
 
 // ---------- Dealers' own fees, read from their websites ----------

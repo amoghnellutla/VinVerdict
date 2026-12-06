@@ -7,7 +7,7 @@
  * that starts like a formula (=, +, -, @) gets a ' in front, so a listing's words can never run as one.
  */
 
-import type { Reviewed } from "./review";
+import { sourceName, type Reviewed } from "./review";
 
 export type ExportRow = Reviewed & { otd: number | null; distance: number | null };
 
@@ -43,7 +43,7 @@ export function checkLink(site: string, r: Reviewed): string | null {
 export const COLUMNS = [
   "Rank", "Fits your search", "Why not", "Serious warnings", "Things to check", "Good signs", "Where from", "Seller", "Year", "Make", "Model", "Trim", "Hybrid",
   "Asking price", "Dealer fee", "Dealer fee from", "Out the door", "Under typical for its year and miles", "Miles", "Miles a year", "City", "State",
-  "Distance (miles)", "Days listed", "VIN", "Price history", "First found", "Last seen", "Open the listing", "Check in VinVerdict",
+  "Distance (miles)", "Days listed", "VIN", "Price history", "First found", "Last seen", "Open the listing", "Check in VinVerdict", "Also listed on",
 ] as const;
 
 const FEE_FROM: Record<string, string> = { you: "you entered it", private: "private seller (none)", included: "included in the price", ad: "the ad", dealer: "the dealer's website", cap: "the state's legal maximum", unknown: "not known" };
@@ -63,7 +63,7 @@ export function searchCsv(rows: ExportRow[], site: string): string {
         cell(list("stop")),
         cell(list("check")),
         cell(list("good")),
-        cell(r.source === "facebook" ? "Facebook Marketplace" : r.source === "craigslist" ? "Craigslist" : c.seller === "private" ? "Private seller (MarketCheck)" : `Dealer (MarketCheck)`),
+        cell(sourceName(r)),
         cell(c.seller === "private" ? "Private" : c.dealer ?? "Dealer"),
         cell(c.year),
         cell(c.make),
@@ -87,6 +87,7 @@ export function searchCsv(rows: ExportRow[], site: string): string {
         cell(day(r.lastSeen)),
         link(r.url, "Open the listing"),
         link(checkLink(site, r), "Check in VinVerdict"),
+        cell(r.alsoOn.map((a) => `${a.source} $${a.price.toLocaleString("en-US")}: ${a.url}`).join(" | ")),
       ].join(","),
     );
   });

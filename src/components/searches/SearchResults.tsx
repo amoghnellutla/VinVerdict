@@ -14,7 +14,7 @@ import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
 import { searchCsv } from "@/lib/searches/export";
-import type { Reviewed } from "@/lib/searches/review";
+import { sourceName, type Reviewed } from "@/lib/searches/review";
 
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
 type Sort = "value" | "otd" | "new";
@@ -150,7 +150,7 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
                 <Photo src={c.photo ?? null} alt={[c.year, c.make, c.model].filter(Boolean).join(" ")} />
                 <div className="flex flex-1 flex-col gap-1 p-3">
                   <p className="text-sm text-muted">
-                    {r.source === "facebook" ? "Facebook Marketplace" : r.source === "craigslist" ? "Craigslist" : c.seller === "private" ? "Private seller" : c.dealer ?? "Dealer"}
+                    {sourceName(r)}{c.dealer && !/facebook|craigslist/.test(r.source) && c.seller !== "private" ? ` · ${c.dealer}` : ""}
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
                   </p>
                   <p className="font-semibold [overflow-wrap:anywhere]">{[c.year, c.make, c.model, c.hybrid ? "Hybrid" : null, c.trim].filter(Boolean).join(" ")}</p>
@@ -180,6 +180,9 @@ export function SearchResults({ search, reviewed }: { search: SavedSearch; revie
                   <p className="mt-auto flex flex-wrap gap-x-3 pt-2 text-sm">
                     <ExternalLink href={r.url} className="link font-semibold">Open the listing</ExternalLink>
                     <a href={`/#check=${encodeURIComponent(checkText(r))}`} className="link">Check this car</a>
+                    {r.alsoOn.map((a) => (
+                      <ExternalLink key={a.url} href={a.url} className="link">Also on {a.source}</ExternalLink>
+                    ))}
                   </p>
                 </div>
               </li>

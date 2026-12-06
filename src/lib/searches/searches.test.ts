@@ -107,3 +107,15 @@ describe("Facebook bait without miles (real run, Dec 2026)", () => {
     expect(r[r.length - 1].id).toBe(1);
   });
 });
+
+describe("the same car on several sites", () => {
+  it("is one row, with the other sites as links, and a lower price elsewhere is said", () => {
+    const a = found(1, { miles: 52_000, price: 15_900 }, { source: "autotrader.com", url: "https://www.autotrader.com/cars-for-sale/vehicle/1", price: 15_900 });
+    const b = found(2, { miles: 52_000, price: 15_700 }, { source: "www.cargurus.com", url: "https://www.cargurus.com/x/2", price: 15_700 });
+    const r = reviewFound([a, b, found(3)], search, { vins: {}, sightings: [], now: NOW });
+    expect(r).toHaveLength(2);
+    const merged = r.find((x) => x.alsoOn.length)!;
+    expect(merged.alsoOn).toHaveLength(1);
+    expect(merged.flags.some((f) => /Also listed on .* at \$15,[79]00/.test(f.text))).toBe(true);
+  });
+});

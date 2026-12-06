@@ -5,7 +5,8 @@ Why on the PC: Facebook needs the owner's login and both sites block servers. It
 (the owner logs in to Facebook there once), reads only search results and listing pages, slowly, and never
 messages or posts. Facebook's rules don't allow automated searching, so there is some risk to that Facebook account.
 
-Nationwide: Facebook from 12 hub cities at 500 miles each (radius=805 km, checked on the live site Dec 2026; that
+Nationwide: the big listing sites' own nationwide searches (AutoTempest, which shows CarGurus, Cars.com, Carvana and
+TrueCar on one page; Autotrader with no distance limit; CarMax; Carvana; TrueCar; OfferUp near the PC), Facebook from 12 hub cities at 500 miles each (radius=805 km, checked on the live site Dec 2026; that
 covers the lower 48), Craigslist from 35 regional sites with nearby areas included. Each run does the stalest 24
 (search, site, hub) pages, cheapest first, with a pause of 5-11 seconds between pages, and opens up to 20 new
 listings to read their miles, VIN and description. Every 6 hours (--schedule) that covers every hub about daily.
@@ -45,7 +46,7 @@ CL_SITES = [
     "kansascity", "dallas", "houston", "austin", "sanantonio", "denver", "phoenix", "saltlakecity", "lasvegas", "losangeles",
     "sandiego", "sfbay", "sacramento", "portland", "seattle",
 ]
-PAGES_PER_RUN = int(os.environ.get("VV_PAGES", "24"))
+PAGES_PER_RUN = int(os.environ.get("VV_PAGES", "30"))
 LISTINGS_PER_RUN = int(os.environ.get("VV_LISTINGS", "20"))
 
 
@@ -82,6 +83,49 @@ def fb_url(s: dict, hub: str) -> str:
     if s.get("maxMiles"):
         q["maxMileage"] = s["maxMiles"]
     return f"https://www.facebook.com/marketplace/{hub}/search?" + urllib.parse.urlencode(q)
+
+
+def slug(x: str) -> str:
+    return "-".join(x.lower().split())
+
+
+def site_url(s: dict, site: str) -> str:
+    """Nationwide search pages on the big listing sites (each checked with a real browser, Dec 2026). Filters the
+    site doesn't take (hybrid on CarMax, years on Carvana) are applied by VinVerdict when the cards arrive."""
+    make, model, hyb = slug(s["make"]), slug(s["model"]), bool(s.get("hybrid"))
+    y0, y1, top = s["minYear"], s["maxYear"], s.get("maxPrice")
+    if site == "autotempest":  # one page shows CarGurus, Cars.com, Carvana, TrueCar and more
+        q = {"make": make, "model": model, "zip": s.get("zip") or "66952", "radius": "any", "minyear": y0, "maxyear": y1, "sort": "price_asc"}
+        if hyb:
+            q["keywords"] = "hybrid"
+        if top:
+            q["maxprice"] = top
+        if s.get("maxMiles"):
+            q["maxmiles"] = s["maxMiles"]
+        return "https://www.autotempest.com/results?" + urllib.parse.urlencode(q)
+    if site == "autotrader":  # searchRadius=0: the whole US
+        q = {"zip": s.get("zip") or "66952", "searchRadius": 0, "startYear": y0, "endYear": y1, "sortBy": "derivedpriceASC", "numRecords": 100}
+        if hyb:
+            q["fuelTypeGroup"] = "HYB"
+        if top:
+            q["maxPrice"] = top
+        if s.get("maxMiles"):
+            q["maxMileage"] = s["maxMiles"]
+        return f"https://www.autotrader.com/cars-for-sale/used-cars/{make}/{model}/?" + urllib.parse.urlencode(q)
+    if site == "carmax":  # ships nationwide
+        return f"https://www.carmax.com/cars/{make}/{model}?year={y0}-{y1}" + (f"&price=0-{top}" if top else "")
+    if site == "carvana":  # sells nationwide
+        return f"https://www.carvana.com/cars/{make}-{model}{'-hybrid' if hyb else ''}"
+    if site == "truecar":
+        return f"https://www.truecar.com/used-cars-for-sale/listings/{make}/{model}{'-hybrid' if hyb else ''}/year-{y0}-{y1}/?" + urllib.parse.urlencode({**({"price_high": top} if top else {}), "sort[]": "price_asc"})
+    if site == "offerup":  # near the PC's location
+        return "https://offerup.com/search?" + urllib.parse.urlencode({"q": f"{s['make']} {s['model']}{' hybrid' if hyb else ''}", **({"PRICE_MAX": top} if top else {})})
+    raise ValueError(site)
+
+
+SITES = ["autotempest", "autotrader", "carmax", "carvana", "truecar", "offerup"]
+# Chrome slows a window nobody can see (pages that load their cars bit by bit never finish): not this one.
+NO_THROTTLE = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"]
 
 
 def cl_url(s: dict, site: str) -> str:
@@ -143,7 +187,11 @@ def run(show: bool) -> int:
         return 1
 
     state = load(STATE, {"done": {}, "seen": {}})
-    queue = [(s, "fb", hub, fb_url(s, hub)) for s in searches for hub in FB_HUBS] + [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
+    queue = (
+        [(s, "web", site, site_url(s, site)) for s in searches for site in SITES]
+        + [(s, "fb", hub, fb_url(s, hub)) for s in searches for hub in FB_HUBS]
+        + [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
+    )
     queue.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
     todo = queue[:PAGES_PER_RUN]
 
@@ -152,30 +200,32 @@ def run(show: bool) -> int:
     added_total = 0
     opened = 0
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(str(PROFILE), headless=not show, viewport={"width": 1280, "height": 900}, locale="en-US")
+        # A real browser window (most listing sites refuse a hidden one), placed off-screen unless --show.
+        ctx = p.chromium.launch_persistent_context(str(PROFILE), headless=False, viewport={"width": 1280, "height": 900}, locale="en-US", args=NO_THROTTLE + ([] if show else ["--window-position=-32000,-32000"]))
         page = ctx.new_page()
         for s, kind, hub, url in todo:
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=45000)
-                page.wait_for_timeout(5000)
+                page.wait_for_timeout(9000 if kind == "web" else 5000)
                 if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
                     print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
                     todo = [t for t in todo if t[1] != "fb"]
                     continue
-                for _ in range(6):
+                for _ in range(10 if kind == "web" else 6):
                     page.mouse.wheel(0, 1400)
                     page.wait_for_timeout(700)
                 items = collect_page(page, script)
                 r = api(cfg, {"op": "add", "search": s["id"], "items": items}) if items else {"added": 0, "matched": 0}
                 added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
                 state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
-                print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
+                print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
                 # Open new listings (their miles, VIN and words aren't on the search card).
                 # Only the cards that fit the search (the server says which), and only new ones.
                 seen = state["seen"].setdefault(str(s["id"]), [])
                 norm = lambda u: u.rstrip("/")
                 done = {norm(u) for u in seen}
-                fresh = [u for u in r.get("kept", []) if norm(u) not in done][: max(0, LISTINGS_PER_RUN - opened)]
+                # (Facebook and Craigslist cards leave out miles and VIN; the big sites' cards have them.)
+                fresh = [u for u in r.get("kept", []) if norm(u) not in done][: max(0, LISTINGS_PER_RUN - opened)] if kind in ("fb", "cl") else []
                 for u in fresh:
                     pause()
                     try:

@@ -32,7 +32,18 @@ export type Reviewed = FoundListing & {
   drop: number | null;
   /** First found in the last 36 hours. */
   isNew: boolean;
+  /** The same car on other sites (same year, miles and price): one row, these links too. */
+  alsoOn: { source: string; url: string; price: number }[];
 };
+
+/** Where a found car came from, in words: MarketCheck's rows, Facebook, Craigslist, or the site's name. */
+export function sourceName(f: Pick<FoundListing, "source" | "car">): string {
+  if (f.source === "facebook") return "Facebook Marketplace";
+  if (f.source === "craigslist") return "Craigslist";
+  if (f.source === "dealer") return "Dealer (via MarketCheck)";
+  if (f.source === "private seller") return "Private seller (via MarketCheck)";
+  return f.source;
+}
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -128,11 +139,28 @@ export function reviewFound(
     if (c.oneOwner) flags.push({ level: "good", text: "One owner (Carfax)" });
     if (c.cleanTitle) flags.push({ level: "good", text: "Clean title stated" });
 
-    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000 };
+    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [] };
   });
+
+  // The same car on several sites (same year and miles, price within $300, or the same VIN): one row, the others as
+  // "also listed on" links. The kept one has the most to go on (a VIN, a photo, a known fee).
+  const score = (r: Reviewed) => (r.vin ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null ? 1 : 0);
+  const kept: Reviewed[] = [];
+  for (const r of [...out].sort((a, b) => score(b) - score(a))) {
+    const twin = kept.find((k) =>
+      (k.vin && r.vin && k.vin === r.vin) ||
+      (k.car.miles != null && r.car.miles != null && k.car.year === r.car.year && k.car.miles === r.car.miles && Math.abs(k.price - r.price) <= 300 && k.url !== r.url),
+    );
+    if (twin) twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
+    else kept.push(r);
+  }
+  for (const k of kept) {
+    const other = k.alsoOn.find((a) => Math.abs(a.price - k.price) >= 100);
+    if (other) k.flags.push({ level: "good", text: `Also listed on ${other.source} at $${other.price.toLocaleString("en-US")}: ask for the lower price` });
+  }
 
   // Best value first; anything with a serious flag last.
   // Cars that fit first, then those just outside the search, then anything with a serious warning; best value first in each.
   const group = (r: Reviewed) => (r.stop ? 2 : r.car.miss ? 1 : 0);
-  return out.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
+  return kept.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
 }

@@ -52,7 +52,7 @@ export type RunState =
 const EVERY_HOURS = 20;
 
 /**
- * Refreshes a saved search's nationwide dealer and private-seller listings (MarketCheck: up to 2 calls, cached a
+ * Refreshes a saved search's nationwide dealer and private-seller listings (MarketCheck: up to 3 calls, cached a
  * day). Runs by itself when the search page is opened and the last run was 20+ hours ago; `now` runs it anyway (the
  * owner's "Search now"), at most a few times a minute.
  */
@@ -67,7 +67,7 @@ export async function runSearchAction(id: number, now = false): Promise<RunState
   const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
   if (!now && Date.now() - last < EVERY_HOURS * 3_600_000) return { status: "skipped", next: new Date(last + EVERY_HOURS * 3_600_000).toISOString() };
 
-  const calls = s.seller === "all" ? 2 : 1;
+  const calls = s.seller === "all" ? 3 : s.seller === "dealer" ? 2 : 1;
   const blocked = await quotaBlock({ marketcheck: calls });
   if (blocked) return { status: "error", message: blocked };
   const r = await fetchSavedSearch(s);
