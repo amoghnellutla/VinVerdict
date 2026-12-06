@@ -58,11 +58,11 @@ function Plot({ cars, price, miles, median, per10k, offer, walk, W, H, ticksX }:
           <text key={`x${v}`} x={x(v)} y={H - B + 18} textAnchor={x(v) > W - R - 24 ? "end" : x(v) < L + 24 ? "start" : "middle"} fontSize={11} fill="var(--color-muted)">{k(v)} mi</text>
         ))}
         <polyline points={line} fill="none" stroke="var(--color-muted)" strokeWidth={1.5} strokeDasharray="4 4" />
-        {([[offer, "Offer"], [walk, "Walk away"]] as const).map(([v, label]) =>
+        {([[offer, "Offer price"], [walk, "Walk-away price"]] as const).map(([v, label]) =>
           v ? (
             <g key={label}>
               <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--color-good)" strokeWidth={1.5} />
-              <text x={label === "Offer" ? L + 4 : W - R - 4} y={y(v) + (label === "Offer" ? 14 : -5)} textAnchor={label === "Offer" ? "start" : "end"} fontSize={11} fontWeight={600} fill="var(--color-good)" stroke="var(--color-background)" strokeWidth={3} paintOrder="stroke">{label} {usd(v)}</text>
+              <text x={label === "Offer price" ? L + 4 : W - R - 4} y={y(v) + (label === "Offer price" ? 14 : -5)} textAnchor={label === "Offer price" ? "start" : "end"} fontSize={11} fontWeight={600} fill="var(--color-good)" stroke="var(--color-background)" strokeWidth={3} paintOrder="stroke">{label} {usd(v)}</text>
             </g>
           ) : null,
         )}

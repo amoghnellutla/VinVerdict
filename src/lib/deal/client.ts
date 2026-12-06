@@ -3,13 +3,17 @@ import { cacheLife } from "next/cache";
 import { MAX_LISTING_CHARS, parseListing } from "@/lib/listing/parse";
 import { dealerSite, dealerSiteFee, dealerSiteIncludesFee } from "./fees";
 import { parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
+import { parseStats, type PriceStats } from "./national";
 import { feesIncluded } from "./offer";
 
 /**
- * Similar cars for sale anywhere in the US (no ZIP: nationwide), for the Deal finder, plus similar cars that recently
- * sold, plus each dealer's doc fee read from its own website. Server-only; keys never leave the server and never
+ * Similar cars for sale anywhere in the US, for the Deal finder, with the national picture: MarketCheck's count and
+ * price percentiles over EVERY matching car in the country, the cheapest of them car by car, similar cars that sold
+ * in the last 90 days nationwide, private sellers nationwide, and newer or lower-mileage cars for about the same
+ * money. Plus each dealer's doc fee read from its own website. Server-only; keys never leave the server and never
  * appear in an error. Each distinct search is cached for a day, so checking the same car again is free.
- * MarketCheck calls: 1–3 for cars for sale (widened until 20 similar cars), 1 for recently sold. Auto.dev: 1.
+ * MarketCheck calls: 1–3 for cars for sale (widened until 20 similar cars), 1 sold, 1 private sellers, 1 newer or
+ * lower-mileage cars. Auto.dev: 1.
  */
 
 export type MarketQuery = { make: string; model: string; year: number; miles: number; hybrid: boolean | null; zip?: string | null };
@@ -17,6 +21,8 @@ export type MarketQuery = { make: string; model: string; year: number; miles: nu
 const DAY = 86_400;
 /** Enough similar cars for a top-1% call (rank.ts needs 20). */
 export const ENOUGH_CARS = 20;
+/** Every state and DC: MarketCheck's sold search needs a place, and a list of all of them is the whole country. */
+const ALL_STATES = "AL,AK,AZ,AR,CA,CO,CT,DE,DC,FL,GA,HI,ID,IL,IN,IA,KS,KY,LA,ME,MD,MA,MI,MN,MS,MO,MT,NE,NV,NH,NJ,NM,NY,NC,ND,OH,OK,OR,PA,RI,SC,SD,TN,TX,UT,VT,VA,WA,WV,WI,WY";
 
 async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
   const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "VinVerdict/0.1", ...headers }, signal: AbortSignal.timeout(15_000) });
@@ -24,47 +30,45 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
   return res.json();
 }
 
-function mcParams(key: string, q: MarketQuery, band: number, yearsAround: number): URLSearchParams {
+type McSearch = {
+  endpoint: "active" | "recents" | "fsbo/active";
+  years: number[];
+  miles: [number, number];
+  /** Cheapest first (so the fetched cars are the cheapest in the country). */
+  cheapest?: boolean;
+  /** Ask for the price percentiles over every match. */
+  stats?: boolean;
+  sold?: boolean;
+  /** Filter by powertrain (private-seller rows rarely carry it, so that search leaves it off). */
+  powertrain?: boolean;
+};
+
+/** One MarketCheck search, nationwide. */
+async function mcSearch(q: MarketQuery, s: McSearch): Promise<{ cars: MarketCar[]; found: number; stats: PriceStats | null }> {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: DAY, expire: 2 * DAY });
+  const key = process.env.MARKETCHECK_API_KEY;
+  if (!key) return { cars: [], found: 0, stats: null };
   const p = new URLSearchParams({
-    api_key: key, make: q.make.toLowerCase(), model: q.model.toLowerCase(),
-    year: Array.from({ length: 2 * yearsAround + 1 }, (_, i) => q.year - yearsAround + i).join(","), car_type: "used",
-    miles_range: `${Math.max(0, q.miles - band)}-${q.miles + band}`, rows: "50",
+    api_key: key, make: q.make.toLowerCase(), model: q.model.toLowerCase(), year: s.years.join(","), car_type: "used",
+    miles_range: `${Math.max(0, s.miles[0])}-${s.miles[1]}`, rows: "50",
     // Only listings with a price (many dealer rows have none, and an unpriced car can't be compared).
     price_range: "1000-250000",
   });
-  if (q.hybrid === true) p.set("powertrain_type", "HEV");
-  if (q.hybrid === false) p.set("powertrain_type", "Combustion");
-  return p;
-}
-
-/** One page of MarketCheck's used cars for sale: within `band` miles of this car, `yearsAround` model years either side. */
-async function marketCheckPage(q: MarketQuery, band: number, start: number, yearsAround = 0): Promise<{ cars: MarketCar[]; found: number }> {
-  "use cache";
-  cacheLife({ stale: 300, revalidate: DAY, expire: 2 * DAY });
-  const key = process.env.MARKETCHECK_API_KEY;
-  if (!key) return { cars: [], found: 0 };
-  const p = mcParams(key, q, band, yearsAround);
-  p.set("start", String(start));
-  const body = await getJson(`https://api.marketcheck.com/v2/search/car/active?${p}`);
+  if (s.powertrain !== false && q.hybrid === true) p.set("powertrain_type", "HEV");
+  if (s.powertrain !== false && q.hybrid === false) p.set("powertrain_type", "Combustion");
+  if (s.cheapest) {
+    p.set("sort_by", "price");
+    p.set("sort_order", "asc");
+  }
+  if (s.stats) p.set("stats", "price");
+  if (s.sold) {
+    p.set("sold", "true");
+    p.set("state", ALL_STATES);
+  }
+  const body = await getJson(`https://api.marketcheck.com/v2/search/car/${s.endpoint}?${p}`);
   const found = Number((body as { num_found?: unknown })?.num_found);
-  return { cars: parseMarketCheck(body), found: Number.isFinite(found) ? found : 0 };
-}
-
-/**
- * Similar cars that left the market recently (MarketCheck "recents", sold): the last asking price before each went,
- * and how long it was listed. Within 100 miles of the buyer's ZIP (this search needs a place; it can't be
- * nationwide), a model year either side, within 25,000 miles.
- */
-async function marketCheckSold(q: MarketQuery, zip: string): Promise<MarketCar[]> {
-  "use cache";
-  cacheLife({ stale: 300, revalidate: DAY, expire: 2 * DAY });
-  const key = process.env.MARKETCHECK_API_KEY;
-  if (!key) return [];
-  const p = mcParams(key, q, 25_000, 1);
-  p.set("sold", "true");
-  p.set("zip", zip);
-  p.set("radius", "100");
-  return parseMarketCheck(await getJson(`https://api.marketcheck.com/v2/search/car/recents?${p}`)).map((c) => ({ ...c, id: `sold:${c.id}` }));
+  return { cars: parseMarketCheck(body), found: Number.isFinite(found) ? found : 0, stats: s.stats ? parseStats(body) : null };
 }
 
 /** One page of Auto.dev's listings for this model year (it can't filter by miles or powertrain; rank.ts does). */
@@ -78,49 +82,84 @@ async function autoDevPage(q: MarketQuery): Promise<MarketCar[]> {
   return parseAutoDev(await getJson(`https://api.auto.dev/listings?${p}`, { Authorization: `Bearer ${key}` }));
 }
 
-export type MarketFetch = { lists: MarketCar[][]; sold: MarketCar[]; found: number; calls: { marketcheck: number; autodev: number }; notes: string[] };
+/** A national summary and the rule it was searched with ("2023, 89,552 to 119,552 miles"). */
+export type NationalSearch = { stats: PriceStats; years: [number, number]; miles: [number, number] };
+
+export type MarketFetch = {
+  lists: MarketCar[][];
+  /** The cheapest similar cars for sale nationwide, from the same search as `national` (for the exact count). */
+  cheapest: MarketCar[];
+  national: NationalSearch | null;
+  sold: MarketCar[];
+  soldNational: NationalSearch | null;
+  /** Private sellers found nationwide. */
+  privateFound: number;
+  found: number;
+  calls: { marketcheck: number; autodev: number };
+  notes: string[];
+};
+
+/** Most MarketCheck calls one search can make (quota is checked for this many first). */
+export const MAX_MARKET_CALLS = { marketcheck: 6, autodev: 1 };
 
 /**
- * The similar cars from MarketCheck and Auto.dev, and the ones that recently sold. Widens until there are enough to
- * rank (this year within 25,000 miles, then a year either side within 40,000, then two years within 50,000). A failed
- * source is skipped and said, never guessed.
+ * Everything the Deal finder compares, nationwide. The ranking search widens until 20 similar cars match (the same
+ * year within 15,000 miles, then a year either side within 25,000, then two years within 40,000). A failed source is
+ * skipped and said, never guessed.
  */
 export async function fetchMarket(q: MarketQuery): Promise<MarketFetch> {
   const notes: string[] = [];
   const calls = { marketcheck: 0, autodev: 0 };
   const lists: MarketCar[][] = [];
-  let found = 0;
-  const steps: [number, number][] = [[25_000, 0], [40_000, 1], [50_000, 2]];
-  const zip = q.zip && /^\d{5}$/.test(q.zip) ? q.zip : null;
-  if (!zip) notes.push("Save your ZIP in the price check to also see what similar cars sold for near you.");
-  const [sold, ad] = await Promise.all([
-    zip
-      ? marketCheckSold(q, zip).then((r) => { calls.marketcheck++; return r; }, () => { calls.marketcheck++; notes.push("MarketCheck's recently sold cars didn't load just now."); return [] as MarketCar[]; })
-      : Promise.resolve([] as MarketCar[]),
-    autoDevPage(q).then((r) => { calls.autodev++; return r; }, () => { calls.autodev++; notes.push("Auto.dev didn't answer just now: compared without its listings."); return [] as MarketCar[]; }),
+  const around = (n: number) => Array.from({ length: 2 * n + 1 }, (_, i) => q.year - n + i);
+  const band = (b: number): [number, number] => [Math.max(0, q.miles - b), q.miles + b];
+  const counted = <T,>(source: "marketcheck" | "autodev", fail: string, empty: T) => (job: Promise<T>) =>
+    job.then((r) => { calls[source]++; return r; }, () => { calls[source]++; notes.push(fail); return empty; });
+
+  const [sold, privateSellers, better, ad] = await Promise.all([
+    counted("marketcheck", "MarketCheck's recently sold cars didn't load just now.", { cars: [] as MarketCar[], found: 0, stats: null as PriceStats | null })(
+      mcSearch(q, { endpoint: "recents", years: around(1), miles: band(25_000), sold: true, stats: true }),
+    ),
+    counted("marketcheck", "MarketCheck's private sellers didn't load just now.", { cars: [] as MarketCar[], found: 0, stats: null as PriceStats | null })(
+      mcSearch(q, { endpoint: "fsbo/active", years: around(1), miles: band(25_000), powertrain: false }),
+    ),
+    // Newer (up to two model years) or lower-mileage cars, cheapest first: "a better car for the same money".
+    counted("marketcheck", "", { cars: [] as MarketCar[], found: 0, stats: null as PriceStats | null })(
+      mcSearch(q, { endpoint: "active", years: [q.year, q.year + 1, q.year + 2], miles: [0, q.miles + 10_000], cheapest: true }),
+    ),
+    counted("autodev", "Auto.dev didn't answer just now: compared without its listings.", [] as MarketCar[])(autoDevPage(q)),
   ]);
-  lists.push(ad);
+  lists.push(ad, privateSellers.cars.map((c) => ({ ...c, seller: "private" as const })), better.cars);
+
+  let national: NationalSearch | null = null;
+  let cheapest: MarketCar[] = [];
+  let found = 0;
   try {
-    for (const [i, [band, years]] of steps.entries()) {
+    const steps: [number, number][] = [[15_000, 0], [25_000, 1], [40_000, 2]];
+    for (const [b, n] of steps) {
       calls.marketcheck++;
-      const page = await marketCheckPage(q, band, 0, years);
+      const page = await mcSearch(q, { endpoint: "active", years: around(n), miles: band(b), cheapest: true, stats: true });
       lists.push(page.cars);
-      found = Math.max(found, page.found);
-      if (i === 0 && page.found > 50) {
-        calls.marketcheck++;
-        lists.push((await marketCheckPage(q, band, 50, years)).cars);
-      }
+      cheapest = page.cars;
+      found = page.found;
+      if (page.stats) national = { stats: page.stats, years: [q.year - n, q.year + n], miles: band(b) };
       if (page.found >= ENOUGH_CARS) break;
     }
-    if (found > 100) notes.push(`MarketCheck has ${found.toLocaleString("en-US")} similar cars; up to 100 of them are compared.`);
   } catch {
     notes.push("MarketCheck didn't answer just now: compared without its listings.");
   }
-  return { lists, sold, found, calls, notes };
+  return {
+    lists,
+    cheapest,
+    national,
+    sold: sold.cars.map((c) => ({ ...c, id: `sold:${c.id}` })),
+    soldNational: sold.stats ? { stats: sold.stats, years: [q.year - 1, q.year + 1], miles: band(25_000) } : null,
+    privateFound: privateSellers.found,
+    found,
+    calls,
+    notes: notes.filter(Boolean),
+  };
 }
-
-/** Most MarketCheck calls one search can make (quota is checked for this many first). */
-export const MAX_MARKET_CALLS = { marketcheck: 4, autodev: 1 };
 
 // ---------- Dealers' own fees, read from their websites ----------
 

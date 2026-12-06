@@ -1,7 +1,7 @@
 "use server";
 
 import { currentUser } from "@/lib/auth/session";
-import { dealerFees, fetchMarket, MAX_MARKET_CALLS, safePublicUrl } from "@/lib/deal/client";
+import { dealerFees, fetchMarket, MAX_MARKET_CALLS, safePublicUrl, type NationalSearch } from "@/lib/deal/client";
 import { dealerSite, feeFor } from "@/lib/deal/fees";
 import { mergeMarket, type MarketCar } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
@@ -12,7 +12,14 @@ export type MarketState =
   | {
       status: "done";
       cars: MarketCar[];
+      /** The cheapest similar cars nationwide (same search as `national`), each with its fee: the exact count. */
+      cheapest: MarketCar[];
+      /** Every similar car for sale in the US, summarised (count and price percentiles), and how "similar" was set. */
+      national: NationalSearch | null;
       sold: MarketCar[];
+      /** Every similar car sold nationwide in the last 90 days, summarised. */
+      soldNational: NationalSearch | null;
+      privateFound: number;
       found: number;
       dropped: number;
       notes: string[];
@@ -21,9 +28,10 @@ export type MarketState =
     };
 
 /**
- * The Deal finder's nationwide search (owner only): similar cars for sale anywhere in the US, similar cars that
- * recently sold, and each dealer's doc fee from its own website. Costs up to 4 MarketCheck calls and 1 Auto.dev call,
- * cached a day per car, checked against the free quota first (fails closed). Dealer websites are free to read.
+ * The Deal finder's nationwide search (owner only): every similar car for sale in the US (counted and summarised,
+ * the cheapest car by car), similar cars sold nationwide in the last 90 days, private sellers nationwide, and each
+ * dealer's doc fee from its own website. Costs up to 6 MarketCheck calls and 1 Auto.dev call, cached a day per car,
+ * checked against the free quota first (fails closed). Dealer websites are free to read.
  */
 export async function findMarketAction(input: { vin: string | null; make: string; model: string; year: number; miles: number; hybrid: boolean | null; listingUrl?: string | null; zip?: string | null }): Promise<MarketState> {
   const user = await currentUser();
@@ -49,7 +57,8 @@ export async function findMarketAction(input: { vin: string | null; make: string
   const own = vin ? got.lists.flat().find((c) => c.vin === vin) : undefined;
   const ownSite = dealerSite(own?.url) ?? dealerSite(listingUrl);
   const { cars, dropped } = mergeMarket(got.lists, { vin });
-  const book = await dealerFees([own?.url ?? listingUrl, ...cars.map((c) => c.url)]);
+  // The cheapest cars first: their fees decide the exact count at the cheap end.
+  const book = await dealerFees([own?.url ?? listingUrl, ...got.cheapest.map((c) => c.url), ...cars.map((c) => c.url)], 30);
   const withFee = (c: MarketCar): MarketCar => {
     const read = book[dealerSite(c.url) ?? ""];
     return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: read?.fee }) };
@@ -58,7 +67,12 @@ export async function findMarketAction(input: { vin: string | null; make: string
   return {
     status: "done",
     cars: cars.map(withFee),
+    cheapest: got.cheapest.filter((c) => c.vin !== vin).map(withFee),
+    // MarketCheck's count includes this car itself when it's listed there.
+    national: got.national && own && got.cheapest.some((c) => c.vin === vin) ? { ...got.national, stats: { ...got.national.stats, n: Math.max(0, got.national.stats.n - 1) } } : got.national,
     sold: got.sold.filter((c) => c.vin !== vin).map(withFee),
+    soldNational: got.soldNational,
+    privateFound: got.privateFound,
     found: got.found,
     dropped,
     notes: got.notes,

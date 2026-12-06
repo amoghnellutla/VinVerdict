@@ -20,11 +20,12 @@ export const SAME_MONEY = 500;
 /**
  * Cars that cost at most SAME_MONEY more (price + fee) but are a newer model year (up to two), or have at least
  * 15,000 fewer miles: newest first, then fewest miles. Looked for among all the similar cars found, not just the ones
- * ranked with this car (those are by design the same year and miles). Each has its link; reported accidents and
- * anything priced like bait (30%+ below the middle of the ranked cars) are left out.
+ * ranked with this car (those are by design the same year and miles). Each has its link; reported accidents are left
+ * out, and so is anything cheaper than `floor` (the price only 10% of cars like THIS one are listed under: a newer,
+ * lower-mileage car below that usually has a reason, a branded title or damage, or is bait).
  */
-export function betterForTheMoney(r: DealRank, pool: MarketCar[], t: DealTarget, max = 3): (MarketCar & { cost: number })[] {
-  const floor = r.lines.p50 * 0.7;
+export function betterForTheMoney(r: DealRank, pool: MarketCar[], t: DealTarget, max = 3, floorPrice?: number): (MarketCar & { cost: number })[] {
+  const floor = floorPrice ?? r.lines.p10;
   return pool
     .filter((c) => c.url && sameKind(c, t) && c.accident !== "reported" && c.year != null && c.miles != null && c.year <= t.year + 2)
     .map((c) => ({ ...c, cost: costOf(c) }))
