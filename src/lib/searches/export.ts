@@ -16,11 +16,12 @@ export type ExportRow = Reviewed & { otd: number | null; distance: number | null
 
 /** One model year's NHTSA record in words, for the spreadsheet ("5 recalls, 516 owner complaints (21 crash or fire), most about engine"). */
 export function yearRecordText(y: YearRow | undefined): string {
-  if (!y || (y.recalls == null && y.complaints == null)) return "";
+  if (!y || (y.recalls == null && y.complaints == null && y.stars == null)) return "";
   const parts = [
     y.recalls != null ? `${y.recalls} recall${y.recalls === 1 ? "" : "s"}${y.parkIt ? " (one says park it until fixed)" : ""}` : null,
     y.complaints != null ? `${y.complaints.toLocaleString("en-US")} owner complaint${y.complaints === 1 ? "" : "s"}${y.crashOrFire ? ` (${y.crashOrFire} crash or fire)` : ""}` : null,
     y.topProblem ? `most about ${y.topProblem.toLowerCase()}` : null,
+    y.stars ? `${y.stars} crash rating` : null,
   ].filter(Boolean);
   return `${y.year}: ${parts.join(", ")} (NHTSA)`;
 }
