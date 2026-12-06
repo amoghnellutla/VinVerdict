@@ -22,7 +22,7 @@ import { TrackBox } from "./TrackBox";
 import { ValueChart } from "./ValueChart";
 import { YearsCard } from "./YearsCard";
 import { nextVisit, sinceLast } from "@/lib/searches/since";
-import type { YearRow } from "@/lib/searches/years";
+import { yearWarnings, type YearRow } from "@/lib/searches/years";
 import { TRACK_TEXT, type Track } from "@/lib/searches/match";
 
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
@@ -144,6 +144,8 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
       : [...shown].sort((a, b) => (sort === "otd" ? (otd(a) ?? a.cost) - (otd(b) ?? b.cost) : sort === "drop" ? (b.drop ?? 0) - (a.drop ?? 0) : Date.parse(b.firstSeen) - Date.parse(a.firstSeen)));
   const starred = reviewed.filter((r) => stars.includes(r.url));
   const modelOn = !!model && model.errorPct <= 15 && model.n >= 40;
+  // A flagged model year (a park-it recall, or by far the most complaints), shown on its cars and in Top picks.
+  const yearWarn = yearWarnings(years);
   const working = reviewed.filter((r) => tracks[r.id]?.status);
   // Everything shown, as a spreadsheet (Excel / Google Sheets): one row per car, clickable links.
   const download = (rows: Reviewed[]) => {
@@ -205,6 +207,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                 {r.below != null && r.below > 0 ? `, about ${usd(r.below)} under typical` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}
                 {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}{" "}
                 <ExternalLink href={r.url} className="link">Open</ExternalLink>
+                {r.car.year != null && yearWarn.has(r.car.year) ? <span className="block text-sm text-warn">{yearWarn.get(r.car.year)}</span> : null}
               </li>
             ))}
           </ol>
@@ -351,6 +354,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                     {c.daysListed != null ? ` · listed ${c.daysListed} days` : ""}
                   </p>
                   {r.below != null && r.below > 0 && !r.stop && <p className="nums text-sm font-semibold text-good">About {usd(r.below)} under typical for its year, miles{modelOn ? ", trim and region" : ""}</p>}
+                  {r.car.year != null && yearWarn.has(r.car.year) && <p className="text-sm text-warn">{yearWarn.get(r.car.year)}</p>}
                   {r.check && <p className={`text-sm ${r.check.level === "ok" ? "text-good" : r.check.level === "ask" ? "text-warn" : "text-bad"}`}>{r.check.text}</p>}
                   {r.flags.length > 0 && (
                     <ul className="mt-1 space-y-0.5 text-sm">
