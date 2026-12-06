@@ -401,6 +401,7 @@ export function sellerMessage(r: Reviewed, all: Reviewed[], otdAt: (price: numbe
   if (c.seller === "private") {
     if (!r.vin) lines.push("Could you send the VIN and a photo of the title (front), so I can check its history?");
     else lines.push("Could you send a photo of the title (front), so I can check it's in your name?");
+    lines.push("Is the title clean (never salvage, rebuilt or a total loss), and has it been in any accidents?");
     lines.push(...asks.lines);
     if (cheaper.length && !asks.lower) {
       lines.push(`Similar cars are listed for less (${cheaper.map((x) => `${money(x.price)}: ${x.url}`).join("; ")}). I could pay ${money(cheaper[0].price)}, at a bank, after seeing it with my mechanic.`);
@@ -418,9 +419,15 @@ export function sellerMessage(r: Reviewed, all: Reviewed[], otdAt: (price: numbe
     lines.push(`I can do ${total ? `${money(total)} out the door (${money(offer)} for the car plus tax, title and registration` : `${money(offer)} for the car (plus tax, title and registration`}, no add-ons). Similar cars listed for less:`);
     for (const x of cheaper) lines.push(`- ${title(x.car)}, ${x.car.miles!.toLocaleString("en-US")} miles, ${money(x.price)}: ${x.url}`);
   } else {
-    lines.push("Before I come in, could you send the out-the-door price with every fee itemized, and the VIN?");
+    lines.push("Before I come in, could you send the out-the-door price with every fee itemized?");
   }
-  if (!r.vin && cheaper.length) lines.push("And could you send the VIN?");
+  // The history report, not the VIN, when the ad already gives it (Amogh: "Even when the VIN is provided you are
+  // asking to send VIN. You should ask for Carfax report instead").
+  lines.push(
+    r.vin
+      ? `Could you also send the Carfax or AutoCheck report for this VIN (${r.vin})? I'm looking for a clean title and no accidents.`
+      : "Could you also send the VIN and its Carfax or AutoCheck report? I'm looking for a clean title and no accidents.",
+  );
   lines.push("Thanks.");
   return lines.join("\n");
 }

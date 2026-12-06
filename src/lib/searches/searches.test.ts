@@ -442,6 +442,18 @@ describe("priced like a rebuilt or salvage car (Amogh's three branded Accords)",
     expect(vinSearchLink(null)).toBeNull();
   });
 
+  it("the message asks for the history report, never for a VIN the ad already gives", async () => {
+    const { sellerMessage } = await import("./review");
+    const withVin = reviewFound([found(1, { vin: "1HGCV3F56MA000119" })], search, { vins: {}, sightings: [], now: NOW });
+    const msg = sellerMessage(withVin[0], withVin, () => null);
+    expect(msg).not.toMatch(/send the VIN|and the VIN\?|could you send the VIN/i);
+    expect(msg).toContain("Carfax or AutoCheck report for this VIN (1HGCV3F56MA000119)");
+    const noVin = reviewFound([found(2)], search, { vins: {}, sightings: [], now: NOW });
+    expect(sellerMessage(noVin[0], noVin, () => null)).toContain("send the VIN and its Carfax or AutoCheck report");
+    const priv = reviewFound([found(3, { vin: "1HGCV3F56MA000119", seller: "private" })], search, { vins: {}, sightings: [], now: NOW });
+    expect(sellerMessage(priv[0], priv, () => null)).toContain("Is the title clean");
+  });
+
   it("an owner's clean history check isn't read as an accident by the phone rule", async () => {
     const { phoneWorthy } = await import("./review");
     const [base] = reviewFound([found(1)], search, { vins: {}, sightings: [], now: NOW });
