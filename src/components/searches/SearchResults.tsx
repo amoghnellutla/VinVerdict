@@ -36,7 +36,7 @@ function checkText(r: Reviewed): string {
   const c = r.car;
   return (
     c.adText ??
-    [carName(c), `$${r.price.toLocaleString("en-US")}`, c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", c.vin ? `VIN ${c.vin}` : "", c.seller === "private" ? "Private seller" : c.dealer ? `Dealer: ${c.dealer}` : "", [c.city, c.state].filter(Boolean).join(", "), r.url]
+    [carName(c), `$${r.price.toLocaleString("en-US")}`, c.fee?.amount != null && c.fee.amount > 0 && feeIsExact(c.fee) ? `Documentation fee $${c.fee.amount.toLocaleString("en-US")}` : "", c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", c.vin ? `VIN ${c.vin}` : "", c.seller === "private" ? "Private seller" : c.dealer ? `Dealer: ${c.dealer}` : "", [c.city, c.state].filter(Boolean).join(", "), r.url]
       .filter(Boolean)
       .join("\n")
   );
@@ -269,6 +269,11 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                   {t.quote ? <>; their quote <strong>{usd(t.quote)}</strong>{mine && t.quote > mine ? <span className="text-warn"> ({usd(t.quote - mine)} over the listing&apos;s out the door: ask what was added)</span> : null}</> : null}
                   {t.note ? <span className="block text-sm text-muted">{t.note}</span> : null}{" "}
                   <ExternalLink href={r.url} className="link text-sm">Open the listing</ExternalLink>
+                  {r.car.seller !== "private" && (t.status === "offer" || t.status === "test-drive" || t.status === "replied") ? (
+                    <a href={`/#check=${encodeURIComponent(checkText(r))}&go=dealer-numbers`} className="link ml-3 text-sm">
+                      Got their buyer&apos;s order? Check it line by line against this ad
+                    </a>
+                  ) : null}
                   {(() => {
                     const c = t.quote && r.car.seller !== "private" ? counterOffer(r, reviewed, t.quote, otdAt(r)) : null;
                     if (!c) return null;

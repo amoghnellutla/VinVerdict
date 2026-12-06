@@ -39,10 +39,35 @@ async function safeAnalyze(prev: AnalyzeState, form: FormData): Promise<AnalyzeS
 }
 
 /**
+ * Scroll to a section of the result and keep it there while the result is still growing above it (live lookups
+ * arrive over a few seconds), stopping the moment the person scrolls, taps or types. Returns the cleanup.
+ */
+function settleOn(id: string): () => void {
+  let stopped = false;
+  const stop = () => (stopped = true);
+  const events = ["wheel", "touchstart", "keydown", "mousedown"] as const;
+  for (const e of events) window.addEventListener(e, stop, { passive: true, once: true });
+  const timers = [700, 2_000, 4_000, 7_000].map((ms, i) =>
+    setTimeout(() => {
+      if (!stopped) document.getElementById(id)?.scrollIntoView({ behavior: i === 0 ? "smooth" : "auto", block: "start" });
+    }, ms),
+  );
+  return () => {
+    stopped = true;
+    timers.forEach(clearTimeout);
+    for (const e of events) window.removeEventListener(e, stop);
+  };
+}
+
+/** Result sections a "Check this car" link may open ("#check=…&go=dealer-numbers"). */
+const GO_SECTIONS = new Set(["dealer-numbers", "deal-finder"]);
+
+/**
  * Paste box + results for the "Check a listing" page. `guest` = demo visitor (no login).
  * `intro` (the page's headline and pitch) shows until a result does; then the
  * page belongs to the result and the box shrinks to "Check another car".
  */
+
 export function Analyzer({ guest = false, intro = null, outro = null, play = null }: { guest?: boolean; intro?: ReactNode; outro?: ReactNode; play?: PlayData | null }) {
   const [state, formAction, pending] = useActionState(safeAnalyze, initial);
   // Cars scanned with the camera (walking a lot), kept on this device and ranked. Read from the
@@ -106,13 +131,21 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
 
   // "Check this car" from an Auto search result: the listing's facts arrive in the address's fragment ("#check=…",
   // never sent to a server) and are checked straight away, once.
+  // "&go=<section>" after it opens that part of the result once it's ready (only these sections).
   const fromLink = useRef(false);
+  const goTo = useRef<string | null>(null);
   useEffect(() => {
     if (fromLink.current || !window.location.hash.startsWith("#check=")) return;
     fromLink.current = true;
+    let raw = window.location.hash.slice("#check=".length);
+    const go = raw.match(/&go=([a-z-]{1,30})$/);
+    if (go) {
+      raw = raw.slice(0, go.index);
+      if (GO_SECTIONS.has(go[1])) goTo.current = go[1];
+    }
     let t = "";
     try {
-      t = decodeURIComponent(window.location.hash.slice("#check=".length)).slice(0, MAX_LISTING_CHARS);
+      t = decodeURIComponent(raw).slice(0, MAX_LISTING_CHARS);
     } catch {}
     window.history.replaceState(null, "", window.location.pathname);
     if (t.trim()) check(t);
@@ -243,7 +276,12 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
     return () => window.removeEventListener("popstate", pop);
   }, []);
   useEffect(() => {
-    if (doneId) requestAnimationFrame(() => document.getElementById("result")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    if (!doneId) return;
+    // A "Check this car" link may ask for a section ("&go=dealer-numbers"): go there once the result has laid out.
+    const go = goTo.current;
+    goTo.current = null;
+    if (go) return settleOn(go);
+    requestAnimationFrame(() => document.getElementById("result")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [doneId]);
 
   /** "Now check your own listing": back to the paste box, cursor in it. */
