@@ -9,8 +9,11 @@ import { createSupabase } from "@/lib/supabase/server";
  * up yet, recording is skipped silently and the meter shows nothing.
  */
 
-export type Provider = "marketcheck" | "autodev";
-export const MONTHLY_LIMIT: Record<Provider, number> = { marketcheck: 500, autodev: 1_000 };
+export type Provider = "marketcheck" | "autodev" | "tavily";
+/** Free monthly quotas. Tavily: the free Researcher plan, 1,000 credits a month, 1 per basic search (no card). */
+export const MONTHLY_LIMIT: Record<Provider, number> = { marketcheck: 500, autodev: 1_000, tavily: 1_000 };
+const PROVIDERS = Object.keys(MONTHLY_LIMIT) as Provider[];
+const NAME: Record<Provider, string> = { marketcheck: "MarketCheck", autodev: "Auto.dev", tavily: "Tavily web search" };
 
 const month = (d = new Date()) => d.toISOString().slice(0, 7);
 
@@ -39,8 +42,8 @@ export async function getUsage(o: { strict?: boolean } = {}): Promise<Record<Pro
     // Every login's calls this month (one API key serves them all): 20261206c_collector_automation.sql.
     const total = await db.rpc("api_usage_total");
     if (!total.error && Array.isArray(total.data)) {
-      const out: Record<Provider, number> = { marketcheck: 0, autodev: 0 };
-      for (const r of total.data as { provider: string; calls: number }[]) if (r.provider === "marketcheck" || r.provider === "autodev") out[r.provider] = Number(r.calls) || 0;
+      const out: Record<Provider, number> = { marketcheck: 0, autodev: 0, tavily: 0 };
+      for (const r of total.data as { provider: string; calls: number }[]) if ((PROVIDERS as string[]).includes(r.provider)) out[r.provider as Provider] = Number(r.calls) || 0;
       return out;
     }
     // Without a login (the PC collector), "own rows" would read as nothing used: refuse instead.
@@ -48,8 +51,8 @@ export async function getUsage(o: { strict?: boolean } = {}): Promise<Record<Pro
     // Before that file is run: this login's own rows.
     const { data, error } = await db.from("api_usage").select("provider, calls").eq("month", month());
     if (error) return null;
-    const out: Record<Provider, number> = { marketcheck: 0, autodev: 0 };
-    for (const r of data ?? []) if (r.provider === "marketcheck" || r.provider === "autodev") out[r.provider as Provider] = r.calls as number;
+    const out: Record<Provider, number> = { marketcheck: 0, autodev: 0, tavily: 0 };
+    for (const r of data ?? []) if ((PROVIDERS as string[]).includes(r.provider)) out[r.provider as Provider] = r.calls as number;
     return out;
   } catch {
     return null;
@@ -82,7 +85,7 @@ export async function quotaBlock(needs: Partial<Record<Provider, number>>, o: { 
   used.autodev += (guest ?? 0) * 2;
   for (const [provider, n] of Object.entries(needs) as [Provider, number][]) {
     if (n && used[provider] + n > MONTHLY_LIMIT[provider] * (1 - RESERVE)) {
-      const name = provider === "marketcheck" ? "MarketCheck" : "Auto.dev";
+      const name = NAME[provider];
       return `This month's free ${name} lookups are used up (${used[provider]} of ${MONTHLY_LIMIT[provider]}). They reset on the 1st.`;
     }
   }
@@ -97,5 +100,20 @@ async function guestMonthChecks(): Promise<number | null> {
     return !error && typeof data === "number" && data >= 0 ? data : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Counts calls BEFORE they're made, and says whether the count was stored. For a service whose meter row may not be
+ * set up yet (Tavily: supabase/migrations/20261206e_web_research.sql), recording after the call would fail silently
+ * and the meter would never stop anything; this fails closed instead: no stored count, no call.
+ */
+export async function reserveUsage(provider: Provider, calls: number): Promise<boolean> {
+  const db = await createSupabase();
+  try {
+    const rpc = await db.rpc("add_api_usage", { p_provider: provider, p_calls: calls });
+    return !rpc.error;
+  } catch {
+    return false;
   }
 }

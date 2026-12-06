@@ -21,6 +21,8 @@ import { cleanTitleFrom, counterOffer, fraudDoubt, noAccidentSeen, SEARCH_TIER_T
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
+import { ResearchPanel } from "@/components/research/ResearchPanel";
+import { listingFacts } from "@/lib/ai/research-facts";
 import { ValueChart } from "./ValueChart";
 import { YearsCard } from "./YearsCard";
 import { saveSummary } from "./LastLook";
@@ -47,7 +49,7 @@ function checkText(r: Reviewed): string {
 
 type ModelInfo = { n: number; left: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
 
-export function SearchResults({ search, reviewed, model = null, years = [] }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo; years?: YearRow[] }) {
+export function SearchResults({ search, reviewed, model = null, years = [], canResearch = false }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo; years?: YearRow[]; canResearch?: boolean }) {
   const router = useRouter();
   const [zip, setZip] = useState<string | null>(search.zip);
   useEffect(() => {
@@ -410,6 +412,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                       <ExternalLink key={a.url} href={a.url} className="link">Also on {a.source}</ExternalLink>
                     ))}
                   </p>
+                  {canResearch && (r.vin ?? c.vin) && <ResearchPanel vin={(r.vin ?? c.vin)!} note={r.research} listing={listingFacts(r)} compact />}
                   <TrackBox id={r.id} track={tracks[r.id] ?? null} onSaved={(t) => setTracks((x) => ({ ...x, [r.id]: t }))} />
                   <details className="text-sm">
                     <summary className="cursor-pointer text-muted hover:text-foreground">Message to the {r.car.seller === "private" ? "seller" : "dealer"}</summary>

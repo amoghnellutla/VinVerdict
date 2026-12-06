@@ -69,6 +69,7 @@ export function recommend(rows: Reviewed[]): Recommendation {
 const COLUMNS: { h: string; w: number; s?: Style }[] = [
   { h: "Deal", w: 14 },
   { h: "Title", w: 18, s: "wrap" },
+  { h: "Online records (web search)", w: 40, s: "wrap" },
   { h: "Car", w: 34, s: "bold" },
   { h: "Out the door", w: 13, s: "money" },
   { h: "Asking price", w: 12, s: "money" },
@@ -109,6 +110,12 @@ function dealCell(r: Reviewed): Cell {
   return { v: SEARCH_TIER_TEXT[r.tier], s: TIER_STYLE[r.tier] };
 }
 
+/** What a web search for the VIN found (owners only): VinVerdict's reading, or "not searched". */
+function researchCell(r: Reviewed): Cell {
+  if (!r.research) return { v: "Not searched yet", s: "muted" };
+  return { v: `${r.research.headline} (${r.research.at.slice(0, 10)})`, s: r.research.verdict === "problem" ? "caution" : r.research.verdict === "damage" ? "warn" : "wrap" };
+}
+
 function titleCell(r: Reviewed): Cell {
   const v = titleText(r);
   return { v, s: v.startsWith("Clean") ? "good" : v.startsWith("Problem") ? "overpay" : r.titleRisk ? "caution" : "muted" };
@@ -123,6 +130,7 @@ function listingRow(r: ExportRow, site: string): Cell[] {
   return [
     dealCell(r),
     titleCell(r),
+    researchCell(r),
     title(r),
     r.otd ?? r.cost,
     r.price,
@@ -259,7 +267,7 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
   }
   if (risky) {
     pickRows.push([]);
-    pickRows.push([{ v: `Left out: ${risky} car${risky === 1 ? " is" : "s are"} priced like a rebuilt or salvage car (${Math.round(TITLE_RISK_SHARE * 100)}% or more under a typical price, with no clean title on record). They're labelled "Check title first" in the tabs and never recommended. If you check one and it's clean, set "History check" in VinVerdict.`, s: "warn" }]);
+    pickRows.push([{ v: `Left out: ${risky} car${risky === 1 ? " has" : "s have"} a title question and no clean title on record (priced ${Math.round(TITLE_RISK_SHARE * 100)}% or more under typical like a rebuilt or salvage car, a dealer whose researched cars had records, or the title-risk model). They're labelled "Check title first" in the tabs and never recommended. If you check one and it's clean, set "History check" in VinVerdict.`, s: "warn" }]);
   }
   pickRows.push([]);
   pickRows.push([{ v: "How to read this workbook", s: "section" }]);
@@ -268,7 +276,7 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
     ["Good deal", "The best quarter for value.", "good"],
     ["Fair price", "The middle half.", "fair"],
     ["Overpay", "The priciest quarter for what it is.", "overpay"],
-    ["Check title first", `${Math.round(TITLE_RISK_SHARE * 100)}% or more under a typical price with no clean title on record: the price of a rebuilt or salvage car. Never recommended until a history check says clean.`, "caution"],
+    ["Check title first", `No clean title on record, and a title question: priced ${Math.round(TITLE_RISK_SHARE * 100)}% or more under typical (the price of a rebuilt or salvage car), a dealer whose researched cars had records, or the title-risk model. Never recommended until a history check says clean.`, "caution"],
     ["Too risky", "A serious warning (often a price too low to be real): don't send money.", "risky"],
   ] as const) pickRows.push([{ v: k, s }, { v, s: "muted" }]);
   pickRows.push([{ v: "Title", s: "bold" }, { v: "Clean (Carfax, via feed): Carfax's clean-title flag from the dealer feed. Clean (listing says): the seller's word. Not on record: nothing either way, which is most listings. None of these is proof: run the free checks before paying.", s: "muted" }]);

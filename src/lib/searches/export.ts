@@ -47,7 +47,7 @@ export function titleText(r: Reviewed): string {
   if (from === "you") return "Clean (your check)";
   if (from === "carfax") return "Clean (Carfax, via feed)";
   if (from === "listing") return "Clean (listing says)";
-  return r.titleRisk ? "Check first: priced like rebuilt" : "Not on record";
+  return r.titleRisk ? "Check first: title question" : "Not on record";
 }
 
 export const FEE_FROM: Record<string, string> ={ you: "you entered it", private: "private seller (none)", included: "included in the price", ad: "the ad", dealer: "the dealer's website", cap: "the state's legal maximum", unknown: "not known" };

@@ -19,6 +19,7 @@ import type { DecodedVin } from "@/lib/nhtsa/parse";
 import { modelUsable, predictPrice, type PriceModel } from "./price-model";
 import { slopesFrom } from "@/lib/deal/rank";
 import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
+import { dealerWarning, titleRiskScore, type TitleModel } from "./title-model";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
 import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
@@ -54,7 +55,11 @@ export function cleanTitleFrom(r: Pick<Reviewed, "source" | "car" | "track">): "
 }
 
 /** No accident mentioned anywhere we can see (the listing, its feed, or a flag). */
-export const noAccidentSeen = (r: Pick<Reviewed, "car" | "flags">) => r.car.accident !== "reported" && !r.flags.some((f) => /accident/i.test(f.text) && f.level !== "good");
+export const noAccidentSeen = (r: Pick<Reviewed, "car" | "flags">) => r.car.accident !== "reported" && !r.flags.some((f) => /accident|record of damage/i.test(f.text) && f.level !== "good");
+
+/** A VIN's web research (lib/ai/vin-research), as the review needs it. */
+/** `source`: the page the first finding came from (null when nothing was found). */
+export type ResearchNote = { verdict: "problem" | "damage" | "none"; headline: string; at: string; source?: { label: string; url: string } | null };
 
 export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
 export type Reviewed = FoundListing & {
@@ -83,6 +88,8 @@ export type Reviewed = FoundListing & {
    * record: no deal label, never recommended, until the owner's history check says clean.
    */
   titleRisk: boolean;
+  /** What a web search for this VIN found (owners only), or null when it hasn't been researched. */
+  research: ResearchNote | null;
   /**
    * The full free VinVerdict check, run by itself on good and great deals (app/searches/[id]): "ok" nothing serious,
    * "ask" no VIN yet, "stop" a serious finding; with the model year's recall count.
@@ -114,7 +121,7 @@ const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposi
 export function reviewFound(
   found: FoundListing[],
   search: Pick<SearchInput, "model" | "hybrid"> & Partial<SearchInput> & { market?: SearchMarket | null },
-  o: { vins: Record<string, VinInfo>; sightings: Sighting[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null },
+  o: { vins: Record<string, VinInfo>; sightings: Sighting[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null; research?: Record<string, ResearchNote>; title?: { dealers: Map<string, { researched: number; records: number }>; model: TitleModel | null } },
 ): Reviewed[] {
   const now = o.now ?? new Date();
   // Each car checked against the search as it is now (its filters may have changed since it was found): it fits, it's
@@ -216,16 +223,36 @@ export function reviewFound(
 
     // The title. The owner's own history check decides; otherwise a car priced far under typical with no clean title
     // on record is priced like a rebuilt or salvage one (its dealer's page rarely says so).
+    // A web search for this exact VIN: a salvage, total-loss, theft, flood or brand record is serious; a damage record
+    // is a check (and counts as an accident). Finding nothing adds no flag: it isn't proof of anything.
+    const vinNow = f.vin ?? c.vin;
+    const research = vinNow ? o.research?.[vinNow] ?? null : null;
+    if (research?.verdict === "problem") flags.push({ level: "stop", text: research.headline });
+    else if (research?.verdict === "damage") flags.push({ level: "check", text: `${research.headline}: ask the seller about it and see the history report` });
     if (f.track?.history === "problem") flags.push({ level: "stop", text: "Your history check found a problem (salvage, rebuilt, total loss or accident): skip it" });
     else if (f.track?.history === "clean") flags.push({ level: "good", text: "Your history check: clean title, no accidents" });
     const gap = shareUnder(c.cost, c.typical);
-    const titleRisk = !flags.some((x) => x.level === "stop") && pricedLikeBranded(c.cost, c.typical, !!cleanTitleFrom({ source: f.source, car: c, track: f.track }));
-    if (titleRisk) {
+    const noStop = !flags.some((x) => x.level === "stop");
+    const cleanOnRecord = !!cleanTitleFrom({ source: f.source, car: c, track: f.track });
+    const priced = noStop && pricedLikeBranded(c.cost, c.typical, cleanOnRecord);
+    if (priced) {
       flags.push({
         level: "check",
         text: `${TITLE_RISK_FLAG}: about ${Math.round(gap * 100)}% (${usd(c.typical! - c.cost)}) under a typical price, and no clean title on record. Before anything else, check the VIN free with NICB VINCheck and search the VIN on the web for salvage-auction photos`,
       });
     }
+    // What the owner's own research has taught (lib/searches/title-model): a dealer whose researched cars had records,
+    // and the title-risk model. Each can only raise a title question, never clear one; a clean title on record wins.
+    let learned = false;
+    if (noStop && !cleanOnRecord && o.title) {
+      const dw = c.seller !== "private" ? dealerWarning(c.dealer, o.title.dealers) : null;
+      if (dw) flags.push({ level: "check", text: dw });
+      const facts = { under: c.typical ? (c.typical - c.cost) / c.typical : null, cleanTitle: c.cleanTitle === true, year: c.year, source: f.source, seller: c.seller, daysListed: c.daysListed, perYear };
+      const score = research ? null : titleRiskScore(o.title.model, facts, now);
+      if (score != null && score >= 0.5) flags.push({ level: "check", text: `Title-risk model: about ${Math.round(score * 100)}% of researched cars like this had a salvage, total-loss or damage record online (learned from ${o.title.model!.n} researched VINs). Research this VIN before anything else` });
+      learned = !!dw || (score != null && score >= 0.5);
+    }
+    const titleRisk = priced || learned;
     const first = f.prices[0]?.p;
     const drop = first != null && first > f.price ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });
@@ -247,7 +274,7 @@ export function reviewFound(
       ? !!o.lastDealerRun && Date.parse(f.lastSeen) < Date.parse(o.lastDealerRun) - 3_600_000
       : now.getTime() - Date.parse(f.lastSeen) > 3 * 86_400_000;
     if (maybeSold) flags.push({ level: "check", text: `Not seen in the latest searches (last seen ${f.lastSeen.slice(0, 10)}): it may have sold; check it's still there before going` });
-    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [], tier: null, maybeSold, titleRisk };
+    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [], tier: null, maybeSold, titleRisk, research };
   });
 
   // The same car on several sites (same year and miles, price within $300, or the same VIN): one row, the others as

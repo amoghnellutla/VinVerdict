@@ -13,6 +13,10 @@ import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review"
 import { getSearch, listFound, listTraining, vinSightings } from "@/lib/searches/store";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { checkVin } from "@/lib/vin";
+import { researcher } from "@/lib/ai/researchers";
+import { researchFor } from "@/lib/ai/research-auto";
+import { allResearch } from "@/lib/ai/research-store";
+import { dealerRecord, trainTitleModel } from "@/lib/searches/title-model";
 
 export const metadata: Metadata = { title: "Auto search results" };
 
@@ -124,9 +128,19 @@ async function Results({ id }: { id: number }) {
   const model = training.ok
     ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true)).map((t) => observation(t.price, t.car)))
     : null;
-  const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model });
+  const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model };
+  let reviewed = reviewFound(f.value, s.value, base);
+  // Owners only (RESEARCH_USER_IDS): each car's web research, and a few new searches for the best candidates. A record
+  // found online then counts in the review (a serious warning keeps the car out of every pick).
+  const canResearch = !!(await researcher());
+  const research = canResearch ? await researchFor(reviewed) : null;
+  // What that research has taught: dealers whose researched cars had records, and the title-risk model (off until it
+  // has enough examples and beats guessing).
+  const labelled = research ? await allResearch() : null;
+  const title = labelled ? { dealers: dealerRecord(labelled), model: trainTitleModel(labelled) } : undefined;
+  if (research && (Object.keys(research).length || title)) reviewed = reviewFound(f.value, s.value, { ...base, research, title });
   await autoCheck(reviewed, info, s.value.make, nhtsaYears);
   const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
-  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
+  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} canResearch={canResearch && research != null}model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }

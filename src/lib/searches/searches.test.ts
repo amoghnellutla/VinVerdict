@@ -434,12 +434,44 @@ describe("priced like a rebuilt or salvage car (Amogh's three branded Accords)",
   it("names where the title stands, and links a web search only for a real VIN", async () => {
     const { titleText, vinSearchLink } = await import("./export");
     const r = reviewFound(cars(), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
-    expect(titleText(cheap(r))).toBe("Check first: priced like rebuilt");
+    expect(titleText(cheap(r))).toBe("Check first: title question");
     expect(titleText({ ...cheap(r), titleRisk: false, source: "dealer", car: { ...cheap(r).car, cleanTitle: true } })).toBe("Clean (Carfax, via feed)");
     expect(titleText({ ...cheap(r), source: "cargurus.com", car: { ...cheap(r).car, cleanTitle: true } })).toBe("Clean (listing says)");
     expect(vinSearchLink("1hgcv3f56ma000119")).toBe("https://www.google.com/search?q=%221HGCV3F56MA000119%22");
     expect(vinSearchLink("NOT A VIN")).toBeNull();
     expect(vinSearchLink(null)).toBeNull();
+  });
+
+  it("a record found online for the VIN takes a car out of every pick; finding nothing clears nothing", async () => {
+    const { recommend } = await import("./workbook");
+    const { noAccidentSeen } = await import("./review");
+    const at = NOW.toISOString();
+    const vin = "1HGCV3F56MA000119";
+    const clean = () => cars({ cleanTitle: true }); // the cheap car with Carfax's clean-title flag: normally the pick
+    const run = (research: Record<string, { verdict: "problem" | "damage" | "none"; headline: string; at: string }>) => reviewFound(clean(), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW, research });
+    expect(recommend(run({})).pick?.url).toBe("https://d950.example.com/car");
+    const bad = run({ [vin]: { verdict: "problem", headline: "Online record for this VIN (bid.cars): Sale document: AL - Salvage Certificate.", at } });
+    expect(cheap(bad).stop).toBe(true);
+    expect(cheap(bad).flags.some((f) => f.level === "stop" && /Salvage Certificate/.test(f.text))).toBe(true);
+    expect(recommend(bad).pick?.url).not.toBe("https://d950.example.com/car");
+    const dented = run({ [vin]: { verdict: "damage", headline: "Online record of damage for this VIN (bid.cars): Primary damage: Rear end.", at } });
+    expect(noAccidentSeen(cheap(dented))).toBe(false);
+    expect(recommend(dented).pick?.url).not.toBe("https://d950.example.com/car");
+    const nothing = run({ [vin]: { verdict: "none", headline: "No auction, salvage or damage record found online", at } });
+    expect(cheap(nothing).flags.some((f) => /found online/.test(f.text))).toBe(false); // no flag: not proof of anything
+    expect(cheap(nothing).research?.verdict).toBe("none");
+    // And it never clears a car priced like a rebuilt one.
+    const risky = reviewFound(cars(), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW, research: { [vin]: { verdict: "none", headline: "x", at } } });
+    expect(cheap(risky).titleRisk).toBe(true);
+  });
+
+  it("researches deals and title questions first, once a month at most", async () => {
+    const { toResearch } = await import("@/lib/ai/research-facts");
+    const r = reviewFound(cars(), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const first = toResearch(r, new Map(), NOW);
+    expect(first[0]?.vin).toBe("1HGCV3F56MA000119"); // the title question (the others have no VIN)
+    expect(toResearch(r, new Map([["1HGCV3F56MA000119", { searchedAt: "2026-12-01T00:00:00Z" }]]), NOW)).toHaveLength(0);
+    expect(toResearch(r, new Map([["1HGCV3F56MA000119", { searchedAt: "2026-10-01T00:00:00Z" }]]), NOW)).toHaveLength(1);
   });
 
   it("the message asks for the history report, never for a VIN the ad already gives", async () => {
