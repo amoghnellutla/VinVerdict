@@ -7,7 +7,7 @@
 
 export type Style =
   | "text" | "wrap" | "bold" | "muted" | "title" | "subtitle" | "header" | "money" | "miles" | "link"
-  | "great" | "good" | "fair" | "overpay" | "risky" | "pick" | "warn" | "section";
+  | "great" | "good" | "fair" | "overpay" | "risky" | "pick" | "warn" | "section" | "caution";
 
 export type Cell = string | number | null | undefined | { v: string | number | null | undefined; s?: Style; link?: string };
 
@@ -31,7 +31,7 @@ export type Sheet = {
 };
 
 // Order matters: the index is the style id in styles.xml.
-const STYLES: Style[] = ["text", "wrap", "bold", "muted", "title", "subtitle", "header", "money", "miles", "link", "great", "good", "fair", "overpay", "risky", "pick", "warn", "section"];
+const STYLES: Style[] = ["text", "wrap", "bold", "muted", "title", "subtitle", "header", "money", "miles", "link", "great", "good", "fair", "overpay", "risky", "pick", "warn", "section", "caution"];
 const sid = (s: Style | undefined) => Math.max(0, STYLES.indexOf(s ?? "text"));
 
 const esc = (s: string) =>
@@ -104,8 +104,8 @@ const STYLES_XML =
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
   `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
   `<numFmts count="2"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0"/><numFmt numFmtId="165" formatCode="#,##0"/></numFmts>` +
-  // fonts: 0 normal, 1 bold, 2 muted, 3 title, 4 subtitle, 5 header (white bold), 6 link, 7 white bold, 8 dark green bold, 9 amber bold, 10 red bold, 11 grey
-  `<fonts count="12">` +
+  // fonts: 0 normal, 1 bold, 2 muted, 3 title, 4 subtitle, 5 header (white bold), 6 link, 7 white bold, 8 dark green bold, 9 amber bold, 10 red bold, 11 grey, 12 dark orange bold
+  `<fonts count="13">` +
   `<font><sz val="11"/><name val="Calibri"/></font>` +
   `<font><b/><sz val="11"/><name val="Calibri"/></font>` +
   `<font><sz val="10"/><color rgb="FF6B7280"/><name val="Calibri"/></font>` +
@@ -118,9 +118,10 @@ const STYLES_XML =
   `<font><b/><sz val="11"/><color rgb="FF78350F"/><name val="Calibri"/></font>` +
   `<font><b/><sz val="11"/><color rgb="FF7F1D1D"/><name val="Calibri"/></font>` +
   `<font><sz val="11"/><color rgb="FF6B7280"/><name val="Calibri"/></font>` +
+  `<font><b/><sz val="11"/><color rgb="FF9A3412"/><name val="Calibri"/></font>` +
   `</fonts>` +
-  // fills: 0 none, 1 gray125 (required), 2 header navy, 3 great green, 4 good light green, 5 fair amber, 6 overpay red, 7 risky grey, 8 pick pale, 9 warn pale amber, 10 section pale blue
-  `<fills count="11">` +
+  // fills: 0 none, 1 gray125 (required), 2 header navy, 3 great green, 4 good light green, 5 fair amber, 6 overpay red, 7 risky grey, 8 pick pale, 9 warn pale amber, 10 section pale blue, 11 caution orange
+  `<fills count="12">` +
   `<fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>` +
   `<fill><patternFill patternType="solid"><fgColor rgb="FF0F2A4A"/><bgColor indexed="64"/></patternFill></fill>` +
   `<fill><patternFill patternType="solid"><fgColor rgb="FF15803D"/><bgColor indexed="64"/></patternFill></fill>` +
@@ -131,6 +132,7 @@ const STYLES_XML =
   `<fill><patternFill patternType="solid"><fgColor rgb="FFF0FDF4"/><bgColor indexed="64"/></patternFill></fill>` +
   `<fill><patternFill patternType="solid"><fgColor rgb="FFFFFBEB"/><bgColor indexed="64"/></patternFill></fill>` +
   `<fill><patternFill patternType="solid"><fgColor rgb="FFE0EAF5"/><bgColor indexed="64"/></patternFill></fill>` +
+  `<fill><patternFill patternType="solid"><fgColor rgb="FFFFEDD5"/><bgColor indexed="64"/></patternFill></fill>` +
   `</fills>` +
   `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>` +
   `<border><left/><right/><top/><bottom style="thin"><color rgb="FFE5E7EB"/></bottom><diagonal/></border></borders>` +
@@ -155,6 +157,7 @@ const STYLES_XML =
   `<xf numFmtId="0" fontId="1" fillId="8" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` + // pick
   `<xf numFmtId="0" fontId="0" fillId="9" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` + // warn
   `<xf numFmtId="0" fontId="1" fillId="10" borderId="0" xfId="0" applyFont="1" applyFill="1"/>` + // section
+  `<xf numFmtId="0" fontId="12" fillId="11" borderId="1" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1"/></xf>` + // caution
   `</cellXfs>` +
   `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
   `</styleSheet>`;

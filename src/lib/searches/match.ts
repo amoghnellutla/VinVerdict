@@ -155,12 +155,21 @@ export function sourceOf(url: string): string {
 export const TRACK_STATUS = ["contacted", "replied", "offer", "test-drive", "bought", "passed"] as const;
 export type TrackStatus = (typeof TRACK_STATUS)[number];
 export const TRACK_TEXT: Record<TrackStatus, string> = { contacted: "Contacted", replied: "Replied", offer: "Offer made", "test-drive": "Test drive booked", bought: "Bought", passed: "Passed" };
-export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string };
+/**
+ * The owner's own history check of a car (NICB VINCheck, a web search of the VIN, the dealer's Carfax or AutoCheck):
+ * "clean" (clean title, no accidents) makes it one that can be recommended; "problem" (a salvage, rebuilt, total-loss
+ * or accident record) takes it out for good.
+ */
+export const HISTORY = ["clean", "problem"] as const;
+export type History = (typeof HISTORY)[number];
+export const HISTORY_TEXT: Record<History, string> = { clean: "Clean title, no accidents", problem: "Problem found (salvage, rebuilt, total loss or accident)" };
+export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null };
 
 /** The tracker's fields, checked (plain text note, at most 500 characters; a quote from $500 to $500,000). */
-export function readTrack(raw: { status?: unknown; quote?: unknown; note?: unknown }, now = new Date()): Track {
+export function readTrack(raw: { status?: unknown; quote?: unknown; note?: unknown; history?: unknown }, now = new Date()): Track {
   const status = TRACK_STATUS.find((x) => x === raw.status) ?? null;
   const q = typeof raw.quote === "number" ? raw.quote : typeof raw.quote === "string" ? Number(raw.quote.replace(/[$,\s]/g, "")) : NaN;
   const note = typeof raw.note === "string" ? raw.note.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, 500) : "";
-  return { status, quote: Number.isFinite(q) && q >= 500 && q <= 500_000 ? Math.round(q) : null, note, at: now.toISOString() };
+  const history = HISTORY.find((x) => x === raw.history) ?? null;
+  return { status, quote: Number.isFinite(q) && q >= 500 && q <= 500_000 ? Math.round(q) : null, note, at: now.toISOString(), history };
 }

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { trackAction } from "@/app/actions/searches";
-import { TRACK_STATUS, TRACK_TEXT, type Track, type TrackStatus } from "@/lib/searches/match";
+import { HISTORY, HISTORY_TEXT, TRACK_STATUS, TRACK_TEXT, type History, type Track, type TrackStatus } from "@/lib/searches/match";
 
 /**
  * The negotiation tracker for one car: where things stand with the seller, the out-the-door number they quoted, and a
@@ -12,19 +12,30 @@ export function TrackBox({ id, track, onSaved }: { id: number; track: Track | nu
   const [status, setStatus] = useState<TrackStatus | "">(track?.status ?? "");
   const [quote, setQuote] = useState(track?.quote ? String(track.quote) : "");
   const [note, setNote] = useState(track?.note ?? "");
+  const [history, setHistory] = useState<History | "">(track?.history ?? "");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, start] = useTransition();
   return (
-    <details className="text-sm" open={!!track?.status}>
-      <summary className="cursor-pointer text-muted hover:text-foreground">{track?.status ? `Tracking: ${TRACK_TEXT[track.status]}` : "Track this car"}</summary>
+    <details className="text-sm" open={!!track?.status || !!track?.history}>
+      <summary className="cursor-pointer text-muted hover:text-foreground">
+        {track?.status ? `Tracking: ${TRACK_TEXT[track.status]}` : "Track this car"}
+        {track?.history ? ` · History: ${track.history === "clean" ? "clean" : "problem found"}` : ""}
+      </summary>
       <form
         className="mt-2 space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
-            const r = await trackAction(id, { status: status || null, quote, note });
+            const r = await trackAction(id, { status: status || null, quote, note, history: history || null });
             if (!r.ok) return setMsg(r.message);
-            setMsg(r.track.quote == null && quote.trim() ? "Saved, but that quote isn't a car price ($500 to $500,000), so it was left out." : "Saved.");
+            const historyChanged = (r.track.history ?? null) !== (track?.history ?? null);
+            setMsg(
+              r.track.quote == null && quote.trim()
+                ? "Saved, but that quote isn't a car price ($500 to $500,000), so it was left out."
+                : historyChanged
+                  ? "Saved. Reload the page to update its deal label and Top picks."
+                  : "Saved.",
+            );
             // What the server stored (the quote checked and rounded), so the page and the database agree.
             onSaved(r.track);
           });
@@ -35,6 +46,13 @@ export function TrackBox({ id, track, onSaved }: { id: number; track: Track | nu
           <select className="field py-1" value={status} onChange={(e) => setStatus(e.target.value as TrackStatus | "")}>
             <option value="">Not contacted</option>
             {TRACK_STATUS.map((s) => <option key={s} value={s}>{TRACK_TEXT[s]}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">History check (NICB VINCheck, a web search of the VIN, the dealer&apos;s Carfax or AutoCheck)</span>
+          <select className="field py-1" value={history} onChange={(e) => setHistory(e.target.value as History | "")}>
+            <option value="">Not checked yet</option>
+            {HISTORY.map((h) => <option key={h} value={h}>{HISTORY_TEXT[h]}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-1">

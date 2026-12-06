@@ -104,7 +104,7 @@ export async function newCollectorKeyAction(): Promise<{ ok: true; key: string }
 }
 
 /** Saves where things stand with one car's seller (owner only; the fields are checked, the note is plain text). */
-export async function trackAction(id: number, raw: { status?: unknown; quote?: unknown; note?: unknown }): Promise<{ ok: true; track: Track } | { ok: false; message: string }> {
+export async function trackAction(id: number, raw: { status?: unknown; quote?: unknown; note?: unknown; history?: unknown }):Promise<{ ok: true; track: Track } | { ok: false; message: string }> {
   const user = await currentUser();
   if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
   if (!rateLimit(`track:${user.id}`, 30, 60_000)) return { ok: false, message: "Too many saves in a minute. Wait a moment." };

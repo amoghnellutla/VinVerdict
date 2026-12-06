@@ -8,9 +8,9 @@
 import { carName } from "@/lib/deal/market";
 import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
 import type { Cell, Sheet, Style } from "@/lib/xlsx";
-import { checkLink, FEE_FROM, type ExportRow } from "./export";
-import { TRACK_TEXT } from "./match";
-import { fraudDoubt, SEARCH_TIER_TEXT, sourceName, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { checkLink, FEE_FROM, NICB_VINCHECK, titleText, vinSearchLink, type ExportRow } from "./export";
+import { HISTORY_TEXT, TRACK_TEXT } from "./match";
+import { cleanTitleFrom, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 type Tier = NonNullable<Reviewed["tier"]>;
 const TIER_STYLE: Record<Tier, Style> = { great: "great", good: "good", fair: "fair", overpay: "overpay" };
@@ -24,12 +24,23 @@ const heavy = (r: Reviewed) => r.perYear != null && r.perYear > HEAVY_USE_PER_YE
 const confirmed = (r: Reviewed) => r.check?.level === "ok" || r.flags.some((f) => f.text === VIN_MATCH_TEXT);
 const title = (r: Reviewed) => carName(r.car);
 
-/** A car that can be recommended: fits the search, nothing serious, no fraud doubt, still listed, judged. */
-const eligible = (r: Reviewed) => !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && r.tier != null && r.tier !== "overpay";
+/** A car worth considering: fits the search, nothing serious, no fraud doubt, still listed, judged, not priced like a rebuilt one. */
+const eligible = (r: Reviewed) => !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && r.tier != null && r.tier !== "overpay";
+/**
+ * A car that can be recommended also has a clean title on record and no accident seen (Amogh, 2026-12-06, after three
+ * recommended Accords turned out salvage, rebuilt and a total loss: "make sure the cars are no-accidents… clean title").
+ */
+const titled = (r: Reviewed) => cleanTitleFrom(r) != null && noAccidentSeen(r);
 
-/** Safest first among equals: a checked VIN, then not heavy use, then the biggest saving. */
+/**
+ * Safest first among equals: not heavy use (and, when both are, the fewer miles a year: a 40,000-a-year car is no
+ * pick), then a checked VIN, then the biggest saving.
+ */
 const order = (a: Reviewed, b: Reviewed) =>
-  Number(confirmed(b)) - Number(confirmed(a)) || Number(heavy(a)) - Number(heavy(b)) || (b.below ?? -Infinity) - (a.below ?? -Infinity);
+  Number(heavy(a)) - Number(heavy(b)) ||
+  (heavy(a) && heavy(b) ? (a.perYear ?? Infinity) - (b.perYear ?? Infinity) : 0) ||
+  Number(confirmed(b)) - Number(confirmed(a)) ||
+  (b.below ?? -Infinity) - (a.below ?? -Infinity);
 
 export type Recommendation = {
   pick: Reviewed | null;
@@ -37,22 +48,27 @@ export type Recommendation = {
   kind: "great" | "best" | null;
   /** When the pick is heavy use: the best car at 15,000 miles a year or less. */
   lightUse: Reviewed | null;
+  /** More cars with a clean title on record. */
   also: Reviewed[];
+  /** The best deals whose title isn't on record yet: to check (free) first. */
+  checkFirst: Reviewed[];
 };
 
 export function recommend(rows: Reviewed[]): Recommendation {
-  const ok = rows.filter(eligible);
-  const great = ok.filter((r) => r.tier === "great").sort(order);
   const rank = (t: Tier) => (t === "great" ? 0 : t === "good" ? 1 : 2);
-  const rest = [...ok].sort((a, b) => rank(a.tier!) - rank(b.tier!) || order(a, b));
-  const pick = great[0] ?? rest[0] ?? null;
-  const lightUse = pick && heavy(pick) ? rest.find((r) => r !== pick && !heavy(r)) ?? null : null;
-  const also = rest.filter((r) => r !== pick && r !== lightUse).slice(0, 3);
-  return { pick, kind: pick ? (pick.tier === "great" ? "great" : "best") : null, lightUse, also };
+  const best = (a: Reviewed, b: Reviewed) => rank(a.tier!) - rank(b.tier!) || order(a, b);
+  const ok = rows.filter(eligible).sort(best);
+  const clean = ok.filter(titled);
+  const pick = clean[0] ?? null;
+  const lightUse = pick && heavy(pick) ? clean.find((r) => r !== pick && !heavy(r)) ?? null : null;
+  const also = clean.filter((r) => r !== pick && r !== lightUse).slice(0, 3);
+  const checkFirst = ok.filter((r) => !titled(r)).slice(0, 3);
+  return { pick, kind: pick ? (pick.tier === "great" ? "great" : "best") : null, lightUse, also, checkFirst };
 }
 
 const COLUMNS: { h: string; w: number; s?: Style }[] = [
   { h: "Deal", w: 14 },
+  { h: "Title", w: 18, s: "wrap" },
   { h: "Car", w: 34, s: "bold" },
   { h: "Out the door", w: 13, s: "money" },
   { h: "Asking price", w: 12, s: "money" },
@@ -67,6 +83,8 @@ const COLUMNS: { h: string; w: number; s?: Style }[] = [
   { h: "Found on", w: 20 },
   { h: "Open the listing", w: 17 },
   { h: "Check in VinVerdict", w: 19 },
+  { h: "Free title check", w: 17 },
+  { h: "Search the VIN", w: 15 },
   { h: "Serious warnings", w: 42, s: "wrap" },
   { h: "Check before buying", w: 52, s: "wrap" },
   { h: "Good signs", w: 34, s: "wrap" },
@@ -80,13 +98,20 @@ const COLUMNS: { h: string; w: number; s?: Style }[] = [
   { h: "Message to the seller", w: 70, s: "wrap" },
   { h: "Where things stand", w: 16 },
   { h: "Their out-the-door quote", w: 14, s: "money" },
+  { h: "Your history check", w: 24, s: "wrap" },
   { h: "Your note", w: 30, s: "wrap" },
 ];
 
 function dealCell(r: Reviewed): Cell {
   if (r.stop) return { v: "Too risky", s: "risky" };
+  if (r.titleRisk) return { v: "Check title first", s: "caution" };
   if (!r.tier) return { v: "Not judged", s: "risky" };
   return { v: SEARCH_TIER_TEXT[r.tier], s: TIER_STYLE[r.tier] };
+}
+
+function titleCell(r: Reviewed): Cell {
+  const v = titleText(r);
+  return { v, s: v.startsWith("Clean") ? "good" : v.startsWith("Problem") ? "overpay" : r.titleRisk ? "caution" : "muted" };
 }
 
 function listingRow(r: ExportRow, site: string): Cell[] {
@@ -94,8 +119,10 @@ function listingRow(r: ExportRow, site: string): Cell[] {
   const list = (level: "stop" | "check" | "good") => r.flags.filter((f) => f.level === level).map((f) => `• ${f.text}`).join("\n");
   const fee = c.seller === "private" ? "none (private)" : c.fee?.amount != null ? `${usd(c.fee.amount)} (${FEE_SHORT[c.fee.source] ?? FEE_FROM[c.fee.source] ?? c.fee.source})` : "not known: ask";
   const check = checkLink(site, r);
+  const search = vinSearchLink(r.vin ?? c.vin);
   return [
     dealCell(r),
+    titleCell(r),
     title(r),
     r.otd ?? r.cost,
     r.price,
@@ -110,6 +137,8 @@ function listingRow(r: ExportRow, site: string): Cell[] {
     sourceName(r),
     { v: "Open the listing", link: r.url },
     check ? { v: "Check this car", link: check } : null,
+    search ? { v: "NICB VINCheck", link: NICB_VINCHECK } : "ask for the VIN",
+    search ? { v: "Search the VIN", link: search } : null,
     list("stop"),
     [
       r.yearWarning ? `• ${r.yearWarning}` : "",
@@ -128,6 +157,7 @@ function listingRow(r: ExportRow, site: string): Cell[] {
     r.message ?? "",
     r.track?.status ? TRACK_TEXT[r.track.status] : "",
     r.track?.quote ?? null,
+    r.track?.history ? HISTORY_TEXT[r.track.history] : "",
     r.track?.note ?? "",
   ];
 }
@@ -138,7 +168,7 @@ function listingSheet(name: string, rows: ExportRow[], site: string): Sheet {
     widths: COLUMNS.map((c) => c.w),
     colStyles: COLUMNS.map((c) => c.s),
     rows: [COLUMNS.map((c) => ({ v: c.h, s: "header" as const })), ...rows.map((r) => listingRow(r, site))],
-    freeze: { row: 1, col: 2 },
+    freeze: { row: 1, col: 3 },
     filterRow: 1,
     // Even rows, three lines each, so the list scans easily (a cell's full text shows when it's selected).
     rowHeights: [32],
@@ -151,8 +181,16 @@ function why(r: Reviewed): string {
   const out: string[] = [];
   if (r.below != null && r.below > 0) out.push(`About ${usd(r.below)} under a typical price for its year, miles and trim`);
   for (const f of r.flags.filter((x) => x.level === "good")) out.push(f.text);
-  if (r.check?.level === "ok") out.push("Checked by VinVerdict: nothing serious found");
   return out.join("\n");
+}
+
+/** The title on record, in a sentence for the pick. */
+function titleSentence(r: Reviewed): string {
+  const from = cleanTitleFrom(r);
+  if (from === "you") return "Clean title, no accidents: your own history check.";
+  if (from === "carfax") return "Clean title on Carfax's record (from the dealer feed). Accidents aren't part of that record: the dealer's free Carfax or AutoCheck must also say no accidents.";
+  if (from === "listing") return "The listing says clean title (the seller's word, not a record): confirm it with the checks below.";
+  return "Not on record.";
 }
 
 export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site: string; state: string | null; when: Date }): Sheet[] {
@@ -169,11 +207,15 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
   pickRows.push([{ v: `${rows.length} different cars found (${dealers.length} at dealers, ${privates.length} from private sellers), checked ${date}. Out the door is for ${o.state ?? "your state (save your ZIP on VinVerdict to include tax)"}.`, s: "subtitle" }]);
   pickRows.push([]);
   const p = rec.pick as ExportRow | null;
+  const risky = rows.filter((r) => r.titleRisk).length;
+  const FREE_CHECKS = "Before paying: NICB VINCheck (free: insurance total-loss and theft records), a web search of the VIN (salvage-auction records and photos show up), and the dealer's free Carfax or AutoCheck (it must say clean title and no accidents).";
   if (!p) {
-    pickRows.push([{ v: "No car to recommend yet: none fits your search without a warning. See the Dealers and Private sellers tabs.", s: "section" }]);
+    pickRows.push([{ v: "No pick yet: no car here has a clean title on record", s: "section" }]);
+    pickRows.push([{ v: `Most listings don't carry a title record, and a price far under typical often means a rebuilt or salvage title the listing doesn't mention. Check the cars below free (NICB VINCheck and a web search of the VIN, a couple of minutes each), then set "History check" on the car in VinVerdict: a clean one becomes the pick in your next download.`, s: "warn" }]);
   } else {
-    pickRows.push([{ v: rec.kind === "great" ? `Our pick: a Great deal, in the top 1% of the ${judged} cars judged` : `Our pick: the best deal in this sheet (no top-1% deal right now)`, s: "section" }]);
+    pickRows.push([{ v: rec.kind === "great" ? `Our pick: a Great deal (top 1% of the ${judged} cars judged) with a clean title on record` : `Our pick: the best deal in this sheet with a clean title on record (no top-1% deal has one right now)`, s: "section" }]);
     kv("Car", { v: title(p), s: "pick" });
+    kv("Title", titleSentence(p));
     kv("Out the door", { v: `${usd(p.otd ?? p.cost)}${p.otd == null ? " (price plus dealer fee; save your ZIP on VinVerdict to add tax)" : ""}`, s: "bold" });
     kv("Asking price", usd(p.price));
     if (p.below != null && p.below > 0 && p.typical) kv("Under typical", `${usd(p.below)} under a typical ${usd(p.typical)} for its year, miles and trim`);
@@ -185,11 +227,17 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
     const caveats = p.flags.filter((f) => f.level === "check").map((f) => (f.text.startsWith("Heavy use") ? `• ${f.text} (over ${HEAVY_USE_PER_YEAR.toLocaleString("en-US")} is often rideshare or long commutes)` : `• ${f.text}`));
     const gap = p.below != null && p.typical ? p.below / p.typical : 0;
     if (p.yearWarning) caveats.unshift(`• ${p.yearWarning}`);
-    if (gap >= 0.2) caveats.unshift(`• About ${Math.round(gap * 100)}% under a typical price: ask why before you go. An accident, a branded title or a car bought at auction often explains a price this low; get a history report.`);
-    kv("Check before buying", { v: caveats.join("\n") || "Nothing flagged. Still see it in person, check the title in the seller's name, and get a history report.", s: "warn" });
+    if (gap >= TITLE_RISK_SHARE) caveats.unshift(`• About ${Math.round(gap * 100)}% under a typical price: ask why before you go. A past accident often explains a price this low even with a clean title; the history report must show none.`);
+    caveats.push(`• ${FREE_CHECKS}`);
+    kv("Check before buying", { v: caveats.join("\n"), s: "warn" });
     kv("Open the listing", { v: "Open the listing", link: p.url });
     const ck = checkLink(site, p);
     if (ck) kv("Check in VinVerdict", { v: "Check this car", link: ck });
+    const vs = vinSearchLink(p.vin ?? p.car.vin);
+    if (vs) {
+      kv("Free title check", { v: "NICB VINCheck (paste the VIN above)", link: NICB_VINCHECK });
+      kv("Search the VIN", { v: "Search the web for this VIN", link: vs });
+    }
     if (p.message) kv("Message to send", p.message);
     if (rec.lightUse) {
       pickRows.push([]);
@@ -199,9 +247,19 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
   }
   if (rec.also.length) {
     pickRows.push([]);
-    pickRows.push([{ v: "Also worth a look", s: "section" }]);
+    pickRows.push([{ v: "Also worth a look (clean title on record)", s: "section" }]);
     pickRows.push(["Deal", "Car", "Out the door", "Miles", "Where", "Why", "Open"].map((h) => ({ v: h, s: "header" as const })));
     for (const r of rec.also) pickRows.push(miniRow(r as ExportRow));
+  }
+  if (rec.checkFirst.length) {
+    pickRows.push([]);
+    pickRows.push([{ v: "Good deals to title-check first (no clean title on record yet, so not recommended)", s: "section" }]);
+    pickRows.push(["Deal", "Car", "Out the door", "Miles", "VIN", "Free checks", "Open"].map((h) => ({ v: h, s: "header" as const })));
+    for (const r of rec.checkFirst) pickRows.push(checkRow(r as ExportRow));
+  }
+  if (risky) {
+    pickRows.push([]);
+    pickRows.push([{ v: `Left out: ${risky} car${risky === 1 ? " is" : "s are"} priced like a rebuilt or salvage car (${Math.round(TITLE_RISK_SHARE * 100)}% or more under a typical price, with no clean title on record). They're labelled "Check title first" in the tabs and never recommended. If you check one and it's clean, set "History check" in VinVerdict.`, s: "warn" }]);
   }
   pickRows.push([]);
   pickRows.push([{ v: "How to read this workbook", s: "section" }]);
@@ -210,8 +268,10 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
     ["Good deal", "The best quarter for value.", "good"],
     ["Fair price", "The middle half.", "fair"],
     ["Overpay", "The priciest quarter for what it is.", "overpay"],
+    ["Check title first", `${Math.round(TITLE_RISK_SHARE * 100)}% or more under a typical price with no clean title on record: the price of a rebuilt or salvage car. Never recommended until a history check says clean.`, "caution"],
     ["Too risky", "A serious warning (often a price too low to be real): don't send money.", "risky"],
   ] as const) pickRows.push([{ v: k, s }, { v, s: "muted" }]);
+  pickRows.push([{ v: "Title", s: "bold" }, { v: "Clean (Carfax, via feed): Carfax's clean-title flag from the dealer feed. Clean (listing says): the seller's word. Not on record: nothing either way, which is most listings. None of these is proof: run the free checks before paying.", s: "muted" }]);
   pickRows.push([{ v: "Tabs", s: "bold" }, { v: "Dealers and Private sellers list every car, best value first. The same car on several sites is one row (the others under \"Same car also on\").", s: "muted" }]);
   pickRows.push([{ v: "Out the door", s: "bold" }, { v: "Price plus the dealer's fee plus tax, title and registration. A dealer fee marked \"not known\" isn't included: ask for it.", s: "muted" }]);
 
@@ -236,7 +296,7 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
   pickRows.forEach((row, i) => {
     if (row.length === 2 && typeof row[0] === "object" && row[0] && (row[0] as { s?: Style }).s === "bold") pick.merges!.push(`B${i + 1}:G${i + 1}`);
     if (row.length === 1 && i > 1) pick.merges!.push(`A${i + 1}:G${i + 1}`);
-    if (row.length === 2 && typeof row[0] === "object" && row[0] && ["great", "good", "fair", "overpay", "risky"].includes(String((row[0] as { s?: Style }).s))) pick.merges!.push(`B${i + 1}:G${i + 1}`);
+    if (row.length === 2 && typeof row[0] === "object" && row[0] && ["great", "good", "fair", "overpay", "risky", "caution"].includes(String((row[0] as { s?: Style }).s))) pick.merges!.push(`B${i + 1}:G${i + 1}`);
   });
   return [pick, listingSheet("Dealers", dealers, site), listingSheet("Private sellers", privates, site)];
 }
@@ -249,6 +309,20 @@ function miniRow(r: ExportRow): Cell[] {
     { v: r.car.miles, s: "miles" },
     place(r),
     { v: why(r).split("\n")[0] ?? "", s: "wrap" },
+    { v: "Open", link: r.url },
+  ];
+}
+
+function checkRow(r: ExportRow): Cell[] {
+  const vin = r.vin ?? r.car.vin;
+  const search = vinSearchLink(vin);
+  return [
+    dealCell(r),
+    { v: title(r), s: "bold" },
+    { v: r.otd ?? r.cost, s: "money" },
+    { v: r.car.miles, s: "miles" },
+    vin ?? "ask for it",
+    search ? { v: "Search the VIN (then NICB VINCheck)", link: search } : "Ask for the VIN first",
     { v: "Open", link: r.url },
   ];
 }

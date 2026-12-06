@@ -3,7 +3,7 @@
  * "Check in VinVerdict" link, where a dealer fee came from, and a model year's NHTSA record in words. Pure.
  */
 
-import type { Reviewed } from "./review";
+import { cleanTitleFrom, type Reviewed } from "./review";
 import type { YearRow } from "./years";
 import { carName } from "@/lib/deal/market";
 
@@ -31,4 +31,23 @@ export function checkLink(site: string, r: Reviewed): string | null {
   return url.length <= 2_000 ? url : null;
 }
 
-export const FEE_FROM: Record<string, string> = { you: "you entered it", private: "private seller (none)", included: "included in the price", ad: "the ad", dealer: "the dealer's website", cap: "the state's legal maximum", unknown: "not known" };
+/** NICB's free VINCheck (theft and insurance total-loss records): it takes the VIN on its page. */
+export const NICB_VINCHECK = "https://www.nicb.org/vincheck";
+
+/**
+ * A web search for the exact VIN: salvage-auction records (Copart, IAA, and the sites that keep their photos) and a
+ * dealer's own posts ("rebuilt title") turn up this way, as they did for Amogh's three branded Accords.
+ */
+export const vinSearchLink = (vin: string | null | undefined) => (vin && /^[A-HJ-NPR-Z0-9]{17}$/i.test(vin) ? `https://www.google.com/search?q=${encodeURIComponent(`"${vin.toUpperCase()}"`)}` : null);
+
+/** Where the car's title stands, in words for a column. */
+export function titleText(r: Reviewed): string {
+  if (r.track?.history === "problem") return "Problem (your check)";
+  const from = cleanTitleFrom(r);
+  if (from === "you") return "Clean (your check)";
+  if (from === "carfax") return "Clean (Carfax, via feed)";
+  if (from === "listing") return "Clean (listing says)";
+  return r.titleRisk ? "Check first: priced like rebuilt" : "Not on record";
+}
+
+export const FEE_FROM: Record<string, string> ={ you: "you entered it", private: "private seller (none)", included: "included in the price", ad: "the ad", dealer: "the dealer's website", cap: "the state's legal maximum", unknown: "not known" };

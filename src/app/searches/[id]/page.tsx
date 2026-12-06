@@ -74,7 +74,7 @@ async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: 
           ? { level: "ask", text: `Checked: nothing serious in the listing; ask for the VIN to check its history${recallText}`, recalls }
           : !decoded
             ? { level: "ask", text: `Nothing serious in the listing, but its VIN couldn't be checked with NHTSA just now (reload later)${recallText}`, recalls }
-            : { level: "ok", text: `Checked: nothing serious found, VIN matches NHTSA's record${recallText}`, recalls };
+            : { level: "ok", text: `The VIN matches NHTSA's record and the listing shows nothing serious (its title and accidents aren't checked here: run NICB VINCheck)${recallText}`, recalls };
     }),
   );
 }

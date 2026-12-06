@@ -140,7 +140,7 @@ describe("deal labels, may be sold, and the message to the seller", () => {
 describe("the PC's notice names new good deals only", () => {
   it("new since the run started, good or great, no warning, fits the search", async () => {
     const { newGoodDeals } = await import("./review");
-    const many = Array.from({ length: 24 }, (_, i) => found(200 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3) }, { firstSeen: i < 3 ? "2026-12-06T11:00:00Z" : "2026-12-01T00:00:00Z" }));
+    const many = Array.from({ length: 24 }, (_, i) => found(200 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3), cleanTitle: true }, { firstSeen: i < 3 ? "2026-12-06T11:00:00Z" : "2026-12-01T00:00:00Z" }));
     const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
     const deals = newGoodDeals(r, "2026-12-06T10:00:00Z");
     expect(deals.length).toBeGreaterThan(0);
@@ -173,8 +173,10 @@ describe("phone alerts: Great only, real VIN, clean title stated, no accident", 
 describe("negotiation tracker", () => {
   it("keeps known statuses, a sane quote and a plain-text note", async () => {
     const { readTrack } = await import("./match");
-    expect(readTrack({ status: "offer", quote: "$17,450", note: "Doc fee $699" }, NOW)).toEqual({ status: "offer", quote: 17_450, note: "Doc fee $699", at: NOW.toISOString() });
-    expect(readTrack({ status: "hacked", quote: "12", note: 5 }, NOW)).toEqual({ status: null, quote: null, note: "", at: NOW.toISOString() });
+    expect(readTrack({ status: "offer", quote: "$17,450", note: "Doc fee $699" }, NOW)).toEqual({ status: "offer", quote: 17_450, note: "Doc fee $699", at: NOW.toISOString(), history: null });
+    expect(readTrack({ status: "hacked", quote: "12", note: 5, history: "trust me" }, NOW)).toEqual({ status: null, quote: null, note: "", at: NOW.toISOString(), history: null });
+    expect(readTrack({ history: "clean" }, NOW).history).toBe("clean");
+    expect(readTrack({ history: "problem" }, NOW).history).toBe("problem");
     expect(readTrack({ quote: 900_000 }, NOW).quote).toBeNull();
     expect(readTrack({ note: "a\u0000b\u0007c" + "x".repeat(600) }, NOW).note).toHaveLength(500);
     expect(readTrack({ note: "line one\nline two" }, NOW).note).toBe("line one\nline two");
@@ -346,14 +348,15 @@ describe("the Excel workbook", () => {
 
   it("recommends a Great deal (top 1%) when there is one, else says it's the best deal in the sheet", async () => {
     const { recommend, searchWorkbook } = await import("./workbook");
-    const many = Array.from({ length: 24 }, (_, i) => found(600 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3) }));
+    const many = Array.from({ length: 24 }, (_, i) => found(600 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3), cleanTitle: true }));
     const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
     const rec = recommend(r);
     expect(rec.kind).toBe("great");
     expect(rec.pick?.tier).toBe("great");
     expect(rec.also.length).toBeGreaterThan(0);
     const pick = searchWorkbook({ searchName: "s", rows: asRows(r), site: SITE, state: null, when: NOW })[0];
-    expect(JSON.stringify(pick.rows)).toContain("Our pick: a Great deal, in the top 1%");
+    expect(JSON.stringify(pick.rows)).toContain("Our pick: a Great deal (top 1%");
+    expect(JSON.stringify(pick.rows)).toContain("with a clean title on record");
     // Fewer than 20 cars: no Great label, so the pick is the best in the sheet.
     const few = reviewFound(many.slice(0, 10), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
     expect(recommend(few).kind).toBe("best");
@@ -362,11 +365,89 @@ describe("the Excel workbook", () => {
 
   it("never recommends a car with a serious warning or a fraud doubt; prefers a checked VIN and light use", async () => {
     const { recommend } = await import("./workbook");
-    const many = Array.from({ length: 24 }, (_, i) => found(700 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3) }));
+    const many = Array.from({ length: 24 }, (_, i) => found(700 + i, { price: 12_000 + i * 250, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3), cleanTitle: true }));
     const r = reviewFound(many, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
     const first = recommend(r).pick!;
     first.flags.push({ level: "check", text: "Miles went down: ..." });
     expect(recommend(r).pick).not.toBe(first);
+  });
+
+  it("recommends only a car with a clean title on record; with none, no pick, and the best deals to title-check first", async () => {
+    const { recommend, searchWorkbook } = await import("./workbook");
+    const { writeXlsx } = await import("@/lib/xlsx");
+    // Nothing on record: Amogh's case (dealer feed rows with no Carfax clean-title flag).
+    const bare = Array.from({ length: 24 }, (_, i) => found(800 + i, { price: 14_000 + (i % 8) * 150, miles: 40_000 + (i % 6) * 3_000, year: 2021 + (i % 3), vin: null }));
+    const r = reviewFound(bare, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const rec = recommend(r);
+    expect(rec.pick).toBeNull();
+    expect(rec.kind).toBeNull();
+    expect(rec.checkFirst.length).toBeGreaterThan(0);
+    const sheets = searchWorkbook({ searchName: "s", rows: asRows(r), site: SITE, state: null, when: NOW });
+    const words = JSON.stringify(sheets[0].rows);
+    expect(words).toContain("No pick yet: no car here has a clean title on record");
+    expect(words).toContain("Good deals to title-check first");
+    expect(text(writeXlsx(sheets))).not.toMatch(/<f>/);
+    // One car checked clean by the owner becomes the pick; one checked "problem" never is.
+    const best = rec.checkFirst[0];
+    const checked = reviewFound(bare.map((f) => (f.url === best.url ? { ...f, track: { status: null, quote: null, note: "", at: NOW.toISOString(), history: "clean" as const } } : f)), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    expect(recommend(checked).pick?.url).toBe(best.url);
+    const bad = reviewFound(bare.map((f) => (f.url === best.url ? { ...f, car: { ...f.car, cleanTitle: true }, track: { status: null, quote: null, note: "", at: NOW.toISOString(), history: "problem" as const } } : f)), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const badRow = bad.find((x) => x.url === best.url)!;
+    expect(badRow.stop).toBe(true);
+    expect(recommend(bad).pick?.url).not.toBe(best.url);
+  });
+});
+
+describe("priced like a rebuilt or salvage car (Amogh's three branded Accords)", () => {
+  // 23 cars near $15,000 and one at about 25% under: the shape of the Accord search where the cheapest were branded.
+  const cars = (o: Partial<MarketCar> = {}, track: FoundListing["track"] = null) => [
+    ...Array.from({ length: 23 }, (_, i) => found(900 + i, { price: 15_000 + (i % 5) * 200, miles: 40_013 + i * 397, year: 2022 })),
+    found(950, { price: 11_300, miles: 42_000, year: 2022, vin: "1HGCV3F56MA000119", ...o }, { track }),
+  ];
+  const cheap = (list: ReturnType<typeof reviewFound>) => list.find((x) => x.url === "https://d950.example.com/car")!;
+
+  it("gets no deal label, a title warning with the free checks, and is never a notice, a phone alert or a pick", async () => {
+    const { newGoodDeals, phoneWorthy, TITLE_RISK_FLAG } = await import("./review");
+    const { recommend } = await import("./workbook");
+    const r = reviewFound(cars(), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    const c = cheap(r);
+    expect(c.titleRisk).toBe(true);
+    expect(c.tier).toBeNull();
+    expect(c.stop).toBe(false); // not "too risky": the owner can still check it
+    expect(c.flags.find((f) => f.text.startsWith(TITLE_RISK_FLAG))?.text).toMatch(/about \d+% \(\$[\d,]+\) under a typical price, and no clean title on record.*NICB VINCheck/);
+    expect(newGoodDeals(r, "2026-11-01T00:00:00Z").some((d) => d.url === c.url)).toBe(false);
+    expect(phoneWorthy({ ...c, tier: "great" })).toBe(false);
+    expect(recommend(r).pick?.url).not.toBe(c.url);
+    // Listed after the cars that can be judged.
+    expect(r.indexOf(c)).toBeGreaterThan(r.findIndex((x) => x.tier != null));
+  });
+
+  it("is judged normally with a clean title on record (Carfax via the feed, the listing, or the owner's check)", () => {
+    const viaFeed = cheap(reviewFound(cars({ cleanTitle: true }), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW }));
+    expect(viaFeed.titleRisk).toBe(false);
+    expect(viaFeed.tier).toBe("great");
+    const yours = cheap(reviewFound(cars({}, { status: null, quote: null, note: "", at: NOW.toISOString(), history: "clean" }), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW }));
+    expect(yours.titleRisk).toBe(false);
+    expect(yours.flags.some((f) => f.level === "good" && f.text.startsWith("Your history check: clean"))).toBe(true);
+  });
+
+  it("names where the title stands, and links a web search only for a real VIN", async () => {
+    const { titleText, vinSearchLink } = await import("./export");
+    const r = reviewFound(cars(), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+    expect(titleText(cheap(r))).toBe("Check first: priced like rebuilt");
+    expect(titleText({ ...cheap(r), titleRisk: false, source: "dealer", car: { ...cheap(r).car, cleanTitle: true } })).toBe("Clean (Carfax, via feed)");
+    expect(titleText({ ...cheap(r), source: "cargurus.com", car: { ...cheap(r).car, cleanTitle: true } })).toBe("Clean (listing says)");
+    expect(vinSearchLink("1hgcv3f56ma000119")).toBe("https://www.google.com/search?q=%221HGCV3F56MA000119%22");
+    expect(vinSearchLink("NOT A VIN")).toBeNull();
+    expect(vinSearchLink(null)).toBeNull();
+  });
+
+  it("an owner's clean history check isn't read as an accident by the phone rule", async () => {
+    const { phoneWorthy } = await import("./review");
+    const [base] = reviewFound([found(1)], search, { vins: {}, sightings: [], now: NOW });
+    const ok = { ...base, tier: "great" as const, vin: "1HGCM82633A004352", stop: false, titleRisk: false, car: { ...base.car, cleanTitle: true as const },
+      flags: [{ level: "good" as const, text: "The VIN matches the ad (NHTSA)" }, { level: "good" as const, text: "Your history check: clean title, no accidents" }] };
+    expect(phoneWorthy(ok)).toBe(true);
   });
 
   it("writes each model year's NHTSA record", async () => {

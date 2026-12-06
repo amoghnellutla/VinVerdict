@@ -14,10 +14,10 @@ import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
-import { yearRecordText } from "@/lib/searches/export";
+import { NICB_VINCHECK, titleText, vinSearchLink, yearRecordText } from "@/lib/searches/export";
 import { searchWorkbook } from "@/lib/searches/workbook";
 import { writeXlsx } from "@/lib/xlsx";
-import { counterOffer, fraudDoubt, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
+import { cleanTitleFrom, counterOffer, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
@@ -163,7 +163,11 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
     setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
   const checkRank = (r: Reviewed) => (r.check?.level === "ok" ? 0 : r.check?.level === "ask" ? 1 : 2);
-  const pickable = reviewed.filter((r) => !r.stop && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good")).sort((a, b) => checkRank(a) - checkRank(b));
+  // Good and great deals; only those with a clean title on record and no accident seen are picks (three "deals" with
+  // nothing on record turned out salvage, rebuilt and a total loss): the rest are to title-check first.
+  const goodDeals = reviewed.filter((r) => !r.stop && !r.titleRisk && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"));
+  const pickable = goodDeals.filter((r) => cleanTitleFrom(r) != null && noAccidentSeen(r)).sort((a, b) => checkRank(a) - checkRank(b));
+  const toTitleCheck = goodDeals.length - pickable.length;
   const nearest = pickable.find((r) => (away(r) ?? Infinity) <= 250);
   const picks = [...pickable.slice(0, 3), ...(nearest && !pickable.slice(0, 3).includes(nearest) ? [nearest] : [])];
   // This search's headline, kept on the device for the Auto search list ("When you last looked").
@@ -210,10 +214,15 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
 
       {lastLook && <SinceLastLook reviewed={reviewed} since={lastLook} otd={otd} />}
 
-      {picks.length > 0 && (
+      {(picks.length > 0 || toTitleCheck > 0) && (
         <div className="card">
           <h3 className="font-semibold">Top picks</h3>
-          <p className="text-sm text-muted">The best value for their year and miles, with no serious warning and seen in the latest searches{nearest ? "; and the best within 250 miles of you" : ""}.</p>
+          <p className="text-sm text-muted">
+            {picks.length
+              ? `The best value for their year and miles with a clean title on record, no serious warning, and seen in the latest searches${nearest ? "; and the best within 250 miles of you" : ""}.`
+              : "No good deal has a clean title on record yet."}
+            {toTitleCheck > 0 ? ` ${toTitleCheck} other good deal${toTitleCheck === 1 ? " has" : "s have"} no title on record: check ${toTitleCheck === 1 ? "it" : "them"} free (NICB VINCheck and a web search of the VIN, on each car below) and set its History check to make it a pick.` : ""}
+          </p>
           <ol className="mt-2 space-y-1.5">
             {picks.map((r) => (
               <li key={r.id} className="nums">
@@ -223,6 +232,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                 {r.below != null && r.below > 0 ? `, about ${usd(r.below)} under typical` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}
                 {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}{" "}
                 <ExternalLink href={r.url} className="link">Open</ExternalLink>
+                <span className="block text-sm text-good">Title: {titleText(r).toLowerCase()}</span>
                 {r.car.year != null && yearWarn.has(r.car.year) ? <span className="block text-sm text-warn">{yearWarn.get(r.car.year)}</span> : null}
               </li>
             ))}
@@ -320,7 +330,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                 {[...starred].sort((a, b) => (otd(a) ?? a.cost) - (otd(b) ?? b.cost)).map((r) => (
                   <tr key={r.id} className="border-t border-border align-top">
                     <td className="py-1.5 pr-2">{carName(r.car, { make: false })}<span className="block text-muted">{sourceName(r)}</span></td>
-                    <td className="pr-2">{r.tier ? SEARCH_TIER_TEXT[r.tier] : r.stop ? "Too risky" : ""}</td>
+                    <td className="pr-2">{r.tier ? SEARCH_TIER_TEXT[r.tier] : r.stop ? "Too risky" : r.titleRisk ? "Check title first" : ""}</td>
                     <td className="pr-2">{usd(otd(r) ?? r.cost)}{r.drop ? <span className="block text-good">down {usd(r.drop)}</span> : null}</td>
                     <td className="pr-2">{r.car.miles != null ? r.car.miles.toLocaleString("en-US") : "?"}</td>
                     <td className={`pr-2 ${r.perYear != null && r.perYear > HEAVY_USE_PER_YEAR ? "text-warn" : ""}`}>{r.perYear != null ? r.perYear.toLocaleString("en-US") : "?"}</td>
@@ -358,7 +368,8 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                     </button>
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
                     {r.tier ? <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span> : null}
-                    {r.check ? <span title={r.check.text} className={`tag ml-2 ${r.check.level === "ok" ? "bg-good-soft text-good" : r.check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{r.check.level === "ok" ? "✓ Checked" : r.check.level === "ask" ? (r.vin ? "VIN not checked yet" : "Ask for VIN") : "Serious"}</span> : null}
+                    {r.titleRisk ? <span className="tag ml-2 bg-warn-soft text-warn">Check title first</span> : null}
+                    {r.check ?<span title={r.check.text} className={`tag ml-2 ${r.check.level === "ok" ? "bg-good-soft text-good" : r.check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{r.check.level === "ok" ? "✓ VIN matches" :r.check.level === "ask" ? (r.vin ? "VIN not checked yet" : "Ask for VIN") : "Serious"}</span> : null}
                   </p>
                   <p className="font-semibold [overflow-wrap:anywhere]">{carName(c)}</p>
                   <p className="nums">
@@ -374,7 +385,7 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                     {[c.city, c.state].filter(Boolean).join(", ") || "Place not shown"}{d != null ? ` (${aboutMiles(d)})` : ""}
                     {c.daysListed != null ? ` · listed ${c.daysListed} days` : ""}
                   </p>
-                  {r.below != null && r.below > 0 && !r.stop && <p className="nums text-sm font-semibold text-good">About {usd(r.below)} under typical for its year, miles{modelOn ? ", trim and region" : ""}</p>}
+                  {r.below != null && r.below > 0 && !r.stop && <p className={`nums text-sm font-semibold ${r.titleRisk ? "text-warn" : "text-good"}`}>About {usd(r.below)} under typical for its year, miles{modelOn ? ", trim and region" : ""}</p>}
                   {r.car.year != null && yearWarn.has(r.car.year) && <p className="text-sm text-warn">{yearWarn.get(r.car.year)}</p>}
                   {r.check && <p className={`text-sm ${r.check.level === "ok" ? "text-good" : r.check.level === "ask" ? "text-warn" : "text-bad"}`}>{r.check.text}</p>}
                   {r.flags.length > 0 && (
@@ -389,6 +400,12 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
                   <p className="mt-auto flex flex-wrap gap-x-3 pt-2 text-sm">
                     <ExternalLink href={r.url} className="link font-semibold">Open the listing</ExternalLink>
                     <a href={`/#check=${encodeURIComponent(checkText(r))}`} className="link">Check this car</a>
+                    {vinSearchLink(r.vin ?? c.vin) && (
+                      <>
+                        <ExternalLink href={NICB_VINCHECK} className="link">NICB VINCheck</ExternalLink>
+                        <ExternalLink href={vinSearchLink(r.vin ?? c.vin)!} className="link">Search the VIN</ExternalLink>
+                      </>
+                    )}
                     {r.alsoOn.map((a) => (
                       <ExternalLink key={a.url} href={a.url} className="link">Also on {a.source}</ExternalLink>
                     ))}

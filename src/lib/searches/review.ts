@@ -40,6 +40,26 @@ export const VIN_MATCH_TEXT = "The VIN matches the ad (NHTSA)";
 export const fraudDoubt = (r: Pick<Reviewed, "flags">) => (r.flags ?? []).some((f) => f.text.startsWith(ODOMETER_FLAG) || f.text.startsWith(DEALER_TOO_FLAG));
 export const DEALER_TOO_FLAG = "A dealer lists this same VIN";
 
+/**
+ * How far under a typical price (a share of it) a car is priced like a rebuilt or salvage one when no clean title is
+ * on record. Set from real cases (Amogh, 2026-12-06): three 2021-22 Accord Hybrids at 18.7%, 21.5% and 29% under, all
+ * branded (NICB total loss; salvage-auction records; a dealer's own "rebuilt title due to theft recovery"), while their
+ * dealers' pages said nothing (one said "one owner car"); the next car down was 14.7% under.
+ */
+export const TITLE_RISK_SHARE = 0.15;
+export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
+
+/** Where this car's clean title is on record: the owner's own history check, Carfax via the dealer feed, or the listing. */
+export function cleanTitleFrom(r: Pick<Reviewed, "source" | "car" | "track">): "you" | "carfax" | "listing" | null {
+  if (r.track?.history === "problem") return null;
+  if (r.track?.history === "clean") return "you";
+  if (r.car.cleanTitle !== true) return null;
+  return r.source === "dealer" || r.source === "private seller" ? "carfax" : "listing";
+}
+
+/** No accident mentioned anywhere we can see (the listing, its feed, or a flag). */
+export const noAccidentSeen = (r: Pick<Reviewed, "car" | "flags">) => r.car.accident !== "reported" && !r.flags.some((f) => /accident/i.test(f.text) && f.level !== "good");
+
 export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
 export type Reviewed = FoundListing & {
   cost: number;
@@ -62,6 +82,11 @@ export type Reviewed = FoundListing & {
   tier: "great" | "good" | "fair" | "overpay" | null;
   /** Not seen in the latest searches: it may have sold. */
   maybeSold: boolean;
+  /**
+   * Priced like a rebuilt or salvage car (TITLE_RISK_SHARE or more under a typical price) with no clean title on
+   * record: no deal label, never recommended, until the owner's history check says clean.
+   */
+  titleRisk: boolean;
   /**
    * The full free VinVerdict check, run by itself on good and great deals (app/searches/[id]): "ok" nothing serious,
    * "ask" no VIN yet, "stop" a serious finding; with the model year's recall count.
@@ -192,6 +217,19 @@ export function reviewFound(
       // price, or a car with a serious problem.
       flags.push({ level: "stop", text: `Under half of what the cheapest similar cars ask (${m.said}): too cheap to trust, often bait or a down payment shown as the price` });
     } else if ((model || measured.per10kMiles != null) && c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
+
+    // The title. The owner's own history check decides; otherwise a car priced far under typical with no clean title
+    // on record is priced like a rebuilt or salvage one (its dealer's page rarely says so).
+    if (f.track?.history === "problem") flags.push({ level: "stop", text: "Your history check found a problem (salvage, rebuilt, total loss or accident): skip it" });
+    else if (f.track?.history === "clean") flags.push({ level: "good", text: "Your history check: clean title, no accidents" });
+    const gap = c.typical ? (c.typical - c.cost) / c.typical : 0;
+    const titleRisk = !flags.some((x) => x.level === "stop") && gap >= TITLE_RISK_SHARE && !cleanTitleFrom({ source: f.source, car: c, track: f.track });
+    if (titleRisk) {
+      flags.push({
+        level: "check",
+        text: `${TITLE_RISK_FLAG}: about ${Math.round(gap * 100)}% (${usd(c.typical! - c.cost)}) under a typical price, and no clean title on record. Before anything else, check the VIN free with NICB VINCheck and search the VIN on the web for salvage-auction photos`,
+      });
+    }
     const first = f.prices[0]?.p;
     const drop = first != null && first > f.price ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });
@@ -213,7 +251,7 @@ export function reviewFound(
       ? !!o.lastDealerRun && Date.parse(f.lastSeen) < Date.parse(o.lastDealerRun) - 3_600_000
       : now.getTime() - Date.parse(f.lastSeen) > 3 * 86_400_000;
     if (maybeSold) flags.push({ level: "check", text: `Not seen in the latest searches (last seen ${f.lastSeen.slice(0, 10)}): it may have sold; check it's still there before going` });
-    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [], tier: null, maybeSold };
+    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [], tier: null, maybeSold, titleRisk };
   });
 
   // The same car on several sites (same year and miles, price within $300, or the same VIN): one row, the others as
@@ -230,8 +268,9 @@ export function reviewFound(
     if (other) k.flags.push({ level: "good", text: `Also listed on ${other.source} at $${other.price.toLocaleString("en-US")}: ask for the lower price` });
   }
 
-  // Deal labels: rank by how far under typical (as a share of it) among the cars that can be judged.
-  const judged = kept.filter((r) => !r.stop && r.typical != null && r.typical > 0);
+  // Deal labels: rank by how far under typical (as a share of it) among the cars that can be judged. A car priced like
+  // a rebuilt or salvage one gets none ("Check title first"): a deal label would vouch for it.
+  const judged = kept.filter((r) => !r.stop && !r.titleRisk && r.typical != null && r.typical > 0);
   const ratio = (r: Reviewed) => r.cost / r.typical!;
   const sorted = [...judged].sort((a, b) => ratio(a) - ratio(b));
   sorted.forEach((r, i) => {
@@ -239,8 +278,9 @@ export function reviewFound(
     r.tier = share <= 0.01 && sorted.length >= 20 ? "great" : share <= 0.25 ? "good" : share <= 0.75 ? "fair" : "overpay";
   });
 
-  // Cars that fit first, then those just outside the search, then anything with a serious warning; best value first in each.
-  const group = (r: Reviewed) => (r.stop ? 2 : r.car.miss ? 1 : 0);
+  // Cars that fit first, then those just outside the search or to title-check first, then anything with a serious
+  // warning; best value first in each.
+  const group = (r: Reviewed) => (r.stop ? 2 : r.car.miss || r.titleRisk ? 1 : 0);
   return kept.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
 }
 
@@ -267,10 +307,10 @@ export type NewDeal = {
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
   const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
-  const accident = r.car.accident === "reported" || r.flags.some((f) => /accident/i.test(f.text)) || fraudDoubt(r);
+  const accident = !noAccidentSeen(r) || fraudDoubt(r);
   // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
   const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
-  return r.tier === "great" && realVin && confirmed && r.car.cleanTitle === true && !accident && !r.stop && r.check?.level !== "stop";
+  return r.tier === "great" && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !accident && !r.stop && r.check?.level !== "stop";
 }
 
 /**
