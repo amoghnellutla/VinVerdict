@@ -46,3 +46,29 @@ describe("the price model", () => {
     expect(carName({ year: 2021, make: "Toyota", model: "Camry", trim: "Hybrid LE", hybrid: true }, { make: false })).toBe("2021 Camry Hybrid LE");
   });
 });
+
+describe("training money matches judging money", () => {
+  it("trains on the asking price plus a known dealer fee", async () => {
+    const { observation } = await import("./price-model");
+    const car = { year: 2022, miles: 30_000, trim: "LE", state: "TX", seller: "dealer" as const };
+    expect(observation(20_000, { ...car, fee: { amount: 599, source: "ad" } as never }).price).toBe(20_599);
+    expect(observation(20_000, { ...car, fee: undefined }).price).toBe(20_000);
+    expect(observation(20_000, { ...car, fee: { amount: null, source: "unknown" } as never }).price).toBe(20_000);
+  });
+});
+
+describe("bait in the training data", () => {
+  it("isn't learned as the market: half-price ads don't drag typical prices down", () => {
+    const clean = market(200);
+    // 15% of ads are down payments or bait at 45-60% of a real price (Facebook's "$9,000 2023 Camry").
+    const baited = clean.map((o, i) => (i % 7 === 3 ? { ...o, price: Math.round(o.price * (0.45 + (i % 4) * 0.05)) } : o));
+    const truth = trainPriceModel(clean, NOW)!;
+    const m = trainPriceModel(baited, NOW)!;
+    const car = { year: 2022, miles: 50_000, trim: "LE", state: "NJ", seller: "dealer" as const };
+    const ratio = predictPrice(m, car, NOW)! / predictPrice(truth, car, NOW)!;
+    expect(ratio).toBeGreaterThan(0.98);
+    expect(ratio).toBeLessThan(1.02);
+    // Its error is judged on the listings it kept as real.
+    expect(m.errorPct).toBeLessThan(5);
+  });
+});

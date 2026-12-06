@@ -19,6 +19,7 @@ import { SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/li
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
+import { ValueChart } from "./ValueChart";
 import { TRACK_TEXT, type Track } from "@/lib/searches/match";
 
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
@@ -38,7 +39,7 @@ function checkText(r: Reviewed): string {
   );
 }
 
-type ModelInfo = { n: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
+type ModelInfo = { n: number; left: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
 
 export function SearchResults({ search, reviewed, model = null }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo }) {
   const router = useRouter();
@@ -283,6 +284,8 @@ export function SearchResults({ search, reviewed, model = null }: { search: Save
         </details>
       )}
 
+      <ValueChart cars={list} />
+
       {list.length === 0 ? (
         <p className="text-muted">{reviewed.length ? "Nothing matches these choices." : running ? "Searching…" : "Nothing found yet. The first search runs when this page opens; Facebook and Craigslist arrive when your PC collector runs."}</p>
       ) : (
@@ -374,7 +377,10 @@ function ModelNote({ model, make, name }: { model: ModelInfo; make: string; name
       <summary className="cursor-pointer text-muted hover:text-foreground">
         Price model: trained on {model.n.toLocaleString("en-US")} {make} {name} listings, typical error ±{model.errorPct}% on listings it didn&apos;t see{usable ? "" : " (too rough to judge by yet)"}
       </summary>
-      <p className="mt-1 text-muted">It predicts what each car should be listed at from its age, miles, trim, region and seller, and is retrained from every listing seen so far each time this page opens. What it learned:</p>
+      <p className="mt-1 text-muted">
+        It predicts what each car should cost (price plus any dealer fee) from its age, miles, trim, region and seller, and is retrained from every listing seen so far each time this page opens.
+        {model.left > 0 ? ` ${model.left.toLocaleString("en-US")} listing${model.left === 1 ? " was" : "s were"} left out of its learning as priced far from the rest (bait, down payments or typos).` : ""} What it learned:
+      </p>
       <ul className="nums mt-1">
         {model.features.slice(1).map((f, i) => (
           <li key={f}>{f}: {pct(model.coef[i + 1])}</li>

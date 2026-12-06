@@ -5,7 +5,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { newGoodDeals, reviewFound } from "@/lib/searches/review";
-import { trainPriceModel } from "@/lib/searches/price-model";
+import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
 import { quotaBlock } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
     if (f.error || !Array.isArray(f.data)) return [];
     const rows = (f.data as FoundRow[]).map(foundFrom);
-    const model = trainPriceModel(rows.map((x) => ({ price: x.price, year: x.car.year, miles: x.car.miles, trim: x.car.trim, state: x.car.state, seller: x.car.seller })));
+    const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
     // The search's own listings are the sightings here (the same VIN on two sites), so a car whose miles went down
     // between sites never makes a phone alert.
     const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles }));

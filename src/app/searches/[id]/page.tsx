@@ -9,7 +9,7 @@ import { parseListing } from "@/lib/listing/parse";
 import { buildVerdict } from "@/lib/verdict";
 import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review";
 import { getSearch, listFound, listTraining, vinSightings } from "@/lib/searches/store";
-import { trainPriceModel } from "@/lib/searches/price-model";
+import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { checkVin } from "@/lib/vin";
 
 export const metadata: Metadata = { title: "Auto search results" };
@@ -86,10 +86,10 @@ async function Results({ id }: { id: number }) {
   const [info, seen, training] = await Promise.all([vinInfo(vins), vinSightings(vins), listTraining(s.value.make, s.value.model)]);
   // The price model for this make and model, retrained on every listing seen so far.
   const model = training.ok
-    ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true)).map((t) => ({ price: t.price, year: t.car.year, miles: t.car.miles, trim: t.car.trim, state: t.car.state, seller: t.car.seller })))
+    ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true)).map((t) => observation(t.price, t.car)))
     : null;
   const reviewed = reviewFound(f.value, s.value, { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model });
   await autoCheck(reviewed, info, s.value.make, s.value.model);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
-  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} model={model ? { n: model.n, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
+  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }

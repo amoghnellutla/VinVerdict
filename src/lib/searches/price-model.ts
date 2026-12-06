@@ -10,11 +10,24 @@
  * it didn't learn from, reported as the median percentage error. It's used only when it has 40+ listings and that error
  * is at most 15%; otherwise the search's simpler yardstick is kept.
  */
+import type { MarketCar } from "@/lib/deal/market";
+import { costOf } from "@/lib/deal/rank";
 
 export type Obs = { price: number; year: number | null; miles: number | null; trim: string | null; state: string | null; seller: "dealer" | "private" | null };
 
+/**
+ * One listing as training data. Its "price" is what each car is judged on everywhere in Auto search: the asking
+ * price plus the dealer fee when one is known (`costOf`), so the model's typical price and a car's cost are in the
+ * same money (a known fee no longer makes a car look worse than one whose fee isn't shown).
+ */
+export function observation(price: number, car: Pick<MarketCar, "year" | "miles" | "trim" | "state" | "seller"> & { fee?: MarketCar["fee"] }): Obs {
+  return { price: costOf({ price, fee: car.fee }), year: car.year, miles: car.miles, trim: car.trim, state: car.state, seller: car.seller };
+}
+
 export type PriceModel = {
   n: number;
+  /** Listings left out as priced far from the rest (bait, down payments, typos). */
+  left: number;
   /** Median absolute percentage error on listings it wasn't trained on (5-fold cross-validation). */
   errorPct: number;
   /** Trims with their own term. */
@@ -103,8 +116,25 @@ export function trainPriceModel(all: Obs[], now = new Date()): PriceModel | null
   // The most common trim is the base the others are measured against.
   const ranked = [...counts].filter(([, n]) => n >= 8).sort((a, b) => b[1] - a[1]).map(([t]) => t);
   const trims = ranked.slice(1, 8);
-  const X = obs.map((o) => row(o, trims, now));
-  const y = obs.map((o) => Math.log(o.price));
+  let X = obs.map((o) => row(o, trims, now));
+  let y = obs.map((o) => Math.log(o.price));
+
+  // Bait isn't the market: a "$9,000 2023 Camry" (a down payment, a scam, a typo) pulls every typical price down if
+  // it's learned from. Fit, leave out listings far from what the model expects (over 3 robust standard deviations,
+  // the median absolute deviation scaled), and fit again; twice. Never below MIN_LISTINGS.
+  const before = obs.length;
+  for (let round = 0; round < 2; round++) {
+    const b = fit(X, y);
+    if (!b) return null;
+    const res = X.map((r, i) => y[i] - dot(r, b));
+    const mid = median(res);
+    const spread = 1.4826 * median(res.map((v) => Math.abs(v - mid)));
+    const keep = res.map((v) => spread === 0 || Math.abs(v - mid) <= 3 * spread);
+    if (keep.every(Boolean) || keep.filter(Boolean).length < MIN_LISTINGS) break;
+    obs = obs.filter((_, i) => keep[i]);
+    X = X.filter((_, i) => keep[i]);
+    y = y.filter((_, i) => keep[i]);
+  }
 
   // Honest error: each fifth predicted by a model trained on the other four.
   const errs: number[] = [];
@@ -121,6 +151,7 @@ export function trainPriceModel(all: Obs[], now = new Date()): PriceModel | null
   if (!coef) return null;
   return {
     n: obs.length,
+    left: before - obs.length,
     errorPct: Math.round(median(errs) * 1000) / 10,
     trims,
     coef,
