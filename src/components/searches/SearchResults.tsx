@@ -14,7 +14,7 @@ import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
-import { searchCsv } from "@/lib/searches/export";
+import { searchCsv, yearRecordText } from "@/lib/searches/export";
 import { counterOffer, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
@@ -147,7 +147,8 @@ export function SearchResults({ search, reviewed, model = null, years = [] }: { 
   const working = reviewed.filter((r) => tracks[r.id]?.status);
   // Everything shown, as a spreadsheet (Excel / Google Sheets): one row per car, clickable links.
   const download = (rows: Reviewed[]) => {
-    const csv = searchCsv(rows.map((r) => ({ ...r, track: tracks[r.id] ?? r.track, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)) })), window.location.origin);
+    const byYear = new Map(years.map((y) => [y.year, y]));
+    const csv = searchCsv(rows.map((r) => ({ ...r, track: tracks[r.id] ?? r.track, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)), yearRecord: r.car.year != null ? yearRecordText(byYear.get(r.car.year)) : "" })), window.location.origin);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = `vinverdict-${search.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "search"}-${new Date().toISOString().slice(0, 10)}.csv`;

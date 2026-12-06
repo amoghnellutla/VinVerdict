@@ -8,10 +8,22 @@
  */
 
 import { SEARCH_TIER_TEXT, sourceName, type Reviewed } from "./review";
+import type { YearRow } from "./years";
 import { carName } from "@/lib/deal/market";
 import { TRACK_TEXT } from "./match";
 
-export type ExportRow = Reviewed & { otd: number | null; distance: number | null; message?: string };
+export type ExportRow = Reviewed & { otd: number | null; distance: number | null; message?: string; yearRecord?: string };
+
+/** One model year's NHTSA record in words, for the spreadsheet ("5 recalls, 516 owner complaints (21 crash or fire), most about engine"). */
+export function yearRecordText(y: YearRow | undefined): string {
+  if (!y || (y.recalls == null && y.complaints == null)) return "";
+  const parts = [
+    y.recalls != null ? `${y.recalls} recall${y.recalls === 1 ? "" : "s"}${y.parkIt ? " (one says park it until fixed)" : ""}` : null,
+    y.complaints != null ? `${y.complaints.toLocaleString("en-US")} owner complaint${y.complaints === 1 ? "" : "s"}${y.crashOrFire ? ` (${y.crashOrFire} crash or fire)` : ""}` : null,
+    y.topProblem ? `most about ${y.topProblem.toLowerCase()}` : null,
+  ].filter(Boolean);
+  return `${y.year}: ${parts.join(", ")} (NHTSA)`;
+}
 
 const FORMULA_START = /^[=+\-@\t\r]/;
 const cell = (v: string | number | null | undefined): string => {
@@ -44,8 +56,8 @@ export function checkLink(site: string, r: Reviewed): string | null {
 
 export const COLUMNS = [
   "Rank", "Deal", "Fits your search", "Why not", "Serious warnings", "Things to check", "Good signs", "Where from", "Seller", "Year", "Make", "Model", "Trim", "Hybrid",
-  "Asking price", "Dealer fee", "Dealer fee from", "Out the door", "Under typical for its year and miles", "Miles", "Miles a year", "City", "State",
-  "Distance (miles)", "Days listed", "VIN", "Price history", "First found", "Last seen", "Open the listing", "Check in VinVerdict", "Also listed on", "May have sold", "Message to the seller", "Checked", "Where things stand", "Their out-the-door quote", "Your note",
+  "Asking price", "Dealer fee", "Dealer fee from", "Out the door", "Typical price + fee", "Under typical", "Miles", "Miles a year", "City", "State",
+  "Distance (miles)", "Days listed", "VIN", "Price history", "First found", "Last seen", "Open the listing", "Check in VinVerdict", "Also listed on", "May have sold", "Message to the seller", "Checked", "Model year record", "Where things stand", "Their out-the-door quote", "Your note",
 ] as const;
 
 const FEE_FROM: Record<string, string> = { you: "you entered it", private: "private seller (none)", included: "included in the price", ad: "the ad", dealer: "the dealer's website", cap: "the state's legal maximum", unknown: "not known" };
@@ -77,6 +89,7 @@ export function searchCsv(rows: ExportRow[], site: string): string {
         cell(c.fee?.amount ?? null),
         cell(c.fee ? FEE_FROM[c.fee.source] ?? "" : ""),
         cell(r.otd),
+        cell(r.typical != null ? Math.round(r.typical) : null),
         cell(r.below != null && r.below > 0 ? Math.round(r.below) : ""),
         cell(c.miles),
         cell(r.perYear),
@@ -94,6 +107,7 @@ export function searchCsv(rows: ExportRow[], site: string): string {
         cell(r.maybeSold ? `Yes (last seen ${day(r.lastSeen)})` : ""),
         cell(r.message ?? ""),
         cell(r.check?.text ?? ""),
+        cell(r.yearRecord ?? ""),
         cell(r.track?.status ? TRACK_TEXT[r.track.status] : ""),
         cell(r.track?.quote ?? null),
         cell(r.track?.note ?? ""),
