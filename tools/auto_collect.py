@@ -23,6 +23,7 @@ The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import random
@@ -217,6 +218,15 @@ def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
     state["alerted"] = sent[-1000:]
 
 
+def new_topic() -> str:
+    """
+    A private ntfy topic that's easy to type on a phone: "vv-" and 16 random letters and digits in groups of four
+    (80 random bits: unguessable). Anyone who knows it can read the alerts, so it's never shown on a website.
+    """
+    raw = base64.b32encode(secrets.token_bytes(10)).decode().lower()  # 16 characters, a-z and 2-7
+    return "vv-" + "-".join(raw[i : i + 4] for i in range(0, 16, 4))
+
+
 def phone_setup(arg: str) -> int:
     cfg = load(CONFIG, None)
     if not cfg or not cfg.get("key"):
@@ -228,8 +238,7 @@ def phone_setup(arg: str) -> int:
         print("Phone alerts are off.")
         return 0
     if not cfg.get("phone"):
-        # A long random topic name: anyone who knows it can read the alerts, so it is never shown on a website.
-        cfg["phone"] = "vinverdict-" + secrets.token_urlsafe(18).replace("-", "a").replace("_", "b")
+        cfg["phone"] = new_topic()
         save(CONFIG, cfg)
     print("Phone alerts for Great deals (free, no account):")
     print("  1. Install the free ntfy app on your phone (App Store or Google Play: 'ntfy').")
