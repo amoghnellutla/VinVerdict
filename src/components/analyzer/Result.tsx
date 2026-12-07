@@ -41,7 +41,7 @@ import { mergeLive } from "@/lib/live/merge";
 import { liveSeller, type LiveListing as Live } from "@/lib/live/parse";
 import type { SellerChecklist } from "@/lib/scam/rules";
 import { decide, EVIDENCE_LABEL, SEVERITY_LABEL, type Finding, type Level, type Severity } from "@/lib/decision";
-import { ON_PAGE, raw, RULE_SOURCE, verifyLinks } from "@/lib/sources";
+import { ON_PAGE, raw, REF, RULE_SOURCE, verifyLinks } from "@/lib/sources";
 import { ASKING_GAP, dealText, fmt, revalue, valueCar, type ValueInput, type Valuation } from "@/lib/value/estimate";
 import { buildVerdict } from "@/lib/verdict";
 import { Bookmarklet } from "./Bookmarklet";
@@ -61,6 +61,7 @@ import { OutTheDoor } from "./OutTheDoor";
 import { PriceCheck, type Details } from "./PriceCheck";
 import { ReportSources } from "./ReportSources";
 import { AutoResearch } from "@/components/research/AutoResearch";
+import { batteryFor, batteryText } from "@/lib/deal/battery";
 import type { RuleHit } from "@/lib/scam/rules";
 import { DealFinder } from "./DealFinder";
 import type { DealSummary } from "@/lib/deal/summary";
@@ -76,7 +77,7 @@ import { shareSummary } from "@/lib/share-summary";
 import { PhotoCheck } from "./PhotoCheck";
 import { carId as listCarId, load as loadList, save as saveList, upsert as upsertList, type SavedCar as ListCar } from "@/lib/workspace/local";
 import { saveCheckedCarAction } from "@/app/actions/cars";
-import { draftFields } from "@/lib/cars/draft";
+import { draftFields, powertrainOf } from "@/lib/cars/draft";
 import { Assistant } from "./Assistant";
 import { ReadPanel } from "./ReadPanel";
 import { DealSheet } from "./DealSheet";
@@ -654,6 +655,11 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           <>
           <VerdictCard d={decision} />
           {!guest && goodVin && <AutoResearch vin={goodVin} onResult={setWeb} listing={{ price: m.listing.price ?? null, year: m.decoded?.year ?? m.listing.year ?? null, miles: m.listing.miles ?? null, seller: m.listing.sellerType ?? null, source: "check" }} />}
+          {(() => {
+            // The maker's hybrid battery warranty left (published terms only; lib/deal/battery).
+            const b = powertrainOf(a).value === "hybrid" ? batteryFor({ make: m.decoded?.make ?? m.listing.make, model: m.decoded?.model ?? m.listing.model, year: m.decoded?.year ?? m.listing.year, hybrid: true, miles: m.listing.miles }) : null;
+            return b ? <p className="mt-3 text-sm">{batteryText(b)} <ExternalLink href={REF[b.term.source].href} className="link">source</ExternalLink></p> : null;
+          })()}
           {((pending && !savedId) || (guest && !selling && !inList)) && (
             <p className="text-sm text-muted print:hidden">
               Not in {pending ? "My cars" : "My list"} yet. <a href="#save" className="link">Review the details and save it</a>.
