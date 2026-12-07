@@ -14,16 +14,20 @@ export function listingFacts(r: Reviewed): Record<string, unknown> {
 /** The cars worth a search first: no serious warning, still listed, in the search, with a VIN; deals and title questions first. */
 export function toResearch(reviewed: Reviewed[], known: Map<string, Freshness>, now = new Date()): Reviewed[] {
   const vinOf = (r: Reviewed) => r.vin ?? r.car.vin;
-  // Every car that could be recommended: a car is never shown as a deal without its VIN searched (Amogh, 2026-12-07:
-  // a "Good deal" Camry had a Copart side-damage record that one search finds).
-  const rank = (r: Reviewed) => (r.tier === "great" ? 0 : r.titleRisk ? 1 : r.tier === "good" ? 2 : 3);
+  // Every car shown with a VIN, whatever its label: a car is never shown as a deal without its VIN searched (Amogh,
+  // 2026-12-07: a "Good deal" Camry had a Copart side-damage record that one search finds; it sat "just outside" his
+  // search, which the first version skipped). The best deals in the search first; cars just outside it, and ones that
+  // may have sold, after them.
+  const base = (r: Reviewed) => (r.tier === "great" ? 0 : r.titleRisk ? 1 : r.tier === "good" ? 2 : r.tier === "fair" ? 3 : 4);
+  const rank = (r: Reviewed) => base(r) + (r.car.miss ? 5 : 0) + (r.maybeSold ? 10 : 0);
+  const minor = (r: Reviewed) => !r.titleRisk && (r.tier !== "great" && r.tier !== "good" || !!r.car.miss || r.maybeSold);
   return reviewed
-    .filter((r) => !r.stop && !r.maybeSold && !r.car.miss && !!vinOf(r) && (r.tier === "great" || r.tier === "good" || r.tier === "fair" || r.titleRisk))
-    // Not searched yet, or due again (research-store `freshDays`): "nothing found" after 3 days (7 for a Fair price,
-    // 1 when no page even showed the VIN), a record after 30.
+    .filter((r) => !r.stop && !!vinOf(r))
+    // Not searched yet, or due again (research-freshness `freshDays`): "nothing found" after 3 days (7 for a minor
+    // car, 6 hours when no page even showed the VIN), a record after 30.
     .filter((r) => {
       const k = known.get(vinOf(r)!);
-      return !k || !isFresh(k, now, r.tier === "fair" && !r.titleRisk);
+      return !k || !isFresh(k, now, minor(r));
     })
     .sort((a, b) => rank(a) - rank(b) || (b.below ?? 0) - (a.below ?? 0));
 }

@@ -31,3 +31,21 @@ describe("a search that never saw the car isn't a check", () => {
     expect(titleSearched({ research: { verdict: "problem", headline: "x", at, seen: 0 } })).toBe(true);
   });
 });
+
+describe("which cars get searched", () => {
+  it("every car shown with a VIN, including one just outside the search (the Brothers Camry, Dec 7), deals first", async () => {
+    const { toResearch } = await import("./research-facts");
+    const now = new Date("2026-12-07T18:00:00Z");
+    const car = (vin: string | null, o: object = {}) => ({ vin, stop: false, maybeSold: false, titleRisk: false, tier: "good", below: 1_000, car: { vin, miss: undefined }, ...o }) as never;
+    const brothers = car("4T1C31AK2LU519652", { car: { vin: "4T1C31AK2LU519652", miss: "perYear" } });
+    const inSearch = car("4T1C31AK1MU023856");
+    const noVin = car(null);
+    const serious = car("1HGCV3F48MA020931", { stop: true });
+    const order = toResearch([brothers, noVin, serious, inSearch], new Map(), now) as unknown as { vin: string }[];
+    expect(order.map((r) => r.vin)).toEqual(["4T1C31AK1MU023856", "4T1C31AK2LU519652"]);
+    // Searched last night when no page showed its VIN: due again after 6 hours.
+    const blind = new Map([["4T1C31AK2LU519652", { searchedAt: "2026-12-07T00:53:00Z", verdict: "none" as const, result: { sources: [] } }]]);
+    expect((toResearch([brothers], blind, now) as unknown as unknown[]).length).toBe(1);
+    expect((toResearch([brothers], blind, new Date("2026-12-07T03:00:00Z")) as unknown as unknown[]).length).toBe(0);
+  });
+});
