@@ -6,7 +6,22 @@ import { OwnerHub } from "@/components/cars/OwnerHub";
 import { CollectorSetup, NewSearchForm, SearchRowActions } from "@/components/searches/SearchControls";
 import { LastLook } from "@/components/searches/LastLook";
 import { mi, usd } from "@/lib/format";
-import { collectorKeyInfo, listSearches } from "@/lib/searches/store";
+import { ExternalLink } from "@/components/ExternalLink";
+import { researcher } from "@/lib/ai/researchers";
+import { allResearch, getResearch } from "@/lib/ai/research-store";
+import { notesOf } from "@/lib/ai/research-auto";
+import { bestAcross } from "@/lib/searches/best";
+import { reviewFound, VIN_MATCH_TEXT } from "@/lib/searches/review";
+import { observation, trainPriceModel } from "@/lib/searches/price-model";
+import { carName } from "@/lib/deal/market";
+import { outTheDoor } from "@/lib/costs/outTheDoor";
+import { zipToState } from "@/lib/geo/zip";
+import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
+import { decodeVin } from "@/lib/nhtsa/client";
+import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
+import { checkVin } from "@/lib/vin";
+import type { SavedSearch } from "@/lib/searches/match";
+import { collectorKeyInfo, listFound, listSearches, listTraining } from "@/lib/searches/store";
 
 export const metadata: Metadata = { title: "Auto search" };
 
@@ -38,6 +53,9 @@ async function Searches() {
   if (!r.ok) return <p className="text-bad">Couldn&apos;t load your searches just now. Reload to try again.</p>;
   return (
     <div className="space-y-10">
+      <Suspense fallback={null}>
+        <BestForYou searches={r.value} />
+      </Suspense>
       <section>
         <h2 className="section-title">New search</h2>
         <NewSearchForm />
@@ -88,5 +106,80 @@ function SetupSteps() {
         <li>Come back here and reload this page.</li>
       </ol>
     </div>
+  );
+}
+
+/**
+ * The strongest cars across all active searches (lib/searches/best): clean title on record first, then the closest to
+ * verified, with what's done and what's left. Uses only what's stored (no new web searches here), the same price model,
+ * and NHTSA's free decode of the finalists' VINs.
+ */
+async function BestForYou({ searches }: { searches: SavedSearch[] }) {
+  const active = searches.filter((s) => s.active).slice(0, 5);
+  if (!active.length) return null;
+  const can = !!(await researcher());
+  const known = can ? await allResearch() : null;
+  const branded = new Set((known ?? []).filter((x) => x.verdict !== "none").map((x) => x.vin));
+  const items = (
+    await Promise.all(
+      active.map(async (s) => {
+        const [f, training] = await Promise.all([listFound(s.id), listTraining(s.make, s.model)]);
+        if (!f.ok) return null;
+        const model = training.ok ? trainPriceModel(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car))) : null;
+        const vins = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
+        const stored = can ? await getResearch(vins) : null;
+        const reviewed = reviewFound(f.value, s, { vins: {}, sightings: [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined });
+        return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip };
+      }),
+    )
+  ).filter((x): x is NonNullable<typeof x> => !!x);
+  // NHTSA's decode of the finalists' VINs (free, cached): a match is one of the free checks.
+  const first = bestAcross(items, 10);
+  await Promise.all(
+    first.map(async ({ r }) => {
+      const vin = r.vin ?? r.car.vin;
+      if (!vin || !checkVin(vin).ok) return;
+      const d = await withinBudget(decodeVin(vin), NHTSA_PAGE_BUDGET_MS);
+      const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").toLowerCase().replace(/[^a-z0-9]/g, "") === (b ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (d && (!d.year || d.year === r.car.year) && same(d.make, r.car.make) && !r.flags.some((x) => x.text === VIN_MATCH_TEXT)) r.flags.push({ level: "good", text: VIN_MATCH_TEXT });
+    }),
+  );
+  const best = bestAcross(items, 5);
+  if (!best.length) return null;
+  const zipOf = new Map(items.map((i) => [i.search.id, i.zip]));
+  return (
+    <section className="card">
+      <h2 className="text-xl font-semibold">Best for you right now</h2>
+      <p className="text-sm text-muted">
+        The strongest cars across all your searches together: a clean title on record first, then the ones that passed the most free checks (what&apos;s left is
+        listed). Nothing with a serious warning, a title question, or outside your searches.
+      </p>
+      <ol className="mt-3 space-y-3">
+        {best.map(({ search, r, verified, done, left }) => {
+          const zip = zipOf.get(search.id) ?? null;
+          const state = zip ? zipToState(zip) : null;
+          const total = state && r.car.year ? Math.round(outTheDoor({ state, price: r.price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total) : null;
+          const home = zip ? zipPoint(zip) : null;
+          const away = home && r.car.lat != null && r.car.lng != null ? milesBetween(home, { lat: r.car.lat, lng: r.car.lng }) : null;
+          return (
+            <li key={`${search.id}:${r.id}`} className="nums border-t border-border pt-2">
+              <p>
+                <span className={`tag mr-2 ${verified ? "bg-good-soft text-good" : "bg-surface-muted text-muted"}`}>{verified ? "Clean title on record" : "Closest to verified"}</span>
+                <strong>{usd(total ?? r.cost)}</strong> {total ? "out the door" : "price + fee"}: {carName(r.car)}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}
+                {r.perYear != null ? ` (${r.perYear.toLocaleString("en-US")} a year)` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ")}
+                {away != null ? ` (${aboutMiles(away)})` : ""}
+              </p>
+              <p className="text-sm text-muted">
+                From <Link href={`/searches/${search.id}`} className="link">{search.name}</Link>{r.below != null && r.below > 0 ? `; about ${usd(r.below)} under typical for its year and miles` : ""}.{" "}
+                <ExternalLink href={r.url} className="link">Open the listing</ExternalLink>
+                {r.dealerReport ? <> · <ExternalLink href={r.dealerReport.url} className="link">its free {r.dealerReport.label}</ExternalLink></> : null}
+              </p>
+              {done.length > 0 && <p className="text-sm text-good">{done.map((x) => `✓ ${x}`).join(" · ")}</p>}
+              {left.length > 0 && <p className="text-sm text-warn">Left: {left.join(" · ")}</p>}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import type { Reviewed, ResearchNote } from "@/lib/searches/review";
-import { getResearch, researchedToday } from "./research-store";
+import { getResearch, researchedToday, type StoredResearch } from "./research-store";
 import { runResearch } from "./research-run";
 import { listingFacts, randomPick, toResearch } from "./research-facts";
 import { getUsage, MONTHLY_LIMIT } from "@/lib/usage";
@@ -38,5 +38,10 @@ export async function researchFor(reviewed: Reviewed[], now = new Date()): Promi
     const runs = Promise.all(jobs.map(({ r, facts }) => runResearch(r.vin ?? r.car.vin!, facts).then((x) => (x.ok ? known.set(x.stored.vin, x.stored) : null))));
     await Promise.race([runs, new Promise((resolve) => setTimeout(resolve, BUDGET_MS))]);
   }
+  return notesOf(known);
+}
+
+/** Stored research as the review reads it (one note per VIN). */
+export function notesOf(known: Map<string, StoredResearch>): Record<string, ResearchNote> {
   return Object.fromEntries([...known.values()].map((s) => { const f = s.result?.findings?.[0]; return [s.vin, { verdict: s.verdict, headline: s.headline, at: s.searchedAt, source: f ? { label: f.source.label, url: f.source.url } : null, seen: (s.result?.sources ?? []).filter((x) => x.vinTied).length, records: (s.result?.records ?? []).slice(0, 6).map((x) => ({ site: x.site, auction: x.auction, miles: x.miles, date: x.date, doc: x.doc, price: x.price ?? null })) }]; }));
 }
