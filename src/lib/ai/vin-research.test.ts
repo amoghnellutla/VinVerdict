@@ -145,3 +145,16 @@ describe("a record found once stays found", () => {
     expect(mergeResearch(null, missed)).toBe(missed);
   });
 });
+
+describe("never spend money on web search", () => {
+  it("searches only on the free plan with pay-as-you-go off, under 95% of the plan's own count", async () => {
+    const { tavilyBlock } = await import("./vin-research-call");
+    const free = { plan: "Researcher", used: 352, limit: 1000, paygoUsage: 0, paygoLimit: null };
+    expect(tavilyBlock(free, 3)).toBeNull();
+    expect(tavilyBlock(null, 3)).toMatch(/never risks a paid search/); // can't read it: refuse
+    expect(tavilyBlock({ ...free, plan: "Project" }, 3)).toMatch(/isn't on the free plan/);
+    expect(tavilyBlock({ ...free, paygoLimit: 50 }, 3)).toMatch(/pay-as-you-go is on/);
+    expect(tavilyBlock({ ...free, paygoUsage: 1 }, 3)).toMatch(/pay-as-you-go is on/);
+    expect(tavilyBlock({ ...free, used: 948 }, 3)).toMatch(/used up \(948 of 1000\)/);
+  });
+});

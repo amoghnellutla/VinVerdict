@@ -4,6 +4,7 @@ import { getResearch, researchedToday, type StoredResearch } from "./research-st
 import { runResearch } from "./research-run";
 import { listingFacts, randomPick, toResearch } from "./research-facts";
 import { getUsage, MONTHLY_LIMIT } from "@/lib/usage";
+import { tavilyAccount } from "./vin-research-call";
 
 /** At most this many new searches each time an owner opens a search's results, and this many a day in all (both under
  * the free 1,000 a month: 30 × 31 = 930, inside the meter's 950). */
@@ -25,7 +26,9 @@ export async function researchFor(reviewed: Reviewed[], now = new Date()): Promi
   const today = await researchedToday(now);
   // The day's allowance follows what's left of the month's free searches: twice the even share of what remains,
   // at least AUTO_PER_DAY, at most 150 (the meter still stops everything at 95% of the month's free 1,000).
-  const used = await getUsage();
+  // The higher of VinVerdict's own meter and Tavily's own count (which sees every search, wherever it ran).
+  const [meter, account] = await Promise.all([getUsage(), tavilyAccount()]);
+  const used = meter ? { tavily: Math.max(meter.tavily, account?.used ?? 0) } : null;
   const daysLeft = Math.max(1, Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now.getTime()) / 86_400_000));
   const perDay = used ? Math.min(60, Math.max(AUTO_PER_DAY, Math.floor(((MONTHLY_LIMIT.tavily * 0.95 - used.tavily) / CREDITS_PER_VIN / daysLeft) * 2))) : AUTO_PER_DAY;
   const room = today == null ? 0 : Math.max(0, Math.min(AUTO_PER_LOAD, perDay - today));

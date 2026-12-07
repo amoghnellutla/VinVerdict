@@ -10,7 +10,7 @@ import { ExternalLink } from "@/components/ExternalLink";
 import { researcher } from "@/lib/ai/researchers";
 import { allResearch, getResearch } from "@/lib/ai/research-store";
 import { notesOf } from "@/lib/ai/research-auto";
-import { bestAcross } from "@/lib/searches/best";
+import { bestAcross, type BestCar } from "@/lib/searches/best";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { REF } from "@/lib/sources";
 import { reviewFound, VIN_MATCH_TEXT } from "@/lib/searches/review";
@@ -148,16 +148,17 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
   );
   const best = bestAcross(items, 5);
   if (!best.length) return null;
+  // The same, within 400 miles of the search's ZIP, when that list differs: a car you can go and see.
+  const NEAR = 400;
+  const near = bestAcross(
+    items.map((i) => {
+      const home = i.zip ? zipPoint(i.zip) : null;
+      return { ...i, reviewed: home ? i.reviewed.filter((r) => r.car.lat != null && r.car.lng != null && milesBetween(home, { lat: r.car.lat, lng: r.car.lng }) <= NEAR) : [] };
+    }),
+    3,
+  ).filter((n) => !best.slice(0, 3).some((b) => b.r.url === n.r.url));
   const zipOf = new Map(items.map((i) => [i.search.id, i.zip]));
-  return (
-    <section className="card">
-      <h2 className="text-xl font-semibold">Best for you right now</h2>
-      <p className="text-sm text-muted">
-        The strongest cars across all your searches together: a clean title on record first, then the ones that passed the most free checks (what&apos;s left is
-        listed). Nothing with a serious warning, a title question, or outside your searches.
-      </p>
-      <ol className="mt-3 space-y-3">
-        {best.map(({ search, r, verified, done, left }) => {
+  const row = ({ search, r, verified, done, left }: BestCar) => {
           const zip = zipOf.get(search.id) ?? null;
           const state = zip ? zipToState(zip) : null;
           const total = state && r.car.year ? Math.round(outTheDoor({ state, price: r.price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total) : null;
@@ -184,8 +185,24 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
               {left.length > 0 && <p className="text-sm text-warn">Left: {left.join(" · ")}</p>}
             </li>
           );
-        })}
+  };
+  return (
+    <section className="card">
+      <h2 className="text-xl font-semibold">Best for you right now</h2>
+      <p className="text-sm text-muted">
+        The strongest cars across all your searches together: a clean title on record first, then the ones that passed the most free checks (what&apos;s left is
+        listed). Nothing with a serious warning, a title question, or outside your searches.
+      </p>
+      <ol className="mt-3 space-y-3">
+        {best.map((item) => row(item))}
       </ol>
+      {near.length > 0 && (
+        <>
+          <h3 className="mt-5 font-semibold">Within {NEAR} miles of you</h3>
+          <p className="text-sm text-muted">The best of the same, close enough to see in person (and to have your mechanic check).</p>
+          <ol className="mt-2 space-y-3">{near.map((item) => row(item))}</ol>
+        </>
+      )}
     </section>
   );
 }

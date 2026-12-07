@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { LabResearch } from "@/components/research/LabResearch";
 import { researcher } from "@/lib/ai/researchers";
-import { getUsage, MONTHLY_LIMIT } from "@/lib/usage";
+import { getUsage } from "@/lib/usage";
+import { tavilyAccount } from "@/lib/ai/vin-research-call";
 import { allResearch } from "@/lib/ai/research-store";
 import { scorecard } from "@/lib/ai/research-facts";
 
@@ -22,14 +23,17 @@ export default function LabResearchPage() {
 
 async function Body() {
   if (!(await researcher())) return <p>This page is for the site&apos;s owners only.</p>;
-  const [used, all] = await Promise.all([getUsage(), allResearch()]);
+  const [used, all, account] = await Promise.all([getUsage(), allResearch(), tavilyAccount()]);
   const card = all ? scorecard(all) : null;
   return (
     <>
       <p className="text-muted">
         One free web search (Tavily) for the exact VIN, read by fixed rules: only pages that show this VIN count, each finding is the page&apos;s own words, and
         finding nothing is never proof the car is clean. A VIN searched in the last 30 days shows its saved result without searching again (Search again spends one).
-        {used ? ` This month: ${used.tavily} of ${MONTHLY_LIMIT.tavily} free searches used (VinVerdict stops at 95%).` : " The usage meter can't be read: searches are refused until it can."}
+        {account
+          ? ` Free web search credits this month: ${account.used} of ${account.limit} used on Tavily's own count (plan ${account.plan}${account.paygoLimit != null || account.paygoUsage > 0 ? ", pay-as-you-go ON: searches are refused" : ", pay-as-you-go off"}); VinVerdict stops at 95%.`
+          : " Tavily's own count can't be read: searches are refused until it can."}
+        {used ? ` VinVerdict's own meter: ${used.tavily}.` : ""}
       </p>
       {card && card.total > 0 && (
         <div className="card">

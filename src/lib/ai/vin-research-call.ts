@@ -64,3 +64,41 @@ export async function researchVin(vin: string, reserve: (credits: number) => Pro
   const { sources, findings, records } = findingsFrom(vin, pages);
   return { ok: true, credits, research: { vin, at: now.toISOString(), engine: "Tavily", query, sources, findings, records, verdict: verdictOf(findings) } };
 }
+
+/**
+ * Tavily's own account numbers (GET /usage; free, no credit): the plan, the credits used and the plan's limit, and
+ * pay-as-you-go. Read 2026-12-07: {"account":{"current_plan":"Researcher","plan_usage":352,"plan_limit":1000,
+ * "paygo_usage":0,"paygo_limit":null}}. Null when it can't be read.
+ */
+export type TavilyAccount = { plan: string; used: number; limit: number; paygoUsage: number; paygoLimit: number | null };
+export async function tavilyAccount(): Promise<TavilyAccount | null> {
+  const key = process.env.TAVILY_API_KEY;
+  if (!key) return null;
+  try {
+    const res = await fetch("https://api.tavily.com/usage", { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8_000), cache: "no-store" });
+    if (!res.ok) return null;
+    const a = ((await res.json()) as { account?: Record<string, unknown> })?.account;
+    if (!a || typeof a.plan_usage !== "number" || typeof a.plan_limit !== "number") return null;
+    return {
+      plan: typeof a.current_plan === "string" ? a.current_plan : "",
+      used: a.plan_usage,
+      limit: a.plan_limit,
+      paygoUsage: typeof a.paygo_usage === "number" ? a.paygo_usage : 0,
+      paygoLimit: typeof a.paygo_limit === "number" ? a.paygo_limit : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Never spend money: refuse unless the account is on the free Researcher plan with pay-as-you-go off, and the plan's
+ * own count (with this search's credits) stays under 95% of its limit. A message to show, or null when it's fine.
+ * An account that can't be read refuses too: the app's own meter can't see searches made elsewhere.
+ */
+export function tavilyBlock(a: TavilyAccount | null, credits: number): string | null {
+  if (!a) return "Can't read the free web search account just now, so the search is skipped (VinVerdict never risks a paid search). Try again in a minute.";
+  if (a.plan !== "Researcher" || a.paygoLimit != null || a.paygoUsage > 0) return "The web search account isn't on the free plan (or pay-as-you-go is on), so VinVerdict won't search: set it back to the free Researcher plan.";
+  if (a.used + credits > a.limit * 0.95) return `This month's free web searches are used up (${a.used} of ${a.limit}). They reset with the plan.`;
+  return null;
+}
