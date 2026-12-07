@@ -7,8 +7,8 @@
  */
 export const RESEARCH_FRESH_DAYS = 30;
 export const NONE_FRESH_DAYS = 3;
-/** A "nothing found" where no page even showed the VIN means the search didn't see the car: again the next day. */
-export const BLIND_FRESH_DAYS = 1;
+/** A "nothing found" where no page even showed the VIN means the search didn't see the car: again after 6 hours. */
+export const BLIND_FRESH_DAYS = 0.25;
 export type Freshness = { searchedAt: string; verdict?: "problem" | "damage" | "none"; result?: { sources?: { vinTied: boolean }[] } };
 export function freshDays(k: Freshness, minorPrice = false): number {
   if (k.verdict !== "none") return RESEARCH_FRESH_DAYS;

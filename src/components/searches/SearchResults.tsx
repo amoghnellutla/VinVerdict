@@ -17,7 +17,7 @@ import type { SavedSearch } from "@/lib/searches/match";
 import { NICB_VINCHECK, titleText, vinSearchLink, yearRecordText } from "@/lib/searches/export";
 import { order, searchWorkbook } from "@/lib/searches/workbook";
 import { writeXlsx } from "@/lib/xlsx";
-import { cleanTitleFrom, counterOffer, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, type Reviewed } from "@/lib/searches/review";
+import { cleanTitleFrom, counterOffer, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, titleSearched, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
@@ -385,7 +385,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
                     {r.tier ? (
                       // Until its VIN is searched (or a clean title is on record), a good price is only a price: grey, not green.
-                      (r.tier === "great" || r.tier === "good") && !r.research && !cleanTitleFrom(r) ? (
+                      (r.tier === "great" || r.tier === "good") && !titleSearched(r) && !cleanTitleFrom(r) ? (
                         <span className="tag ml-2 bg-surface-muted text-muted">{r.tier === "great" ? "Great price" : "Good price"}</span>
                       ) : (
                         <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span>
@@ -394,7 +394,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                     {r.titleRisk ? <span className="tag ml-2 bg-warn-soft text-warn">Check title first</span> : null}
                     {/* A price label isn't a clean bill: say when its VIN hasn't been searched, or what the search found. */}
                     {(r.tier === "great" || r.tier === "good" || r.tier === "fair") && !r.titleRisk && !r.stop && !cleanTitleFrom(r) ? (
-                      r.research?.verdict === "none" ? <span className="tag ml-2 bg-surface-muted text-muted">No record online (not proof)</span> : !r.research ? <span className="tag ml-2 bg-warn-soft text-warn">{r.vin ?? c.vin ? "Title not checked yet" : "No VIN: title can't be checked"}</span> : null
+                      titleSearched(r) && r.research?.verdict === "none" ? <span className="tag ml-2 bg-surface-muted text-muted">No record online (not proof)</span> : !titleSearched(r) ? <span className="tag ml-2 bg-warn-soft text-warn">{r.vin ?? c.vin ? "Title not checked yet" : "No VIN: title can't be checked"}</span> : null
                     ) : null}
                     {r.check ?<span title={r.check.text} className={`tag ml-2 ${r.check.level === "ok" ? "bg-good-soft text-good" : r.check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{r.check.level === "ok" ? "✓ VIN matches" :r.check.level === "ask" ? (r.vin ? "VIN not checked yet" : "Ask for VIN") : "Serious"}</span> : null}
                   </p>

@@ -35,5 +35,5 @@ export async function researchFor(reviewed: Reviewed[], now = new Date()): Promi
     const runs = Promise.all(jobs.map(({ r, facts }) => runResearch(r.vin ?? r.car.vin!, facts).then((x) => (x.ok ? known.set(x.stored.vin, x.stored) : null))));
     await Promise.race([runs, new Promise((resolve) => setTimeout(resolve, BUDGET_MS))]);
   }
-  return Object.fromEntries([...known.values()].map((s) => { const f = s.result?.findings?.[0]; return [s.vin, { verdict: s.verdict, headline: s.headline, at: s.searchedAt, source: f ? { label: f.source.label, url: f.source.url } : null, records: (s.result?.records ?? []).slice(0, 6).map((x) => ({ site: x.site, auction: x.auction, miles: x.miles, date: x.date, doc: x.doc })) }]; }));
+  return Object.fromEntries([...known.values()].map((s) => { const f = s.result?.findings?.[0]; return [s.vin, { verdict: s.verdict, headline: s.headline, at: s.searchedAt, source: f ? { label: f.source.label, url: f.source.url } : null, seen: (s.result?.sources ?? []).filter((x) => x.vinTied).length, records: (s.result?.records ?? []).slice(0, 6).map((x) => ({ site: x.site, auction: x.auction, miles: x.miles, date: x.date, doc: x.doc })) }]; }));
 }

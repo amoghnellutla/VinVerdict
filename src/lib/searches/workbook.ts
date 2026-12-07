@@ -10,7 +10,7 @@ import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
 import type { Cell, Sheet, Style } from "@/lib/xlsx";
 import { checkLink, FEE_FROM, NICB_VINCHECK, titleText, vinSearchLink, type ExportRow } from "./export";
 import { HISTORY_TEXT, TRACK_TEXT } from "./match";
-import { cleanTitleFrom, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { cleanTitleFrom, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, titleSearched, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 type Tier = NonNullable<Reviewed["tier"]>;
 const TIER_STYLE: Record<Tier, Style> = { great: "great", good: "good", fair: "fair", overpay: "overpay" };
@@ -109,13 +109,14 @@ function dealCell(r: Reviewed): Cell {
   if (r.titleRisk) return { v: "Check title first", s: "caution" };
   if (!r.tier) return { v: "Not judged", s: "risky" };
   // A price label isn't a clean bill: until its VIN is searched (or a clean title is on record) it says so.
-  if ((r.tier === "great" || r.tier === "good") && !r.research && !cleanTitleFrom(r)) return { v: `${SEARCH_TIER_TEXT[r.tier]} (title not checked)`, s: "fair" };
+  if ((r.tier === "great" || r.tier === "good") && !titleSearched(r) && !cleanTitleFrom(r)) return { v: `${SEARCH_TIER_TEXT[r.tier]} (title not checked)`, s: "fair" };
   return { v: SEARCH_TIER_TEXT[r.tier], s: TIER_STYLE[r.tier] };
 }
 
 /** What a web search for the VIN found (owners only): VinVerdict's reading, or "not searched". */
 function researchCell(r: Reviewed): Cell {
   if (!r.research) return { v: "Not searched yet", s: "muted" };
+  if (!titleSearched(r)) return { v: `Searched ${r.research.at.slice(0, 10)}, but no page showed this VIN: not checked yet`, s: "muted" };
   return { v: `${r.research.headline} (${r.research.at.slice(0, 10)})`, s: r.research.verdict === "problem" ? "caution" : r.research.verdict === "damage" ? "warn" : "wrap" };
 }
 

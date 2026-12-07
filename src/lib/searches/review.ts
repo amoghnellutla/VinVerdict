@@ -66,7 +66,17 @@ export type ResearchNote = {
   source?: { label: string; url: string } | null;
   /** Facts from pages carrying the VIN: auction-sale records, miles, dates, title documents (lib/ai/vin-research). */
   records?: { site: string; auction: boolean; miles: number | null; date: string | null; doc: { state: string; kind: string } | null }[];
+  /** How many pages the search returned that show this VIN (0: the search didn't see the car at all). */
+  seen?: number;
 };
+
+/**
+ * Whether this car's title has really been checked online: a search answered, and if it found nothing, at least one
+ * page it returned showed this VIN. A "nothing found" from a search that never saw the car is no check at all (Amogh,
+ * 2026-12-07: the Brothers Camry, searched on Dec 6 when no page showed its VIN, read "No record online" under a green
+ * "Good deal" while seven auction sites carried its Copart sale a day later).
+ */
+export const titleSearched = (r: Pick<Reviewed, "research">) => !!r.research && (r.research.verdict !== "none" || (r.research.seen ?? 0) > 0);
 
 export type VinInfo = { valid: boolean; year?: number | null; make?: string | null; model?: string | null; decoded?: DecodedVin };
 export type Reviewed = FoundListing & {
