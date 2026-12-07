@@ -44,6 +44,7 @@ export const DEALER_TOO_FLAG = "A dealer lists this same VIN";
 
 /** The shared "priced like a rebuilt or salvage car" rule (lib/deal/title-risk.ts). */
 export { TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
+export const PAGE_WORDS_FLAG = "The dealer's own page says";
 export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
 
 /** Where this car's clean title is on record: the owner's own history check, Carfax via the dealer feed, or the listing. */
@@ -140,7 +141,7 @@ const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposi
 export function reviewFound(
   found: FoundListing[],
   search: Pick<SearchInput, "model" | "hybrid"> & Partial<SearchInput> & { market?: SearchMarket | null },
-  o: { vins: Record<string, VinInfo>; sightings: Sighting[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null; research?: Record<string, ResearchNote>; title?: { dealers: Map<string, { researched: number; records: number }>; model: TitleModel | null } },
+  o: { vins: Record<string, VinInfo>; sightings: Sighting[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null; research?: Record<string, ResearchNote>; pages?: Record<string, { quote: string; level: "stop" | "check" }>; title?: { dealers: Map<string, { researched: number; records: number }>; model: TitleModel | null } },
 ): Reviewed[] {
   const now = o.now ?? new Date();
   // Each car checked against the search as it is now (its filters may have changed since it was found): it fits, it's
@@ -259,6 +260,9 @@ export function reviewFound(
     // retitled elsewhere (title washing).
     const doc = (research?.records ?? []).map((x) => x.doc ? { ...x.doc, site: x.site, auction: x.auction } : null).find((d) => d && d.kind !== "clean");
     if (doc && c.state && doc.state !== c.state.toUpperCase()) flags.push({ level: doc.auction ? "stop" : "check", text: `Title washing risk: ${doc.site} shows a ${doc.state} ${doc.kind} for this VIN, and it's now for sale in ${c.state}. A brand can drop off when a car is retitled in another state: the title in hand must still say it, and NICB VINCheck shows the loss` });
+    // What the dealer's own listing page says about the title, in its words (lib/deal/history-link `pageTitleWords`).
+    const pageWords = o.pages?.[f.url] ?? null;
+    if (pageWords) flags.push({ level: pageWords.level, text: `${PAGE_WORDS_FLAG}: “${pageWords.quote}”${pageWords.level === "stop" ? ". A branded title: skip it unless you want a rebuilt car" : ". Ask about the title and history before anything else"}` });
     // The owner's NICB VINCheck result (one click in the tracker).
     if (f.track?.nicb === "record") flags.push({ level: "stop", text: "NICB VINCheck (your check): a total-loss or theft record for this VIN: skip it" });
     else if (research?.verdict === "damage") flags.push({ level: "check", text: `${research.headline}: ask the seller about it and see the history report` });
@@ -285,7 +289,7 @@ export function reviewFound(
       if (score != null && score >= 0.5) flags.push({ level: "check", text: `Title-risk model: about ${Math.round(score * 100)}% of researched cars like this had a salvage, total-loss or damage record online (learned from ${o.title.model!.n} researched VINs). Research this VIN before anything else` });
       learned = !!dw || (score != null && score >= 0.5);
     }
-    const titleRisk = priced || learned;
+    const titleRisk = priced || learned || pageWords?.level === "check";
     const first = f.prices[0]?.p;
     const drop = first != null && first > f.price ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });

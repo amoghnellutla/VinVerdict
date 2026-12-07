@@ -18,3 +18,19 @@ describe("the dealer's free history report link", () => {
     expect(historyLinks(html)).toEqual({ carfax: null, autocheck: null });
   });
 });
+
+describe("what the dealer's own page says about the title", async () => {
+  const { pageTitleWords } = await import("./history-link");
+  it("finds a stated brand in the car's own description", () => {
+    expect(pageTitleWords("2022 Honda Accord Hybrid Sport\nRebuilt Title Due to Previous Theft Recovery. Runs great, 31k miles.")).toEqual({ quote: "Rebuilt Title Due to Previous Theft Recovery.", level: "stop" });
+    expect(pageTitleWords("Specifications\nTitle Status: Salvage\nEngine 2.5L")).toMatchObject({ level: "stop" });
+    expect(pageTitleWords("This one was a theft recovery, fully repaired and inspected.")).toMatchObject({ level: "check" });
+  });
+  it("ignores negations, boilerplate, menus and other cars on the page", () => {
+    expect(pageTitleWords("Clean title, no accidents, one owner. Never in a flood.")).toBeNull();
+    expect(pageTitleWords("We buy salvage cars for cash! Sell us your car today.")).toBeNull();
+    expect(pageTitleWords("Filter\nSalvage Title\nRebuilt Title\nClean Title")).toBeNull(); // a site menu: fragments, not about this car
+    const page = "2020 Toyota Camry Hybrid LE, 113,949 miles, great on gas.\n" + "x".repeat(300) + "\nSimilar vehicles\n2019 Accord: Rebuilt title, priced to sell.";
+    expect(pageTitleWords(page)).toBeNull(); // that rebuilt title is another car's
+  });
+});

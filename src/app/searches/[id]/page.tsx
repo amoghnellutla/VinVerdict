@@ -16,7 +16,7 @@ import { checkVin } from "@/lib/vin";
 import { researcher } from "@/lib/ai/researchers";
 import { currentUser } from "@/lib/auth/session";
 import { researchFor } from "@/lib/ai/research-auto";
-import { dealerHistoryLinks } from "@/lib/deal/history-link-fetch";
+import { dealerPage } from "@/lib/deal/history-link-fetch";
 import { gsaVehicleLots } from "@/lib/auctions/gsa-client";
 import { lotFits } from "@/lib/auctions/gsa";
 import type { AuctionsInfo } from "@/components/searches/Auctions";
@@ -115,21 +115,21 @@ async function auctionsFor(s: { make: string; model: string; hybrid: boolean | n
  * The free Carfax or AutoCheck report each top dealer car's own listing page links (the one free source that settles
  * its title and accidents): the best 15 dealer cars that fit, read within the page's budget, cached a week a page.
  */
-async function dealerReports(list: Reviewed[]) {
-  // Title questions and the best deals first: they need the report most.
-  const rank = (r: Reviewed) => (r.titleRisk || r.tier === "great" ? 0 : r.tier === "good" ? 1 : 2);
+async function dealerPages(list: Reviewed[]): Promise<Map<string, NonNullable<Awaited<ReturnType<typeof dealerPage>>>>> {
+  // Title questions and the best deals first; cars just outside the search after them (they're shown too).
+  const rank = (r: Reviewed) => (r.titleRisk || r.tier === "great" ? 0 : r.tier === "good" ? 1 : 2) + (r.car.miss ? 3 : 0);
   const top = list
-    .filter((r) => !r.stop && !r.maybeSold && !r.car.miss && r.source === "dealer" && r.car.seller !== "private" && !r.car.carfaxUrl)
+    .filter((r) => !r.stop && !r.maybeSold && r.source === "dealer" && r.car.seller !== "private")
     .sort((a, b) => rank(a) - rank(b))
-    .slice(0, 15);
+    .slice(0, 25);
+  const out = new Map<string, NonNullable<Awaited<ReturnType<typeof dealerPage>>>>();
   await Promise.all(
     top.map(async (r) => {
-      const links = await withinBudget(dealerHistoryLinks(r.url), NHTSA_PAGE_BUDGET_MS).catch(() => null);
-      if (links?.carfax) r.dealerReport = { url: links.carfax, label: "Carfax" };
-      else if (links?.autocheck) r.dealerReport = { url: links.autocheck, label: "AutoCheck" };
+      const page = await withinBudget(dealerPage(r.url), NHTSA_PAGE_BUDGET_MS).catch(() => null);
+      if (page) out.set(r.url, page);
     }),
   );
-  for (const r of list) if (!r.dealerReport && r.car.carfaxUrl) r.dealerReport = { url: r.car.carfaxUrl, label: "Carfax" };
+  return out;
 }
 
 /**
@@ -188,13 +188,22 @@ async function Results({ id }: { id: number }) {
   let reviewed = reviewFound(f.value, s.value, base);
   // Owners only (RESEARCH_USER_IDS): each car's web research, and a few new searches for the best candidates. A record
   // found online then counts in the review (a serious warning keeps the car out of every pick).
-  const research = canResearch ? await researchFor(reviewed) : null;
+  // At the same time, the top dealer cars' own listing pages: their free Carfax/AutoCheck link, and what they say
+  // about the title.
+  const [research, pages] = await Promise.all([canResearch ? researchFor(reviewed) : Promise.resolve(null), dealerPages(reviewed)]);
   // What that research has taught: dealers whose researched cars had records, and the title-risk model (off until it
   // has enough examples and beats guessing).
   const labelled = research ? await allResearch() : null;
   const title = labelled ? { dealers: dealerRecord(labelled), model: trainTitleModel(labelled) } : undefined;
-  if (research && (Object.keys(research).length || title)) reviewed = reviewFound(f.value, s.value, { ...base, research, title });
-  await Promise.all([autoCheck(reviewed, info, s.value.make, nhtsaYears), dealerReports(reviewed)]);
+  const pageWords = Object.fromEntries([...pages].flatMap(([url, p]) => (p.title ? [[url, p.title]] : [])));
+  if ((research && (Object.keys(research).length || title)) || Object.keys(pageWords).length) reviewed = reviewFound(f.value, s.value, { ...base, research: research ?? undefined, title, pages: pageWords });
+  for (const r of reviewed) {
+    const p = pages.get(r.url);
+    if (p?.carfax) r.dealerReport = { url: p.carfax, label: "Carfax" };
+    else if (p?.autocheck) r.dealerReport = { url: p.autocheck, label: "AutoCheck" };
+    else if (r.car.carfaxUrl) r.dealerReport = { url: r.car.carfaxUrl, label: "Carfax" };
+  }
+  await autoCheck(reviewed, info, s.value.make, nhtsaYears);
   const auctions = await auctionsFor(s.value);
   const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
