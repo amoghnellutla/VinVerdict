@@ -66,7 +66,7 @@ export type ResearchNote = {
   at: string;
   source?: { label: string; url: string } | null;
   /** Facts from pages carrying the VIN: auction-sale records, miles, dates, title documents (lib/ai/vin-research). */
-  records?: { site: string; auction: boolean; miles: number | null; date: string | null; doc: { state: string; kind: string } | null }[];
+  records?: { site: string; auction: boolean; miles: number | null; date: string | null; doc: { state: string; kind: string } | null; price?: number | null }[];
   /** How many pages the search returned that show this VIN (0: the search didn't see the car at all). */
   seen?: number;
 };
@@ -250,7 +250,8 @@ export function reviewFound(
     if (research?.verdict === "problem") {
       // A car sold through an insurance auction and now on a dealer's lot: the usual rebuilt flip.
       const sold = research.records?.find((x) => x.auction);
-      flags.push({ level: "stop", text: sold && c.seller !== "private" ? `${research.headline.replace(/[.\s]+$/, "")}. Sold at auction${sold.date ? ` (${sold.date})` : ""} and now on a dealer's lot: the usual rebuilt flip` : research.headline });
+      const soldFor = research.records?.find((x) => x.auction && x.price != null);
+      flags.push({ level: "stop", text: sold && c.seller !== "private" ? `${research.headline.replace(/[.\s]+$/, "")}. Sold at auction${sold.date ? ` (${sold.date})` : ""}${soldFor ? ` for ${usd(soldFor.price!)} (${soldFor.site})` : ""} and now on a dealer's lot${soldFor ? ` at ${usd(f.price)}` : ""}: the usual rebuilt flip` : research.headline });
     }
     // Miles on a record of this VIN (an auction sale, another listing) higher than this ad's: miles never go down.
     const higher = c.miles != null ? (research?.records ?? []).filter((x) => x.miles != null && x.miles - c.miles! >= ODOMETER_GAP).sort((a, b) => b.miles! - a.miles!)[0] : undefined;

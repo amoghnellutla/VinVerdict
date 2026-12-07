@@ -2,7 +2,8 @@ import "server-only";
 import { quotaBlock, reserveUsage } from "@/lib/usage";
 import { checkVin, normalizeVin } from "@/lib/vin";
 import { getResearch, isFresh, saveResearch, type StoredResearch } from "./research-store";
-import { researchVin } from "./vin-research-call";
+import { ADVANCED_CREDITS, researchVin, SITES_CREDITS } from "./vin-research-call";
+import { mergeResearch } from "./vin-research";
 
 export type RunResult = { ok: true; stored: StoredResearch; fresh: boolean } | { ok: false; message: string };
 
@@ -20,12 +21,12 @@ export async function runResearch(rawVin: string, listing: Record<string, unknow
   if (!have) return { ok: false, message: NOT_SET_UP };
   const old = have.get(vin);
   if (old && isFresh(old) && !o.force) return { ok: true, stored: old, fresh: false };
-  const blocked = await quotaBlock({ tavily: 1 });
+  const blocked = await quotaBlock({ tavily: ADVANCED_CREDITS + SITES_CREDITS });
   if (blocked) return { ok: false, message: blocked };
-  if (!(await reserveUsage("tavily", 1))) return { ok: false, message: NOT_SET_UP };
-  const r = await researchVin(vin);
-  if (!r.ok) return { ok: false, message: r.reason === "unconfigured" ? "The free web search key (TAVILY_API_KEY) isn't set on this server yet." : "The web search didn't answer just now. Try again in a minute." };
-  const saved = await saveResearch(r.research, listing);
+  const r = await researchVin(vin, (credits) => reserveUsage("tavily", credits));
+  if (!r.ok) return { ok: false, message: r.reason === "unconfigured" ? "The free web search key (TAVILY_API_KEY) isn't set on this server yet." : r.reason === "quota" ? NOT_SET_UP : "The web search didn't answer just now. Try again in a minute." };
+  // A record found before stays: merged with what this search found.
+  const saved = await saveResearch(mergeResearch(old?.result, r.research), listing ?? null);
   if (!saved) return { ok: false, message: NOT_SET_UP };
   const after = await getResearch([vin]);
   const stored = after?.get(vin);

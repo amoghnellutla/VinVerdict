@@ -114,3 +114,34 @@ describe("the Brothers Auto Mart Camry (Amogh, 2026-12-07: shown as a Good deal;
     expect(records.find((r) => r.site === "cruz.com")?.auction).toBe(false); // a retail listing site
   });
 });
+
+describe("the auction's own sale price", () => {
+  it("reads a stated final bid on an auction-record page, never an estimate or an average", async () => {
+    const { auctionPriceIn } = await import("./vin-research");
+    expect(auctionPriceIn("sold / Final bid: $5800. Bidding has ended on this TOYOTA CAMRY.")).toBe(5800);
+    expect(auctionPriceIn("Winning bid $5,450.00 on 11/02/2026")).toBe(5450);
+    expect(auctionPriceIn("The average price is $5728 Free bid.")).toBeNull();
+    expect(auctionPriceIn("Estimated repair cost $18,439, estimated retail value $16,647")).toBeNull();
+    const { findingsFrom } = await import("./vin-research");
+    const V = "4T1C31AK2LU519652";
+    const { records } = findingsFrom(V, [{ title: `2020 TOYOTA CAMRY SEDAN | ${V}`, url: `https://bidexport.com/vehicle/2-68139136/2020-toyota-camry-${V.toLowerCase()}`, text: "sold / Final bid: $5800. Auction date and time 11/02/2026 12:00:00 PM" }]);
+    expect(records[0]).toMatchObject({ auction: true, price: 5800, date: "2026-11-02" });
+  });
+});
+
+describe("a record found once stays found", () => {
+  it("a later search that misses it never erases it; new findings are added", async () => {
+    const { mergeResearch } = await import("./vin-research");
+    const V = "4T1C31AK2LU519652";
+    const src = (url: string, vinTied = true) => ({ label: new URL(url).hostname, url, title: V, vinTied });
+    const found = { vin: V, at: "2026-12-07T10:00:00Z", engine: "Tavily", query: `"${V}"`, verdict: "problem" as const, sources: [src("https://stat.vin/x")], records: [], findings: [{ text: "sold on at COPART auction, lot number 68139136, with Side damage.", level: "stop" as const, kind: "salvage auction", source: src("https://stat.vin/x"), quote: true }] };
+    const missed = { vin: V, at: "2026-12-07T16:00:00Z", engine: "Tavily", query: `"${V}"`, verdict: "none" as const, sources: [], records: [], findings: [] };
+    const m = mergeResearch(found, missed);
+    expect(m.verdict).toBe("problem");
+    expect(m.findings).toHaveLength(1);
+    expect(m.at).toBe("2026-12-07T16:00:00Z"); // searched again: the date moves, the record stays
+    const more = mergeResearch(found, { ...missed, verdict: "problem", sources: [src("https://bid.cars/y")], findings: [{ ...found.findings[0], text: "Primary damage: Side", source: src("https://bid.cars/y") }] });
+    expect(more.findings.map((f) => f.source.url).sort()).toEqual(["https://bid.cars/y", "https://stat.vin/x"]);
+    expect(mergeResearch(null, missed)).toBe(missed);
+  });
+});

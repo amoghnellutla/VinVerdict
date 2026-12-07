@@ -17,7 +17,7 @@ import type { SavedSearch } from "@/lib/searches/match";
 import { NICB_VINCHECK, titleText, vinSearchLink, yearRecordText } from "@/lib/searches/export";
 import { order, searchWorkbook } from "@/lib/searches/workbook";
 import { writeXlsx } from "@/lib/xlsx";
-import { cleanTitleFrom, counterOffer, freeChecks, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, titleSearched, type Reviewed } from "@/lib/searches/review";
+import { cleanTitleFrom, counterOffer, freeChecks, fraudDoubt, PAGE_WORDS_FLAG, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, titleSearched, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
@@ -172,6 +172,17 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
   // The workbook's order: not heavy use (fewer miles a year among heavy ones), then a checked VIN, then the saving.
   const pickable = goodDeals.filter((r) => cleanTitleFrom(r) != null && noAccidentSeen(r)).sort((a, b) => order(a, b) || checkRank(a) - checkRank(b));
   const toTitleCheck = goodDeals.length - pickable.length;
+  // What VinVerdict did for this search, said plainly (the work behind the labels).
+  const vinOf = (r: Reviewed) => r.vin ?? r.car.vin;
+  const work = {
+    withVin: reviewed.filter((r) => vinOf(r)).length,
+    searched: reviewed.filter((r) => vinOf(r) && titleSearched(r)).length,
+    caught: reviewed.filter((r) => r.research?.verdict === "problem").length,
+    waiting: reviewed.filter((r) => vinOf(r) && !r.stop && !titleSearched(r)).length,
+    noVin: reviewed.filter((r) => !vinOf(r)).length,
+    pages: reviewed.filter((r) => r.flags.some((f) => f.text.startsWith(PAGE_WORDS_FLAG))).length,
+    reports: reviewed.filter((r) => r.dealerReport).length,
+  };
   // The good deals without a clean title on record, the most free checks done first: what's done and what's left.
   const closest = goodDeals
     .filter((r) => !pickable.includes(r))
@@ -222,6 +233,24 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
         {status && <p role="status" className="mt-2 text-sm">{status}</p>}
         <ModelNote model={model} make={search.make} name={`${search.model}${search.hybrid ? " Hybrid" : ""}`} />
       </div>
+
+      {(canResearch || work.reports > 0 || work.pages > 0) && (
+        <div className="card text-sm">
+          <h3 className="font-semibold">What VinVerdict checked</h3>
+          <ul className="mt-1 space-y-0.5">
+            {canResearch && (
+              <li>
+                <strong>{work.searched}</strong> of {work.withVin} VINs searched online for auction, salvage and damage records
+                {work.caught ? <>: <strong className="text-bad">{work.caught} had one</strong> and {work.caught === 1 ? "is" : "are"} marked Too risky (never a deal or a pick)</> : ": none had a record (not proof: a search can miss one)"}.
+              </li>
+            )}
+            {work.pages > 0 && <li><strong className="text-bad">{work.pages}</strong> dealer page{work.pages === 1 ? "" : "s"} say something about the title, quoted on the car{work.pages === 1 ? "" : "s"}.</li>}
+            {work.reports > 0 && <li><strong>{work.reports}</strong> free Carfax or AutoCheck report{work.reports === 1 ? "" : "s"} found on the dealers&apos; own pages, linked on each car.</li>}
+            {canResearch && work.waiting > 0 && <li className="text-warn">{work.waiting} with a VIN not searched yet: VinVerdict searches up to 10 each visit, the best deals first; until then they read &ldquo;Title not checked yet&rdquo;, never a green deal.</li>}
+            {work.noVin > 0 && <li className="text-muted">{work.noVin} without a VIN in the listing (mostly the big sites): their title can&apos;t be checked until the seller gives the VIN.</li>}
+          </ul>
+        </div>
+      )}
 
       {researchOffFor && (
         <div className="card border-warn">

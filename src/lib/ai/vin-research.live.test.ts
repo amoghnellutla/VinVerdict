@@ -29,7 +29,7 @@ describe.skipIf(!live || !process.env.TAVILY_API_KEY)("Research this VIN online,
     const { researchHeadline } = await import("./vin-research");
     let caught = 0;
     for (const c of CASES) {
-      const r = await researchVin(c.vin);
+      const r = await researchVin(c.vin, async () => true);
       if (!r.ok) {
         console.log(c.vin, "FAILED:", r.reason);
         continue;

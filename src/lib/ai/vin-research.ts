@@ -23,7 +23,7 @@ export type Source = { label: string; url: string; title: string; vinTied: boole
 /** `quote`: the page's own words; otherwise VinVerdict's statement about what kind of site carries the VIN. */
 export type Finding = { text: string; level: Level; kind: string; source: Source; quote: boolean };
 /** Facts a page carrying the VIN gives: whether it's an auction-sale record, and the miles, date and title document. */
-export type VinRecord = { site: string; url: string; auction: boolean; miles: number | null; date: string | null; doc: { state: string; kind: string } | null };
+export type VinRecord = { site: string; url: string; auction: boolean; miles: number | null; date: string | null; doc: { state: string; kind: string } | null; price?: number | null };
 export type VinResearch = {
   vin: string;
   at: string;
@@ -69,7 +69,7 @@ const NEGATED = /\b(no|not|never|without|none|zero|0)\b[^.;]{0,40}\b(salvage|reb
 export const AUCTION_RECORD_SITES = [
   "copart.com", "iaai.com", "bid.cars", "stat.vin", "carsbidshistory.com", "bidfax.info", "poctra.com", "autoastat.com", "plc.auction",
   "salvagebid.com", "autobidmaster.com", "salvagereseller.com", "abetter.bid", "autoauctionhistory.com", "carfast.express", "bidmotors.bg", "auctionauto.kg",
-  "opendatacar.com", "bidexport.com", "bidhistory.org", "auto4export.com",
+  "opendatacar.com", "bidexport.com", "bidhistory.org", "auto4export.com", "plc.ua", "automoto.ua", "autobidcar.com", "importzusa.com",
 ];
 export const isAuctionRecordSite = (url: string) => {
   const h = host(url);
@@ -105,6 +105,16 @@ export function docIn(text: string): { state: string; kind: string } | null {
   return m && US_STATES.has(m[1].toUpperCase()) && m[1] === m[1].toUpperCase() ? { state: m[1], kind: m[2].toLowerCase() } : null;
 }
 
+/**
+ * The price a car sold for at auction, as an auction-record page states it ("Final bid: $5800", "sold for $5,800",
+ * "Winning bid $5,800"); never an estimate, an "average price" or a repair cost. Only read on auction-record pages.
+ */
+export function auctionPriceIn(text: string): number | null {
+  const m = /\b(?:final bid|winning bid|sold for|sale price|sold price|high bid)\s*[:\-]?\s*\$\s?([\d,]{3,7})(?:\.\d{2})?\b/i.exec(text);
+  const n = m ? Number(m[1].replace(/,/g, "")) : NaN;
+  return Number.isFinite(n) && n >= 100 && n <= 300_000 ? n : null;
+}
+
 /** A page is about this VIN when its address, title or text carries the VIN (any case). */
 export const carriesVin = (vin: string, ...texts: (string | null | undefined)[]) => texts.some((t) => !!t && t.toUpperCase().includes(vin.toUpperCase()));
 
@@ -138,14 +148,15 @@ export function findingsFrom(vin: string, pages: Page[]): { sources: Source[]; f
   const sources: Source[] = [];
   const findings: Finding[] = [];
   const records: VinRecord[] = [];
-  for (const p of pages.slice(0, 15)) {
+  for (const p of pages.slice(0, 25)) {
     const source: Source = { label: host(p.url), url: p.url, title: p.title.slice(0, 160), vinTied: carriesVin(vin, p.url, p.title, p.text) };
     sources.push(source);
     if (!source.vinTied) continue;
     // A page title like "2021 Honda Accord, Hybrid Ex | 1HGCV3F48MA020931 - Primary damage: Rear" reads as a sentence too.
     const said = [...new Set([p.title, ...sentences(p.text)].map((s) => s.trim()).filter(Boolean))];
     const all = `${p.title}. ${p.text}`;
-    const record: VinRecord = { site: source.label, url: p.url, auction: isAuctionRecordSite(p.url), miles: milesIn(all), date: dateIn(all), doc: docIn(all) };
+    const auction = isAuctionRecordSite(p.url);
+    const record: VinRecord = { site: source.label, url: p.url, auction, miles: milesIn(all), date: dateIn(all), doc: docIn(all), price: auction ? auctionPriceIn(all) : null };
     records.push(record);
     let n = 0;
     for (const s of said) {
@@ -190,4 +201,31 @@ export function researchHeadline(r: Pick<VinResearch, "verdict" | "findings" | "
   }
   const tied = r.sources.filter((s) => s.vinTied).length;
   return `No auction, salvage or damage record found online for this VIN (${tied} page${tied === 1 ? "" : "s"} showing it checked). That isn't proof it's clean: a search can miss records`;
+}
+
+/**
+ * A new search merged with what earlier searches found: a record found once stays found (a Copart sale doesn't stop
+ * being true because a later search missed it; measured 2026-12-07, the free search's results drift by the hour).
+ * Findings, sources and records are joined (by page address); the verdict is the worse of the two.
+ */
+export function mergeResearch(old: VinResearch | null | undefined, next: VinResearch): VinResearch {
+  if (!old) return next;
+  const byUrl = <T extends { url?: string; source?: { url: string } }>(xs: T[]) => {
+    const seen = new Set<string>();
+    return xs.filter((x) => {
+      const k = `${x.url ?? x.source?.url ?? ""}|${(x as { text?: string }).text ?? ""}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+  const findings = byUrl([...next.findings, ...old.findings]).slice(0, 16);
+  const rank = { problem: 2, damage: 1, none: 0 } as const;
+  return {
+    ...next,
+    sources: byUrl([...next.sources, ...old.sources]).slice(0, 30),
+    findings,
+    records: byUrl([...(next.records ?? []), ...(old.records ?? [])]).slice(0, 12),
+    verdict: rank[old.verdict] > rank[next.verdict] ? old.verdict : next.verdict,
+  };
 }
