@@ -19,7 +19,7 @@ export async function runResearch(rawVin: string, listing: Record<string, unknow
   const have = await getResearch([vin]);
   if (!have) return { ok: false, message: NOT_SET_UP };
   const old = have.get(vin);
-  if (old && isFresh(old.searchedAt) && !o.force) return { ok: true, stored: old, fresh: false };
+  if (old && isFresh(old) && !o.force) return { ok: true, stored: old, fresh: false };
   const blocked = await quotaBlock({ tavily: 1 });
   if (blocked) return { ok: false, message: blocked };
   if (!(await reserveUsage("tavily", 1))) return { ok: false, message: NOT_SET_UP };

@@ -3,11 +3,12 @@ import type { Reviewed, ResearchNote } from "@/lib/searches/review";
 import { getResearch, researchedToday } from "./research-store";
 import { runResearch } from "./research-run";
 import { listingFacts, randomPick, toResearch } from "./research-facts";
+import { getUsage, MONTHLY_LIMIT } from "@/lib/usage";
 
 /** At most this many new searches each time an owner opens a search's results, and this many a day in all (both under
  * the free 1,000 a month: 30 × 31 = 930, inside the meter's 950). */
-export const AUTO_PER_LOAD = 4;
-export const AUTO_PER_DAY = 30;
+export const AUTO_PER_LOAD = 12;
+export const AUTO_PER_DAY = 60;
 const BUDGET_MS = 8_000;
 
 /**
@@ -19,7 +20,12 @@ export async function researchFor(reviewed: Reviewed[], now = new Date()): Promi
   const known = await getResearch(vins);
   if (!known) return null;
   const today = await researchedToday(now);
-  const room = today == null ? 0 : Math.max(0, Math.min(AUTO_PER_LOAD, AUTO_PER_DAY - today));
+  // The day's allowance follows what's left of the month's free searches: twice the even share of what remains,
+  // at least AUTO_PER_DAY, at most 150 (the meter still stops everything at 95% of the month's free 1,000).
+  const used = await getUsage();
+  const daysLeft = Math.max(1, Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now.getTime()) / 86_400_000));
+  const perDay = used ? Math.min(150, Math.max(AUTO_PER_DAY, Math.floor(((MONTHLY_LIMIT.tavily * 0.95 - used.tavily) / daysLeft) * 2))) : AUTO_PER_DAY;
+  const room = today == null ? 0 : Math.max(0, Math.min(AUTO_PER_LOAD, perDay - today));
   // The best candidates, and (when there's room) one random car, marked as such, so the model and the scorecard
   // also see ordinary cars.
   const next = toResearch(reviewed, known, now).slice(0, Math.max(0, room - 1));

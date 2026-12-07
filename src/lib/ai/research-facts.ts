@@ -1,4 +1,5 @@
 import type { Reviewed } from "@/lib/searches/review";
+import { isFresh, type Freshness } from "./research-freshness";
 
 /** What the title-risk model learns from later: the listing as VinVerdict saw it when its VIN was researched. Pure. */
 export function listingFacts(r: Reviewed): Record<string, unknown> {
@@ -11,12 +12,19 @@ export function listingFacts(r: Reviewed): Record<string, unknown> {
 }
 
 /** The cars worth a search first: no serious warning, still listed, in the search, with a VIN; deals and title questions first. */
-export function toResearch(reviewed: Reviewed[], known: Map<string, { searchedAt: string }>, now = new Date()): Reviewed[] {
+export function toResearch(reviewed: Reviewed[], known: Map<string, Freshness>, now = new Date()): Reviewed[] {
   const vinOf = (r: Reviewed) => r.vin ?? r.car.vin;
+  // Every car that could be recommended: a car is never shown as a deal without its VIN searched (Amogh, 2026-12-07:
+  // a "Good deal" Camry had a Copart side-damage record that one search finds).
   const rank = (r: Reviewed) => (r.tier === "great" ? 0 : r.titleRisk ? 1 : r.tier === "good" ? 2 : 3);
   return reviewed
-    .filter((r) => !r.stop && !r.maybeSold && !r.car.miss && !!vinOf(r) && (r.tier === "great" || r.tier === "good" || r.titleRisk))
-    .filter((r) => !known.has(vinOf(r)!) || now.getTime() - Date.parse(known.get(vinOf(r)!)!.searchedAt) >= 30 * 86_400_000)
+    .filter((r) => !r.stop && !r.maybeSold && !r.car.miss && !!vinOf(r) && (r.tier === "great" || r.tier === "good" || r.tier === "fair" || r.titleRisk))
+    // Not searched yet, or due again (research-store `freshDays`): "nothing found" after 3 days (7 for a Fair price,
+    // 1 when no page even showed the VIN), a record after 30.
+    .filter((r) => {
+      const k = known.get(vinOf(r)!);
+      return !k || !isFresh(k, now, r.tier === "fair" && !r.titleRisk);
+    })
     .sort((a, b) => rank(a) - rank(b) || (b.below ?? 0) - (a.below ?? 0));
 }
 

@@ -69,6 +69,7 @@ const NEGATED = /\b(no|not|never|without|none|zero|0)\b[^.;]{0,40}\b(salvage|reb
 export const AUCTION_RECORD_SITES = [
   "copart.com", "iaai.com", "bid.cars", "stat.vin", "carsbidshistory.com", "bidfax.info", "poctra.com", "autoastat.com", "plc.auction",
   "salvagebid.com", "autobidmaster.com", "salvagereseller.com", "abetter.bid", "autoauctionhistory.com", "carfast.express", "bidmotors.bg", "auctionauto.kg",
+  "opendatacar.com", "bidexport.com", "bidhistory.org", "auto4export.com",
 ];
 export const isAuctionRecordSite = (url: string) => {
   const h = host(url);

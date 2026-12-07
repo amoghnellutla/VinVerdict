@@ -5,9 +5,7 @@ import { researchHeadline, type VinResearch } from "./vin-research";
 /** A stored research result (supabase/migrations/20261206e_web_research.sql), the owner's own rows only. */
 export type StoredResearch = { vin: string; verdict: VinResearch["verdict"]; headline: string; searchedAt: string; result: VinResearch };
 
-/** How long a search's answer is reused before searching again. */
-export const RESEARCH_FRESH_DAYS = 30;
-export const isFresh = (searchedAt: string, now = new Date()) => now.getTime() - Date.parse(searchedAt) < RESEARCH_FRESH_DAYS * 86_400_000;
+export { RESEARCH_FRESH_DAYS, NONE_FRESH_DAYS, BLIND_FRESH_DAYS, freshDays, isFresh, type Freshness } from "./research-freshness";
 
 /** These VINs' stored research (null when the table isn't set up or can't be read). */
 export async function getResearch(vins: string[]): Promise<Map<string, StoredResearch> | null> {

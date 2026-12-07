@@ -14,6 +14,7 @@ import { getSearch, listFound, listTraining, vinSightings } from "@/lib/searches
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { checkVin } from "@/lib/vin";
 import { researcher } from "@/lib/ai/researchers";
+import { currentUser } from "@/lib/auth/session";
 import { researchFor } from "@/lib/ai/research-auto";
 import { dealerHistoryLinks } from "@/lib/deal/history-link-fetch";
 import { gsaVehicleLots } from "@/lib/auctions/gsa-client";
@@ -173,14 +174,20 @@ async function Results({ id }: { id: number }) {
     yearsNhtsa(s.value.make, s.value.model, s.value.hybrid === true, s.value.minYear, s.value.maxYear).catch(() => ({ name: s.value.model, years: {} as Record<number, YearNhtsa> })),
   ]);
   // The price model for this make and model, retrained on every listing seen so far.
+  // Owners with web research on (RESEARCH_USER_IDS); everyone else is told their login's id to add.
+  const user = await currentUser();
+  const canResearch = !!(await researcher());
+  // Cars a web search found branded (salvage auction, total loss...) never teach the price model what "typical" is:
+  // rebuilt flips priced thousands under would drag it down and make the next flip look like a fair price.
+  const known = canResearch ? await allResearch() : null;
+  const branded = new Set((known ?? []).filter((r) => r.verdict !== "none").map((r) => r.vin));
   const model = training.ok
-    ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true)).map((t) => observation(t.price, t.car)))
+    ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car)))
     : null;
   const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model };
   let reviewed = reviewFound(f.value, s.value, base);
   // Owners only (RESEARCH_USER_IDS): each car's web research, and a few new searches for the best candidates. A record
   // found online then counts in the review (a serious warning keeps the car out of every pick).
-  const canResearch = !!(await researcher());
   const research = canResearch ? await researchFor(reviewed) : null;
   // What that research has taught: dealers whose researched cars had records, and the title-risk model (off until it
   // has enough examples and beats guessing).
@@ -191,5 +198,5 @@ async function Results({ id }: { id: number }) {
   const auctions = await auctionsFor(s.value);
   const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
-  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} canResearch={canResearch && research != null} auctions={auctions} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
+  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} canResearch={canResearch && research != null} auctions={auctions} researchOffFor={user && !canResearch ? user.id : null} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }

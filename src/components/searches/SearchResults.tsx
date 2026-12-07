@@ -50,7 +50,7 @@ function checkText(r: Reviewed): string {
 
 type ModelInfo = { n: number; left: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
 
-export function SearchResults({ search, reviewed, model = null, years = [], canResearch = false, auctions = null }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo; years?: YearRow[]; canResearch?: boolean; auctions?: AuctionsInfo }) {
+export function SearchResults({ search, reviewed, model = null, years = [], canResearch = false, auctions = null, researchOffFor = null }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo; years?: YearRow[]; canResearch?: boolean; auctions?: AuctionsInfo; researchOffFor?: string | null }) {
   const router = useRouter();
   const [zip, setZip] = useState<string | null>(search.zip);
   useEffect(() => {
@@ -216,6 +216,16 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
         <ModelNote model={model} make={search.make} name={`${search.model}${search.hybrid ? " Hybrid" : ""}`} />
       </div>
 
+      {researchOffFor && (
+        <div className="card border-warn">
+          <p className="font-semibold text-warn">Web research of each VIN is off for this login, so these cars&apos; titles aren&apos;t checked online.</p>
+          <p className="mt-1 text-sm">
+            To turn it on, this login&apos;s ID must be in RESEARCH_USER_IDS (Vercel, then redeploy): <code className="font-mono [overflow-wrap:anywhere]">{researchOffFor}</code>{" "}
+            <CopyButton text={researchOffFor} label="Copy the ID" className="link" />
+          </p>
+        </div>
+      )}
+
       {lastLook && <SinceLastLook reviewed={reviewed} since={lastLook} otd={otd} />}
 
       {(picks.length > 0 || toTitleCheck > 0) && (
@@ -373,8 +383,19 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                       {stars.includes(r.url) ? "★" : "☆"}
                     </button>
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
-                    {r.tier ? <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span> : null}
+                    {r.tier ? (
+                      // Until its VIN is searched (or a clean title is on record), a good price is only a price: grey, not green.
+                      (r.tier === "great" || r.tier === "good") && !r.research && !cleanTitleFrom(r) ? (
+                        <span className="tag ml-2 bg-surface-muted text-muted">{r.tier === "great" ? "Great price" : "Good price"}</span>
+                      ) : (
+                        <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span>
+                      )
+                    ) : null}
                     {r.titleRisk ? <span className="tag ml-2 bg-warn-soft text-warn">Check title first</span> : null}
+                    {/* A price label isn't a clean bill: say when its VIN hasn't been searched, or what the search found. */}
+                    {(r.tier === "great" || r.tier === "good" || r.tier === "fair") && !r.titleRisk && !r.stop && !cleanTitleFrom(r) ? (
+                      r.research?.verdict === "none" ? <span className="tag ml-2 bg-surface-muted text-muted">No record online (not proof)</span> : !r.research ? <span className="tag ml-2 bg-warn-soft text-warn">{r.vin ?? c.vin ? "Title not checked yet" : "No VIN: title can't be checked"}</span> : null
+                    ) : null}
                     {r.check ?<span title={r.check.text} className={`tag ml-2 ${r.check.level === "ok" ? "bg-good-soft text-good" : r.check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{r.check.level === "ok" ? "✓ VIN matches" :r.check.level === "ask" ? (r.vin ? "VIN not checked yet" : "Ask for VIN") : "Serious"}</span> : null}
                   </p>
                   <p className="font-semibold [overflow-wrap:anywhere]">{carName(c)}</p>

@@ -108,6 +108,8 @@ function dealCell(r: Reviewed): Cell {
   if (r.stop) return { v: "Too risky", s: "risky" };
   if (r.titleRisk) return { v: "Check title first", s: "caution" };
   if (!r.tier) return { v: "Not judged", s: "risky" };
+  // A price label isn't a clean bill: until its VIN is searched (or a clean title is on record) it says so.
+  if ((r.tier === "great" || r.tier === "good") && !r.research && !cleanTitleFrom(r)) return { v: `${SEARCH_TIER_TEXT[r.tier]} (title not checked)`, s: "fair" };
   return { v: SEARCH_TIER_TEXT[r.tier], s: TIER_STYLE[r.tier] };
 }
 

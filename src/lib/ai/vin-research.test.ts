@@ -93,3 +93,24 @@ describe("auction-sale records (sites that keep Copart and IAA sales)", () => {
     expect(docIn("ZZ - Salvage")).toBeNull();
   });
 });
+
+describe("the Brothers Auto Mart Camry (Amogh, 2026-12-07: shown as a Good deal; a Copart side-damage flip)", () => {
+  // The pages one search returned for its VIN (titles and snippets as the search gave them).
+  const V = "4T1C31AK2LU519652";
+  const pages: Page[] = [
+    { title: `2020 Toyota Camry VIN ${V} | Auction history`, url: `https://opendatacar.com/en/auction/toyota/camry/2020/2020-toyota-camry-${V.toLowerCase()}`, text: `2020 Toyota Camry • VIN ${V} • Auction COPART lot 68139136 • 183 344 km • $3850 USD. Auction history, Car from USA.` },
+    { title: `${V} | TOYOTA CAMRY 2020 SILVER Inline-4 ...`, url: `https://stat.vin/cars/${V.toLowerCase()}-toyota-camry-2020-le-hybrid-silver-inline-4`, text: `Vehicle TOYOTA CAMRY 2020 SILVER Inline-4 (VIN: ${V}) was sold on at COPART auction, lot number 68139136, with Side damage.` },
+    { title: "Used 2020 Toyota Camry Hybrid LE in Bowling Green, KY", url: "https://www.cruz.com/vehicle/used-2020-toyota-camry-hybrid-le-for-sale/bowling-green-ky-42101/6b0e36", text: `VIN ${V} Final Assembly Point Georgetown, Kentucky` },
+    { title: `2020 TOYOTA CAMRY SEDAN | ${V}`, url: `https://bidexport.com/vehicle/2-68139136/2020-toyota-camry-${V.toLowerCase()}`, text: `sold / Final bid: $5800. Bidding has ended on this TOYOTA CAMRY. Auction date and time 11/02/2026 12:00:00 PM` },
+  ];
+
+  it("is caught: a Copart sale with side damage, on sites that keep auction records", () => {
+    const { findings, records } = findingsFrom(V, pages);
+    expect(verdictOf(findings)).toBe("problem");
+    expect(findings.some((f) => f.quote && /COPART auction, lot number 68139136, with Side damage/.test(f.text) && f.level === "stop")).toBe(true);
+    expect(records.filter((r) => r.auction).map((r) => r.site).sort()).toEqual(["bidexport.com", "opendatacar.com", "stat.vin"]);
+    expect(records.find((r) => r.site === "bidexport.com")?.date).toBe("2026-11-02");
+    expect(records.find((r) => r.site === "opendatacar.com")?.miles).toBeNull(); // 183 344 km is never read as miles
+    expect(records.find((r) => r.site === "cruz.com")?.auction).toBe(false); // a retail listing site
+  });
+});
