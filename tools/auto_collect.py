@@ -188,8 +188,8 @@ def phone_send(cfg: dict, msg: dict) -> bool:
 
 def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
     """
-    A phone alert for each new deal that meets the rule (VinVerdict marks it `phone`): a Great deal, a real VIN in the
-    listing, a clean title stated and no accident mentioned. Each alert opens the listing when tapped, and has its link
+    A phone alert for each new deal that meets the rule (VinVerdict marks it `phone`): a Great or Good deal, a real VIN
+    that NHTSA confirms, a clean title on record, no accident mentioned and no title question. Each alert opens the listing when tapped, and has its link
     and VIN in the text. A listing is alerted once; at most 5 a run (the rest are on the Auto search page).
     """
     if not cfg.get("phone"):
@@ -201,11 +201,11 @@ def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
         under = f" About ${d['under']:,} under a typical price for cars like it." if d.get("under") else ""
         text = (
             f"${d['price']:,}, {miles}{', ' + d['place'] if d.get('place') else ''}.{under}\n"
-            f"VIN {d['vin']}. Listing says clean title; no accident mentioned: confirm with a history report before paying.\n"
+            f"VIN {d['vin']} (matches NHTSA). Clean title on record; no accident mentioned: confirm with the history report before paying.\n"
             f"{d['url']}"
         )
         ok = phone_send(cfg, {
-            "title": f"Great deal: {d['title']}",
+            "title": f"{'Great' if d.get('tier') == 'great' else 'Good'} deal: {d['title']}",
             "message": text,
             "click": d["url"],
             "tags": ["car"],
@@ -245,7 +245,7 @@ def phone_setup(arg: str) -> int:
     print("  2. Open it, tap +, and subscribe to this topic (type it exactly; keep it private):")
     print(f"       {cfg['phone']}")
     print("  3. Leave 'Use another server' off (ntfy.sh). A test alert is on its way now.")
-    ok = phone_send(cfg, {"title": "VinVerdict alerts are on", "message": "You'll get a Great deal here when its listing has a VIN, says clean title and mentions no accident. Tap an alert to open the listing.", "tags": ["car"]})
+    ok = phone_send(cfg, {"title": "VinVerdict alerts are on", "message": "You'll get a Great or Good deal here when its VIN matches NHTSA's record, a clean title is on record and no accident or title question shows. Tap an alert to open the listing.", "tags": ["car"]})
     print("Test alert sent." if ok else "Couldn't reach ntfy just now; alerts will still be tried on each run.")
     return 0
 

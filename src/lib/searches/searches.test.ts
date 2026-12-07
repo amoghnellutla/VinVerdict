@@ -160,7 +160,8 @@ describe("phone alerts: Great only, real VIN, clean title stated, no accident", 
     const ok = { ...base, tier: "great" as const, vin: "1HGCM82633A004352", stop: false, flags: [{ level: "good" as const, text: "The VIN matches the ad (NHTSA)" }], car: { ...base.car, cleanTitle: true as const } };
     expect(phoneWorthy(ok)).toBe(true);
     expect(phoneWorthy({ ...ok, flags: [] })).toBe(false); // NHTSA hasn't confirmed the VIN is this car
-    expect(phoneWorthy({ ...ok, tier: "good" })).toBe(false); // Good deals go to the PC notice only
+    expect(phoneWorthy({ ...ok, tier: "good" })).toBe(true); // a verified Good deal alerts too (a narrow search never has a Great one)
+    expect(phoneWorthy({ ...ok, tier: "fair" })).toBe(false);
     expect(phoneWorthy({ ...ok, vin: null })).toBe(false); // no VIN in the listing
     expect(phoneWorthy({ ...ok, vin: "1HGCM82643A004352" })).toBe(false); // check digit wrong
     expect(phoneWorthy({ ...ok, car: { ...ok.car, cleanTitle: null } })).toBe(false); // title not stated

@@ -360,10 +360,11 @@ export type NewDeal = {
 };
 
 /**
- * Worth a phone alert: a Great deal (top of what was found) whose listing gives a real VIN (17 characters, check digit
- * right) that NHTSA decodes to the car in the ad, states a clean title, mentions no accident, and has no serious or
- * "check" warning about its history. A
- * stated clean title is the seller's word, not a history report: the alert says to confirm it.
+ * Worth a phone alert: a Great or Good deal whose listing gives a real VIN (17 characters, check digit right) that
+ * NHTSA decodes to the car in the ad, with a clean title on record, no accident mentioned, and no serious warning or
+ * title question. Good deals count too (Amogh, 2026-12-07: a narrow search, under 20 cars, can never have a "Great"
+ * one, so it never alerted): the price bar is lower, the safety bar the same. A clean title on record isn't a history
+ * report: the alert says to confirm it.
  */
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
@@ -371,7 +372,7 @@ export function phoneWorthy(r: Reviewed): boolean {
   const accident = !noAccidentSeen(r) || fraudDoubt(r);
   // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
   const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
-  return r.tier === "great" && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !accident && !r.stop && r.check?.level !== "stop";
+  return (r.tier === "great" || r.tier === "good") && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !accident && !r.stop && r.check?.level !== "stop";
 }
 
 /**
