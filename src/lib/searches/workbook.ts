@@ -10,7 +10,7 @@ import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
 import type { Cell, Sheet, Style } from "@/lib/xlsx";
 import { checkLink, FEE_FROM, NICB_VINCHECK, titleText, vinSearchLink, type ExportRow } from "./export";
 import { HISTORY_TEXT, TRACK_TEXT } from "./match";
-import { cleanTitleFrom, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, titleSearched, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { cleanTitleFrom, freeChecks, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, titleSearched, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 type Tier = NonNullable<Reviewed["tier"]>;
 const TIER_STYLE: Record<Tier, Style> = { great: "great", good: "good", fair: "fair", overpay: "overpay" };
@@ -62,7 +62,8 @@ export function recommend(rows: Reviewed[]): Recommendation {
   const pick = clean[0] ?? null;
   const lightUse = pick && heavy(pick) ? clean.find((r) => r !== pick && !heavy(r)) ?? null : null;
   const also = clean.filter((r) => r !== pick && r !== lightUse).slice(0, 3);
-  const checkFirst = ok.filter((r) => !titled(r)).slice(0, 3);
+  // Closest to verified first: the most free checks done (a web search that saw the VIN, NHTSA's match), then value.
+  const checkFirst = ok.filter((r) => !titled(r)).sort((a, b) => freeChecks(b).done.length - freeChecks(a).done.length || best(a, b)).slice(0, 3);
   return { pick, kind: pick ? (pick.tier === "great" ? "great" : "best") : null, lightUse, also, checkFirst };
 }
 
@@ -267,8 +268,8 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
   }
   if (rec.checkFirst.length) {
     pickRows.push([]);
-    pickRows.push([{ v: "Good deals to title-check first (no clean title on record yet, so not recommended)", s: "section" }]);
-    pickRows.push(["Deal", "Car", "Out the door", "Miles", "VIN", "Free checks", "Open"].map((h) => ({ v: h, s: "header" as const })));
+    pickRows.push([{ v: "Closest to verified (no clean title on record yet, so not recommended: the checks left are listed)", s: "section" }]);
+    pickRows.push(["Deal", "Car", "Out the door", "Miles", "VIN", "Free checks: done, then left", "Open"].map((h) => ({ v: h, s: "header" as const })));
     for (const r of rec.checkFirst) pickRows.push(checkRow(r as ExportRow));
   }
   if (risky) {
@@ -336,7 +337,11 @@ function checkRow(r: ExportRow): Cell[] {
     { v: r.otd ?? r.cost, s: "money" },
     { v: r.car.miles, s: "miles" },
     vin ?? "ask for it",
-    search ? { v: "Search the VIN (then NICB VINCheck)", link: search } : "Ask for the VIN first",
+    (() => {
+      const c = freeChecks(r);
+      const v = [...c.done.map((x) => `✓ ${x}`), ...c.left.map((x) => `• ${x}`)].join("\n");
+      return r.dealerReport ? { v, link: r.dealerReport.url, s: "wrap" as const } : search ? { v, link: search, s: "wrap" as const } : { v, s: "wrap" as const };
+    })(),
     { v: "Open", link: r.url },
   ];
 }

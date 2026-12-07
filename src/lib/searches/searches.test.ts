@@ -385,7 +385,7 @@ describe("the Excel workbook", () => {
     const sheets = searchWorkbook({ searchName: "s", rows: asRows(r), site: SITE, state: null, when: NOW });
     const words = JSON.stringify(sheets[0].rows);
     expect(words).toContain("No pick yet: no car here has a clean title on record");
-    expect(words).toContain("Good deals to title-check first");
+    expect(words).toContain("Closest to verified");
     expect(text(writeXlsx(sheets))).not.toMatch(/<f>/);
     // One car checked clean by the owner becomes the pick; one checked "problem" never is.
     const best = rec.checkFirst[0];
@@ -551,5 +551,22 @@ describe("priced like a rebuilt or salvage car (Amogh's three branded Accords)",
     const rec = yearRecordText({ year: 2021, cars: 6, middle: null, cheapest: null, recalls: 2, parkIt: true, complaints: 516, crashOrFire: 21, topProblem: "Engine", stars: "5★" });
     expect(rec).toBe("2021: 2 recalls (one says park it until fixed), 516 owner complaints (21 crash or fire), most about engine, 5★ crash rating (NHTSA)");
     expect(yearRecordText(undefined)).toBe("");
+  });
+});
+
+describe("closest to verified: what's done and what's left", () => {
+  it("lists the free checks done and left, never a clean title until the owner's history check", async () => {
+    const { freeChecks } = await import("./review");
+    const at = "2026-12-07T12:00:00Z";
+    const base = { vin: "4T1G11AKXLU911981", car: { vin: "4T1G11AKXLU911981" } as never, track: null, dealerReport: null, research: null, flags: [] };
+    const fresh = freeChecks(base);
+    expect(fresh.done).toEqual([]);
+    expect(fresh.left).toEqual(["Web search of the VIN (VinVerdict does it by itself)", "NICB VINCheck (free, about a minute)", "Ask the dealer for the free Carfax or AutoCheck"]);
+    const searched = freeChecks({ ...base, research: { verdict: "none", headline: "x", at, seen: 5 }, flags: [{ level: "good", text: "The VIN matches the ad (NHTSA)" }], dealerReport: { url: "https://www.carfax.com/vehiclehistory/ar20/x", label: "Carfax" } });
+    expect(searched.done).toEqual(["Web search: no auction or salvage record (5 pages show this VIN)", "VIN matches NHTSA's record"]);
+    expect(searched.left).toEqual(["NICB VINCheck (free, about a minute)", "Open the dealer's free Carfax (clean title, no accidents?)"]);
+    // A search that never saw the car isn't counted as done.
+    expect(freeChecks({ ...base, research: { verdict: "none", headline: "x", at, seen: 0 } }).done).toEqual([]);
+    expect(freeChecks({ ...base, vin: null, car: { vin: null } as never }).left[0]).toBe("Ask for the VIN");
   });
 });

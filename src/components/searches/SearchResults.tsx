@@ -17,7 +17,7 @@ import type { SavedSearch } from "@/lib/searches/match";
 import { NICB_VINCHECK, titleText, vinSearchLink, yearRecordText } from "@/lib/searches/export";
 import { order, searchWorkbook } from "@/lib/searches/workbook";
 import { writeXlsx } from "@/lib/xlsx";
-import { cleanTitleFrom, counterOffer, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, titleSearched, type Reviewed } from "@/lib/searches/review";
+import { cleanTitleFrom, counterOffer, freeChecks, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, titleSearched, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
@@ -172,6 +172,13 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
   // The workbook's order: not heavy use (fewer miles a year among heavy ones), then a checked VIN, then the saving.
   const pickable = goodDeals.filter((r) => cleanTitleFrom(r) != null && noAccidentSeen(r)).sort((a, b) => order(a, b) || checkRank(a) - checkRank(b));
   const toTitleCheck = goodDeals.length - pickable.length;
+  // The good deals without a clean title on record, the most free checks done first: what's done and what's left.
+  const closest = goodDeals
+    .filter((r) => !pickable.includes(r))
+    .map((r) => ({ r, c: freeChecks(r) }))
+    .filter((x) => x.c.done.length > 0)
+    .sort((a, b) => b.c.done.length - a.c.done.length || order(a.r, b.r))
+    .slice(0, 3);
   const nearest = pickable.find((r) => (away(r) ?? Infinity) <= 250);
   const picks = [...pickable.slice(0, 3), ...(nearest && !pickable.slice(0, 3).includes(nearest) ? [nearest] : [])];
   // This search's headline, kept on the device for the Auto search list ("When you last looked").
@@ -246,11 +253,32 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                 {r.below != null && r.below > 0 ? `, about ${usd(r.below)} under typical` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}
                 {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}{" "}
                 <ExternalLink href={r.url} className="link">Open</ExternalLink>
-                <span className="block text-sm text-good">Title: {titleText(r).toLowerCase()}</span>
+                <span className="block text-sm text-good">Title: {titleText(r)}</span>
                 {r.car.year != null && yearWarn.has(r.car.year) ? <span className="block text-sm text-warn">{yearWarn.get(r.car.year)}</span> : null}
               </li>
             ))}
           </ol>
+          {closest.length > 0 && (
+            <>
+              <h4 className="mt-4 font-semibold">Closest to verified</h4>
+              <p className="text-sm text-muted">No clean title on record yet, so not picks: these have passed the most free checks. What&apos;s left is listed; once the history report shows a clean title and no accidents, set its History check and it becomes a pick.</p>
+              <ol className="mt-2 space-y-2">
+                {closest.map(({ r, c }) => (
+                  <li key={r.id} className="nums">
+                    <strong>{usd(otd(r) ?? r.cost)}</strong> {otd(r) ? "out the door" : ""}: {carName(r.car, { make: false })}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}
+                    {r.perYear != null ? ` (${r.perYear.toLocaleString("en-US")} a year${r.perYear > HEAVY_USE_PER_YEAR ? ": heavy use" : ""})` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}
+                    {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}{" "}
+                    <ExternalLink href={r.url} className="link">Open</ExternalLink>
+                    <span className="block text-sm text-good">{c.done.map((x) => `✓ ${x}`).join(" · ")}</span>
+                    <span className="block text-sm text-warn">
+                      Left: {c.left.filter((x) => !(r.dealerReport && x.startsWith("Open the dealer's free"))).join(" · ")}
+                      {r.dealerReport ? <> · <ExternalLink href={r.dealerReport.url} className="link">open the dealer&apos;s free {r.dealerReport.label}</ExternalLink> (clean title, no accidents?)</> : null}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
         </div>
       )}
 

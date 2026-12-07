@@ -544,3 +544,24 @@ export function trackedDrops(reviewed: Reviewed[], since: string): { title: stri
     .filter((d) => d.drop >= 100)
     .sort((a, b) => b.drop - a.drop);
 }
+
+/**
+ * Where a car stands on the free checks, for "Closest to verified": what's done (a web search that saw the VIN and
+ * found no auction or salvage record, the VIN matching NHTSA's record, the owner's NICB check) and what's left (the
+ * dealer's free Carfax or AutoCheck, NICB VINCheck, the web search, the VIN itself). A car with nothing done is never
+ * "closest"; none of this is a clean title: the history report is always left until the owner says so.
+ */
+export function freeChecks(r: Pick<Reviewed, "vin" | "car" | "flags" | "research" | "track" | "dealerReport">): { done: string[]; left: string[] } {
+  const done: string[] = [];
+  const left: string[] = [];
+  const vin = r.vin ?? r.car.vin;
+  if (!vin) left.push("Ask for the VIN");
+  if (titleSearched(r) && r.research?.verdict === "none") done.push(`Web search: no auction or salvage record (${r.research.seen ?? 0} page${(r.research.seen ?? 0) === 1 ? "" : "s"} show this VIN)`);
+  else if (vin && !titleSearched(r)) left.push("Web search of the VIN (VinVerdict does it by itself)");
+  if (r.flags.some((f) => f.text === VIN_MATCH_TEXT)) done.push("VIN matches NHTSA's record");
+  if (r.track?.nicb === "none") done.push("NICB VINCheck: no record (your check)");
+  else if (vin) left.push("NICB VINCheck (free, about a minute)");
+  if (r.track?.history === "clean") done.push("Your history check: clean title, no accidents");
+  else left.push(r.dealerReport ? `Open the dealer's free ${r.dealerReport.label} (clean title, no accidents?)` : "Ask the dealer for the free Carfax or AutoCheck");
+  return { done, left };
+}
