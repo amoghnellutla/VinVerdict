@@ -21,6 +21,7 @@ import { cleanTitleFrom, counterOffer, fraudDoubt, noAccidentSeen, SEARCH_TIER_T
 import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
+import { Auctions, type AuctionsInfo } from "./Auctions";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
 import { listingFacts } from "@/lib/ai/research-facts";
 import { ValueChart } from "./ValueChart";
@@ -49,7 +50,7 @@ function checkText(r: Reviewed): string {
 
 type ModelInfo = { n: number; left: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
 
-export function SearchResults({ search, reviewed, model = null, years = [], canResearch = false }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo; years?: YearRow[]; canResearch?: boolean }) {
+export function SearchResults({ search, reviewed, model = null, years = [], canResearch = false, auctions = null }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo; years?: YearRow[]; canResearch?: boolean; auctions?: AuctionsInfo }) {
   const router = useRouter();
   const [zip, setZip] = useState<string | null>(search.zip);
   useEffect(() => {
@@ -350,6 +351,8 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
       )}
 
       <ValueChart cars={list} />
+      <Auctions info={auctions} reviewed={reviewed} home={home} state={state} otd={otd} />
+
       <YearsCard rows={years} name={`${search.model}${search.hybrid ? " Hybrid" : ""}`} />
 
       {list.length === 0 ? (

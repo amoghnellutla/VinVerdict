@@ -16,6 +16,9 @@ import { checkVin } from "@/lib/vin";
 import { researcher } from "@/lib/ai/researchers";
 import { researchFor } from "@/lib/ai/research-auto";
 import { dealerHistoryLinks } from "@/lib/deal/history-link-fetch";
+import { gsaVehicleLots } from "@/lib/auctions/gsa-client";
+import { lotFits } from "@/lib/auctions/gsa";
+import type { AuctionsInfo } from "@/components/searches/Auctions";
 import { allResearch } from "@/lib/ai/research-store";
 import { dealerRecord, trainTitleModel } from "@/lib/searches/title-model";
 
@@ -82,6 +85,29 @@ async function autoCheck(list: Reviewed[], vins: Record<string, VinInfo>, make: 
             : { level: "ok", text: `The VIN matches NHTSA's record and the listing shows nothing serious (its title and accidents aren't checked here: run NICB VINCheck)${recallText}`, recalls };
     }),
   );
+}
+
+/**
+ * GSA Auctions lots for this search: those that fit it (make, model, years, hybrid, miles) and pass the strict filter
+ * (runs and drives, no damage, in the lot's own words), each VIN checked with NHTSA; the 300-mile limit is applied on
+ * the page (it knows the buyer's ZIP). Null when GSA can't be read.
+ */
+async function auctionsFor(s: { make: string; model: string; hybrid: boolean | null; minYear: number; maxYear: number; maxMiles: number | null }): Promise<AuctionsInfo> {
+  const all = await withinBudget(gsaVehicleLots(), 6_000).catch(() => null);
+  if (!all) return null;
+  const fit = all.filter((l) => lotFits(l, s, null));
+  const ok = fit.filter((l) => !l.rejected).slice(0, 20);
+  const info = await vinInfo(ok.map((l) => l.vin).filter((v): v is string => !!v));
+  const name = (x: string | null | undefined) => (x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return {
+    lots: ok.map((l) => {
+      const d = l.vin ? info[l.vin] : undefined;
+      const vinMatch = !d ? null : !d.valid ? false : d.make && l.make && name(d.make) !== name(l.make) ? false : d.year && l.year && d.year !== l.year ? false : true;
+      return { ...l, vinMatch };
+    }),
+    turnedDown: fit.filter((l) => l.rejected).map((l) => ({ title: l.title, why: l.rejected! })),
+    checked: all.length,
+  };
 }
 
 /**
@@ -162,7 +188,8 @@ async function Results({ id }: { id: number }) {
   const title = labelled ? { dealers: dealerRecord(labelled), model: trainTitleModel(labelled) } : undefined;
   if (research && (Object.keys(research).length || title)) reviewed = reviewFound(f.value, s.value, { ...base, research, title });
   await Promise.all([autoCheck(reviewed, info, s.value.make, nhtsaYears), dealerReports(reviewed)]);
+  const auctions = await auctionsFor(s.value);
   const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
-  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} canResearch={canResearch && research != null}model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
+  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} canResearch={canResearch && research != null} auctions={auctions} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }
