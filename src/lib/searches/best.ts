@@ -17,7 +17,7 @@ const heavy = (r: Reviewed) => r.perYear != null && r.perYear > HEAVY_USE_PER_YE
 export function bestAcross(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], max = 5): BestCar[] {
   const all: BestCar[] = items.flatMap(({ search, reviewed }) =>
     reviewed
-      .filter((r) => !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good" || r.tier === "fair"))
+      .filter((r) => !!(r.vin ?? r.car.vin) && !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good" || r.tier === "fair"))
       .map((r) => {
         const c = freeChecks(r);
         return { search, r, verified: cleanTitleFrom(r) != null && noAccidentSeen(r), done: c.done, left: c.left };

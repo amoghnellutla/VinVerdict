@@ -23,6 +23,7 @@ import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
 import { Auctions, type AuctionsInfo } from "./Auctions";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
+import { moreFor } from "@/lib/searches/more";
 import { REF } from "@/lib/sources";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
 import { listingFacts } from "@/lib/ai/research-facts";
@@ -92,6 +93,8 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
   const [hideOutside, setHideOutside] = useState(false);
   const [hideGone, setHideGone] = useState(false);
   const [goodOnly, setGoodOnly] = useState(false);
+  // Amogh, 2026-12-07: "in the listing VIN should be present". On by default; a car without a VIN can't be checked.
+  const [vinOnly, setVinOnly] = useState(true);
   const [maxAway, setMaxAway] = useState<number | null>(null);
   const [maxOtd, setMaxOtd] = useState("");
   // The negotiation tracker, as saved (updated here when a car's tracker is saved).
@@ -139,6 +142,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
 
   const shown = reviewed
     .filter((r) => source === "all" || (source === "dealer" ? r.car.seller === "dealer" && !/facebook|craigslist/.test(r.source) : source === "private" ? r.car.seller === "private" : r.source === source))
+    .filter((r) => !vinOnly || !!(r.vin ?? r.car.vin))
     .filter((r) => !hideStops || !r.stop)
     .filter((r) => !hideOutside || !r.car.miss)
     .filter((r) => !hideGone || !r.maybeSold)
@@ -170,7 +174,10 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
   const checkRank = (r: Reviewed) => (r.check?.level === "ok" ? 0 : r.check?.level === "ask" ? 1 : 2);
   // Good and great deals; only those with a clean title on record and no accident seen are picks (three "deals" with
   // nothing on record turned out salvage, rebuilt and a total loss): the rest are to title-check first.
-  const goodDeals = reviewed.filter((r) => !r.stop && !r.titleRisk && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"));
+  const pool = vinOnly ? reviewed.filter((r) => !!(r.vin ?? r.car.vin)) : reviewed;
+  const noVinCount = reviewed.length - reviewed.filter((r) => !!(r.vin ?? r.car.vin)).length;
+  const more = moreFor(reviewed);
+  const goodDeals = pool.filter((r) => !r.stop && !r.titleRisk && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"));
   // The workbook's order: not heavy use (fewer miles a year among heavy ones), then a checked VIN, then the saving.
   const pickable = goodDeals.filter((r) => cleanTitleFrom(r) != null && noAccidentSeen(r)).sort((a, b) => order(a, b) || checkRank(a) - checkRank(b));
   const toTitleCheck = goodDeals.length - pickable.length;
@@ -266,6 +273,33 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
 
       {lastLook && <SinceLastLook reviewed={reviewed} since={lastLook} otd={otd} />}
 
+      {more.length > 0 && (
+        <div className="card">
+          <h3 className="font-semibold">What a little more buys you</h3>
+          <p className="text-sm text-muted">Good cars with a VIN just outside this search, nothing serious and no title question. Change the search (above) to take them in.</p>
+          <ul className="mt-2 space-y-2 text-sm">
+            {more.map((g) => {
+              const b = g.best;
+              const reach =
+                g.miss === "price"
+                  ? `Up to ${usd(g.reach ?? 0)}${search.maxPrice ? ` instead of ${usd(search.maxPrice)}` : ""}`
+                  : g.miss === "perYear"
+                    ? `Up to ${(g.reach ?? 0).toLocaleString("en-US")} miles a year${search.maxPerYear ? ` instead of ${search.maxPerYear.toLocaleString("en-US")}` : ""}`
+                    : `Up to ${mi(g.reach ?? 0)}${search.maxMiles ? ` instead of ${mi(search.maxMiles)}` : ""}`;
+              return (
+                <li key={g.miss} className="nums">
+                  <strong>{reach}</strong>: {g.cars.length} more car{g.cars.length === 1 ? "" : "s"}
+                  {g.verified ? <span className="text-good">, {g.verified} with a clean title on record</span> : ""}. Best: {usd(otd(b) ?? b.cost)}{otd(b) ? " out the door" : ""}, {carName(b.car, { make: false })}, {b.car.miles != null ? mi(b.car.miles) : "miles not shown"}
+                  {b.perYear != null ? ` (${b.perYear.toLocaleString("en-US")} a year)` : ""}, {[b.car.city, b.car.state].filter(Boolean).join(", ")}
+                  {away(b) != null ? ` (${aboutMiles(away(b)!)})` : ""} <ExternalLink href={b.url} className="link">Open</ExternalLink>
+                  <span className="block text-muted">{[...freeChecks(b).done.map((x) => `✓ ${x}`), cleanTitleFrom(b) ? `Title: ${titleText(b)}` : null].filter(Boolean).join(" · ")}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       {(picks.length > 0 || toTitleCheck > 0) && (
         <div className="card">
           <h3 className="font-semibold">Top picks</h3>
@@ -346,6 +380,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
         </label>
         <div className="flex flex-col gap-1 text-[0.95rem]">
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={starredOnly} onChange={(e) => setStarredOnly(e.target.checked)} />Starred only ({stars.length})</label>
+          <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={vinOnly} onChange={(e) => setVinOnly(e.target.checked)} />Only cars with a VIN in the listing{vinOnly && noVinCount ? ` (${noVinCount} without one hidden)` : ""}</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={goodOnly} onChange={(e) => setGoodOnly(e.target.checked)} />Good and great deals only</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideStops} onChange={(e) => setHideStops(e.target.checked)} />Hide cars with a serious warning</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideOutside} onChange={(e) => setHideOutside(e.target.checked)} />Hide cars just outside my search</label>
