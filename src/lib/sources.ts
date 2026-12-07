@@ -23,6 +23,9 @@ export const REF = {
   ftcDealer: { name: "FTC: buying a used car from a dealer", href: "https://consumer.ftc.gov/articles/buying-used-car-dealer" },
   nicb: { name: "NICB: buying a used vehicle", href: "https://www.nicb.org/prevent-fraud-theft/buying-vehicle" },
   nicbVincheck: { name: "NICB VINCheck", href: "https://www.nicb.org/vincheck" },
+  // Hybrid battery warranties, from the makers' own press sites (read 2026-12-07; toyota.com and honda.com refuse automated reads).
+  toyotaBattery: { name: "Toyota: battery warranty for model year 2020 hybrids (Toyota Newsroom)", href: "https://pressroom.toyota.com/toyota-extends-battery-warranty-for-model-year-2020-hybrid-plug-in-and-fuel-cell-electric-vehicles/" },
+  hondaAccordBattery: { name: "Honda: Accord Hybrid battery warranty (Honda News, 2017 press kit)", href: "https://hondanews.com/en-US/releases/2017-honda-accord-hybrid-press-kit-powertrain" },
   nmvtis: { name: "NMVTIS (U.S. Department of Justice): title history", href: "https://vehiclehistory.bja.ojp.gov/" },
   curbstoning: { name: "Minnesota Attorney General: curbstoning", href: "https://www.ag.state.mn.us/consumer/Publications/Curbstoning.asp" },
   odometer: { name: "NHTSA: protect yourself from odometer fraud", href: "https://www.nhtsa.gov/press-releases/consumer-advisory-tips-nhtsa-protect-against-odometer-fraud" },

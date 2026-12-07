@@ -11,6 +11,8 @@ import { researcher } from "@/lib/ai/researchers";
 import { allResearch, getResearch } from "@/lib/ai/research-store";
 import { notesOf } from "@/lib/ai/research-auto";
 import { bestAcross } from "@/lib/searches/best";
+import { batteryFor, batteryText } from "@/lib/deal/battery";
+import { REF } from "@/lib/sources";
 import { reviewFound, VIN_MATCH_TEXT } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { carName } from "@/lib/deal/market";
@@ -175,6 +177,10 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
                 {r.dealerReport ? <> · <ExternalLink href={r.dealerReport.url} className="link">its free {r.dealerReport.label}</ExternalLink></> : null}
               </p>
               {done.length > 0 && <p className="text-sm text-good">{done.map((x) => `✓ ${x}`).join(" · ")}</p>}
+              {(() => {
+                const b = batteryFor(r.car);
+                return b ? <p className="text-sm text-muted">{batteryText(b)} <ExternalLink href={REF[b.term.source].href} className="link">source</ExternalLink></p> : null;
+              })()}
               {left.length > 0 && <p className="text-sm text-warn">Left: {left.join(" · ")}</p>}
             </li>
           );

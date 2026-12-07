@@ -10,6 +10,7 @@ import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
 import type { Cell, Sheet, Style } from "@/lib/xlsx";
 import { checkLink, FEE_FROM, NICB_VINCHECK, titleText, vinSearchLink, type ExportRow } from "./export";
 import { HISTORY_TEXT, TRACK_TEXT } from "./match";
+import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { cleanTitleFrom, freeChecks, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, titleSearched, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 type Tier = NonNullable<Reviewed["tier"]>;
@@ -96,6 +97,7 @@ const COLUMNS: { h: string; w: number; s?: Style }[] = [
   { h: "Days listed", w: 10, s: "miles" },
   { h: "Price history", w: 26, s: "wrap" },
   { h: "Model year record (NHTSA)", w: 44, s: "wrap" },
+  { h: "Hybrid battery warranty", w: 40, s: "wrap" },
   { h: "First found", w: 11 },
   { h: "Last seen", w: 11 },
   { h: "Message to the seller", w: 70, s: "wrap" },
@@ -166,6 +168,10 @@ function listingRow(r: ExportRow, site: string): Cell[] {
     c.daysListed,
     r.prices.map((p) => `${day(p.at)} ${usd(p.p)}`).join(" → "),
     r.yearRecord ?? "",
+    (() => {
+      const b = batteryFor(c);
+      return b ? batteryText(b) : "";
+    })(),
     day(r.firstSeen),
     day(r.lastSeen),
     r.message ?? "",

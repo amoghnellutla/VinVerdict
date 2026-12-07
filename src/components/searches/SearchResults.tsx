@@ -22,6 +22,8 @@ import { CopyButton } from "@/components/CopyButton";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
 import { Auctions, type AuctionsInfo } from "./Auctions";
+import { batteryFor, batteryText } from "@/lib/deal/battery";
+import { REF } from "@/lib/sources";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
 import { listingFacts } from "@/lib/ai/research-facts";
 import { ValueChart } from "./ValueChart";
@@ -471,6 +473,10 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                   </p>
                   {r.below != null && r.below > 0 && !r.stop && <p className={`nums text-sm font-semibold ${r.titleRisk ? "text-warn" : "text-good"}`}>About {usd(r.below)} under typical for its year, miles{modelOn ? ", trim and region" : ""}</p>}
                   {r.car.year != null && yearWarn.has(r.car.year) && <p className="text-sm text-warn">{yearWarn.get(r.car.year)}</p>}
+                  {(() => {
+                    const b = batteryFor(c, search.hybrid);
+                    return b ? <p className={`text-sm ${b.over && !(b.longerLeft && !b.longerLeft.over) ? "text-warn" : "text-muted"}`}>{batteryText(b)} <ExternalLink href={REF[b.term.source].href} className="link">source</ExternalLink></p> : null;
+                  })()}
                   {r.check && <p className={`text-sm ${r.check.level === "ok" ? "text-good" : r.check.level === "ask" ? "text-warn" : "text-bad"}`}>{r.check.text}</p>}
                   {r.flags.length > 0 && (
                     <ul className="mt-1 space-y-0.5 text-sm">
