@@ -8,8 +8,9 @@ import { currentUser } from "@/lib/auth/session";
  */
 export function researchAllowed(userId: string | null | undefined): boolean {
   if (!userId) return false;
-  const ids = (process.env.RESEARCH_USER_IDS ?? "").split(",").map((s) => s.trim()).filter((s) => /^[0-9a-f-]{36}$/i.test(s));
-  return ids.includes(userId);
+  // Quotes or spaces pasted around the list (or an id) are ignored; anything that isn't a user id is dropped.
+  const ids = (process.env.RESEARCH_USER_IDS ?? "").split(/[,;\s]+/).map((s) => s.replace(/["']/g, "").trim().toLowerCase()).filter((s) => /^[0-9a-f-]{36}$/.test(s));
+  return ids.includes(userId.toLowerCase());
 }
 
 /** The logged-in (two-step) user, when they may research. */
