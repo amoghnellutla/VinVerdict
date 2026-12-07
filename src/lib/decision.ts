@@ -25,7 +25,7 @@ import type { DealLabel } from "@/lib/value/estimate";
 
 export type Severity = "stop" | "verify" | "note";
 export type Area = "listing" | "car" | "price" | "deal";
-export type Evidence = "ad" | "ad-or-seller" | "messages" | "record" | "feed" | "report" | "proof" | "estimate" | "saved" | "told" | "compared" | "unknown";
+export type Evidence = "ad" | "ad-or-seller" | "messages" | "record" | "feed" | "report" | "proof" | "estimate" | "saved" | "told" | "compared" | "web" | "unknown";
 export type Level = "stop" | "verify" | "investigate" | "thin";
 export type AreaStatus = "stop" | "verify" | "ok" | "unchecked";
 
@@ -51,6 +51,7 @@ export const EVIDENCE_LABEL: Record<Evidence, string> = {
   saved: "Your saved cars",
   told: "What you told VinVerdict",
   compared: "Readings compared",
+  web: "Web search (a page showing this VIN)",
   unknown: "Not checked",
 };
 
@@ -65,12 +66,16 @@ const STOP = new Set([
   "pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "shipping-only", "seller-remote", "email-hidden",
   "no-inspection", "title-brand", "report-title", "vin-invalid", "vin-mismatch", "too-good-plus-flags",
   "auction", "odometer-unknown", "story-title", "proof-stolen", "proof-total-loss", "proof-auction", "proof-odometer", "history-rollback", "live-cloned",
+  // A salvage-auction, total-loss, theft, flood or brand record on a web page showing this VIN (lib/ai/vin-research).
+  "web-record",
   "proof-vin-mismatch", "proof-dash-rollback",
 ]);
 /** Facts worth knowing that say nothing bad about the seller or the car. */
 const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear"]);
 
 const AREA: Record<string, Area> = {
+  // What a web search found for this VIN: the car itself.
+  "web-record": "car", "web-damage": "car",
   // Can the listing be trusted?
   "pay-gift-card": "listing", "pay-wire": "listing", "pay-app-upfront": "listing", "pay-app": "listing",
   "deposit-first": "listing", "shipping-only": "listing", "seller-remote": "listing", rushed: "listing", "email-hidden": "listing",
@@ -100,6 +105,7 @@ const baseId = (id: string) => id.replace(/^msg-/, "");
 
 export function evidenceOf(id: string): Evidence {
   if (id.startsWith("msg-")) return "messages";
+  if (id.startsWith("web-")) return "web";
   if (id.startsWith("history-") || id.startsWith("live-")) return "feed";
   if (id.startsWith("report-")) return "report";
   if (id.startsWith("proof-")) return "proof";

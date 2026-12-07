@@ -159,3 +159,15 @@ describe("the dealer's numbers in 'Ready to pay'", () => {
     expect(row(null).line).not.toContain("Dealer's numbers");
   });
 });
+
+describe("decide: a web search's record for this VIN", () => {
+  it("an online salvage-auction record is a stop on the car, labelled as a web search; a damage record a check", () => {
+    const rec = run({ hits: [{ id: "web-record", action: "hide", title: "An online record shows this VIN was sold at a salvage or insurance auction, or branded", reason: "Online record for this VIN (stat.vin): sold at COPART auction with Side damage" }] });
+    expect(rec.level).toBe("stop");
+    const car = rec.areas.find((a) => a.area === "car")!;
+    expect(car.status).toBe("stop");
+    expect(rec.findings[0].evidence).toBe("web");
+    const dmg = run({ hits: [{ id: "web-damage", action: "flag", title: "An online record shows damage on this VIN", reason: "x" }] });
+    expect(dmg.areas.find((a) => a.area === "car")!.status).toBe("verify");
+  });
+});

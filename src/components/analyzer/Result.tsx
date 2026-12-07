@@ -60,6 +60,8 @@ import { ListingHistory } from "./ListingHistory";
 import { OutTheDoor } from "./OutTheDoor";
 import { PriceCheck, type Details } from "./PriceCheck";
 import { ReportSources } from "./ReportSources";
+import { AutoResearch } from "@/components/research/AutoResearch";
+import type { RuleHit } from "@/lib/scam/rules";
 import { DealFinder } from "./DealFinder";
 import type { DealSummary } from "@/lib/deal/summary";
 import { TOO_CHEAP_MIN_CARS } from "@/lib/deal/rank";
@@ -178,6 +180,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   const [zipTick, setZipTick] = useState(0);
   // The dealer's numbers, once checked in "Check the dealer's numbers" (for the verdict's "Ready to pay" row).
   const [dealChecked, setDealChecked] = useState<{ summary: string; wrong: number; remove: number } | null>(null);
+  // The web research's answer for this VIN (AutoResearch), owners with research on only.
+  const [web, setWeb] = useState<{ verdict: "problem" | "damage" | "none"; headline: string } | null>(null);
   const tell = (t: Told) => {
     const zip = t.facts?.findLast((f) => f.kind === "zip");
     const st = zip ? zipToState(String(zip.value)) : null;
@@ -352,8 +356,15 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     return <LinkOnly host={a.listing.sourceHost} />;
   }
 
+  // What the web research found for this VIN (owners with research on), as findings in the verdict itself.
+  const webHits: RuleHit[] =
+    web?.verdict === "problem"
+      ? [{ id: "web-record", action: "hide", title: "An online record shows this VIN was sold at a salvage or insurance auction, or branded", reason: web.headline }]
+      : web?.verdict === "damage"
+        ? [{ id: "web-damage", action: "flag", title: "An online record shows damage on this VIN", reason: web.headline }]
+        : [];
   const decision = decide({
-    hits: result.hits,
+    hits: [...result.hits, ...webHits],
     kind: a.listing.kind,
     hasVin: !!goodVin,
     hasPrice: m.listing.price != null,
@@ -642,6 +653,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         ) : (
           <>
           <VerdictCard d={decision} />
+          {!guest && goodVin && <AutoResearch vin={goodVin} onResult={setWeb} listing={{ price: m.listing.price ?? null, year: m.decoded?.year ?? m.listing.year ?? null, miles: m.listing.miles ?? null, seller: m.listing.sellerType ?? null, source: "check" }} />}
           {((pending && !savedId) || (guest && !selling && !inList)) && (
             <p className="text-sm text-muted print:hidden">
               Not in {pending ? "My cars" : "My list"} yet. <a href="#save" className="link">Review the details and save it</a>.
