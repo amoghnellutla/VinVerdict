@@ -9,6 +9,7 @@ import { checkListingRead, LISTING_READ_LIMIT, listingReadMessages, type Listing
 import { checkDealRead, DEAL_READ_LIMIT, dealReadMessages, type AiDealRead } from "@/lib/ai/dealsheet-read";
 import { redactDealSheet } from "@/lib/dealsheet/redact";
 import { PROVIDER_NAME } from "@/lib/ai/providers";
+import { ANALYST_LIMITS, analystMessages, checkVerdict, parseFacts, type Verdict } from "@/lib/verdict/analyst";
 import { currentUser } from "@/lib/auth/session";
 import { clientIp } from "@/lib/client-ip";
 import { allowanceMessage, takeGuestAllowance } from "@/lib/guest/allowance";
@@ -67,6 +68,28 @@ export async function askCarAction(input: { report: unknown; question: unknown; 
   const r = await aiJson({ messages: askMessages(report, question, earlier), validate: (raw) => checkAsk(raw, report, question), maxTokens: 900 });
   if (!r.ok) return { status: "error", message: r.reason === "unconfigured" ? UNSET : BUSY };
   return { status: "ok", provider: PROVIDER_NAME[r.provider], ...r.data };
+}
+
+export type AnalyzeState = { status: "ok"; provider: string; verdict: Verdict } | AiError;
+
+/**
+ * The final verdict by the AI analyst (lib/verdict/analyst.ts): the page's evidence pack and, optionally, the buyer's
+ * question; the answer is fact-checked against that same pack (every reason's numbers in the facts it cites, the hard
+ * limits applied) before it's returned. Phone numbers and emails are taken out of every fact before anything leaves.
+ */
+export async function analyzeCarAction(input: { facts: unknown; question: unknown; token: unknown }): Promise<AnalyzeState> {
+  const parsed = parseFacts(input.facts);
+  if (!parsed) return { status: "error", message: "Run a check first: the verdict is worked out from what it found." };
+  const facts = parsed.map((f) => ({ ...f, text: redact(f.text).text }));
+  const q = redact(str(input.question, ANALYST_LIMITS.question).trim()).text;
+  const question = q.length >= 3 ? q : null;
+
+  const blocked = await gate(input.token);
+  if (blocked) return blocked;
+
+  const r = await aiJson({ messages: analystMessages(facts, question), validate: (raw) => checkVerdict(raw, facts, question), maxTokens: 1_400, deadlineMs: 45_000 });
+  if (!r.ok) return { status: "error", message: r.reason === "unconfigured" ? UNSET : BUSY };
+  return { status: "ok", provider: PROVIDER_NAME[r.provider], verdict: r.data };
 }
 
 export type HistoryReadState = { status: "ok"; provider: string; ai: AiHistory; sentText: string } | AiError;

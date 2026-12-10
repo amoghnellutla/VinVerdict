@@ -1,0 +1,168 @@
+/**
+ * The evidence pack: everything a check knows about the car, as one list of short facts, each with an id, where it
+ * came from and how far it can be trusted. The AI analyst reasons over it and must cite it; the fact-checker
+ * (`verify.ts`) holds every sentence to the facts it cites; the code summary is built from it when the AI can't
+ * answer. Conflicts between sources are facts too. Pure.
+ */
+
+import type { Evidence as FindingEvidence, Severity } from "@/lib/decision";
+import type { Fit } from "@/lib/rules/rules";
+import type { PriceAnswer } from "@/lib/value/answer";
+
+/**
+ * How far a fact can be trusted, best first: an official record (NHTSA, FuelEconomy.gov), a record the buyer read or
+ * attached, the listing feeds (bad news only), the ad and the seller's words, what VinVerdict worked out, what the
+ * buyer said, and what was found elsewhere online (not confirmed).
+ */
+export type Trust = "official" | "record" | "feed" | "ad" | "computed" | "told" | "outside";
+export type Weight = "bad" | "warn" | "good" | "info";
+export type Topic = "rules" | "price" | "history" | "car" | "seller" | "listing" | "costs" | "outside";
+export type Fact = { id: string; text: string; trust: Trust; weight: Weight; topic: Topic; source: string; href?: string | null };
+
+/** How far each fact can be trusted, as the verdict box says it after the fact's source. */
+export const TRUST_TEXT: Record<Trust, string> = {
+  official: "official record",
+  record: "a record you read or attached",
+  feed: "listing data: adds bad news, never clears a car",
+  ad: "the seller's words, not verified",
+  computed: "worked out by VinVerdict",
+  told: "what you told VinVerdict",
+  outside: "found elsewhere, not confirmed",
+};
+export const TRUST_RANK: Record<Trust, number> = { official: 0, record: 1, feed: 2, computed: 3, ad: 4, told: 5, outside: 6 };
+const WEIGHT_RANK: Record<Weight, number> = { bad: 0, warn: 1, good: 2, info: 3 };
+
+const FINDING_TRUST: Record<FindingEvidence, Trust> = {
+  ad: "ad", "ad-or-seller": "ad", messages: "ad", record: "official", feed: "feed", report: "record", proof: "record",
+  estimate: "computed", saved: "told", told: "told", compared: "computed", web: "outside", unknown: "computed",
+};
+const FINDING_SOURCE: Record<FindingEvidence, string> = {
+  ad: "The ad", "ad-or-seller": "The ad or the seller's answer", messages: "The seller's messages", record: "NHTSA's VIN records", feed: "Listing data (MarketCheck, Auto.dev)",
+  report: "Your history report", proof: "Proof you attached", estimate: "VinVerdict's price estimate", saved: "Your saved cars", told: "What you told VinVerdict",
+  compared: "Readings compared", web: "Web research", unknown: "Not checked yet",
+};
+const SEVERITY_WEIGHT: Record<Severity, Weight> = { stop: "bad", verify: "warn", note: "info" };
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const clip = (s: string, n = 320) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+export type EvidenceInput = {
+  /** The verdict's findings (rule hits with their severity and evidence). */
+  findings: { id: string; title: string; reason: string; severity: Severity; evidence: FindingEvidence }[];
+  asking: number | null;
+  fee: number;
+  miles: number | null;
+  milesPerYear: number | null;
+  answer: PriceAnswer | null;
+  fit: Fit | null;
+  /** Conditions from the buyer's question (they read "(from your question)"). */
+  fitFromQuestion?: boolean;
+  battery: { text: string; over: boolean; href: string } | null;
+  history: {
+    sellers: string[];
+    /** Separate times on sale (gaps of 90+ days). */
+    salePeriods: number;
+    daysListed: number | null;
+    firstSeen: string | null;
+  } | null;
+  /** The listing feed's own facts and the ad's, to set side by side. */
+  feed: { name: string; accidentCount: number | null; trim: string | null } | null;
+  ad: { accident: "none" | "reported" | "unknown"; trim: string | null };
+  distance: number | null;
+  recalls: number | null;
+  /** What web research found for this VIN (owners), already a finding when it's bad news. */
+  outside: { text: string; href: string | null }[];
+};
+
+/** Rule facts: each of the buyer's rules, met, not met or not known, with its source in the text. */
+export function ruleFacts(fit: Fit | null, fromQuestion = false): Fact[] {
+  if (!fit) return [];
+  return fit.items.map((i) => ({
+    id: `rule:${i.id}`,
+    text: `${fromQuestion ? "Your condition" : "Your rule"} "${i.rule}": ${i.status === "met" ? "met" : i.status === "unmet" ? "NOT met" : "not known yet"}. ${i.detail}.`,
+    trust: "computed" as const,
+    weight: i.status === "unmet" ? ("bad" as const) : i.status === "unknown" ? ("warn" as const) : ("good" as const),
+    topic: "rules" as const,
+    source: fromQuestion ? "Your question" : "Your rules (Settings)",
+  }));
+}
+
+export function buildEvidence(e: EvidenceInput): Fact[] {
+  const out: Fact[] = [];
+  out.push(...ruleFacts(e.fit, e.fitFromQuestion));
+
+  for (const f of e.findings) {
+    out.push({
+      id: `f:${f.id}`,
+      text: clip(`${f.title}. ${f.reason}`),
+      trust: FINDING_TRUST[f.evidence],
+      weight: SEVERITY_WEIGHT[f.severity],
+      topic: f.evidence === "web" ? "outside" : f.id.startsWith("history-") || f.id.startsWith("live-") || f.id.startsWith("report-") ? "history" : "listing",
+      source: FINDING_SOURCE[f.evidence],
+    });
+  }
+
+  // Sources that disagree: the ad's word against the listing data.
+  if (e.feed?.accidentCount && e.ad.accident === "none") {
+    out.push({
+      id: "conflict:accident", topic: "history", trust: "feed", weight: "bad", source: `The ad vs ${e.feed.name}`,
+      text: `The ad says no accidents, but ${e.feed.name}'s listing data reports ${e.feed.accidentCount} accident${e.feed.accidentCount === 1 ? "" : "s"}. Bad news from a feed counts until a history report shows otherwise.`,
+    });
+  }
+  const trimKey = (t: string | null) => (t ?? "").replace(/\bhybrid\b/gi, "").trim().split(/\s+/)[0]?.toUpperCase() || null;
+  if (e.feed?.trim && e.ad.trim && trimKey(e.feed.trim) && trimKey(e.ad.trim) && trimKey(e.feed.trim) !== trimKey(e.ad.trim)) {
+    out.push({
+      id: "conflict:trim", topic: "car", trust: "ad", weight: "warn", source: `The ad vs ${e.feed.name}`,
+      text: `The ad says ${e.ad.trim}; ${e.feed.name} lists it as ${e.feed.trim}. Check the badge, the window sticker or the VIN with a dealer.`,
+    });
+  }
+
+  if (e.answer) {
+    const a = e.answer;
+    const asked = e.asking != null ? `Asking ${usd(e.asking)}${e.fee ? ` + ${usd(e.fee)} dealer fee` : ""}. ` : "";
+    out.push({
+      id: "price", topic: "price", trust: "computed", source: a.basis === "price-check" ? "VIN price check" : "Similar cars for sale",
+      weight: a.labelText === "Too cheap to trust" ? "bad" : a.label === "great" || a.label === "good" ? "good" : a.label === "high" || a.label === "over" ? "warn" : "info",
+      text: clip(`${asked}${a.labelText ? `${a.labelText}. ` : ""}Fair range ${usd(a.low)}–${usd(a.high)}, most likely ${usd(a.likely)}, before the fee (${a.confidence} confidence, from ${a.basisText}).`, 420),
+    });
+    if (a.open != null && a.walkAway != null) {
+      out.push({ id: "price:offer", topic: "price", trust: "computed", weight: "info", source: "VinVerdict's offer", text: `Offer ${usd(a.open)} to start; walk away above ${usd(a.walkAway)} (before the dealer fee).` });
+    }
+    if (a.disagree) {
+      out.push({ id: "price:disagree", topic: "price", trust: "computed", weight: "info", source: a.disagree.name, text: clip(`${a.disagree.name} say${a.disagree.name.endsWith("s") ? "" : "s"} about ${usd(a.disagree.likely)}: ${a.disagree.why}.`, 420) });
+    }
+  } else if (e.asking != null) {
+    out.push({ id: "price", topic: "price", trust: "ad", weight: "warn", source: "The ad", text: `Asking ${usd(e.asking)}${e.fee ? ` + ${usd(e.fee)} dealer fee` : ""}. Not priced yet: no price check or enough similar cars to say whether that's fair.` });
+  }
+
+  if (e.miles != null) {
+    out.push({
+      id: "miles", topic: "car", trust: "ad", source: "The ad",
+      weight: e.milesPerYear != null && e.milesPerYear > 20_000 ? "warn" : "info",
+      text: `${e.miles.toLocaleString("en-US")} miles${e.milesPerYear != null ? `, about ${e.milesPerYear.toLocaleString("en-US")} a year (the US average is about 13,500)` : ""}.`,
+    });
+  }
+  if (e.battery) out.push({ id: "battery", topic: "car", trust: "official", weight: e.battery.over ? "warn" : "info", source: "The maker's published warranty", href: e.battery.href, text: `${e.battery.text}.` });
+
+  if (e.history) {
+    const h = e.history;
+    if (h.salePeriods > 1 || h.sellers.length > 1) {
+      out.push({
+        id: "history:relisted", topic: "history", trust: "feed", weight: "warn", source: "Listing history (MarketCheck)",
+        text: clip(`For sale ${h.salePeriods > 1 ? `${h.salePeriods} separate times` : "before"}${h.sellers.length > 1 ? `, by ${h.sellers.length} sellers (${h.sellers.slice(0, 4).join(", ")}${h.sellers.length > 4 ? ` and ${h.sellers.length - 4} more` : ""})` : ""}${h.firstSeen ? `, first seen ${h.firstSeen.slice(0, 10)}` : ""}. A car that keeps coming back to market can mean a problem buyers found.`),
+      });
+    }
+    if (h.daysListed != null && h.daysListed >= 45) {
+      out.push({ id: "history:days", topic: "history", trust: "feed", weight: "info", source: "Listing history (MarketCheck)", text: `Listed by this seller for ${h.daysListed} days: room to negotiate.` });
+    }
+  }
+  if (e.distance != null) {
+    out.push({ id: "distance", topic: "seller", trust: "ad", weight: e.distance > 200 ? "warn" : "info", source: "The ad", text: `${e.distance.toLocaleString("en-US")} miles from you${e.distance > 200 ? ": a long trip to see it, and harder to walk away once you're there" : ""}.` });
+  }
+  if (e.recalls != null) out.push({ id: "recalls", topic: "car", trust: "official", weight: e.recalls > 0 ? "info" : "good", source: "NHTSA", text: `${e.recalls} safety recall${e.recalls === 1 ? "" : "s"} on record for this model (NHTSA); check open ones for this VIN.` });
+  e.outside.slice(0, 5).forEach((o, i) => out.push({ id: `outside:${i + 1}`, topic: "outside", trust: "outside", weight: "warn", source: "Found elsewhere online", href: o.href, text: clip(o.text) }));
+
+  // Most decisive first: weight, then the buyer's own rules, then how far it can be trusted.
+  const rules = (f: Fact) => (f.topic === "rules" ? 0 : 1);
+  return out.sort((x, y) => WEIGHT_RANK[x.weight] - WEIGHT_RANK[y.weight] || rules(x) - rules(y) || TRUST_RANK[x.trust] - TRUST_RANK[y.trust]);
+}

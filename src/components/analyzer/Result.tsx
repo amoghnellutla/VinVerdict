@@ -82,6 +82,9 @@ import { draftFields, powertrainOf } from "@/lib/cars/draft";
 import { myRulesAction } from "@/app/actions/rules";
 import { fitCheck, fitFacts, type BuyerRules } from "@/lib/rules/rules";
 import { RulesFit } from "./RulesFit";
+import { VerdictSummary } from "./VerdictSummary";
+import { buildEvidence } from "@/lib/verdict/evidence";
+import { milesPerYear } from "@/lib/deal/insights";
 import { Assistant } from "./Assistant";
 import { ReadPanel } from "./ReadPanel";
 import { DealSheet } from "./DealSheet";
@@ -185,7 +188,6 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   const [zipTick, setZipTick] = useState(0);
   // The dealer's numbers, once checked in "Check the dealer's numbers" (for the verdict's "Ready to pay" row).
   const [dealChecked, setDealChecked] = useState<{ summary: string; wrong: number; remove: number } | null>(null);
-  // The web research's answer for this VIN (AutoResearch), owners with research on only.
   // The owner's rules (Settings → My rules), checked against this car.
   const [rules, setRules] = useState<BuyerRules | null>(null);
   useEffect(() => {
@@ -196,6 +198,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       live = false;
     };
   }, [guest]);
+  // The web research's answer for this VIN (AutoResearch), owners with research on only.
   const [web, setWeb] = useState<{ verdict: "problem" | "damage" | "none"; headline: string } | null>(null);
   const tell = (t: Told) => {
     const zip = t.facts?.findLast((f) => f.kind === "zip");
@@ -448,7 +451,26 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     feed: live ? { name: live.source, accidentCount: live.accidentCount } : null,
   });
   const fit = rules ? fitCheck(rules, fitCar) : null;
+  // The maker's hybrid battery warranty left (published terms only; lib/deal/battery).
+  const battery = pt === "hybrid" ? batteryFor({ make: m.decoded?.make ?? m.listing.make, model: m.decoded?.model ?? m.listing.model, year: m.decoded?.year ?? m.listing.year, hybrid: true, miles: m.listing.miles }) : null;
+  // Everything this check knows, as facts with their trust: the final verdict (VerdictSummary) and the assistant's
+  // analyst reason over it (lib/verdict/).
+  const carYear = a.decoded?.year ?? m.listing.year;
+  // One name per business: the feed spells the same dealer differently ("GMC" / "Gmc").
+  const historySellers = history ? history.stints.map((x) => x.seller).filter((n, i, all) => all.findIndex((o) => o.toLowerCase() === n.toLowerCase() || sameSeller(o, n)) === i) : [];
+  const facts = buildEvidence({
+    findings: decision.findings.map((f) => ({ id: f.id, title: f.title, reason: f.reason, severity: f.severity, evidence: f.evidence })),
+    asking: m.listing.price, fee: dealerFee(m.listing), miles: m.listing.miles,
+    milesPerYear: m.listing.miles != null && carYear != null ? milesPerYear(m.listing.miles, carYear) : null,
+    answer, fit,
+    battery: battery ? { text: batteryText(battery), over: battery.over, href: REF[battery.term.source].href } : null,
+    history: history ? { sellers: historySellers, salePeriods: history.salePeriods.length, daysListed: history.daysListed, firstSeen: history.stints[0]?.firstSeen ?? null } : null,
+    feed: live ? { name: live.source, accidentCount: live.accidentCount, trim: live.trim } : null,
+    ad: { accident: original.listing.accident, trim: original.listing.trim ?? null },
+    distance: m.listing.distanceMiles, recalls: a.recalls?.length ?? null, outside: [],
+  });
   const pageCtx: PageContext = {
+    facts,
     rules,
     fitCar,
     car: carName(m),
@@ -485,8 +507,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       type: m.listing.sellerType === "dealer" || m.listing.sellerType === "private" ? m.listing.sellerType : "unknown",
       place: live ? [live.city, live.state].filter(Boolean).join(", ") || null : null,
       listings: history ? history.stints.length : null,
-      // One name per business: the feed spells the same dealer differently ("GMC" / "Gmc").
-      sellers: history ? history.stints.map((x) => x.seller).filter((n, i, all) => all.findIndex((o) => o.toLowerCase() === n.toLowerCase() || sameSeller(o, n)) === i) : [],
+      sellers: historySellers,
     },
     replyTips: replyHits.map((h) => ({ title: h.title, suggest: h.suggest })),
     mileage: {
@@ -692,14 +713,11 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           <SellBox v={sellV?.privateV ?? null} looking={!done} />
         ) : (
           <>
+          <VerdictSummary facts={facts} ai={AI_MODE && !guest} />
           <VerdictCard d={decision} />
           {fit && <RulesFit fit={fit} />}
           {!guest && goodVin && <AutoResearch vin={goodVin} onResult={setWeb} listing={{ price: m.listing.price ?? null, year: m.decoded?.year ?? m.listing.year ?? null, miles: m.listing.miles ?? null, seller: m.listing.sellerType ?? null, source: "check" }} />}
-          {(() => {
-            // The maker's hybrid battery warranty left (published terms only; lib/deal/battery).
-            const b = powertrainOf(a).value === "hybrid" ? batteryFor({ make: m.decoded?.make ?? m.listing.make, model: m.decoded?.model ?? m.listing.model, year: m.decoded?.year ?? m.listing.year, hybrid: true, miles: m.listing.miles }) : null;
-            return b ? <p className="mt-3 text-sm">{batteryText(b)} <ExternalLink href={REF[b.term.source].href} className="link">source</ExternalLink></p> : null;
-          })()}
+          {battery && <p className="mt-3 text-sm">{batteryText(battery)} <ExternalLink href={REF[battery.term.source].href} className="link">source</ExternalLink></p>}
           {((pending && !savedId) || (guest && !selling && !inList)) && (
             <p className="text-sm text-muted print:hidden">
               Not in {pending ? "My cars" : "My list"} yet. <a href="#save" className="link">Review the details and save it</a>.

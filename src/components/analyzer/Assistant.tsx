@@ -2,11 +2,11 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { loadThread, saveThread, toldKey } from "@/lib/assistant/store";
-import { askCarAction, readHistoryAction } from "@/app/actions/ai";
+import { analyzeCarAction, askCarAction, readHistoryAction } from "@/app/actions/ai";
 import { ExternalLink } from "@/components/ExternalLink";
 import { Turnstile } from "@/components/Turnstile";
 import type { AskAction } from "@/lib/ai/ask";
-import { answerIntent, followUps, SMALL_TALK, smallTalk, starters, type Action, type PageContext, type Reply } from "@/lib/assistant/answers";
+import { answerIntent, factsForQuestion, followUps, SMALL_TALK, smallTalk, starters, type Action, type PageContext, type Reply } from "@/lib/assistant/answers";
 import type { Told } from "@/lib/assistant/apply";
 import { factText, type Fact } from "@/lib/assistant/facts";
 import { TERMS } from "@/lib/assistant/glossary";
@@ -122,6 +122,8 @@ export function Assistant(props: {
   onAddVin?: ((vin: string) => void) | null;
 }) {
   const { ctx, told, onTell, onUndo, onClear, onProof, onCheckVin, build, guest, ai, storeKey, onAddVin } = props;
+  // The owner with free AI on: questions go to the AI analyst (lib/verdict/analyst.ts), fact-checked; visitors get the page's answers.
+  const analyst = !!ai && !guest;
   const id = useId();
   // The conversation is kept on this device for this car (lib/assistant/store.ts), like the facts.
   const [thread, setThread] = useState<Msg[]>(() => (storeKey ? loadThread<Msg>(storeKey) : []));
@@ -247,6 +249,37 @@ export function Assistant(props: {
       onTell({ id: uid(), label: facts.map(factText).join(", "), facts });
     }
     say({ text: r.answer, points: [...r.claims.map((c) => `${c.text} (${c.section === "At a glance" ? "At a glance" : `section ${c.section}`})`), ...(r.unknowns.length ? [`Not in the report: ${r.unknowns.join("; ")}`] : []), ...(r.next ? [`Next: ${r.next}`] : [])], actions: aiActions(r.actions, ctx), by: r.provider }, r.facts.length ? ctx : undefined);
+  }
+
+  /**
+   * The owner's question, answered by the AI analyst from the evidence pack (with any conditions the question states),
+   * fact-checked on the server. A broken rule always leads (the page's own answer says it first). When the analyst
+   * can't answer, the page's own answer (`code`), or for a question the page has no answer for, the report-based AI.
+   */
+  async function askAnalyst(question: string, intent: string | null) {
+    const code = intent ? answerIntent(intent, ctx, question) : null;
+    const facts = factsForQuestion(ctx, question);
+    if (!facts.length) return code ? reply({ ...code, next: followUps(intent!, ctx) }) : askAi(question);
+    setBusy("Thinking it through…");
+    const r = await analyzeCarAction({ facts, question, token: null }).catch(() => null);
+    setBusy(null);
+    if (!r || r.status === "error" || !r.verdict.answer) return code ? reply({ ...code, next: followUps(intent!, ctx) }) : askAi(question);
+    const v = r.verdict;
+    const broken = facts.filter((f) => f.id.startsWith("rule:") && f.weight === "bad");
+    // The rule lead, worded by the page (the same words every time), then the analyst's answer.
+    const lead = broken.length ? answerIntent("price", ctx, question).text : null;
+    const byId = new Map(facts.map((f) => [f.id, f]));
+    say({
+      text: lead ?? v.answer!,
+      points: [
+        ...(lead ? [v.answer!] : []),
+        // The reasons, each with its sources. The decision itself stays the one in the verdict box (one per page).
+        ...v.reasons.slice(0, 4).map((x) => `${x.text} (${[...new Set(x.cites.map((c) => byId.get(c)?.source).filter(Boolean))].join("; ")})`),
+      ],
+      actions: [{ kind: "go", label: "See the verdict", target: "#verdict" }, ...(code?.actions ?? []).filter((x) => !(x.kind === "go" && x.target === "#verdict"))],
+      by: `${r.provider}, checked by VinVerdict`,
+      next: intent ? followUps(intent, ctx) : undefined,
+    });
   }
 
   useEffect(() => {
@@ -384,8 +417,10 @@ export function Assistant(props: {
         return reply({ text: t.text, points: t.points ?? [], actions: [], next: followUps("next", ctx) });
       }
       case "intent":
+        if (analyst) return askAnalyst(text, route.intent);
         return reply({ ...answerIntent(route.intent, ctx, text), next: followUps(route.intent, ctx) });
       case "intents": {
+        if (analyst) return askAnalyst(text, route.intents[0]);
         // One reply per question; the follow-ups go under the last one.
         route.intents.forEach((i, n) => reply({ ...answerIntent(i, ctx, text), next: n === route.intents.length - 1 ? followUps(i, ctx) : undefined }));
         return;
@@ -398,7 +433,7 @@ export function Assistant(props: {
       case "small-talk":
         return reply(smallTalk(text));
       case "ai":
-        return askAi(text);
+        return analyst ? askAnalyst(text, null) : askAi(text);
     }
   }
 

@@ -7,6 +7,7 @@
 import { dealAnswer, type Lever } from "./deal";
 import type { SellContext } from "./sell";
 import { fitCheck, rulesFromQuestion, type BuyerRules, type FitCar } from "@/lib/rules/rules";
+import { ruleFacts, type Fact } from "@/lib/verdict/evidence";
 
 export type Action =
   | { kind: "go"; label: string; target: "#verdict" | "#price-check" | "#check-yourself" | "#history-report" | "#before-you-buy" | "#listing-history" | "#safety" | "#costs" | "#dealer-numbers" }
@@ -30,6 +31,8 @@ export type PageContext = {
   price: number | null;
   /** The dealer's fee the ad adds on top of the price (Autotrader "Dealer Fee + $799"), or 0. */
   dealerFee?: number;
+  /** The evidence pack (lib/verdict/evidence.ts): what the AI analyst answers from. */
+  facts?: Fact[];
   /** The owner's rules (Settings → My rules), and the car's facts to check them against. */
   rules?: BuyerRules | null;
   fitCar?: FitCar | null;
@@ -189,6 +192,20 @@ export function answerIntent(intent: string, c: PageContext, question = ""): Rep
   if (!unmet.length && !unknown.length) return { ...r, points: [`It meets ${whose}: ${list(fit.items)}.`, ...r.points] };
   const lead = unmet.length ? `No, not for ${whose}. ${list(unmet)}.` : `Not confirmed for ${whose} yet. ${list(unknown)}.`;
   return { ...r, text: lead, points: [...(unmet.length && unknown.length ? [`Not known yet: ${list(unknown)}.`] : []), r.text, ...r.points] };
+}
+
+/**
+ * The evidence pack for a question: the page's facts, with the rule facts redone for the conditions the question
+ * states ("for a clean-title, no-accident buyer under $15k") on top of the owner's own rules.
+ */
+export function factsForQuestion(c: PageContext, question: string): Fact[] {
+  const facts = c.facts ?? [];
+  if (!c.fitCar) return facts;
+  const base = c.rules ?? NO_RULES;
+  const rules = rulesFromQuestion(question, base);
+  const asked = JSON.stringify(rules) !== JSON.stringify(base);
+  if (!c.rules && !asked) return facts;
+  return [...ruleFacts(fitCheck(rules, c.fitCar), !c.rules), ...facts.filter((f) => !f.id.startsWith("rule:"))];
 }
 
 function answerFromPage(intent: string, c: PageContext, question = ""): Reply {
