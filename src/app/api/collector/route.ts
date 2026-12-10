@@ -9,6 +9,7 @@ import { decodeVin } from "@/lib/nhtsa/client";
 import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
+import { cleanRun, runSummary } from "@/lib/searches/collector-run";
 import { quotaBlock } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
 
@@ -37,7 +38,7 @@ const bad = (message: string, status = 400) => NextResponse.json({ error: messag
 export async function POST(request: Request) {
   const raw = await request.text();
   if (raw.length > MAX_BODY) return bad("Too large.", 413);
-  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown };
+  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -121,6 +122,15 @@ export async function POST(request: Request) {
       out.push({ search: s.id, name: s.name, ran: true, note: `${r.fit} of the cheapest ${r.checked} fit (${added} new). ${r.left ?? ""} ${r.notes.join(" ")}`.trim(), deals: await dealsFor(s), drops: await dropsFor(s) });
     }
     return NextResponse.json({ searches: out });
+  }
+
+  // The run's report (pages searched, listings that fit), shown on the Auto search page.
+  if (body.op === "run") {
+    const run = cleanRun(body.report);
+    if (!run) return bad("The run report wasn't understood.");
+    const { error: e } = await db.rpc("collector_add_run", { p_key_hash: hash, p_report: run });
+    if (e) return bad("The run report couldn't be saved (has supabase/migrations/20261209_collector_runs.sql been run?).", 503);
+    return NextResponse.json({ saved: true, summary: runSummary(run) });
   }
 
   if (body.op === "add") {

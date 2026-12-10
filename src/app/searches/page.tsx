@@ -23,7 +23,7 @@ import { decodeVin } from "@/lib/nhtsa/client";
 import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { checkVin } from "@/lib/vin";
 import type { SavedSearch } from "@/lib/searches/match";
-import { collectorKeyInfo, listFound, listSearches, listTraining } from "@/lib/searches/store";
+import { collectorKeyInfo, listCollectorRuns, listFound, listSearches, listTraining } from "@/lib/searches/store";
 
 export const metadata: Metadata = { title: "Auto search" };
 
@@ -57,6 +57,9 @@ async function Searches() {
     <div className="space-y-10">
       <Suspense fallback={null}>
         <BestForYou searches={r.value} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LastRuns />
       </Suspense>
       <section>
         <h2 className="section-title">New search</h2>
@@ -202,6 +205,63 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
           <p className="text-sm text-muted">The best of the same, close enough to see in person (and to have your mechanic check).</p>
           <ol className="mt-2 space-y-3">{near.map((item) => row(item))}</ol>
         </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The PC collector's last runs (Amogh, 2026-12-09: shown automatically, not on request): the newest in full (every page
+ * searched, linked, with listings read / fit / new, and every listing that fit, linked), earlier ones as a line each.
+ * The phone's "new cars fit" note links here (#last-run).
+ */
+async function LastRuns() {
+  const r = await listCollectorRuns(5);
+  if (!r.ok) return r.reason === "not-set-up" ? <p className="text-sm text-muted">The collector&apos;s run reports appear here once supabase/migrations/20261209_collector_runs.sql has been run in Supabase.</p> : null;
+  if (!r.value.length) return null;
+  const [last, ...earlier] = r.value;
+  const run = last.report;
+  const totals = run.pages.reduce((a, p) => ({ read: a.read + p.read, fit: a.fit + p.fit, added: a.added + p.added }), { read: 0, fit: 0, added: 0 });
+  const when = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <section id="last-run" className="card scroll-mt-20">
+      <h2 className="text-xl font-semibold">Last collector run</h2>
+      <p className="text-sm text-muted">
+        {when(last.ranAt)} (Eastern): {run.pages.length} pages searched, {totals.read.toLocaleString("en-US")} listings read, {totals.fit} fit your searches, {totals.added} new
+        {run.deals ? `, ${run.deals} new good or great deal${run.deals === 1 ? "" : "s"}` : ""}. The cars are checked and ranked on each search&apos;s page.
+      </p>
+      {run.fits.length > 0 && (
+        <>
+          <h3 className="mt-3 font-semibold">Listings that fit ({run.fits.length})</h3>
+          <ul className="mt-1 space-y-1 text-sm">
+            {run.fits.slice(0, 60).map((f) => (
+              <li key={f.url} className="[overflow-wrap:anywhere]">
+                <ExternalLink href={f.url} className="link">{f.label}</ExternalLink> <span className="text-muted">({f.where}; {f.search})</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <details className="mt-3">
+        <summary className="cursor-pointer font-semibold">Every page searched ({run.pages.length})</summary>
+        <ul className="mt-1 space-y-0.5 text-sm">
+          {run.pages.map((pg, i) => (
+            <li key={i} className="nums [overflow-wrap:anywhere]">
+              {pg.url ? <ExternalLink href={pg.url} className="link">{pg.where}</ExternalLink> : pg.where}: {pg.read} read, <span className={pg.fit ? "font-semibold text-good" : ""}>{pg.fit} fit</span>, {pg.added} new <span className="text-muted">({pg.search})</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+      {earlier.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-muted hover:text-foreground">Earlier runs</summary>
+          <ul className="mt-1 space-y-0.5 text-sm text-muted">
+            {earlier.map((e) => {
+              const t = e.report.pages.reduce((a, p) => ({ fit: a.fit + p.fit, added: a.added + p.added }), { fit: 0, added: 0 });
+              return <li key={e.ranAt} className="nums">{when(e.ranAt)}: {e.report.pages.length} pages, {t.fit} fit, {t.added} new</li>;
+            })}
+          </ul>
+        </details>
       )}
     </section>
   );

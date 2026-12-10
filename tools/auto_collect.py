@@ -265,6 +265,29 @@ def write_report(rows: list[dict], deals: dict, base: str) -> None:
     REPORT.write_text("\n".join(out), encoding="utf-8")
 
 
+def send_run(cfg: dict, rows: list[dict], deals: dict, base: str) -> None:
+    """
+    The run's report to VinVerdict, shown on the Auto search page ("Last collector run"), and, only when new cars fit,
+    a short phone note that opens it (Amogh, 2026-12-09). A failure here never stops the run's own results.
+    """
+    report = {
+        "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"]} for r in rows],
+        "fits": [{"url": k["url"], "label": k["label"], "where": r["where"], "search": r["search"]} for r in rows for k in r["kept"]],
+        "deals": len(deals),
+    }
+    if not report["pages"]:
+        return
+    got = api(cfg, {"op": "run", "report": report})
+    if "error" in got:
+        print("Run report not saved on VinVerdict:", got["error"])
+        return
+    summary = got.get("summary")
+    if summary and cfg.get("phone"):
+        link = base.rstrip("/") + "/searches#last-run"
+        phone_send(cfg, {"title": "VinVerdict: new cars fit your search", "message": f"{summary}. Tap to see the run report.", "click": link, "tags": ["mag"], "priority": 3,
+                         "actions": [{"action": "view", "label": "See the report", "url": link}]})
+
+
 def phone_setup(arg: str) -> int:
     cfg = load(CONFIG, None)
     if not cfg or not cfg.get("key"):
@@ -397,8 +420,10 @@ def run(show: bool) -> int:
         ctx.close()
     phone_alerts(cfg, list(deals.values()), state)
     save(STATE, state)
-    write_report(report, deals, cfg.get("base", "https://vinverdict.vercel.app"))
-    print(f"Report of everything this run searched and found: {REPORT} (open it with --report)")
+    base = cfg.get("base", "https://vinverdict.vercel.app")
+    write_report(report, deals, base)
+    send_run(cfg, report, deals, base)
+    print(f"Report of everything this run searched and found: on your Auto search page ({base.rstrip('/')}/searches#last-run), and on this PC with --report")
     print(f"Done: {added_total} new listings, {len(deals)} new good or great deals.")
     for d in deals.values():
         print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {d['title']} ${d['price']:,}  {d['url']}")

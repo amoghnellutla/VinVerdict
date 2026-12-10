@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { MarketCar } from "@/lib/deal/market";
 import { createSupabase } from "@/lib/supabase/server";
 import type { SavedSearch, SearchInput, SearchMarket, Track } from "./match";
+import type { CollectorRun } from "./collector-run";
 import type { Sighting } from "./review";
 import type { KnownRow } from "./known";
 import type { FoundSimilar } from "./similar";
@@ -221,3 +222,10 @@ export async function collectorKeyInfo(): Promise<Result<{ createdAt: string; la
 }
 
 export const collectorHash = (key: string) => createHash("sha256").update(key).digest("hex");
+
+/** The PC collector's recent run reports (supabase/migrations/20261209_collector_runs.sql), newest first. */
+export async function listCollectorRuns(limit = 5): Promise<Result<{ ranAt: string; report: CollectorRun }[]>> {
+  const db = await createSupabase();
+  const { data, error } = await db.from("collector_runs").select("ran_at, report").order("ran_at", { ascending: false }).limit(limit);
+  return error ? fail(error) : { ok: true, value: (data ?? []).map((r) => ({ ranAt: r.ran_at as string, report: r.report as CollectorRun })) };
+}
