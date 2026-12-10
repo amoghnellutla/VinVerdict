@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
+import { RulesSetting } from "@/components/settings/RulesSetting";
 import { ZipSetting } from "@/components/settings/ZipSetting";
 import { listCars } from "@/lib/cars/store";
 import { getUsage, MONTHLY_LIMIT } from "@/lib/usage";
@@ -10,10 +11,14 @@ export const metadata: Metadata = { title: "Settings" };
 export default function SettingsPage() {
   return (
     <>
-      <OwnerHub active="/settings" description="Your home ZIP and the status of VinVerdict's data sources." />
+      <OwnerHub active="/settings" description="Your home ZIP, your rules for a car to buy, and the status of VinVerdict's data sources." />
       <section>
         <h2 className="section-title">Location</h2>
         <ZipSetting />
+      </section>
+      <section className="mt-10 border-t border-border pt-8" id="rules">
+        <h2 className="section-title">My rules</h2>
+        <RulesSetting />
       </section>
       <section className="mt-10 border-t border-border pt-8">
         <h2 className="section-title">Setup status</h2>

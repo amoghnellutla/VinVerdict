@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_RULES, fitCheck, fitFacts, parseRules, parseYearRanges, rulesFromQuestion, type BuyerRules } from "./rules";
+
+// The 2015 Camry Hybrid XLE Amogh checked: the ad says no accidents; Auto.dev's listing data reports one.
+const raleigh = fitFacts({
+  year: 2015, make: "Toyota", model: "Camry", hybrid: true, price: 7_995, color: "silver",
+  adTitle: "unknown", adAccident: "none", report: { damage: "unknown", title: "unknown" }, sellerSaysAccident: null,
+  feed: { name: "Auto.dev", accidentCount: 1 },
+});
+
+describe("his rules", () => {
+  it("start from his mission", () => {
+    expect(DEFAULT_RULES).toMatchObject({ maxAsking: 15_000, cleanTitle: true, noAccidents: true, preferColor: "black" });
+    expect(DEFAULT_RULES.models.map((m) => `${m.model} ${m.minYear}`)).toEqual(["Camry 2013", "Accord 2014"]);
+  });
+
+  it("the Raleigh Camry breaks the no-accident rule (Auto.dev reports one), whatever the ad says", () => {
+    const f = fitCheck(DEFAULT_RULES, raleigh);
+    expect(f.overall).toBe("unmet");
+    expect(f.items.find((i) => i.id === "accidents")).toMatchObject({ status: "unmet", detail: "Accident reported (Auto.dev listing data: 1 reported)" });
+    expect(f.items.find((i) => i.id === "price")!.status).toBe("met");
+    expect(f.items.find((i) => i.id === "model")).toMatchObject({ status: "met", detail: "2015 Camry Hybrid" });
+    expect(f.items.find((i) => i.id === "title")!.status).toBe("unknown");
+    expect(f.pluses).toEqual(["A preferred year (2015–2017, 2021–2022)"]);
+  });
+
+  it("never clears accidents on the ad's word or a feed's zero; only a history report read on the page does", () => {
+    const base = { year: 2016, make: "Toyota", model: "Camry", hybrid: true, price: 12_000, color: "black", adTitle: "clean", sellerSaysAccident: null } as const;
+    const adOnly = fitCheck(DEFAULT_RULES, fitFacts({ ...base, adAccident: "none", report: { damage: "unknown", title: "unknown" }, feed: { name: "Auto.dev", accidentCount: 0 } }));
+    expect(adOnly.items.find((i) => i.id === "accidents")).toMatchObject({ status: "unknown", detail: expect.stringMatching(/ad says no accidents, but no history report/) });
+    expect(adOnly.overall).toBe("unknown");
+    expect(adOnly.items.find((i) => i.id === "title")).toMatchObject({ status: "met", detail: "Clean title (the ad says so)" });
+    expect(adOnly.pluses).toContain("Black (your preferred color)");
+    const read = fitCheck(DEFAULT_RULES, fitFacts({ ...base, adAccident: "none", report: { damage: "none", title: "clean" }, feed: null }));
+    expect(read.overall).toBe("met");
+  });
+
+  it("a branded title, a gas car, an old year or another model breaks the rules", () => {
+    const car = (o: Partial<Parameters<typeof fitFacts>[0]>) =>
+      fitCheck(DEFAULT_RULES, fitFacts({ year: 2016, make: "Toyota", model: "Camry", hybrid: true, price: 12_000, color: null, adTitle: "unknown", adAccident: "unknown", report: { damage: "none", title: "clean" }, sellerSaysAccident: null, feed: null, ...o }));
+    expect(car({ adTitle: "rebuilt", report: { damage: "none", title: "unknown" } }).items.find((i) => i.id === "title")!.status).toBe("unmet");
+    expect(car({ hybrid: false }).items.find((i) => i.id === "model")!.detail).toBe("This Camry isn't a hybrid");
+    expect(car({ year: 2012 }).items.find((i) => i.id === "model")!.detail).toMatch(/2012 is older than Camry Hybrid 2013\+/);
+    expect(car({ make: "Honda", model: "Accord", year: 2013 }).overall).toBe("unmet");
+    expect(car({ make: "Ford", model: "Fusion" }).items.find((i) => i.id === "model")!.status).toBe("unmet");
+    expect(car({ price: 15_500 }).items.find((i) => i.id === "price")!.detail).toBe("Asking $15,500, $500 over");
+    expect(car({ hybrid: null }).items.find((i) => i.id === "model")!.status).toBe("unknown");
+  });
+
+  it("adds the conditions a question states", () => {
+    const none: BuyerRules = { maxAsking: null, cleanTitle: false, noAccidents: false, models: [], preferColor: null };
+    expect(rulesFromQuestion("is it a good deal for a clean-title, no-accident buyer under $15k?", none)).toMatchObject({ maxAsking: 15_000, cleanTitle: true, noAccidents: true });
+    expect(rulesFromQuestion("budget of 12,500", none).maxAsking).toBe(12_500);
+    expect(rulesFromQuestion("what should I offer?", none)).toEqual(none);
+  });
+
+  it("checks rules field by field", () => {
+    expect(parseRules(DEFAULT_RULES)).toEqual(DEFAULT_RULES);
+    expect(parseRules({ ...DEFAULT_RULES, maxAsking: -5 })).toBeNull();
+    expect(parseRules({ ...DEFAULT_RULES, models: [{ make: "<script>", model: "x", minYear: 2015 }] })).toBeNull();
+    expect(parseRules({ ...DEFAULT_RULES, maxAsking: null })!.maxAsking).toBeNull();
+    expect(parseRules("nope")).toBeNull();
+    expect(parseYearRanges("2015-2017, 2021–2022")).toEqual([[2015, 2017], [2021, 2022]]);
+    expect(parseYearRanges("2019")).toEqual([[2019, 2019]]);
+    expect(parseYearRanges("soon")).toBeNull();
+  });
+});

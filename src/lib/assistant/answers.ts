@@ -6,6 +6,7 @@
 
 import { dealAnswer, type Lever } from "./deal";
 import type { SellContext } from "./sell";
+import { fitCheck, rulesFromQuestion, type BuyerRules, type FitCar } from "@/lib/rules/rules";
 
 export type Action =
   | { kind: "go"; label: string; target: "#verdict" | "#price-check" | "#check-yourself" | "#history-report" | "#before-you-buy" | "#listing-history" | "#safety" | "#costs" | "#dealer-numbers" }
@@ -29,6 +30,9 @@ export type PageContext = {
   price: number | null;
   /** The dealer's fee the ad adds on top of the price (Autotrader "Dealer Fee + $799"), or 0. */
   dealerFee?: number;
+  /** The owner's rules (Settings → My rules), and the car's facts to check them against. */
+  rules?: BuyerRules | null;
+  fitCar?: FitCar | null;
   /** Price estimate, when the price check ran. */
   estimate: { low: number; high: number; label: string | null; open: number | null; walk: number | null; basis?: string } | null;
   auctionSold: number | null;
@@ -161,7 +165,33 @@ function askedMiles(q: string): number | null {
   return n >= 1_000 && n < 1_000_000 ? n : null;
 }
 
+const NO_RULES: BuyerRules = { maxAsking: null, cleanTitle: false, noAccidents: false, models: [], preferColor: null };
+const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
+/**
+ * The page's answer, led by the buyer's rules: his own (Settings) plus any condition the question states ("for a
+ * clean-title, no-accident buyer under $15k"). A broken rule is the first thing said, never left out; a rule that
+ * can't be checked yet is said as not known.
+ */
 export function answerIntent(intent: string, c: PageContext, question = ""): Reply {
+  const r = answerFromPage(intent, c, question);
+  if (!c.fitCar || !["price", "offer", "overview"].includes(intent)) return r;
+  const base = c.rules ?? NO_RULES;
+  const rules = rulesFromQuestion(question, base);
+  const asked = JSON.stringify(rules) !== JSON.stringify(base);
+  if (!c.rules && !asked) return r;
+  const fit = fitCheck(rules, c.fitCar);
+  if (!fit.items.length) return r;
+  const unmet = fit.items.filter((i) => i.status === "unmet");
+  const unknown = fit.items.filter((i) => i.status === "unknown");
+  const whose = c.rules ? "your rules" : "what you asked for";
+  const list = (xs: typeof unmet) => xs.map((i) => `${i.rule}: ${lowerFirst(i.detail)}`).join("; ");
+  if (!unmet.length && !unknown.length) return { ...r, points: [`It meets ${whose}: ${list(fit.items)}.`, ...r.points] };
+  const lead = unmet.length ? `No, not for ${whose}. ${list(unmet)}.` : `Not confirmed for ${whose} yet. ${list(unknown)}.`;
+  return { ...r, text: lead, points: [...(unmet.length && unknown.length ? [`Not known yet: ${list(unknown)}.`] : []), r.text, ...r.points] };
+}
+
+function answerFromPage(intent: string, c: PageContext, question = ""): Reply {
   const steps = nextSteps(c);
   switch (intent) {
     case "offer": {

@@ -137,6 +137,25 @@ describe("answers built from the page", () => {
     expect(answerIntent("fuel", ctx).points[0]).toBe("Fuel and upkeep: about $2,790 a year ($232 a month) at 12,000 miles a year.");
   });
 
+  it("his question about the Raleigh Camry leads with the accident, not 'fair price' (stated conditions, no saved rules)", async () => {
+    const { fitFacts, DEFAULT_RULES } = await import("@/lib/rules/rules");
+    const fitCar = fitFacts({
+      year: 2015, make: "TOYOTA", model: "Camry Hybrid", hybrid: true, price: 7_995, color: "silver", adTitle: "unknown", adAccident: "none",
+      report: { damage: "unknown", title: "unknown" }, sellerSaysAccident: null, feed: { name: "Auto.dev", accidentCount: 1 },
+    });
+    const camry = { ...ctx, price: 7_995, auctionSold: null, estimate: { low: 7_200, high: 9_800, label: "Fair price", open: 7_700, walk: 7_995, basis: "similar cars" }, fitCar };
+    const q = "is this a good deal for a clean-title, no-accident buyer under $15k?";
+    expect(routeMessage(q, VIN)).toMatchObject({ kind: "intent", intent: "price" });
+    const r = answerIntent("price", camry, q);
+    expect(r.text).toBe("No, not for what you asked for. No accidents: accident reported (Auto.dev listing data: 1 reported).");
+    expect(r.points[0]).toBe("Not known yet: Clean title: no title status on record yet: ask for a history report.");
+    expect(r.points[1]).toMatch(/^Fair price: \$7,995 is within/);
+    // His saved rules say the same without being asked, and a plain question about the message isn't changed.
+    expect(answerIntent("price", { ...camry, rules: DEFAULT_RULES }, "is the price fair?").text).toMatch(/^No, not for your rules\. No accidents/);
+    expect(answerIntent("price", camry, "is the price fair?").text).toMatch(/^Fair price/);
+    expect(answerIntent("seller", { ...camry, rules: DEFAULT_RULES }, "what should I ask?").text).not.toMatch(/your rules/);
+  });
+
   it("small talk shows what you can do", () => {
     expect(SMALL_TALK.points.length).toBe(3);
   });

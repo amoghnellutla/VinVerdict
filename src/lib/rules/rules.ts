@@ -1,0 +1,200 @@
+/**
+ * The buyer's own rules (Amogh, 2026-12-10: "good deal for a clean-title, no-accident buyer under $15k?" got only
+ * "fair price"). Kept in the owner's account settings and checked on every car: each rule is met, not met, or not
+ * known yet, with where that came from. The AI analyst and its fact-checker (step 4) both use `fitCheck`, so a car
+ * that breaks a rule can never be called a strong candidate. Pure.
+ *
+ * Accuracy rules (CLAUDE.md): listing feeds only add bad news. A feed's or an ad's "no accidents" never meets the
+ * no-accident rule; only a history report read on the page does. A clean title is met by a history report, or by
+ * the ad saying so (named as the ad's word).
+ */
+
+export type ModelRule = { make: string; model: string; hybrid: boolean; minYear: number; prefer: [number, number][] };
+
+export type BuyerRules = {
+  /** Most to pay, as the asking price before fees (null = no limit). */
+  maxAsking: number | null;
+  cleanTitle: boolean;
+  noAccidents: boolean;
+  /** The cars he'd buy (empty = any). */
+  models: ModelRule[];
+  /** A preference, not a rule: a tie-breaker. */
+  preferColor: string | null;
+};
+
+/** His mission (memory: car-mission), the rules an owner starts with until they're changed in Settings. */
+export const DEFAULT_RULES: BuyerRules = {
+  maxAsking: 15_000,
+  cleanTitle: true,
+  noAccidents: true,
+  models: [
+    { make: "Toyota", model: "Camry", hybrid: true, minYear: 2013, prefer: [[2015, 2017], [2021, 2022]] },
+    { make: "Honda", model: "Accord", hybrid: true, minYear: 2014, prefer: [] },
+  ],
+  preferColor: "black",
+};
+
+const WORD = /^[A-Za-z0-9 .&'-]{1,30}$/;
+const yearOk = (y: unknown): y is number => typeof y === "number" && Number.isInteger(y) && y >= 1990 && y <= 2100;
+
+/** Rules as they come back from the browser or the account: checked field by field; null when unusable. */
+export function parseRules(raw: unknown): BuyerRules | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const max = r.maxAsking == null ? null : Number(r.maxAsking);
+  if (max != null && !(Number.isFinite(max) && max >= 500 && max <= 500_000)) return null;
+  const models: ModelRule[] = [];
+  for (const m of Array.isArray(r.models) ? r.models.slice(0, 8) : []) {
+    if (!m || typeof m !== "object") return null;
+    const x = m as Record<string, unknown>;
+    if (typeof x.make !== "string" || !WORD.test(x.make.trim()) || typeof x.model !== "string" || !WORD.test(x.model.trim()) || !yearOk(x.minYear)) return null;
+    const prefer: [number, number][] = [];
+    for (const p of Array.isArray(x.prefer) ? x.prefer.slice(0, 6) : []) {
+      if (!Array.isArray(p) || !yearOk(p[0]) || !yearOk(p[1]) || p[0] > p[1]) return null;
+      prefer.push([p[0], p[1]]);
+    }
+    models.push({ make: x.make.trim(), model: x.model.trim(), hybrid: x.hybrid === true, minYear: x.minYear, prefer });
+  }
+  const color = typeof r.preferColor === "string" && WORD.test(r.preferColor.trim()) ? r.preferColor.trim().toLowerCase() : null;
+  return { maxAsking: max == null ? null : Math.round(max), cleanTitle: r.cleanTitle === true, noAccidents: r.noAccidents === true, models, preferColor: color };
+}
+
+/** "2015–2017, 2021–2022" → [[2015, 2017], [2021, 2022]]; a lone year counts as itself. Null when it can't be read. */
+export function parseYearRanges(text: string): [number, number][] | null {
+  const out: [number, number][] = [];
+  for (const part of text.split(/[,;]+/).map((s) => s.trim()).filter(Boolean)) {
+    const m = /^(\d{4})(?:\s*(?:-|–|to)\s*(\d{4}))?$/.exec(part);
+    if (!m) return null;
+    const a = Number(m[1]), b = Number(m[2] ?? m[1]);
+    if (!yearOk(a) || !yearOk(b) || a > b) return null;
+    out.push([a, b]);
+  }
+  return out;
+}
+
+export const yearRangesText = (r: [number, number][]) => r.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
+
+/** What's known about the car, with where each fact came from. */
+export type FitCar = {
+  year: number | null;
+  make: string | null;
+  model: string | null;
+  hybrid: boolean | null;
+  price: number | null;
+  color: string | null;
+  title: { status: "clean" | "branded" | "unknown"; from: string | null };
+  accident: { status: "none" | "reported" | "unknown"; from: string | null; adSaysNone?: boolean };
+};
+
+export type FitStatus = "met" | "unmet" | "unknown";
+export type FitItem = { id: "price" | "title" | "accidents" | "model"; rule: string; status: FitStatus; detail: string };
+export type Fit = {
+  items: FitItem[];
+  /** met: every rule is met; unmet: at least one isn't; unknown: none broken, some not known yet. */
+  overall: FitStatus;
+  /** Preferences this car matches (tie-breakers, never rules). */
+  pluses: string[];
+};
+
+const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const norm = (s: string | null) => (s ?? "").toLowerCase().replace(/\bhybrid\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+export function fitCheck(rules: BuyerRules, car: FitCar): Fit {
+  const items: FitItem[] = [];
+  if (rules.maxAsking != null) {
+    const rule = `Asking ${usd(rules.maxAsking)} or less`;
+    items.push(
+      car.price == null
+        ? { id: "price", rule, status: "unknown", detail: "The ad's price isn't known" }
+        : car.price <= rules.maxAsking
+          ? { id: "price", rule, status: "met", detail: `Asking ${usd(car.price)}` }
+          : { id: "price", rule, status: "unmet", detail: `Asking ${usd(car.price)}, ${usd(car.price - rules.maxAsking)} over` },
+    );
+  }
+  if (rules.cleanTitle) {
+    const t = car.title;
+    items.push({
+      id: "title", rule: "Clean title",
+      status: t.status === "clean" ? "met" : t.status === "branded" ? "unmet" : "unknown",
+      detail: t.status === "clean" ? `Clean title (${t.from ?? "on record"})` : t.status === "branded" ? `Branded title (${t.from ?? "on record"})` : "No title status on record yet: ask for a history report",
+    });
+  }
+  if (rules.noAccidents) {
+    const a = car.accident;
+    items.push({
+      id: "accidents", rule: "No accidents",
+      status: a.status === "none" ? "met" : a.status === "reported" ? "unmet" : "unknown",
+      detail: a.status === "none" ? `No accidents (${a.from ?? "history report"})`
+        : a.status === "reported" ? `Accident reported (${a.from ?? "on record"})`
+          : a.adSaysNone ? "The ad says no accidents, but no history report confirms it yet" : "Not known yet: read a history report (Carfax or AutoCheck)",
+    });
+  }
+  const pluses: string[] = [];
+  if (rules.models.length) {
+    const want = rules.models.map((m) => `${m.model}${m.hybrid ? " Hybrid" : ""} ${m.minYear}+`).join(" or ");
+    const same = rules.models.filter((m) => norm(m.make) === norm(car.make) && norm(m.model) === norm(car.model));
+    if (!car.make || !car.model) items.push({ id: "model", rule: want, status: "unknown", detail: "The make or model isn't known" });
+    else if (!same.length) items.push({ id: "model", rule: want, status: "unmet", detail: `It's a ${car.make} ${car.model}` });
+    else {
+      const name = (m: ModelRule) => `${m.model}${m.hybrid ? " Hybrid" : ""}`;
+      const fits = same.filter((m) => car.year != null && car.year >= m.minYear && (!m.hybrid || car.hybrid === true));
+      if (fits.length) {
+        items.push({ id: "model", rule: want, status: "met", detail: `${car.year} ${name(fits[0])}` });
+        const pref = fits.find((m) => m.prefer.some(([a, b]) => car.year! >= a && car.year! <= b));
+        if (pref) pluses.push(`A preferred year (${yearRangesText(pref.prefer)})`);
+      } else if (car.year == null) items.push({ id: "model", rule: want, status: "unknown", detail: "The model year isn't known" });
+      else if (same.some((m) => car.year! < m.minYear)) items.push({ id: "model", rule: want, status: "unmet", detail: `${car.year} is older than ${same.map((m) => `${name(m)} ${m.minYear}+`).join(" or ")}` });
+      else if (car.hybrid === false) items.push({ id: "model", rule: want, status: "unmet", detail: `This ${car.model} isn't a hybrid` });
+      else items.push({ id: "model", rule: want, status: "unknown", detail: "Not confirmed to be a hybrid yet" });
+    }
+  }
+  if (rules.preferColor && car.color && car.color.toLowerCase().includes(rules.preferColor)) pluses.push(`${car.color[0].toUpperCase()}${car.color.slice(1)} (your preferred color)`);
+  const overall: FitStatus = items.some((i) => i.status === "unmet") ? "unmet" : items.some((i) => i.status === "unknown") ? "unknown" : "met";
+  return { items, overall, pluses };
+}
+
+/**
+ * Conditions a question states, added to the rules for that answer: "under $15k", "max 15,000", "clean title",
+ * "no accidents". Only what's said; nothing guessed.
+ */
+export function rulesFromQuestion(q: string, base: BuyerRules): BuyerRules {
+  const r = { ...base };
+  const money = /(?:under|below|less than|at most|max(?:imum)?|no more than|up to|budget(?: of)?|≤)\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|K|thousand)?/.exec(q);
+  if (money) {
+    const n = Number(money[1].replace(/,/g, "")) * (money[2] ? 1_000 : 1);
+    if (n >= 500 && n <= 500_000) r.maxAsking = Math.round(n);
+  }
+  if (/\bclean[- ]title\b/i.test(q)) r.cleanTitle = true;
+  if (/\bno[- ]accidents?\b|\baccident[- ]free\b|\bnever (?:been )?(?:in an )?accident/i.test(q)) r.noAccidents = true;
+  return r;
+}
+
+const BRANDED_AD = ["salvage", "rebuilt", "flood", "lemon", "branded"];
+
+/**
+ * The page's facts as `fitCheck` reads them: the history report read on the page first, then the seller's own
+ * answers, the listing feed (bad news only) and the ad.
+ */
+export function fitFacts(f: {
+  year: number | null; make: string | null; model: string | null; hybrid: boolean | null; price: number | null; color: string | null;
+  adTitle: string; adAccident: "none" | "reported" | "unknown";
+  report: { damage: string; title: string };
+  sellerSaysAccident: boolean | null;
+  feed: { name: string; accidentCount: number | null } | null;
+}): FitCar {
+  const title: FitCar["title"] =
+    f.report.title === "branded" ? { status: "branded", from: "your history report" }
+      : BRANDED_AD.includes(f.adTitle) ? { status: "branded", from: "the ad" }
+        : f.report.title === "clean" ? { status: "clean", from: "your history report" }
+          : f.adTitle === "clean" ? { status: "clean", from: "the ad says so" }
+            : { status: "unknown", from: null };
+  const hurt = ["minor", "moderate", "severe"].includes(f.report.damage);
+  const accident: FitCar["accident"] =
+    hurt ? { status: "reported", from: "your history report" }
+      : f.feed?.accidentCount ? { status: "reported", from: `${f.feed.name} listing data: ${f.feed.accidentCount} reported` }
+        : f.adAccident === "reported" ? { status: "reported", from: "the ad" }
+          : f.sellerSaysAccident === true ? { status: "reported", from: "the seller's answer" }
+            : f.report.damage === "none" ? { status: "none", from: "your history report" }
+              : { status: "unknown", from: null, adSaysNone: f.adAccident === "none" };
+  return { year: f.year, make: f.make, model: f.model, hybrid: f.hybrid, price: f.price, color: f.color, title, accident };
+}

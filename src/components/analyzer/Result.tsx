@@ -79,6 +79,9 @@ import { PhotoCheck } from "./PhotoCheck";
 import { carId as listCarId, load as loadList, save as saveList, upsert as upsertList, type SavedCar as ListCar } from "@/lib/workspace/local";
 import { saveCheckedCarAction } from "@/app/actions/cars";
 import { draftFields, powertrainOf } from "@/lib/cars/draft";
+import { myRulesAction } from "@/app/actions/rules";
+import { fitCheck, fitFacts, type BuyerRules } from "@/lib/rules/rules";
+import { RulesFit } from "./RulesFit";
 import { Assistant } from "./Assistant";
 import { ReadPanel } from "./ReadPanel";
 import { DealSheet } from "./DealSheet";
@@ -183,6 +186,16 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   // The dealer's numbers, once checked in "Check the dealer's numbers" (for the verdict's "Ready to pay" row).
   const [dealChecked, setDealChecked] = useState<{ summary: string; wrong: number; remove: number } | null>(null);
   // The web research's answer for this VIN (AutoResearch), owners with research on only.
+  // The owner's rules (Settings → My rules), checked against this car.
+  const [rules, setRules] = useState<BuyerRules | null>(null);
+  useEffect(() => {
+    if (guest) return;
+    let live = true;
+    myRulesAction().then((r) => live && r && setRules(r.rules)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [guest]);
   const [web, setWeb] = useState<{ verdict: "problem" | "damage" | "none"; headline: string } | null>(null);
   const tell = (t: Told) => {
     const zip = t.facts?.findLast((f) => f.kind === "zip");
@@ -424,7 +437,20 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       sell: pv ? { private: pv, dealer: sellV?.dealerV ?? null, listAt: Math.round(pv.fair / (1 - ASKING_GAP) / 100) * 100, zip: sources?.zip ?? null } : null,
     });
   };
+  // This car's facts for the rules: the history report read here first, then the seller, the feed (bad news only), the ad.
+  const pt = powertrainOf(a).value;
+  const fitCar = fitFacts({
+    year: a.decoded?.year ?? m.listing.year, make: a.decoded?.make ?? m.listing.make, model: m.listing.model ?? a.decoded?.model ?? null,
+    hybrid: pt === "hybrid" || pt === "plug-in hybrid" ? true : pt ? false : original.listing.adHybrid ? true : null,
+    price: m.listing.price, color: m.listing.exteriorColor,
+    adTitle: original.listing.titleStatus, adAccident: original.listing.accident,
+    report: answers, sellerSaysAccident: checklist.anyAccidents ?? null,
+    feed: live ? { name: live.source, accidentCount: live.accidentCount } : null,
+  });
+  const fit = rules ? fitCheck(rules, fitCar) : null;
   const pageCtx: PageContext = {
+    rules,
+    fitCar,
     car: carName(m),
     vin: goodVin,
     make,
@@ -667,6 +693,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         ) : (
           <>
           <VerdictCard d={decision} />
+          {fit && <RulesFit fit={fit} />}
           {!guest && goodVin && <AutoResearch vin={goodVin} onResult={setWeb} listing={{ price: m.listing.price ?? null, year: m.decoded?.year ?? m.listing.year ?? null, miles: m.listing.miles ?? null, seller: m.listing.sellerType ?? null, source: "check" }} />}
           {(() => {
             // The maker's hybrid battery warranty left (published terms only; lib/deal/battery).
