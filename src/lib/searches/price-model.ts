@@ -35,6 +35,8 @@ export type PriceModel = {
   coef: number[];
   features: string[];
   trainedAt: string;
+  /** What it learned from: listings per model year, and the 5th to 95th percentile of their miles. */
+  coverage: { years: Record<string, number>; miles: [number, number] };
 };
 
 export const MIN_LISTINGS = 40;
@@ -149,6 +151,10 @@ export function trainPriceModel(all: Obs[], now = new Date()): PriceModel | null
   }
   const coef = fit(X, y);
   if (!coef) return null;
+  const years: Record<string, number> = {};
+  for (const o of obs) years[String(o.year)] = (years[String(o.year)] ?? 0) + 1;
+  const miles = obs.map((o) => o.miles!).sort((a, b) => a - b);
+  const at = (q: number) => miles[Math.min(miles.length - 1, Math.max(0, Math.round((miles.length - 1) * q)))];
   return {
     n: obs.length,
     left: before - obs.length,
@@ -157,7 +163,30 @@ export function trainPriceModel(all: Obs[], now = new Date()): PriceModel | null
     coef,
     features: ["base", "per year of age", "per 10,000 miles", ...trims.map((t) => `trim ${t}`), "Northeast", "Midwest", "West", "private seller"],
     trainedAt: now.toISOString(),
+    coverage: { years, miles: [at(0.05), at(0.95)] },
   };
+}
+
+/** Fewest listings from this model year and the one either side before the model may price a car of that year. */
+export const MIN_YEAR_LISTINGS = 5;
+
+/**
+ * Why the model can't price this car (a year or miles it didn't learn from), or null when it can. A model extrapolated
+ * past its listings gives a confident-looking number with nothing behind it (a 175,865-mile car priced from cars with
+ * at most 120,000).
+ */
+export function outsideModel(m: PriceModel, car: { year: number | null; miles: number | null }): string | null {
+  if (car.year == null || car.miles == null) return "the car's year or miles isn't known";
+  const near = [car.year - 1, car.year, car.year + 1].reduce((n, y) => n + (m.coverage.years[String(y)] ?? 0), 0);
+  if (near < MIN_YEAR_LISTINGS) {
+    const exact = m.coverage.years[String(car.year)] ?? 0;
+    return `it learned from ${exact ? `only ${exact}` : "no"} ${car.year} listing${exact === 1 ? "" : "s"} (${near} from ${car.year - 1} to ${car.year + 1})`;
+  }
+  const [lo, hi] = m.coverage.miles;
+  const k = (n: number) => n.toLocaleString("en-US");
+  if (car.miles > hi * 1.1) return `this car's ${k(car.miles)} miles is past what it learned from (95% of its listings have at most ${k(hi)})`;
+  if (car.miles < lo * 0.9) return `this car's ${k(car.miles)} miles is under what it learned from (95% of its listings have at least ${k(lo)})`;
+  return null;
 }
 
 /** The model's typical asking price for a car (null when it can't say: no year or miles). */
@@ -170,12 +199,14 @@ export function predictPrice(m: PriceModel, o: Omit<Obs, "price">, now = new Dat
 export const modelUsable = (m: PriceModel | null): m is PriceModel => !!m && m.n >= MIN_LISTINGS && m.errorPct <= MAX_ERROR_PCT;
 
 export type ModelVerdict = {
-  /** Typical price plus dealer fee for this car, by the model. */
-  typical: number;
+  /** Typical price plus dealer fee for this car, by the model (null when the car is outside what it learned). */
+  typical: number | null;
   /** How far under (+) or over (−) typical this car's cost is, as a share of typical. */
-  gapPct: number;
-  /** "under"/"over" only when the gap is bigger than the model's own tested error; else "about". */
-  verdict: "under" | "over" | "about";
+  gapPct: number | null;
+  /** "under"/"over" only when the gap is bigger than the model's own tested error; else "about". "outside": not priced. */
+  verdict: "under" | "over" | "about" | "outside";
+  /** Why it isn't priced ("outside"). */
+  outside: string | null;
   n: number;
   errorPct: number;
   left: number;
@@ -186,12 +217,14 @@ export type ModelVerdict = {
  * model's tested error is "about typical": the model can't tell it apart from a fair price, so it doesn't say more.
  */
 export function judgeByModel(m: PriceModel | null, car: Omit<Obs, "price">, cost: number, now = new Date()): ModelVerdict | null {
-  if (!modelUsable(m) || !(cost > 0)) return null;
+  if (!modelUsable(m) || !(cost > 0) || car.year == null || car.miles == null) return null;
+  const outside = outsideModel(m, car);
+  if (outside) return { typical: null, gapPct: null, verdict: "outside", outside, n: m.n, errorPct: m.errorPct, left: m.left };
   const typical = predictPrice(m, car, now);
   if (typical == null || typical <= 0) return null;
   const gapPct = Math.round(((typical - cost) / typical) * 1000) / 10;
   const verdict = Math.abs(gapPct) <= m.errorPct ? "about" : gapPct > 0 ? "under" : "over";
-  return { typical, gapPct, verdict, n: m.n, errorPct: m.errorPct, left: m.left };
+  return { typical, gapPct, verdict, outside: null, n: m.n, errorPct: m.errorPct, left: m.left };
 }
 
 /** "Camry Hybrid" / "camry" → "Camry" (saved searches keep the hybrid flag apart from the model). */

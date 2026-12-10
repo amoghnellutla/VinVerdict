@@ -11,6 +11,7 @@ import type { HistoryRecord } from "@/lib/history/parse";
 import type { LiveListing } from "@/lib/live/parse";
 import type { Comp, CompEstimate } from "@/lib/value/comps";
 import { dealText, fmt, TOO_CHEAP_PCT, type DealLabel, type PriceSources, type Valuation } from "@/lib/value/estimate";
+import type { PriceAnswer } from "@/lib/value/answer";
 import { basisText, priceBasis } from "@/lib/value/basis";
 import { dealerFee } from "@/lib/format";
 import { LiveFacts } from "./LiveListing";
@@ -43,6 +44,8 @@ type Props = {
   known: { miles: number | null; trim: string | null; milesFrom: string | null };
   /** Selling: the private-sale and dealer valuations, and the for-sale comps. */
   sell: { privateV: Valuation | null; dealerV: Valuation | null; active: CompEstimate | null } | null;
+  /** The page's one price answer (lib/value/answer.ts): its offer is the one shown, and it may rest on the similar cars. */
+  answer?: PriceAnswer | null;
 };
 
 const TONE: Record<DealLabel, string> = {
@@ -66,7 +69,7 @@ const CHECK_YOURSELF = [
  * car is always looked up online before the result claims anything.
  */
 export function PriceCheck(props: Props) {
-  const { a, carId, state, action, pending, valuation: v, guest = false, recordedAt = null, purpose, vinOnly, details, onDetails, known, sell } = props;
+  const { a, carId, state, action, pending, valuation: v, guest = false, recordedAt = null, purpose, vinOnly, details, onDetails, known, sell, answer = null } = props;
   const l = a.listing;
   const d = a.decoded;
   // Client-only component (rendered after a check), so localStorage is safe here.
@@ -219,7 +222,7 @@ export function PriceCheck(props: Props) {
       {!done && v && !selling && (
         <div className="mb-6 space-y-4">
           <p className="text-sm text-muted">From the price guide value you told VinVerdict (in the box above). The check below compares it with cars for sale nearby.</p>
-          {v.unpriced ? <p className="rounded-md bg-warn-soft px-4 py-3">{v.unpriced}</p> : <ValueSummary v={v} price={l.price} fee={dealerFee(l)} />}
+          {v.unpriced ? <p className="rounded-md bg-warn-soft px-4 py-3">{v.unpriced}</p> : <ValueSummary v={v} price={l.price} fee={dealerFee(l)} answer={answer} />}
           <Sources v={v} />
         </div>
       )}
@@ -248,7 +251,7 @@ export function PriceCheck(props: Props) {
             )
           ) : v ? (
             <>
-              <ValueSummary v={v} price={l.price} fee={dealerFee(l)} />
+              <ValueSummary v={v} price={l.price} fee={dealerFee(l)} answer={answer} />
               {done.sources && <PriceBasis sources={done.sources} miles={l.miles} />}
             </>
           ) : (
@@ -287,7 +290,7 @@ export function PriceCheck(props: Props) {
   );
 }
 
-function ValueSummary({ v, price, fee = 0 }: { v: Valuation; price: number | null; fee?: number }) {
+function ValueSummary({ v, price, fee = 0, answer = null }: { v: Valuation; price: number | null; fee?: number; answer?: PriceAnswer | null }) {
   if (v.unpriced) {
     return (
       <div className="space-y-2">
@@ -301,6 +304,23 @@ function ValueSummary({ v, price, fee = 0 }: { v: Valuation; price: number | nul
   const max = v.high * 1.2;
   const pos = (n: number) => `${Math.min(100, Math.max(0, ((n - min) / (max - min)) * 100))}%`;
   const diff = price !== null ? v.fair - price : null;
+  // The similar cars for sale outweigh a low-confidence check: the page's answer comes from them (the Deal finder).
+  if (answer?.basis === "similar-cars") {
+    return (
+      <div className="space-y-3">
+        <p className="rounded-md bg-warn-soft px-4 py-3">
+          This price check has low confidence ({v.confidenceWhy}): about {fmt(v.fair)}. The page goes by {answer.basisText} instead:{" "}
+          <strong>{answer.labelText ?? "not labelled"}</strong>, fair {fmt(answer.low)}–{fmt(answer.high)}. The offer is in the{" "}
+          <a href="#deal-finder" className="link">Deal finder</a>.
+        </p>
+        <p className="text-sm text-muted">
+          Confidence: <strong className="text-foreground">{v.confidence}</strong> ({v.confidenceWhy}).
+        </p>
+      </div>
+    );
+  }
+  const open = answer?.open ?? v.offer?.open ?? null;
+  const walk = answer?.walkAway ?? v.offer?.max ?? null;
   return (
     <div className="space-y-5">
       <div>
@@ -349,11 +369,17 @@ function ValueSummary({ v, price, fee = 0 }: { v: Valuation; price: number | nul
       </div>
       {price !== null && <p className="-mt-2 text-sm text-muted">The tall line is the asking price; green is the fair range.</p>}
 
-      {v.offer && (
+      {v.offer && open != null && walk != null && (
         <div className="rounded-md border-l-4 border-l-accent bg-accent-soft px-5 py-4">
           <p className="nums text-lg">
-            Offer <strong>{fmt(v.offer.open)}</strong> to start. Don&apos;t go above <strong>{fmt(v.offer.max)}</strong>.
+            Offer <strong>{fmt(open)}</strong> to start. Don&apos;t go above <strong>{fmt(walk)}</strong>.
           </p>
+          {answer?.openWhy && <p className="nums mt-1 text-sm text-muted">{answer.openWhy}.</p>}
+          {answer?.disagree && (
+            <p className="nums mt-2 text-sm font-semibold text-warn">
+              {answer.disagree.name} say{answer.disagree.name.endsWith("s") ? "" : "s"} about {fmt(answer.disagree.likely)} ({Math.round(Math.abs(answer.disagree.pct) * 100)}% {answer.disagree.pct > 0 ? "more" : "less"}): {answer.disagree.why}.
+            </p>
+          )}
           {v.offer.reasons.length > 0 && (
             <>
               <p className="mt-2 font-semibold">Reasons to give the seller</p>

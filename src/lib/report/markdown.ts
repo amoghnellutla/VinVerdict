@@ -11,6 +11,7 @@
  */
 
 import { dealSummaryText, type DealSummary } from "@/lib/deal/summary";
+import type { PriceAnswer } from "@/lib/value/answer";
 import type { Analysis } from "@/lib/analyze";
 import type { OtdInput, OtdResult } from "@/lib/costs/outTheDoor";
 import type { Ownership } from "@/lib/costs/ownership";
@@ -86,6 +87,8 @@ export type ReportInput = {
   dealSheet?: DealSheetPart | null;
   /** The Deal finder's answer, when it ran on the page. */
   deal?: DealSummary | null;
+  /** The page's one price answer (lib/value/answer.ts): the label, fair range and offer everywhere in the report. */
+  answer?: PriceAnswer | null;
 };
 
 const AD_LIMIT = 12_000;
@@ -158,7 +161,7 @@ export function buildReport(r: ReportInput, opts: ReportOptions = {}): string {
     `verdict_level: ${r.decision.level}`,
     `serious_warnings: ${r.decision.findings.filter((f) => f.severity === "stop").length}`,
     `things_to_check: ${r.decision.findings.filter((f) => f.severity === "verify").length}`,
-    `estimated_fair_price_usd: ${v0 ? `[${v0.low}, ${v0.high}]` : "null"}`,
+    `estimated_fair_price_usd: ${r.answer ? `[${r.answer.low}, ${r.answer.high}]` : v0 ? `[${v0.low}, ${v0.high}]` : "null"}`,
     `out_the_door_usd: ${r.otd ? Math.round(r.otd.result.total) : "null"}`,
     `listing_url: ${r.listingUrl ? JSON.stringify(r.listingUrl) : "null"}`,
     `open_items: ${open.filter(([done]) => !done).length}`,
@@ -182,7 +185,10 @@ export function buildReport(r: ReportInput, opts: ReportOptions = {}): string {
   // "$22,097 ($21,298 + $799 dealer fee)": the ad's total; the estimate compares the price before the fee.
   // Two prices in the ad and nothing says which: say so, never pick one.
   const asked = priceWithFee(l) ? `${priceWithFee(l)}${l.fixed?.includes("price") ? " (you entered)" : ""}` : notSure(l, "price") ?? money(l.price);
-  const priceLine = v0
+  const ans = r.answer ?? null;
+  const priceLine = ans
+    ? `${asked}: ${ans.labelText ? `${ans.labelText}, ` : ""}fair ${money(ans.low)}–${money(ans.high)} (${ans.basis === "price-check" ? "VIN price check" : "similar cars for sale"}, ${ans.confidence} confidence)${dealerFee(l) ? `, compared using ${money(l.price)}, the price before the dealer fee` : ""}`
+    : v0
     ? `${asked}: ${v0.label ? `${DEAL_TEXT[v0.label]}, ` : ""}estimate ${money(v0.low)}–${money(v0.high)} (${v0.confidence} confidence)${dealerFee(l) ? `, compared using ${money(l.price)}, the price before the dealer fee` : ""}`
     : r.valuation?.unpriced
       ? `${asked}: not priced (${r.valuation.unpriced})`
@@ -300,13 +306,23 @@ export function buildReport(r: ReportInput, opts: ReportOptions = {}): string {
   // ----- 5. Price -----
   push("## 5. Price", "");
   const v = r.valuation;
+  const a5 = r.answer ?? null;
+  if (a5 && !v?.unpriced) {
+    push(
+      `- **The price answer:** ${a5.labelText ?? "not labelled"}; fair ${money(a5.low)}–${money(a5.high)}, most likely ${money(a5.likely)} (${a5.confidence} confidence), from ${a5.basisText}.`,
+      ...(a5.open != null && a5.walkAway != null ? [`- **Offer:** open at ${money(a5.open)}, walk away above ${money(a5.walkAway)} (before the dealer fee).${a5.openWhy ? ` ${a5.openWhy}.` : ""}`] : []),
+      ...(a5.leverage != null ? [`- **Leverage, not the offer:** the cheapest similar car is ${money(a5.leverage)} on the same footing.`] : []),
+      ...(a5.disagree ? [`- **Disagrees:** ${a5.disagree.name}, about ${money(a5.disagree.likely)}: ${a5.disagree.why}.`] : []),
+      "",
+    );
+  }
   if (v?.unpriced) {
     push(`Not priced: ${v.unpriced}`, "");
   } else if (v) {
     push(
       `- **Estimated fair price:** ${money(v.fair)} (range ${money(v.low)}–${money(v.high)}), confidence ${v.confidence}: ${v.confidenceWhy}`,
-      ...(v.label ? [`- **This asking price:** ${DEAL_TEXT[v.label]}${v.pctUnder != null ? ` (${Math.abs(Math.round(v.pctUnder * 100))}% ${v.pctUnder >= 0 ? "under" : "over"} the estimate)` : ""}`] : []),
-      ...(v.offer ? [`- **Suggested offer:** open at ${money(v.offer.open)}, walk away above ${money(v.offer.max)}.${v.offer.reasons.length ? ` Why: ${v.offer.reasons.map((x) => x.replace(/\.$/, "")).join("; ")}.` : ""}`] : []),
+      ...(v.label && !a5 ? [`- **This asking price:** ${DEAL_TEXT[v.label]}${v.pctUnder != null ? ` (${Math.abs(Math.round(v.pctUnder * 100))}% ${v.pctUnder >= 0 ? "under" : "over"} the estimate)` : ""}`] : []),
+      ...(v.offer && !a5 ? [`- **Suggested offer:** open at ${money(v.offer.open)}, walk away above ${money(v.offer.max)}.${v.offer.reasons.length ? ` Why: ${v.offer.reasons.map((x) => x.replace(/\.$/, "")).join("; ")}.` : ""}`] : []),
       ...(v.assumesClean ? ["- Priced as if it had no accidents, because its history isn't known."] : []),
       ...v.sources.map((s) => `- **${s.name}:** ${money(s.value)}. ${s.note}`),
       ...v.adjustments.map((x) => `- **Adjusted for ${x.label}:** ${x.pct > 0 ? "+" : ""}${Math.round(x.pct * 100)}%`),

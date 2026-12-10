@@ -89,3 +89,20 @@ describe("judging one car by the model (any car checked, not only Auto search)",
     expect(baseModel("accord hybrid sport")).toBe("accord sport");
   });
 });
+
+describe("what the price model learned from", () => {
+  it("won't price a car past the miles or outside the years it saw", async () => {
+    const { judgeByModel, outsideModel } = await import("./price-model");
+    const m = trainPriceModel(market(200), NOW)!;
+    // The market has 2020–2024 cars with 15,000 to 135,000 miles.
+    expect(m.coverage.years["2022"]).toBe(40);
+    expect(m.coverage.miles[1]).toBeLessThanOrEqual(135_000);
+    const car = { year: 2022, miles: 50_000, trim: "LE", state: "NJ", seller: "dealer" as const };
+    expect(outsideModel(m, car)).toBeNull();
+    expect(outsideModel(m, { ...car, miles: 175_865 })).toMatch(/175,865 miles is past what it learned from/);
+    expect(outsideModel(m, { ...car, year: 2015 })).toMatch(/no 2015 listings/);
+    // The edge year counts its neighbour.
+    expect(outsideModel(m, { ...car, year: 2019 })).toBeNull();
+    expect(judgeByModel(m, { ...car, miles: 175_865 }, 9_000, NOW)).toMatchObject({ verdict: "outside", typical: null });
+  });
+});

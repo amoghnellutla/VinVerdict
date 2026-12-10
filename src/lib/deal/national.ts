@@ -76,7 +76,7 @@ export type NationalRank = {
   tier: DealTier;
   tierNote: string | null;
   /** Asking prices nationwide at the 10th, 25th and 50th percentiles (a quarter of cars are listed under p25). */
-  lines: { p10: number; p25: number; p50: number; cheapest: number };
+  lines: { p10: number; p25: number; p50: number; p75: number; cheapest: number };
   /** Offers as price + this car's fee (the caller adds tax and state fees): never above this car's own. */
   offers: { opening: number; target: number; walkAway: number; alreadyCheapest: boolean };
 };
@@ -105,7 +105,7 @@ export function nationalRank(t: { price: number; fee?: number | null; privateSel
     tier = "good";
     tierNote = `It's among the cheapest of the ${stats.n} similar cars for sale in the US, but a top-1% call needs at least 20 of them.`;
   }
-  const lines = { p10: Math.round(priceAt(stats, 10)), p25: Math.round(priceAt(stats, 25)), p50: Math.round(stats.median), cheapest: rows.length ? Math.min(...rows.map(costOf)) : Math.round(stats.min) };
+  const lines = { p10: Math.round(priceAt(stats, 10)), p25: Math.round(priceAt(stats, 25)), p50: Math.round(stats.median), p75: Math.round(priceAt(stats, 75)), cheapest: rows.length ? Math.min(...rows.map(costOf)) : Math.round(stats.min) };
   // Too cheap to trust: 30%+ under the middle AND in the cheapest 5% nationwide. The middle is dealers' asking
   // prices, so a private seller is held to it less the usual private-sale discount (no dealer markup).
   const middle = stats.median * (t.privateSeller ? 1 + PRIVATE : 1);

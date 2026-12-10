@@ -9,6 +9,8 @@ import type { ModelVerdict } from "@/lib/searches/price-model";
 type Props = {
   make: string; model: string; hybrid: boolean | null; year: number; miles: number; trim: string | null;
   state: string | null; seller: "dealer" | "private" | null; price: number; fee: number; feeKnown: boolean;
+  /** The page's one price answer (lib/value/answer.ts), when there is one: the model is a second opinion beside it. */
+  answer?: { likely: number; basis: "price-check" | "similar-cars" } | null;
 };
 
 /**
@@ -32,7 +34,22 @@ export function ModelPrice(p: Props) {
   const v = got?.key === key ? got.v : null;
   if (!v) return null;
   const name = `${p.model}${p.hybrid ? " Hybrid" : ""}`;
+  const learned = (
+    <p className="mt-1 text-sm text-muted">
+      Learned from {v.n.toLocaleString("en-US")} {name} listings your <Link href="/searches" className="link">Auto searches</Link> found (age, miles, trim, region, seller), tested error ±{v.errorPct}% on listings it didn&apos;t see. Free: no lookups used.
+    </p>
+  );
+  if (v.verdict === "outside" || v.typical == null) {
+    return (
+      <div className="card mt-4 text-[0.95rem]">
+        <p><strong>Your price model:</strong> can&apos;t price this car: {v.outside}. A number from it would be a guess, so it isn&apos;t shown.</p>
+        {learned}
+      </div>
+    );
+  }
   const gap = Math.abs(v.typical - cost);
+  // Its typical cost against the page's answer (both price plus this car's fee).
+  const vsAnswer = p.answer ? (v.typical - (p.answer.likely + p.fee)) / (p.answer.likely + p.fee) : null;
   return (
     <div className="card mt-4 text-[0.95rem]">
       <p className="nums">
@@ -40,14 +57,17 @@ export function ModelPrice(p: Props) {
         {v.verdict === "about" ? (
           <>This one, at {usd(cost)}{p.feeKnown ? "" : " before its dealer fee"}, is about typical: within the model&apos;s ±{v.errorPct}%.</>
         ) : v.verdict === "under" ? (
-          <span className="text-good">This one is {usd(gap)} under ({Math.abs(v.gapPct)}%){p.feeKnown ? "" : ", before its dealer fee"}: good if its history checks out (far under typical can also mean damage or bait).</span>
+          <span className="text-good">This one is {usd(gap)} under ({Math.abs(v.gapPct ?? 0)}%){p.feeKnown ? "" : ", before its dealer fee"}: good if its history checks out (far under typical can also mean damage or bait).</span>
         ) : (
-          <span className="text-warn">This one is {usd(gap)} over ({Math.abs(v.gapPct)}%){p.feeKnown ? "" : ", even before its dealer fee"}: room to negotiate.</span>
+          <span className="text-warn">This one is {usd(gap)} over ({Math.abs(v.gapPct ?? 0)}%){p.feeKnown ? "" : ", even before its dealer fee"}: room to negotiate.</span>
         )}
       </p>
-      <p className="mt-1 text-sm text-muted">
-        Learned from {v.n.toLocaleString("en-US")} {name} listings your <Link href="/searches" className="link">Auto searches</Link> found (age, miles, trim, region, seller), tested error ±{v.errorPct}% on listings it didn&apos;t see. Free: no lookups used.
-      </p>
+      {p.answer && vsAnswer != null && Math.abs(vsAnswer) * 100 > v.errorPct && (
+        <p className="nums mt-1 text-sm font-semibold text-warn">
+          That&apos;s {Math.round(Math.abs(vsAnswer) * 100)}% {vsAnswer > 0 ? "above" : "below"} this page&apos;s price answer ({usd(p.answer.likely + p.fee)} with the fee, from {p.answer.basis === "price-check" ? "the VIN price check" : "the similar cars for sale"}), which is the one to go by: the model only knows asking prices your searches saw.
+        </p>
+      )}
+      {learned}
     </div>
   );
 }

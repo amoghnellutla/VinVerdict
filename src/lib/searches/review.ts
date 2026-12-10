@@ -16,7 +16,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import type { DecodedVin } from "@/lib/nhtsa/parse";
-import { modelUsable, predictPrice, type PriceModel } from "./price-model";
+import { modelUsable, outsideModel, predictPrice, type PriceModel } from "./price-model";
 import { slopesFrom } from "@/lib/deal/rank";
 import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
 import { dealerWarning, titleRiskScore, type TitleModel } from "./title-model";
@@ -172,6 +172,8 @@ export function reviewFound(
   const model = modelUsable(o.model ?? null) ? o.model! : null;
   if (model) {
     for (const c of valued.values()) {
+      // A car outside the years and miles the model learned from keeps the simpler yardstick (no extrapolating).
+      if (outsideModel(model, c)) continue;
       const t = predictPrice(model, { year: c.year, miles: c.miles, trim: c.trim, state: c.state, seller: c.seller }, now);
       if (t != null) {
         c.typical = t;

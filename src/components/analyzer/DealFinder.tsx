@@ -15,7 +15,7 @@ import { nationalRank, priceAt, shareBelow } from "@/lib/deal/national";
 import type { MarketCar } from "@/lib/deal/market";
 import { carName } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "@/lib/deal/offer";
-import { rankDeal, slopesFrom, TIER_MEANS, TIER_TEXT, type DealTier, type RankedCar } from "@/lib/deal/rank";
+import { rankDeal, slopesFrom, TIER_TEXT, type DealTier, type RankedCar } from "@/lib/deal/rank";
 import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
 import type { DealSummary } from "@/lib/deal/summary";
 import { DealChart } from "./DealChart";
@@ -23,13 +23,19 @@ import { ModelPrice } from "./ModelPrice";
 import { KnownCar } from "./KnownCar";
 import { SimilarFound } from "./SimilarFound";
 import { mi, usd } from "@/lib/format";
-import { PRIVATE } from "@/lib/value/estimate";
+import { PRIVATE, type DealLabel } from "@/lib/value/estimate";
+import type { Cohort, PriceAnswer } from "@/lib/value/answer";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import { colorIn } from "@/lib/listing/parse";
 
 const TIER_TONE: Record<DealTier, string> = { great: "bg-good-soft text-good", good: "bg-good-soft text-good", fair: "bg-warn-soft text-warn", overpay: "bg-bad-soft text-bad", suspect: "bg-bad-soft text-bad" };
+const LABEL_TONE: Record<DealLabel, string> = { great: "bg-good-soft text-good", good: "bg-good-soft text-good", fair: "bg-warn-soft text-warn", high: "bg-bad-soft text-bad", over: "bg-bad-soft text-bad" };
+const LABEL_BORDER: Record<DealLabel, string> = { great: "border-good", good: "border-good", fair: "border-warn", high: "border-bad", over: "border-bad" };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** "2014–2016, 160,865 to 190,865 miles". */
+const ruleText = (years: [number, number], miles: [number, number]) =>
+  `${years[0] === years[1] ? years[0] : `${years[0]}–${years[1]}`}, ${miles[0].toLocaleString("en-US")} to ${miles[1].toLocaleString("en-US")} miles`;
 const carTitle = (c: MarketCar) => carName(c);
 const feeKey = (vin: string | null, rest: string) => `vv-dealer-fee:${vin ?? rest}`;
 
@@ -40,7 +46,13 @@ const feeKey = (vin: string | null, rest: string) => `vv-dealer-fee:${vin ?? res
  * to send. Nationwide for the owner (MarketCheck and Auto.dev, each dealer's fee read from its own website), plus
  * anything collected with the Collect bookmark.
  */
-export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolean; onSummary?: (d: DealSummary | null) => void }) {
+export function DealFinder({ m, owner, onSummary, answer = null, onCohort }: {
+  m: Analysis; owner: boolean; onSummary?: (d: DealSummary | null) => void;
+  /** The page's one price answer (lib/value/answer.ts): the offer, walk-away and label shown here. */
+  answer?: PriceAnswer | null;
+  /** The similar cars, handed up so the page's answer can use them. */
+  onCohort?: (c: Cohort | null) => void;
+}) {
   const l = m.listing;
   const d = m.decoded;
   const year = d?.year ?? l.year;
@@ -119,7 +131,8 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
   const [maxAway, setMaxAway] = useState<number | null>(null);
   const [sameTrim, setSameTrim] = useState(false);
   const [oneOwner, setOneOwner] = useState(false);
-  const myTrimName = d?.trim ?? trimFrom(m.text);
+  // The ad's own trim first (NHTSA's "Hybrid" for a Camry Hybrid isn't a trim).
+  const myTrimName = l.trim ?? (d?.trim && !/^hybrid$/i.test(d.trim) ? d.trim : null) ?? trimFrom(m.text);
   const myTrim = myTrimName?.toLowerCase().split(/[\s/]+/)[0] ?? null;
   const collectedWithFees = useMemo(() => collected.map((c) => ({ ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded, state: c.state }) })), [collected]);
   const homeZip = buyer?.zip ?? null;
@@ -175,9 +188,24 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
   const nearCheaper = ev.filter((c) => (away(c) ?? Infinity) <= 200).length;
   // Asking (with its fee) is already at or under the quarter line: the offer and walk-away both land on it, so the
   // offer becomes the cheapest similar car's price.
-  const underQuarter = !!head && price != null && !head.offers.alreadyCheapest && head.offers.walkAway >= price + feeAmt;
-  const offerOtd = head ? otdAtCost(underQuarter ? head.offers.opening : head.offers.target) : null;
-  const walkOtd = head ? otdAtCost(head.offers.walkAway) : null;
+  // The offer and walk-away are the page's one price answer (price before the fee), plus this car's fee.
+  const offerCost = answer?.open != null ? answer.open + feeAmt : null;
+  const walkCost = answer?.walkAway != null ? answer.walkAway + feeAmt : null;
+  const atCeiling = offerCost != null && walkCost != null && offerCost >= walkCost;
+  const offerOtd = offerCost != null ? otdAtCost(offerCost) : null;
+  const walkOtd = walkCost != null ? otdAtCost(walkCost) : null;
+  // The similar cars on this car's price basis (each one's price and fee, less this car's fee), for the answer.
+  const cohort: Cohort | null =
+    price == null ? null
+      : nat && market?.national
+        ? { n: nat.n, national: true, milesAdjusted: false, rule: ruleText(market.national.years, market.national.miles), cheapest: nat.lines.cheapest - feeAmt, p25: nat.lines.p25, middle: nat.lines.p50, p75: nat.lines.p75 }
+        : rank
+          ? { n: rank.n, national: false, milesAdjusted: true, rule: ruleText(rank.rule.years, rank.rule.miles), cheapest: rank.lines.cheapest - feeAmt, p25: rank.lines.p25 - feeAmt, middle: rank.lines.p50 - feeAmt, p75: rank.lines.p75 - feeAmt }
+          : null;
+  const cohortKey = cohort ? JSON.stringify(cohort) : "";
+  useEffect(() => {
+    onCohort?.(cohort);
+  }, [cohortKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const daysListed = lev.days;
   const pressured = underPressure(daysListed, sold?.midDays ?? null);
 
@@ -189,13 +217,13 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
     onSummary({
       tier: head.tier, cheaperThan: Math.round((1 - head.share) * 100), n: head.n,
       belowMiddle: head.middle > 0 ? Math.round((1 - (price + feeAmt) / (head.middle * (l.sellerType === "private" ? 1 + PRIVATE : 1))) * 1000) / 1000 : 0,
-      otd: mine?.total ?? null, openOtd: otdAtCost(head.offers.opening)?.total ?? null,
+      otd: mine?.total ?? null, openOtd: offerOtd?.total ?? null,
       aimOtd: offerOtd?.total ?? null, walkOtd: walkOtd?.total ?? null,
       state: buyer?.state ?? null, at: new Date().toISOString(),
     });
   }, [summaryKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const message = head && offerOtd
-    ? dealerMessage({ car: carName, vinTail: l.vin ? l.vin.slice(-6) : null, offerOtd: offerOtd.total, offerPrice: Math.max(0, (underQuarter ? head.offers.opening : head.offers.target) - feeAmt), evidence: nearFirst, addOns, days: lev.days, dropped: lev.dropped, privateSeller: l.sellerType === "private" })
+  const message = answer?.open != null && offerOtd && head?.tier !== "suspect"
+    ? dealerMessage({ car: carName, vinTail: l.vin ? l.vin.slice(-6) : null, offerOtd: offerOtd.total, offerPrice: answer.open, evidence: nearFirst, addOns, days: lev.days, dropped: lev.dropped, privateSeller: l.sellerType === "private" })
     : null;
 
   const search = () =>
@@ -248,36 +276,65 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
       <p className="max-w-2xl text-muted">What to offer, out the door, and the cars that prove it.</p>
       {owner && <KnownCar vin={l.vin} url={l.url} price={price} privateSeller={l.sellerType === "private"} />}
       {owner && ready && (
-        <ModelPrice make={make!} model={model!} hybrid={hybrid} year={year!} miles={miles!} trim={myTrimName ?? null} state={dealerState} seller={l.sellerType === "private" ? "private" : l.sellerType === "dealer" ? "dealer" : null} price={price!} fee={feeAmt} feeKnown={feeKnown} />
+        <ModelPrice make={make!} model={model!} hybrid={hybrid} year={year!} miles={miles!} trim={myTrimName ?? null} state={dealerState} seller={l.sellerType === "private" ? "private" : l.sellerType === "dealer" ? "dealer" : null} price={price!} fee={feeAmt} feeKnown={feeKnown} answer={answer} />
       )}
       {owner && ready && (
         <SimilarFound make={make!} model={model!} hybrid={hybrid} year={year!} miles={miles!} cost={price! + feeAmt} feeKnown={feeKnown} url={l.url} vin={l.vin} />
       )}
 
-      {/* The answer first */}
-      <div className={`card mt-5 border-2 ${tierNow === "suspect" || tierNow === "overpay" ? "border-bad" : tierNow === "great" || tierNow === "good" ? "border-good" : tierNow === "fair" ? "border-warn" : "border-border"}`}>
-        {head && offerOtd && walkOtd ? (
+      {/* The answer first: the page's one price answer */}
+      <div className={`card mt-5 border-2 ${tierNow === "suspect" ? "border-bad" : answer?.label ? LABEL_BORDER[answer.label] : "border-border"}`}>
+        {answer && offerOtd && walkOtd ? (
           <>
-            <span className={`tag ${TIER_TONE[head.tier]}`}>{TIER_TEXT[head.tier]}{head.national ? " · nationwide" : ""}</span>
+            {tierNow === "suspect" ? (
+              <span className={`tag ${TIER_TONE.suspect}`}>{TIER_TEXT.suspect}</span>
+            ) : answer.labelText ? (
+              <span className={`tag ${answer.labelText === "Too cheap to trust" ? "bg-bad-soft text-bad" : answer.label ? LABEL_TONE[answer.label] : ""}`}>{answer.labelText}</span>
+            ) : null}
             {titleQuestion && <span className="tag ml-2 bg-warn-soft text-warn">Check the title first</span>}
-            {head.tier === "suspect" ? (
+            {tierNow === "suspect" ? (
               <p className="mt-3 text-2xl font-semibold text-bad">Make sure this car is real before you offer anything.</p>
-            ) : head.offers.alreadyCheapest ? (
-              <p className="nums mt-3 text-2xl font-semibold">Pay no more than {usd(mine?.total)} out the door{feeKnown ? "" : " plus the dealer's fee"}, with no add-ons.</p>
-            ) : underQuarter ? (
-              <p className="nums mt-3 text-2xl font-semibold leading-snug">
-                Open at {usd(otdAtCost(head.offers.opening)?.total)} out the door. Pay no more than {usd(mine?.total)}{feeKnown ? "" : " plus the dealer's fee"}: it&apos;s already priced in the cheapest quarter.
-              </p>
+            ) : atCeiling ? (
+              <p className="nums mt-3 text-2xl font-semibold">Pay no more than {usd(walkOtd.total)} out the door{feeKnown ? "" : " plus the dealer's fee"}, with no add-ons.</p>
             ) : (
               <p className="nums mt-3 text-2xl font-semibold leading-snug">
                 Offer {usd(offerOtd.total)} out the door. Walk away above {usd(walkOtd.total)}.
               </p>
             )}
-            {mine && !head.offers.alreadyCheapest && !underQuarter && head.tier !== "suspect" && (
+            {mine && !atCeiling && tierNow !== "suspect" && (
               <p className="nums mt-1">
                 That&apos;s {usd(mine.total - offerOtd.total)} under its {usd(mine.total)} out the door at the asking price{feeKnown ? "" : " (before its dealer fee, not known yet)"}.
               </p>
             )}
+            <p className="nums mt-2 text-muted">
+              Fair price for this car: {usd(answer.low)}–{usd(answer.high)}, most likely {usd(answer.likely)}, before the dealer fee. From {answer.basisText}.
+            </p>
+            {answer.openWhy && <p className="nums mt-1 text-sm text-muted">{answer.openWhy}.</p>}
+            {answer.leverage != null && tierNow !== "suspect" && (
+              <p className="nums mt-1 text-sm text-muted">
+                The cheapest similar car costs {usd(answer.leverage + feeAmt)} with its fee: mention it when you negotiate, but it isn&apos;t this car&apos;s price (it may have fewer options, more wear, or a history this one doesn&apos;t).
+              </p>
+            )}
+            {answer.disagree && (
+              <p className="nums mt-2 text-sm font-semibold text-warn">
+                {answer.disagree.name} say{answer.disagree.name.endsWith("s") ? "" : "s"} about {usd(answer.disagree.likely)} ({Math.round(Math.abs(answer.disagree.pct) * 100)}% {answer.disagree.pct > 0 ? "more" : "less"}): {answer.disagree.why}.
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="nums text-2xl font-semibold">
+              {mine && buyer ? <>Out the door in {STATES[buyer.state]}: {usd(mine.total)}{feeKnown ? "" : " plus the dealer's fee"}</> : <>Asking {usd(price)}</>}
+            </p>
+            {head && tierNow !== "suspect" && (
+              <p className="mt-2 text-muted">
+                Not priced yet: {head.n < 8 ? `${head.n} similar car${head.n === 1 ? "" : "s"} isn't enough to price it (8 needed)` : "the price check hasn't answered"}. {owner ? "The price check above, or a nationwide search below, prices it." : "The price check above prices it."}
+              </p>
+            )}
+          </>
+        )}
+        {head && (
+          <>
             <p className="mt-2 text-muted">
               {head.share <= 0 ? "Cheaper than all" : `Cheaper than ${pct(1 - head.share)}`} of the {head.n.toLocaleString("en-US")} similar cars for sale {head.national ? "in the US" : "you collected"}
               {head.national
@@ -285,7 +342,8 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
                   ? ", counted car by car with each dealer's fee"
                   : ", from the national asking prices"
                 : ", compared out the door and adjusted for miles"}
-              {nearCheaper ? `; ${nearCheaper} cheaper one${nearCheaper === 1 ? " is" : "s are"} within 200 miles of you` : ""}. {TIER_TEXT[head.tier].replace(": avoid", "")} means {TIER_MEANS[head.tier]}.
+              {nearCheaper ? `; ${nearCheaper} cheaper one${nearCheaper === 1 ? " is" : "s are"} within 200 miles of you` : ""}.
+              {head.national ? " Their miles are only matched within a band, so a car with more miles than most of them ranks cheaper than it is." : ""}
             </p>
             {head.tierNote && <p className={head.tier === "suspect" ? "mt-2 font-semibold text-bad" : "mt-1 text-sm text-muted"}>{head.tierNote}</p>}
             {titleQuestion && thisCost != null && (
@@ -295,10 +353,6 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
               </p>
             )}
           </>
-        ) : (
-          <p className="nums text-2xl font-semibold">
-            {mine && buyer ? <>Out the door in {STATES[buyer.state]}: {usd(mine.total)}{feeKnown ? "" : " plus the dealer's fee"}</> : <>Asking {usd(price)}</>}
-          </p>
         )}
 
         {myPerYear != null && (
@@ -372,7 +426,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
       {site && (
         <p className="mt-2 text-sm text-muted">
           The listing site&apos;s own rating{site.label ? <>: <strong>{site.label}</strong></> : ""}
-          {site.diff != null ? `, ${usd(Math.abs(site.diff))} ${site.diff < 0 ? "below" : "above"} its market estimate${site.marketValue ? ` of about ${usd(site.marketValue)}` : ""}` : ""}. That&apos;s the site&apos;s figure; the answer above is worked out from the cars for sale.
+          {site.diff != null ? `, ${usd(Math.abs(site.diff))} ${site.diff < 0 ? "below" : "above"} its market estimate${site.marketValue ? ` of about ${usd(site.marketValue)}` : ""}` : ""}. That&apos;s the site&apos;s figure; the answer above is VinVerdict&apos;s own, worked out from the sources it names.
         </p>
       )}
       {addOns.length > 0 && (
@@ -536,7 +590,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
           {miles != null && (
             <div>
               <h3 className="font-semibold">Where it sits</h3>
-              <DealChart cars={rank.cars} price={rank.cost} miles={miles} median={head?.middle ?? rank.lines.p50} per10k={rank.per10kMiles} offer={!head || head.offers.alreadyCheapest || underQuarter || head.tier === "suspect" ? null : head.offers.target} walk={!head || head.offers.alreadyCheapest || underQuarter || head.tier === "suspect" ? null : head.offers.walkAway} />
+              <DealChart cars={rank.cars} price={rank.cost} miles={miles} median={head?.middle ?? rank.lines.p50} per10k={rank.per10kMiles} offer={offerCost == null || atCeiling || tierNow === "suspect" ? null : offerCost} walk={walkCost == null || atCeiling || tierNow === "suspect" ? null : walkCost} />
             </div>
           )}
 
@@ -547,7 +601,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
               <p className="nums mt-1">
                 Of the similar cars sold nationwide, the {sold.n} closest to this one went at a middle last asking price of <strong>{usd(sold.midCost)}</strong>
                 {sold.midDays != null ? <>, after about <strong>{sold.midDays} days</strong> listed</> : ""}.
-                {head ? <>{" "}Your offer is {usd(Math.max(0, head.offers.target - feeAmt))} before tax{head.offers.target - feeAmt <= sold.midCost ? ", at or below what they went for." : "."}</> : null}
+                {answer?.open != null ? <>{" "}Your offer is {usd(answer.open)} before the dealer fee and tax{answer.open <= sold.midCost ? ", at or below what they went for." : "."}</> : null}
               </p>
               {pressured && (
                 <p className="mt-2 font-semibold text-good">

@@ -67,6 +67,8 @@ export type ReportState = {
   told?: string[];
   auctionSale?: ReportInput["auctionSale"];
   deal?: ReportInput["deal"];
+  /** The page's one price answer. */
+  answer?: ReportInput["answer"];
   /** What the cost panels last showed; missing ones are worked out with the page's defaults. */
   parts: CostParts;
 };
@@ -124,6 +126,7 @@ export function reportInput(s: ReportState): ReportInput {
     told: s.told ?? [],
     auctionSale: s.auctionSale ?? null,
     deal: s.deal ?? null,
+    answer: s.answer ?? null,
     aiDealers: p.aiDealers ?? null,
     aiAnswers: p.aiAnswers ?? null,
     dealSheet: p.dealSheet ?? null,

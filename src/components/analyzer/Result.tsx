@@ -42,7 +42,7 @@ import { liveSeller, type LiveListing as Live } from "@/lib/live/parse";
 import type { SellerChecklist } from "@/lib/scam/rules";
 import { decide, EVIDENCE_LABEL, SEVERITY_LABEL, type Finding, type Level, type Severity } from "@/lib/decision";
 import { ON_PAGE, raw, REF, RULE_SOURCE, verifyLinks } from "@/lib/sources";
-import { ASKING_GAP, dealText, fmt, revalue, valueCar, type ValueInput, type Valuation } from "@/lib/value/estimate";
+import { ASKING_GAP, fmt, revalue, valueCar, type ValueInput, type Valuation } from "@/lib/value/estimate";
 import { buildVerdict } from "@/lib/verdict";
 import { Bookmarklet } from "./Bookmarklet";
 import { BuyerProtection } from "./BuyerProtection";
@@ -65,6 +65,7 @@ import { batteryFor, batteryText } from "@/lib/deal/battery";
 import type { RuleHit } from "@/lib/scam/rules";
 import { DealFinder } from "./DealFinder";
 import type { DealSummary } from "@/lib/deal/summary";
+import { priceAnswer, type Cohort } from "@/lib/value/answer";
 import { TOO_CHEAP_MIN_CARS } from "@/lib/deal/rank";
 import { SectionNav } from "./SectionNav";
 import { RunningCost } from "./RunningCost";
@@ -201,6 +202,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   // Proof attached in "Check it yourself" (read on this device, never uploaded).
   const [proofs, setProofs] = useState<Attached[]>([]);
   const [deal, setDeal] = useState<DealSummary | null>(null);
+  // The Deal finder's similar cars, for the page's one price answer.
+  const [cohort, setCohort] = useState<Cohort | null>(null);
   const [purpose, setPurpose] = useState<"buy" | "sell">("buy");
   const [details, setDetails] = useState<Details>({ miles: null, trim: null });
   // Photos of a likely same car, shown only when the person asks.
@@ -346,6 +349,12 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     return { result, valuation, sellV };
   }, [a, m, live, sources, history, checklist, phoneMatches, answers, proofSum, replyHits, milesUsed, trimUsed, done, vinOnly, auction, milesHit, guide, atCarHits, deal]);
 
+  // One price answer for the page: the price check, the Deal finder, the assistant, the report and the saved car.
+  const answer = useMemo(
+    () => (selling ? null : priceAnswer({ price: m.listing.price, privateSeller: m.listing.sellerType === "private", valuation, cohort, checkBasis: sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` })),
+    [selling, m.listing.price, m.listing.sellerType, valuation, cohort, sources, guide],
+  );
+
   // What the cost panels currently show, for the downloadable report (a ref: no re-renders).
   const parts = useRef<CostParts>({});
   const setPart = useCallback<SetReportPart>((key, value) => {
@@ -401,6 +410,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         parts: parts.current,
         told: told.map((t) => t.label),
         deal,
+        answer,
         auctionSale: auction ? { soldPrice: auction.soldPrice, house: auction.record?.house ?? null, consignor: auction.record?.consignor ?? null, crGrade: auction.record?.crGrade ?? null, odometer: auction.record?.odometer ?? null, odometerActual: !!auction.record?.odometerActual, saleDate: auction.record?.saleDate ?? null } : null,
       }),
       { short },
@@ -424,7 +434,9 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     unknowns: decision.areas.flatMap((x) => x.unknown),
     price: m.listing.price,
     dealerFee: dealerFee(m.listing),
-    estimate: valuation && !valuation.unpriced ? { low: valuation.low, high: valuation.high, label: dealText(valuation), open: valuation.offer?.open ?? null, walk: valuation.offer?.max ?? null, basis: sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` } : null,
+    estimate: answer
+      ? { low: answer.low, high: answer.high, label: answer.labelText, open: answer.open, walk: answer.walkAway, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` }
+      : null,
     auctionSold: auction?.soldPrice ?? null,
     auctionDate: auction?.record?.saleDate ?? null,
     // The cheapest other dealer listing this VIN now (not the ad's own dealer).
@@ -521,6 +533,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       action={priceAction}
       pending={pricePending}
       valuation={valuation}
+      answer={answer}
       guest={guest}
       recordedAt={recordedAt}
       purpose={selling ? "sell" : "buy"}
@@ -676,7 +689,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                 ? { damage: answers.damage === "unknown" ? "accidents not read" : DAMAGE_LABEL[answers.damage], title: answers.title === "unknown" ? "" : TITLE_LABEL[answers.title], owners: [...proofs].reverse().find((p) => p.read.owners)?.read.owners ?? m.listing.ownerCount }
                 : null,
               carfax: live?.carfaxUrl ?? null,
-              estimate: valuation && !valuation.unpriced ? { low: valuation.low, high: valuation.high, basis: sources ? null : `your ${guide?.name ?? "price guide"} number` } : null,
+              estimate: answer ? { low: answer.low, high: answer.high, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? null : `your ${guide?.name ?? "price guide"} number` } : null,
               listings: history ? history.stints.length : null,
               recallsChecked: proofSum.rating.nhtsa !== "none" || proofSum.rating.maker !== "none",
               recalls: a.recalls?.length ?? null,
@@ -730,7 +743,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
 
       {historyReport}
       {priceCheck}
-      {!selling && <DealFinder m={m} owner={!guest} onSummary={setDeal} />}
+      {!selling && <DealFinder m={m} owner={!guest} onSummary={setDeal} answer={answer} onCohort={setCohort} />}
       {history && <ListingHistory h={history} />}
       {AI_MODE && goodVin && dealerUrls(live, history).length > 0 && <DealerCheckAi urls={dealerUrls(live, history)} vin={goodVin} guest={guest} />}
 
@@ -826,7 +839,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           openHref="/checked"
           existing={savedId != null}
           onSave={async (fields) => {
-            const value = valuation && !valuation.unpriced ? { fairLow: valuation.low, fairHigh: valuation.high, dealLabel: valuation.label ?? null, fair: valuation.fair } : null;
+            const value = answer ? { fairLow: answer.low, fairHigh: answer.high, dealLabel: answer.label, fair: answer.likely } : null;
             // The verdict and findings as this page shows them now (with the live history and attached reports), not
             // the first reading from before they arrived.
             const order = { hide: 0, flag: 1, info: 2 } as const;

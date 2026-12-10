@@ -136,6 +136,19 @@ describe("full report: the recorded demo examples", () => {
     expect(md).toMatch(/NHTSA complaint \d+/);
     expect(md).toContain("[NHTSA recall lookup](https://");
   });
+
+  it("camry: the page's one price answer is the price, the label and the offer everywhere in the report", async () => {
+    const d = await loadExample("camry");
+    const answer = { basis: "similar-cars" as const, basisText: "the middle asking price of 58 similar cars for sale in the US", confidence: "medium" as const, low: 9_400, likely: 10_900, high: 12_400, pctUnder: 0.09, label: "good" as const, labelText: "Good deal", open: 8_800, walkAway: 9_900, openWhy: null, leverage: 8_100, disagree: null };
+    const md = report(d.analysis, d.price, { answer });
+    expect(frontMatter(md).estimated_fair_price_usd).toEqual([9_400, 12_400]);
+    expect(md).toContain("| Price | $9,900: Good deal, fair $9,400–$12,400 (similar cars for sale, medium confidence) |");
+    expect(md).toContain("- **Offer:** open at $8,800, walk away above $9,900 (before the dealer fee).");
+    expect(md).toContain("- **Leverage, not the offer:** the cheapest similar car is $8,100 on the same footing.");
+    // The price check's own label and offer aren't repeated beside it.
+    expect(md).not.toMatch(/\*\*Suggested offer:\*\*/);
+    expect(md).not.toMatch(/\*\*This asking price:\*\*/);
+  });
 });
 
 describe("full report: a real pasted page with no outside lookups (case 29)", () => {
