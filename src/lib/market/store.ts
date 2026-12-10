@@ -1,0 +1,73 @@
+import "server-only";
+import type { MarketCar } from "@/lib/deal/market";
+import { createSupabase } from "@/lib/supabase/server";
+import type { Result } from "@/lib/searches/store";
+import { MARKET_MODELS } from "./rows";
+
+/**
+ * Reading the market table (supabase/migrations/20261209b_market_listings.sql) with the owner's session; RLS keeps
+ * each owner to their own rows.
+ */
+
+export type MarketListing = {
+  url: string;
+  source: string;
+  vin: string | null;
+  make: string;
+  model: string;
+  year: number;
+  price: number;
+  miles: number | null;
+  car: MarketCar;
+  prices: { price: number; at: string }[];
+  firstSeen: string;
+  lastSeen: string;
+};
+
+const notSetUp = (e: { code?: string; message?: string }) => e.code === "42P01" || e.code === "PGRST205" || /market_listings/.test(e.message ?? "");
+
+/** Every listing seen in the last `days` days (gone ones included: their last price is the closest free thing to a sold price). */
+export async function listMarket(days = 90, limit = 20_000): Promise<Result<MarketListing[]>> {
+  const db = await createSupabase();
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const { data, error } = await db
+    .from("market_listings")
+    .select("url, source, vin, make, model, year, price, miles, car, prices, first_seen, last_seen")
+    .gte("last_seen", since)
+    .order("last_seen", { ascending: false })
+    .limit(limit);
+  if (error) return { ok: false, reason: notSetUp(error) ? "not-set-up" : "error" };
+  return {
+    ok: true,
+    value: (data ?? []).map((r) => ({
+      url: r.url,
+      source: r.source,
+      vin: r.vin,
+      make: r.make,
+      model: r.model,
+      year: r.year,
+      price: r.price,
+      miles: r.miles,
+      car: r.car as MarketCar,
+      // Stored as { p, at } (collector_add_market).
+      prices: Array.isArray(r.prices) ? (r.prices as { p: number; at: string }[]).map((x) => ({ price: x.p, at: x.at })) : [],
+      firstSeen: r.first_seen,
+      lastSeen: r.last_seen,
+    })),
+  };
+}
+
+export type MarketCount = { label: string; total: number; cleanWords: number };
+
+/** How much comparison data there is, per family: all listings, and those whose listing or feed says clean title. */
+export async function marketCounts(): Promise<Result<MarketCount[]>> {
+  const db = await createSupabase();
+  const out: MarketCount[] = [];
+  for (const m of MARKET_MODELS) {
+    const all = await db.from("market_listings").select("id", { count: "exact", head: true }).eq("make", m.make).eq("model", m.model);
+    if (all.error) return { ok: false, reason: notSetUp(all.error) ? "not-set-up" : "error" };
+    const clean = await db.from("market_listings").select("id", { count: "exact", head: true }).eq("make", m.make).eq("model", m.model).eq("car->>cleanTitle", "true");
+    out.push({ label: m.label, total: all.count ?? 0, cleanWords: clean.error ? 0 : (clean.count ?? 0) });
+  }
+  return { ok: true, value: out };
+}

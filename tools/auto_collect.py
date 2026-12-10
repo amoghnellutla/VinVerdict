@@ -82,7 +82,7 @@ def api(cfg: dict, payload: dict) -> dict:
 
 
 def fb_url(s: dict, hub: str) -> str:
-    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "sortBy": "price_ascend", "minPrice": "1000", "minYear": s["minYear"], "maxYear": s["maxYear"]}
+    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "sortBy": "price_ascend", "minPrice": s.get("minPrice") or "1000", "minYear": s["minYear"], "maxYear": s["maxYear"]}
     if s.get("maxPrice"):
         q["maxPrice"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -98,13 +98,15 @@ def site_url(s: dict, site: str) -> str:
     """Nationwide search pages on the big listing sites (each checked with a real browser, Dec 2026). Filters the
     site doesn't take (hybrid on CarMax, years on Carvana) are applied by VinVerdict when the cards arrive."""
     make, model, hyb = slug(s["make"]), slug(s["model"]), bool(s.get("hybrid"))
-    y0, y1, top = s["minYear"], s["maxYear"], s.get("maxPrice")
+    y0, y1, top, bot = s["minYear"], s["maxYear"], s.get("maxPrice"), s.get("minPrice")
     if site == "autotempest":  # one page shows CarGurus, Cars.com, Carvana, TrueCar and more
         q = {"make": make, "model": model, "zip": s.get("zip") or "66952", "radius": "any", "minyear": y0, "maxyear": y1, "sort": "price_asc"}
         if hyb:
             q["keywords"] = "hybrid"
         if top:
             q["maxprice"] = top
+        if bot:
+            q["minprice"] = bot
         if s.get("maxMiles"):
             q["maxmiles"] = s["maxMiles"]
         return "https://www.autotempest.com/results?" + urllib.parse.urlencode(q)
@@ -114,28 +116,61 @@ def site_url(s: dict, site: str) -> str:
             q["fuelTypeGroup"] = "HYB"
         if top:
             q["maxPrice"] = top
+        if bot:
+            q["minPrice"] = bot
         if s.get("maxMiles"):
             q["maxMileage"] = s["maxMiles"]
         return f"https://www.autotrader.com/cars-for-sale/used-cars/{make}/{model}/?" + urllib.parse.urlencode(q)
     if site == "carmax":  # ships nationwide
-        return f"https://www.carmax.com/cars/{make}/{model}?year={y0}-{y1}" + (f"&price=0-{top}" if top else "")
+        return f"https://www.carmax.com/cars/{make}/{model}?year={y0}-{y1}" + (f"&price={bot or 0}-{top or 500000}" if top or bot else "")
     if site == "carvana":  # sells nationwide
         return f"https://www.carvana.com/cars/{make}-{model}{'-hybrid' if hyb else ''}"
     if site == "truecar":
-        return f"https://www.truecar.com/used-cars-for-sale/listings/{make}/{model}{'-hybrid' if hyb else ''}/year-{y0}-{y1}/?" + urllib.parse.urlencode({**({"price_high": top} if top else {}), "sort[]": "price_asc"})
+        return f"https://www.truecar.com/used-cars-for-sale/listings/{make}/{model}{'-hybrid' if hyb else ''}/year-{y0}-{y1}/?" + urllib.parse.urlencode({**({"price_low": bot} if bot else {}), **({"price_high": top} if top else {}), "sort[]": "price_asc"})
     if site == "offerup":  # near the PC's location
-        return "https://offerup.com/search?" + urllib.parse.urlencode({"q": f"{s['make']} {s['model']}{' hybrid' if hyb else ''}", **({"PRICE_MAX": top} if top else {})})
+        return "https://offerup.com/search?" + urllib.parse.urlencode({"q": f"{s['make']} {s['model']}{' hybrid' if hyb else ''}", **({"PRICE_MIN": bot} if bot else {}), **({"PRICE_MAX": top} if top else {})})
     raise ValueError(site)
 
 
 SITES = ["autotempest", "autotrader", "carmax", "carvana", "truecar", "offerup"]
+# The market sampler (Amogh, 2026-12-09): every Camry Hybrid (2013+) and Accord Hybrid (2014+) at any price, read
+# in price bands so each page isn't only the cheapest cars, and sent to VinVerdict's market table as comparison data
+# (op "market"; supabase/migrations/20261209b_market_listings.sql). Never candidates, never alerts; free (no quota).
+MARKET = [
+    {"id": "market-camry-hybrid", "name": "Market: Camry Hybrid", "make": "Toyota", "model": "Camry", "hybrid": True, "minYear": 2013},
+    {"id": "market-accord-hybrid", "name": "Market: Accord Hybrid", "make": "Honda", "model": "Accord", "hybrid": True, "minYear": 2014},
+]
+MARKET_BANDS = [(1000, 10000), (10000, 14000), (14000, 18000), (18000, 23000), (23000, None)]
+MARKET_LOCAL_BANDS = [(6000, 16000), (16000, None)]
+MARKET_SITES = ["autotempest", "autotrader", "truecar", "carmax", "offerup"]
+MARKET_PAGES = int(os.environ.get("VV_MARKET_PAGES", "10"))
+
+
+def market_queue(zip_: str) -> list[tuple]:
+    """Every sampler page: the big sites in 5 price bands, Carvana (no price filter), Facebook hubs and Craigslist in 2."""
+    y1 = time.gmtime().tm_year + 1
+    band = lambda lo, hi: f"${lo // 1000}k-{f'${hi // 1000}k' if hi else 'up'}"
+    out = []
+    for m in MARKET:
+        base = {**m, "maxYear": y1, "zip": zip_}
+        for lo, hi in MARKET_BANDS:
+            s = {**base, "minPrice": lo, "maxPrice": hi}
+            out += [(s, "web", f"{site} {band(lo, hi)}", site_url(s, site)) for site in MARKET_SITES]
+        out.append((base, "web", "carvana", site_url(base, "carvana")))
+        for lo, hi in MARKET_LOCAL_BANDS:
+            s = {**base, "minPrice": lo, "maxPrice": hi}
+            out += [(s, "fb", f"{hub} {band(lo, hi)}", fb_url(s, hub)) for hub in FB_HUBS]
+            out += [(s, "cl", f"{site} {band(lo, hi)}", cl_url(s, site)) for site in CL_SITES]
+    return out
+
+
 # Chrome slows a window nobody can see (pages that load their cars bit by bit never finish): not this one.
 NO_THROTTLE = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"]
 
 
 def cl_url(s: dict, site: str) -> str:
     # Craigslist needs every word in the title: the model (and "hybrid") only, not the make.
-    q = {"query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": "1000", "searchNearby": "2", "sort": "priceasc"}
+    q = {"query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": s.get("minPrice") or "1000", "searchNearby": "2", "sort": "priceasc"}
     if s.get("maxPrice"):
         q["max_price"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -359,10 +394,15 @@ def run(show: bool) -> int:
     )
     queue.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
     todo = queue[:PAGES_PER_RUN]
+    # The market sampler's pages that waited longest (stale first), after the searches' own pages.
+    market = market_queue(next((s.get("zip") for s in searches if s.get("zip")), None) or "08540")
+    market.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
+    todo += market[:MARKET_PAGES]
 
     from playwright.sync_api import sync_playwright
 
     added_total = 0
+    market_total = 0
     opened = 0
     # What this run searched and found, for the report (REPORT): every search page with its link and counts, and the
     # listings that fit, with their links.
@@ -383,6 +423,16 @@ def run(show: bool) -> int:
                     page.mouse.wheel(0, 1400)
                     page.wait_for_timeout(700)
                 items = collect_page(page, script)
+                if str(s["id"]).startswith("market-"):
+                    r = api(cfg, {"op": "market", "items": items}) if items else {"kept": 0, "added": 0}
+                    where = f"Market sampler: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub} ({r.get('kept', 0)} kept, {r.get('added', 0)} new)"
+                    report.append({"search": s["name"], "searchId": None, "where": where, "url": url, "read": len(items), "fit": 0, "new": 0, "error": r.get("error"), "kept": []})
+                    market_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
+                    state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
+                    save(STATE, state)
+                    print(f"{s['name']}: {where}: {len(items)} read" + (f" ({r['error']})" if "error" in r else ""))
+                    pause()
+                    continue
                 r = api(cfg, {"op": "add", "search": s["id"], "items": items, "since": since}) if items else {"added": 0, "matched": 0}
                 keep(r.get("deals"), r.get("drops"))
                 added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
@@ -424,7 +474,7 @@ def run(show: bool) -> int:
     write_report(report, deals, base)
     send_run(cfg, report, deals, base)
     print(f"Report of everything this run searched and found: on your Auto search page ({base.rstrip('/')}/searches#last-run), and on this PC with --report")
-    print(f"Done: {added_total} new listings, {len(deals)} new good or great deals.")
+    print(f"Done: {added_total} new listings, {len(deals)} new good or great deals, {market_total} new cars in the market table.")
     for d in deals.values():
         print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {d['title']} ${d['price']:,}  {d['url']}")
     for d in drops.values():

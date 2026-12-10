@@ -24,6 +24,7 @@ import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { checkVin } from "@/lib/vin";
 import type { SavedSearch } from "@/lib/searches/match";
 import { collectorKeyInfo, listCollectorRuns, listFound, listSearches, listTraining } from "@/lib/searches/store";
+import { marketCounts } from "@/lib/market/store";
 
 export const metadata: Metadata = { title: "Auto search" };
 
@@ -216,7 +217,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
  * The phone's "new cars fit" note links here (#last-run).
  */
 async function LastRuns() {
-  const r = await listCollectorRuns(5);
+  const [r, m] = await Promise.all([listCollectorRuns(5), marketCounts()]);
   if (!r.ok) return r.reason === "not-set-up" ? <p className="text-sm text-muted">The collector&apos;s run reports appear here once supabase/migrations/20261209_collector_runs.sql has been run in Supabase.</p> : null;
   if (!r.value.length) return null;
   const [last, ...earlier] = r.value;
@@ -230,6 +231,12 @@ async function LastRuns() {
         {when(last.ranAt)} (Eastern): {run.pages.length} pages searched, {totals.read.toLocaleString("en-US")} listings read, {totals.fit} fit your searches, {totals.added} new
         {run.deals ? `, ${run.deals} new good or great deal${run.deals === 1 ? "" : "s"}` : ""}. The cars are checked and ranked on each search&apos;s page.
       </p>
+      {m.ok && m.value.some((x) => x.total > 0) && (
+        <p className="mt-1 text-sm text-muted nums">
+          Comparison data kept (every price, for judging each car against its twins):{" "}
+          {m.value.map((x) => `${x.label} ${x.total.toLocaleString("en-US")} (${x.cleanWords.toLocaleString("en-US")} say clean title)`).join(", ")}.
+        </p>
+      )}
       {run.fits.length > 0 && (
         <>
           <h3 className="mt-3 font-semibold">Listings that fit ({run.fits.length})</h3>

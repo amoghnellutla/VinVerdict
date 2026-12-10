@@ -10,6 +10,7 @@ import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
 import { cleanRun, runSummary } from "@/lib/searches/collector-run";
+import { marketRow } from "@/lib/market/rows";
 import { quotaBlock } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
 
@@ -133,11 +134,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ saved: true, summary: runSummary(run) });
   }
 
-  if (body.op === "add") {
-    const s = searches.find((x) => x.id === body.search);
-    if (!s) return bad("That search isn't one of this key's active searches.", 404);
-    const items = Array.isArray(body.items) ? body.items.slice(0, COLLECT_MAX + 20) : [];
-    const rows = items
+  // The cards a collector page sent, read into cars (the same reader for its searches and the market table).
+  const carsOf = (raw: unknown) =>
+    (Array.isArray(raw) ? raw.slice(0, COLLECT_MAX + 20) : [])
       .flatMap((x) => {
         const it = x as { u?: unknown; t?: unknown; p?: unknown };
         if (typeof it.u !== "string" || typeof it.t !== "string") return [];
@@ -151,7 +150,35 @@ export async function POST(request: Request) {
       })
       .map((card) => cardToCar(card, new URL(card.u).hostname))
       .filter((c): c is NonNullable<typeof c> => c !== null)
-      .map((c) => ({ ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded, state: c.state }) }))
+      .map((c) => ({ ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded, state: c.state }) }));
+  // Every Camry Hybrid and Accord Hybrid read, at any price, kept as comparison data (supabase 20261209b). A failure
+  // here never stops the search's own results.
+  const toMarket = async (cars: ReturnType<typeof carsOf>) => {
+    const rows = cars.map((c) => marketRow(c, sourceOf(c.url!))).filter((r): r is NonNullable<typeof r> => r !== null).slice(0, 300);
+    if (!rows.length) return 0;
+    try {
+      const r = await db.rpc("collector_add_market", { p_key_hash: hash, p_rows: rows });
+      return r.error || typeof r.data !== "number" || r.data < 0 ? null : r.data;
+    } catch {
+      return null;
+    }
+  };
+
+  // The market sampler: pages read without a price cap, for the market table only (never a candidate).
+  if (body.op === "market") {
+    const cars = carsOf(body.items);
+    const added = await toMarket(cars);
+    if (added == null) return bad("The market listings couldn't be saved (has supabase/migrations/20261209b_market_listings.sql been run?).", 503);
+    return NextResponse.json({ read: Array.isArray(body.items) ? body.items.length : 0, kept: cars.filter((c) => marketRow(c, "x")).length, added });
+  }
+
+  if (body.op === "add") {
+    const s = searches.find((x) => x.id === body.search);
+    if (!s) return bad("That search isn't one of this key's active searches.", 404);
+    const items = Array.isArray(body.items) ? body.items.slice(0, COLLECT_MAX + 20) : [];
+    const cars = carsOf(items);
+    await toMarket(cars);
+    const rows = cars
       .flatMap((c) => {
         if (matches(c, s as SavedSearch)) return [c];
         const miss = nearMiss(c, s as SavedSearch);
