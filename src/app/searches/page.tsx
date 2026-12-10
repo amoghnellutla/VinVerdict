@@ -234,7 +234,7 @@ async function LastRuns() {
       {m.ok && m.value.some((x) => x.total > 0) && (
         <p className="mt-1 text-sm text-muted nums">
           Comparison data kept (every price, for judging each car against its twins):{" "}
-          {m.value.map((x) => `${x.label} ${x.total.toLocaleString("en-US")} (${x.cleanWords.toLocaleString("en-US")} say clean title)`).join(", ")}.
+          {m.value.map((x) => `${x.label} ${x.total.toLocaleString("en-US")} (${x.cleanWords.toLocaleString("en-US")} say clean title)`).join(", ")}. <Link href="/searches/market" className="link">See every listing kept, linked</Link>
         </p>
       )}
       {run.fits.length > 0 && (
