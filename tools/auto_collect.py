@@ -16,7 +16,8 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
   python tools/auto_collect.py --login                log in to Facebook once in the collector's browser
   python tools/auto_collect.py                        one run now (add --show to watch it)
   python tools/auto_collect.py --schedule             run every 6 hours (Windows Task Scheduler); --unschedule
-  python tools/auto_collect.py --phone                phone alerts for Great deals (free ntfy app); --phone off
+  python tools/auto_collect.py --phone                phone alerts for verified Great or Good deals (free ntfy app); --phone off
+  python tools/auto_collect.py --report               open the last run's report: every page searched and listing found
 The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
 """
 
@@ -38,6 +39,7 @@ from pathlib import Path
 # VV_COLLECTOR_HOME: a different folder for the key, state and browser (tests use one, so the owner's own setup is untouched).
 HOME = Path(os.environ["VV_COLLECTOR_HOME"]) if os.environ.get("VV_COLLECTOR_HOME") else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VinVerdict"
 CONFIG = HOME / "collector.json"
+REPORT = HOME / "last-run.html"
 STATE = HOME / "collector-state.json"
 PROFILE = HOME / "collector-browser"
 TASK = "VinVerdict collector"
@@ -227,6 +229,42 @@ def new_topic() -> str:
     return "vv-" + "-".join(raw[i : i + 4] for i in range(0, 16, 4))
 
 
+def write_report(rows: list[dict], deals: dict, base: str) -> None:
+    """
+    The last run as a page on this PC (REPORT): each search page it read (with its link, so you can see what it saw),
+    how many listings were on it, how many fit the search and how many were new, then every listing that fit, linked.
+    Plain HTML, every text escaped, only http(s) links; nothing is sent anywhere.
+    """
+    import html as h
+    esc = lambda x: h.escape(str(x), quote=True)
+    link = lambda u, text: f'<a href="{esc(u)}" target="_blank" rel="noopener noreferrer">{esc(text)}</a>' if isinstance(u, str) and u.startswith(("https://", "http://")) else esc(text)
+    when = time.strftime("%Y-%m-%d %H:%M")
+    out = [f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>VinVerdict collector: last run</title>",
+           "<style>body{font:15px/1.5 system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#1a1a1a}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}.n{text-align:right}.fit{color:#14532d;font-weight:600}.muted{color:#666}</style>",
+           f"<h1>Collector run, {esc(when)}</h1>",
+           f"<p class=muted>Every search page this run read, with its link (open it to see what it saw), and every listing that fit your search. The cars are on {link(base.rstrip('/') + '/searches', 'your Auto search page')}, checked and ranked.</p>"]
+    if deals:
+        out.append("<h2>New good or great deals</h2><ul>")
+        for d in deals.values():
+            out.append(f"<li>{esc('Great' if d.get('tier') == 'great' else 'Good')} deal: {link(d.get('url'), d.get('title', 'listing'))}, ${d.get('price', 0):,}</li>")
+        out.append("</ul>")
+    out.append("<h2>Pages searched</h2><table><tr><th>Search</th><th>Where</th><th class=n>Listings read</th><th class=n>Fit</th><th class=n>New</th></tr>")
+    for r in rows:
+        out.append(f"<tr><td>{esc(r['search'])}</td><td>{link(r['url'], r['where'])}</td><td class=n>{r['read']}</td><td class='n{' fit' if r['fit'] else ''}'>{r['fit']}</td><td class=n>{r['new']}</td></tr>")
+    out.append("</table>")
+    fits = [(r, k) for r in rows for k in r["kept"]]
+    out.append(f"<h2>Listings that fit ({len(fits)})</h2>")
+    if fits:
+        out.append("<table><tr><th>Listing</th><th>Where</th><th>Search</th></tr>")
+        for r, k in fits:
+            out.append(f"<tr><td>{link(k['url'], k['label'])}</td><td>{esc(r['where'])}</td><td>{esc(r['search'])}</td></tr>")
+        out.append("</table>")
+    else:
+        out.append("<p class=muted>None this run: the listings read didn't match the search's years, price or miles.</p>")
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
+    REPORT.write_text("\n".join(out), encoding="utf-8")
+
+
 def phone_setup(arg: str) -> int:
     cfg = load(CONFIG, None)
     if not cfg or not cfg.get("key"):
@@ -303,6 +341,9 @@ def run(show: bool) -> int:
 
     added_total = 0
     opened = 0
+    # What this run searched and found, for the report (REPORT): every search page with its link and counts, and the
+    # listings that fit, with their links.
+    report: list[dict] = []
     with sync_playwright() as p:
         # A real browser window (most listing sites refuse a hidden one), placed off-screen unless --show.
         ctx = p.chromium.launch_persistent_context(str(PROFILE), headless=False, viewport={"width": 1280, "height": 900}, locale="en-US", args=NO_THROTTLE + ([] if show else ["--window-position=-32000,-32000"]))
@@ -322,6 +363,11 @@ def run(show: bool) -> int:
                 r = api(cfg, {"op": "add", "search": s["id"], "items": items, "since": since}) if items else {"added": 0, "matched": 0}
                 keep(r.get("deals"), r.get("drops"))
                 added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
+                kept = [u for u in (r.get("kept") or []) if isinstance(u, str)]
+                label = {i.get("u"): (i.get("t") or "").strip().split("\n")[0][:140] for i in items if isinstance(i, dict)}
+                report.append({"search": s["name"], "searchId": s["id"], "where": f"{'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}", "url": url,
+                               "read": len(items), "fit": r.get("matched", 0), "new": r.get("added", 0), "error": r.get("error"),
+                               "kept": [{"url": u, "label": label.get(u) or label.get(u.rstrip("/")) or u} for u in kept]})
                 state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
                 print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
                 # Open new listings (their miles, VIN and words aren't on the search card).
@@ -351,6 +397,8 @@ def run(show: bool) -> int:
         ctx.close()
     phone_alerts(cfg, list(deals.values()), state)
     save(STATE, state)
+    write_report(report, deals, cfg.get("base", "https://vinverdict.vercel.app"))
+    print(f"Report of everything this run searched and found: {REPORT} (open it with --report)")
     print(f"Done: {added_total} new listings, {len(deals)} new good or great deals.")
     for d in deals.values():
         print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {d['title']} ${d['price']:,}  {d['url']}")
@@ -411,7 +459,8 @@ def main() -> int:
     ap.add_argument("--show", action="store_true", help="show the browser while it runs")
     ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
     ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
-    ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone alerts for Great deals through the free ntfy app (off: stop them)")
+    ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone alerts for Great or Good verified deals through the free ntfy app (off: stop them)")
+    ap.add_argument("--report", action="store_true", help="open the last run's report (every page searched and listing found) in your browser")
     a = ap.parse_args()
     if a.setup:
         if not a.setup.startswith("vvc_") or len(a.setup) != 52:
@@ -424,6 +473,14 @@ def main() -> int:
         return login()
     if a.phone:
         return phone_setup(a.phone)
+    if a.report:
+        if not REPORT.exists():
+            print("No report yet: it's written at the end of each run.")
+            return 1
+        import webbrowser
+        webbrowser.open(REPORT.as_uri())
+        print(f"Opened {REPORT}")
+        return 0
     if a.schedule or a.unschedule:
         return schedule(a.schedule)
     return run(a.show)
