@@ -30,6 +30,14 @@ export type ParsedListing = {
   year: number | null;
   make: string | null;
   model: string | null;
+  /**
+   * The trim the ad names right after the model in its title ("Camry XLE", "Accord Hybrid EX-L"), from a fixed list of
+   * trim names; null when it names none (Amogh, 2026-12-10: an XLE was priced as an LE because only the feed's trim
+   * was used). The ad's own word wins over a feed's for this car.
+   */
+  trim?: string | null;
+  /** The ad itself says the car is a hybrid ("Camry Hybrid", "Hybrid: Gas/Electric"); null when it doesn't say. */
+  adHybrid?: boolean | null;
   price: number | null;
   /** Dealer documentation fee mentioned in the text, if any. */
   docFee: number | null;
@@ -915,6 +923,8 @@ export function parseListing(input: string): ParsedListing {
     year,
     make,
     model,
+    trim: findTrim(text, found.at, make, model),
+    adHybrid: findAdHybrid(text, found.at, make, model),
     price: priced.price,
     docFee,
     miles: odo.miles,
@@ -932,6 +942,33 @@ export function parseListing(input: string): ParsedListing {
     dealerName: findDealerName(carRaw),
     ...(unsure.length ? { unsure } : {}),
   };
+}
+
+/** Trim names, as written (longest first, so "EX-L" beats "EX" and "TRD Off-Road" beats "TRD"). */
+const TRIMS = ["TRD Off-Road", "TRD Sport", "TRD Pro", "Sport SE", "Sport-L", "EX-L", "XLE", "XSE", "SR5", "LE", "SE", "LX", "EX", "Sport", "Touring", "Limited", "Platinum", "Premium", "Nightshade", "Hybrid Max", "Woodland", "SR", "TRD", "SEL", "SXT", "LTZ", "LT", "RS", "Premier", "SV", "SL", "Base"];
+const TRIM_RE = new RegExp(String.raw`^(?:hybrid |plug-in hybrid |prime )?(${TRIMS.map((t) => t.toLowerCase().replace(/-/g, "[- ]?")).join("|")})\b`);
+
+/** The words right after this car's model in its title, or "" when the model isn't named there. */
+function afterModel(text: string, at: number, make: string | null, model: string | null): string {
+  if (at < 0 || !make || !model) return "";
+  const rest = text.slice(at + make.length).trimStart();
+  const name = new RegExp(`^${model.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[- ]/g, "[- ]?")}\\b`).exec(rest);
+  return name ? rest.slice(name[0].length).trimStart().slice(0, 40) : "";
+}
+
+/** The ad's trim, read only right after the model in its title ("toyota camry xle w/ moonroof" → "XLE"). */
+function findTrim(text: string, at: number, make: string | null, model: string | null): string | null {
+  const m = TRIM_RE.exec(afterModel(text, at, make, model));
+  if (!m) return null;
+  const said = m[1].replace(/ /g, "-");
+  return TRIMS.find((t) => t.toLowerCase().replace(/ /g, "-") === said || t.toLowerCase().replace(/[- ]/g, "") === said.replace(/-/g, "")) ?? null;
+}
+
+/** The ad says hybrid: in its title right after the model, or in a spec line ("Hybrid: Gas/Electric", "Fuel type: Hybrid"). */
+function findAdHybrid(text: string, at: number, make: string | null, model: string | null): boolean | null {
+  if (/^(?:hybrid|plug-in hybrid)\b/.test(afterModel(text, at, make, model))) return true;
+  if (/\bhybrid: gas\/electric\b|\bfuel(?: type)?:? (?:gas\/electric )?hybrid\b|\bengine type:? hybrid\b/.test(text)) return true;
+  return null;
 }
 
 const DEALER_WORD = new RegExp(String.raw`\b(?:${Object.keys(MODELS).join("|")}|chevy|motors?|auto(?:s|motive| group| mall|plex)?|cars|dealership)\b`, "i");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capFor, DOC_FEE_CAPS, dealerSite, dealerSiteFee, dealerSiteIncludesFee, feeFor, feeIsExact } from "./fees";
+import { capFor, DOC_FEE_CAPS, dealerSite, dealerSiteFee, dealerSiteIncludesFee, feedBase, feeFor, feeIsExact } from "./fees";
 import { betterForTheMoney, soldSummary, underPressure } from "./insights";
 import type { MarketCar } from "./market";
 import { rankDeal } from "./rank";
@@ -146,5 +146,23 @@ describe("the message to a private seller", () => {
     const m = dealerMessage({ car: "2007 Toyota Camry", vinTail: null, offerOtd: 3_092, offerPrice: 2_800, evidence: [], addOns: [], days: null, dropped: null, privateSeller: true });
     expect(m).toContain("I can offer $2,800, paid at a bank");
     expect(m).not.toMatch(/buyer's order|add-ons|out the door/);
+  });
+});
+
+describe("a feed's price on the ad's footing (before the dealer's fee), 2026-12-10", () => {
+  const ad = { price: 7_995, fee: 699 };
+  it("reads the feed's total as the same price", () => {
+    expect(feedBase(8_694, ad)).toEqual({ base: 7_995, feeIncluded: true });
+  });
+  it("reads a drop in the total as a drop in the price", () => {
+    expect(feedBase(8_494, ad)).toEqual({ base: 7_795, feeIncluded: true });
+  });
+  it("reads a feed that gives the price alone as given", () => {
+    expect(feedBase(7_995, ad)).toEqual({ base: 7_995, feeIncluded: false });
+    expect(feedBase(7_795, ad)).toEqual({ base: 7_795, feeIncluded: false });
+  });
+  it("with no fee known, the feed's price is the price", () => {
+    expect(feedBase(8_694, { price: 7_995, fee: null })).toEqual({ base: 8_694, feeIncluded: false });
+    expect(feedBase(8_694, { price: null, fee: 699 })).toEqual({ base: 8_694, feeIncluded: false });
   });
 });

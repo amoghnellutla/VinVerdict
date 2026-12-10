@@ -420,3 +420,26 @@ describe("independent dealers' own sites (real pages, Dec 2026)", () => {
     expect(parseListing("Locally owned and serving Utah since 2007. A lot full of quality vehicles. © 2025 Planet Auto").year).toBeNull();
   });
 });
+
+describe("the trim the ad names right after the model (Amogh, 2026-12-10)", () => {
+  const trim = (t: string) => parseListing(t).trim ?? null;
+  it("reads the common layouts", () => {
+    expect(trim("Used 2015 Toyota Camry XLE w/ Moonroof Package FWD\n$7,995\n175,865 mi")).toBe("XLE");
+    expect(trim("2020 Toyota Camry Hybrid LE, 41,000 miles, $21,500")).toBe("LE");
+    expect(trim("2019 Honda Accord EX-L 2.0T, 60,112 mi, $19,900")).toBe("EX-L");
+    expect(trim("2014 Honda Accord exl sedan 118k miles $9,800")).toBe("EX-L");
+    expect(trim("2021 Honda Accord Hybrid Touring - $24,995 - 30,000 miles")).toBe("Touring");
+    expect(trim("2018 Honda Accord Sport 1.5T, 75,000 mi, $17,000")).toBe("Sport");
+    expect(trim("2023 Toyota RAV4 TRD Off-Road, 12,000 mi, $34,000")).toBe("TRD Off-Road");
+  });
+  it("never guesses: no trim right after the model means none", () => {
+    expect(trim("2017 Toyota Camry, leather seats, 98,000 miles, $13,500")).toBeNull();
+    expect(trim("Toyota Camry for sale. LE trim. 2016, 120k miles, $10,000")).toBeNull();
+    expect(trim("2016 Toyota Camry 4dr Sedan, 88,000 mi, $12,900")).toBeNull();
+  });
+  it("says hybrid when the ad does, and only then", () => {
+    expect(parseListing("2016 Toyota Camry Hybrid SE, 100,000 mi, $12,000").adHybrid).toBe(true);
+    expect(parseListing("Used 2015 Toyota Camry XLE\nSpecs\nHybrid: Gas/Electric\n$7,995").adHybrid).toBe(true);
+    expect(parseListing("2016 Toyota Camry SE, 100,000 mi, $12,000").adHybrid).toBeNull();
+  });
+});

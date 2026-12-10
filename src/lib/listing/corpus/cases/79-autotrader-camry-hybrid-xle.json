@@ -1,0 +1,4 @@
+{
+  "note": "Amogh's real Autotrader paste (2026-12-10), dealer phone replaced. The title says XLE: the trim was missed and the car was priced as an LE (Auto.dev's trim). 'Hybrid: Gas/Electric' in the specs; $7,995 + $699 documentation fee = $8,694 total; the dealer's other cars (RAV4, Odyssey...) are below and must not be read.",
+  "expect": { "vin": "4T1BD1FK2FU143654", "year": 2015, "make": "Toyota", "model": "Camry", "trim": "XLE", "adHybrid": true, "price": 7995, "docFee": 699, "miles": 175865, "exteriorColor": "silver", "sellerType": "dealer", "distanceMiles": 320 }
+}

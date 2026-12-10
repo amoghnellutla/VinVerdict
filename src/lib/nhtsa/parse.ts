@@ -98,6 +98,27 @@ export function powertrainText(d: Pick<DecodedVin, "fuel" | "electrification"> |
   return d?.fuel ?? null;
 }
 
+/**
+ * Hybrid (or electric drive) or not, for each VIN in NHTSA's batch decode (DecodeVINValuesBatch): true for any
+ * electrification level (HEV, PHEV, BEV, FCEV), false for an engine-only car NHTSA fully decoded (a model, a gas or
+ * diesel fuel, no electrification), null when NHTSA couldn't say. Used to keep gas cars out of a hybrid's
+ * comparison when a feed's label is wrong (Amogh, 2026-12-10).
+ */
+export function parsePowertrainBatch(body: unknown): Record<string, boolean | null> {
+  const rows = (body as { Results?: Record<string, unknown>[] })?.Results ?? [];
+  const out: Record<string, boolean | null> = {};
+  for (const r of rows) {
+    const vin = blank(r.VIN)?.toUpperCase();
+    if (!vin || !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) continue;
+    const e = blank(r.ElectrificationLevel) ?? "";
+    const fuel = blank(r.FuelTypePrimary) ?? "";
+    if (/HEV|hybrid|\bBEV\b|battery electric|FCEV|fuel cell|electric/i.test(e) || /electric/i.test(blank(r.FuelTypeSecondary) ?? "")) out[vin] = true;
+    else if (blank(r.Model) && /gasoline|diesel|flexible|ethanol/i.test(fuel)) out[vin] = false;
+    else out[vin] = null;
+  }
+  return out;
+}
+
 // ---------- Recalls (by year / make / model) ----------
 
 export type Recall = {

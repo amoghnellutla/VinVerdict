@@ -2,7 +2,10 @@ import "server-only";
 import { cacheLife } from "next/cache";
 import { MAX_LISTING_CHARS, parseListing } from "@/lib/listing/parse";
 import { dealerSite, dealerSiteFee, dealerSiteIncludesFee } from "./fees";
-import { parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
+import { parseAutoDev, parseMarketCheck, withVinPowertrain, type MarketCar } from "./market";
+import { powertrainBatch } from "@/lib/nhtsa/client";
+import { withinBudget } from "@/lib/budget";
+import { checkVin } from "@/lib/vin";
 import { milesCap } from "./insights";
 import { parseStats, type PriceStats } from "./national";
 import { feesIncluded } from "./offer";
@@ -154,17 +157,40 @@ export async function fetchMarket(q: MarketQuery): Promise<MarketFetch> {
   } catch {
     notes.push("MarketCheck didn't answer just now: compared without its listings.");
   }
+  // Every similar car's powertrain from its VIN (NHTSA, free), so a hybrid is compared only with hybrids.
+  const confirmed = await confirmPowertrains([...lists, cheapest, sold.cars], notes, q.hybrid);
+  const [cheapestOut, soldOut] = confirmed.splice(lists.length, 2);
+  lists.splice(0, lists.length, ...confirmed);
   return {
     lists,
-    cheapest,
+    cheapest: cheapestOut,
     national,
-    sold: sold.cars.map((c) => ({ ...c, id: `sold:${c.id}` })),
+    sold: soldOut.map((c) => ({ ...c, id: `sold:${c.id}` })),
     soldNational: sold.stats ? { stats: sold.stats, years: [q.year - 1, q.year + 1], miles: band(25_000) } : null,
     privateFound: privateSellers.found,
     found,
     calls,
     notes: notes.filter(Boolean),
   };
+}
+
+/**
+ * The similar cars' powertrains from their VINs: one NHTSA batch call per 50 VINs (free, cached for weeks), at most
+ * 200 VINs, within 8 seconds. When NHTSA is late the listing sites' labels stay, and the page says so.
+ */
+async function confirmPowertrains(lists: MarketCar[][], notes: string[], hybrid: boolean | null): Promise<MarketCar[][]> {
+  const vins = [...new Set(lists.flat().flatMap((c) => (c.vin && checkVin(c.vin).ok ? [c.vin.toUpperCase()] : [])))].sort().slice(0, 200);
+  if (!vins.length) return lists;
+  const chunks = Array.from({ length: Math.ceil(vins.length / 50) }, (_, i) => vins.slice(i * 50, i * 50 + 50));
+  const got = await withinBudget(Promise.all(chunks.map((c) => powertrainBatch(c))), 8_000);
+  if (!got) {
+    if (hybrid != null) notes.push("NHTSA didn't confirm the similar cars' powertrains in time: the listing sites' labels were used.");
+    return lists;
+  }
+  const r = withVinPowertrain(lists, Object.assign({}, ...got));
+  if (hybrid === true && r.toGas) notes.push(`${r.toGas} car${r.toGas === 1 ? "" : "s"} the listing sites called hybrid ${r.toGas === 1 ? "is a gas car" : "are gas cars"} by ${r.toGas === 1 ? "its" : "their"} VIN (NHTSA): left out.`);
+  if (hybrid === false && r.toHybrid) notes.push(`${r.toHybrid} car${r.toHybrid === 1 ? "" : "s"} listed without "hybrid" ${r.toHybrid === 1 ? "is a hybrid" : "are hybrids"} by ${r.toHybrid === 1 ? "its" : "their"} VIN (NHTSA): left out.`);
+  return r.lists;
 }
 
 /**

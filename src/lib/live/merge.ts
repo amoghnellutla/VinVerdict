@@ -12,6 +12,7 @@
  * lib/history-report.ts), so they never fill in good news.
  */
 
+import { feedBase } from "@/lib/deal/fees";
 import type { ParsedListing } from "@/lib/listing/parse";
 import type { RuleHit } from "@/lib/scam/rules";
 import type { LiveListing } from "./parse";
@@ -66,7 +67,9 @@ export function liveRuleHits(pasted: ParsedListing, live: LiveListing | null): R
 
   // Is the pasted listing a private copy of a dealer's car?
   const pastedPrivate = pasted.sellerType === "private" && pasted.kind !== "vin";
-  const cheaper = pasted.price !== null && live.price !== null ? (live.price - pasted.price) / live.price : null;
+  // The feed's price on the ad's footing (before the dealer's fee): Auto.dev's Autotrader prices include the fee.
+  const livePrice = live.price !== null ? feedBase(live.price, { price: pasted.price, fee: pasted.docFee }).base : null;
+  const cheaper = pasted.price !== null && livePrice !== null ? (livePrice - pasted.price) / livePrice : null;
   if (pastedPrivate && live.sellerType === "dealer" && active && cheaper !== null && cheaper >= CLONE_PRICE_PCT) {
     hits.push({
       id: "live-cloned",
@@ -86,7 +89,7 @@ export function liveRuleHits(pasted: ParsedListing, live: LiveListing | null): R
       id: "live-price-differs",
       action: "flag",
       title: "Same VIN listed at a different price",
-      reason: `The pasted listing asks ${money(pasted.price!)}; ${live.source} shows ${money(live.price!)} at ${where}. Ask which price is real and get it in writing.`,
+      reason: `The pasted listing asks ${money(pasted.price!)}; ${live.source} shows ${money(livePrice!)}${livePrice !== live.price ? ` (${money(live.price!)} with the dealer's fee)` : ""} at ${where}. Ask which price is real and get it in writing.`,
     });
   }
 

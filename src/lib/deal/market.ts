@@ -91,6 +91,31 @@ const firstPhoto = (media: unknown): string | null => {
   const first = Array.isArray(links) ? links.find((u) => typeof u === "string" && u.startsWith("https://")) : null;
   return typeof first === "string" ? httpUrl(first) : null;
 };
+/**
+ * Each car's powertrain from its VIN (NHTSA's decode), over the listing site's label: a feed now and then tags a gas
+ * car "HEV" (or leaves a hybrid unlabelled), and a gas Camry in a Camry Hybrid's comparison is a wrong price
+ * (Amogh, 2026-12-10). Cars without a VIN, or that NHTSA couldn't decode, keep the feed's label. Pure.
+ */
+export function withVinPowertrain(lists: MarketCar[][], byVin: Record<string, boolean | null>): { lists: MarketCar[][]; toGas: number; toHybrid: number } {
+  let toGas = 0;
+  let toHybrid = 0;
+  const seen = new Set<string>();
+  const out = lists.map((list) =>
+    list.map((c) => {
+      const said = c.vin ? byVin[c.vin.toUpperCase()] : undefined;
+      if (said == null || said === c.hybrid) return c;
+      // Counted once per car, though the same car can be in two lists.
+      if (!seen.has(c.vin!)) {
+        seen.add(c.vin!);
+        if (said) toHybrid++;
+        else if (c.hybrid) toGas++;
+      }
+      return { ...c, hybrid: said };
+    }),
+  );
+  return { lists: out, toGas, toHybrid };
+}
+
 const ELECTRIFIED = /\b(hybrid|hev|phev|plug-?in|electric|ev)\b/i;
 
 /** Hybrid from the feed's own words: a powertrain code, a fuel type, or "Hybrid" in the model, trim or series. */

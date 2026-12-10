@@ -129,7 +129,7 @@ export function PriceCheck(props: Props) {
       <input type="hidden" name="year" value={year ?? ""} />
       <input type="hidden" name="make" value={make ? make[0] + make.slice(1).toLowerCase() : ""} />
       <input type="hidden" name="model" value={model ?? ""} />
-      <input type="hidden" name="trim" value={details.trim ?? d?.trim ?? ""} />
+      <input type="hidden" name="trim" value={details.trim ?? l.trim ?? (d?.trim && !/^hybrid$/i.test(d.trim) ? d.trim : "")} />
       <input type="hidden" name="miles" value={details.miles ?? l.miles ?? ""} />
       <input type="hidden" name="carId" value={carId ?? ""} />
       <input type="hidden" name="price" value={l.price ?? ""} />

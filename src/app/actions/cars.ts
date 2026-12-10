@@ -9,6 +9,7 @@ import type { DealLabel } from "@/lib/value/estimate";
 import { parseSavedProof } from "@/lib/evidence/validate";
 import { clientIp } from "@/lib/client-ip";
 import { lookupLiveListing } from "@/lib/live/client";
+import { feedBase } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
 import { quotaBlock, recordUsage } from "@/lib/usage";
 
@@ -54,11 +55,16 @@ export async function recheckPriceAction(_prev: CarActionState, form: FormData):
     return { status: "done", message: l?.removedAt ? `The listing ended ${l.removedAt.slice(0, 10)}: it may have sold.` : "No active listing found for this VIN right now." };
   }
   const before = car.price;
-  await recordPrice(id, l.price, l.source);
+  // The saved price is before the dealer's fee; a feed's price often includes it (feedBase).
+  const fee = car.facts.docFee ?? null;
+  const { base: now } = feedBase(l.price, { price: before, fee });
+  const $ = (n: number) => `$${n.toLocaleString("en-US")}`;
+  const withFee = (n: number) => (fee ? `${$(n)} + ${$(fee)} dealer fee` : $(n));
+  await recordPrice(id, now, l.source);
   refresh();
-  if (before && l.price < before) return { status: "done", message: `Price dropped by $${(before - l.price).toLocaleString("en-US")} to $${l.price.toLocaleString("en-US")}.` };
-  if (before && l.price > before) return { status: "done", message: `Price went up to $${l.price.toLocaleString("en-US")}.` };
-  return { status: "done", message: `Same price: $${l.price.toLocaleString("en-US")}.` };
+  if (before && now < before) return { status: "done", message: `Price dropped by ${$(before - now)} to ${withFee(now)}.` };
+  if (before && now > before) return { status: "done", message: `Price went up by ${$(now - before)} to ${withFee(now)}.` };
+  return { status: "done", message: `Same price: ${withFee(now)}.` };
 }
 
 const LABELS: readonly DealLabel[] = ["great", "good", "fair", "high", "over"];

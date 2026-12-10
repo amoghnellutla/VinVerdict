@@ -1,0 +1,50 @@
+{
+ "Count": 4,
+ "Message": "Results returned successfully. NOTE: Any missing decoded values should be interpreted as NHTSA does not have data on the specific variable. Missing value should NOT be interpreted as an indication that a feature or technology is unavailable for a vehicle.",
+ "Results": [
+  {
+   "VIN": "4T1BD1FK2FU143654",
+   "Make": "TOYOTA",
+   "Model": "Camry",
+   "ModelYear": "2015",
+   "Trim": "Hybrid",
+   "ElectrificationLevel": "Strong HEV (Hybrid Electric Vehicle)",
+   "FuelTypePrimary": "Gasoline",
+   "FuelTypeSecondary": "Electric",
+   "ErrorCode": "0"
+  },
+  {
+   "VIN": "4T1BF1FK5FU000000",
+   "Make": "TOYOTA",
+   "Model": "Camry",
+   "ModelYear": "2015",
+   "Trim": "",
+   "ElectrificationLevel": "",
+   "FuelTypePrimary": "Gasoline",
+   "FuelTypeSecondary": "",
+   "ErrorCode": "0"
+  },
+  {
+   "VIN": "1HGCR6F35EA000000",
+   "Make": "HONDA",
+   "Model": "Accord",
+   "ModelYear": "2014",
+   "Trim": "Hybrid",
+   "ElectrificationLevel": "HEV (Hybrid Electric Vehicle) - Level Unknown",
+   "FuelTypePrimary": "Gasoline",
+   "FuelTypeSecondary": "Electric",
+   "ErrorCode": "1"
+  },
+  {
+   "VIN": "5YJ3E1EA7KF000000",
+   "Make": "TESLA",
+   "Model": "Model 3",
+   "ModelYear": "2019",
+   "Trim": "",
+   "ElectrificationLevel": "BEV (Battery Electric Vehicle)",
+   "FuelTypePrimary": "Electric",
+   "FuelTypeSecondary": "",
+   "ErrorCode": "1"
+  }
+ ]
+}

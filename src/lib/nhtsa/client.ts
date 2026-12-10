@@ -3,6 +3,7 @@ import { cacheLife } from "next/cache";
 import {
   parseRatingDetail,
   parseRatingVariants,
+  parsePowertrainBatch,
   parseRecalls,
   parseVinDecode,
   summarizeComplaints,
@@ -50,6 +51,25 @@ function assertVehicle({ year, make, model }: VehicleKey) {
 }
 
 const q = (s: string) => encodeURIComponent(s.trim());
+
+/**
+ * Hybrid or not for up to 50 VINs in one free NHTSA call (DecodeVINValuesBatch), cached for weeks. Callers pass
+ * format-checked VINs, sorted, so the same set hits the cache.
+ */
+export async function powertrainBatch(vins: string[]): Promise<Record<string, boolean | null>> {
+  "use cache: remote";
+  cacheLife("weeks");
+  const list = vins.filter((v) => /^[A-HJ-NPR-Z0-9]{17}$/.test(v)).slice(0, 50);
+  if (!list.length) return {};
+  const res = await fetch(`${VPIC}/DecodeVINValuesBatch/`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "VinVerdict/0.1" },
+    body: new URLSearchParams({ DATA: list.join(";"), format: "json" }).toString(),
+    signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+  });
+  if (!res.ok) throw new NhtsaError(`NHTSA returned HTTP ${res.status} for the batch decode`);
+  return parsePowertrainBatch(await res.json());
+}
 
 /** Decode a VIN. Caller must pass a format-checked VIN (see lib/vin.ts). */
 export async function decodeVin(vin: string): Promise<DecodedVin> {

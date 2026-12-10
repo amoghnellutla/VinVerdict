@@ -163,7 +163,7 @@ export function DealFinder({ m, owner, onSummary }: { m: Analysis; owner: boolea
   const myPerYear = year != null && miles != null ? milesPerYear(miles, year) : null;
   const heavy = myPerYear != null && myPerYear > HEAVY_USE_PER_YEAR;
 
-  const carName = [year, make, model, hybrid ? "Hybrid" : null, d?.trim].filter(Boolean).join(" ");
+  const carName = carTitle({ year, make, model, trim: d?.trim ?? null, hybrid } as MarketCar);
   // Evidence is only ever a car that's cheaper than this one out the door, after adjusting for miles.
   const ev = rank ? rank.cars.filter((c) => c.url && c.adjusted < rank.cost).slice(0, 5) : [];
   const home = buyer?.zip ? zipPoint(buyer.zip) : null;

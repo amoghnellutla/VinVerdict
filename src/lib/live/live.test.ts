@@ -93,6 +93,22 @@ describe("merging a live listing into the check", () => {
     expect(liveRuleHits(pasted, autoDev()).map((h) => h.id)).toContain("live-price-differs");
   });
 
+  it("reads a feed's total (price plus the dealer's fee) as the same price, not a different one (2026-12-10)", () => {
+    // Auto.dev reads Autotrader's total: the ad's $9,201 + $699 fee comes back as $9,900.
+    const pasted = parseListing(`Used 2021 Toyota Camry LE
+Listing Price
+$9,201
+Documentation Fee
++ $699
+Total Price
+$9,900
+183,086 mi
+VIN: ${VIN}`);
+    expect(pasted.price).toBe(9201);
+    expect(pasted.docFee).toBe(699);
+    expect(liveRuleHits(pasted, autoDev()).map((h) => h.id)).not.toContain("live-price-differs");
+  });
+
   it("notes a listing that has ended", () => {
     const ended: LiveListing = { ...autoDev(), removedAt: "2026-10-02T00:00:00Z", accidentCount: 0 };
     const hits = liveRuleHits(parseListing(`VIN ${VIN}`), ended);

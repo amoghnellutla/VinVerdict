@@ -118,3 +118,16 @@ export function dealerSiteFee(text: string): number | null {
 export function dealerSiteIncludesFee(text: string): boolean {
   return /\bprice(?:s)? (?:include|includes|including) (?:all |the |any )?(?:dealer |doc(?:ument(?:ation|ary)?)? |processing |administrative )(?:fees?|charges?)\b/i.test(text);
 }
+
+/**
+ * A listing feed's price for a car whose ad shows a price plus a dealer fee, put on the ad's footing (before the
+ * fee). Feeds often give the total: Auto.dev reads Autotrader's "Total Price", which has the dealer's fee in it (a
+ * $7,995 + $699 car comes back as $8,694). Comparing that with $7,995, or adding the $699 again, made a car look
+ * pricier or "up $699" when nothing changed (Amogh, 2026-12-10). The feed's price is read as the total when it's
+ * nearer the ad's price plus the fee than the ad's price alone, so a later drop of the total is still read right.
+ */
+export function feedBase(feed: number, ad: { price: number | null; fee: number | null }): { base: number; feeIncluded: boolean } {
+  const fee = ad.fee != null && ad.fee > 0 ? ad.fee : 0;
+  if (!fee || ad.price == null) return { base: feed, feeIncluded: false };
+  return Math.abs(feed - (ad.price + fee)) < Math.abs(feed - ad.price) ? { base: feed - fee, feeIncluded: true } : { base: feed, feeIncluded: false };
+}
