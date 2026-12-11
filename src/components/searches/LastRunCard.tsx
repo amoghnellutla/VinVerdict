@@ -6,13 +6,17 @@ import { mi, usd } from "@/lib/format";
 import type { CollectorRun } from "@/lib/searches/collector-run";
 import type { PickCheck } from "@/lib/searches/pick-check";
 import { cleanTitleFrom, SEARCH_TIER_TEXT } from "@/lib/searches/review";
-import { LEFT_TEXT, runCarText, type RunCar, type RunView } from "@/lib/searches/run-view";
+import { LEFT_TEXT, runCarText, runFunnel, type RunCar, type RunView } from "@/lib/searches/run-view";
+import { CopyButton } from "@/components/CopyButton";
+import { LeftChips, NotInterested, type ChipGroup } from "./RunControls";
 
 /**
  * The collector's last run, for Amogh (2026-12-10: "make it look good and easy to read"): the picks first, each with
  * VinVerdict's full free check laid out as one row per question (VIN, title, accidents, price, the listing, recalls,
- * safety, battery), what's still to do, and its actions; the cars left out folded away, grouped by why; the run's
- * pages and earlier runs last. Server-rendered, no client code.
+ * safety, battery), what's still to do, and its actions. Above them the run as a funnel (how many cars got through
+ * each check) and a warning when pages read nothing; below them the closest calls (only the VIN missing, with a
+ * ready message for the seller) and the cars left out as reason chips. Server-rendered, with two small client
+ * controls (RunControls: Not interested, the chips).
  */
 
 type Tone = "good" | "ask" | "bad" | "info";
@@ -139,59 +143,133 @@ function Pick({ c, check, askTitle }: { c: RunCar; check: PickCheck | undefined;
         <ExternalLink href={c.fit.url} className="btn btn-primary">Open the listing</ExternalLink>
         {check && <a href={check.href} className="btn btn-secondary">Full VinVerdict check</a>}
         <Link href={`/searches/${r.searchId}`} className="btn btn-secondary">See it in its search</Link>
+        <NotInterested id={r.id} track={r.track ?? null} />
       </div>
     </article>
   );
 }
 
-/** A car left out, on one line: what it is, why (when there's more to say than its group's heading), its link. */
-function LeftRow({ c, why }: { c: RunCar; why: string }) {
-  const vin = c.r ? (c.r.vin ?? c.r.car.vin) : null;
-  const more = [why, vin && !why.includes(vin) ? `VIN ${vin}` : null].filter(Boolean).join(". ");
+/** The run as steps: each bar is the share of the cars that matched the filters still in at that step. */
+function Funnel({ steps }: { steps: { label: string; n: number }[] }) {
+  const [read, matched, ...rest] = steps;
+  const base = Math.max(1, matched.n);
   return (
-    <li className="py-2 sm:flex sm:items-baseline sm:justify-between sm:gap-x-4">
-      <div className="min-w-0 flex-1">
-        <p className="nums text-[0.95rem] [overflow-wrap:anywhere]">{runCarText(c)}</p>
-        {more && <p className="text-sm text-muted [overflow-wrap:anywhere]">{more}</p>}
+    <div className="mt-4">
+      <p className="nums text-sm text-muted">
+        {read.n.toLocaleString("en-US")} listings read, {matched.n} different car{matched.n === 1 ? "" : "s"} matched your filters. Then, one check at a time:
+      </p>
+      <ol className="mt-2 space-y-1.5">
+        {[matched, ...rest].map((s, i) => (
+          <li key={s.label} className="grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-x-3 sm:grid-cols-[16rem_minmax(0,1fr)_2.5rem]">
+            <span className={`text-sm ${i === 0 ? "text-muted" : ""}`}>{s.label}</span>
+            <span className="col-span-2 row-start-2 h-2 overflow-hidden rounded-full bg-surface-muted sm:col-span-1 sm:row-start-auto" aria-hidden="true">
+              <span className="block h-full rounded-full bg-accent" style={{ width: `${s.n ? Math.max(2, (s.n / base) * 100) : 0}%` }} />
+            </span>
+            <span className="nums col-start-2 row-start-1 text-right text-sm font-semibold sm:col-start-auto sm:row-start-auto">{s.n}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** A car that missed only its VIN: what it is, why it's close, the message asking for the VIN and title, its actions. */
+function Closest({ c, message }: { c: RunCar; message: string | undefined }) {
+  const r = c.r!;
+  return (
+    <li className="border-t border-border py-3 first:border-t-0">
+      <p className="nums font-semibold [overflow-wrap:anywhere]">{runCarText(c)}</p>
+      <p className="text-sm text-muted">
+        {r.below != null && r.below > 0 ? `About ${usd(r.below)} under a typical price for its year and miles. ` : ""}Passed everything else: a believable price, no accident mentioned, inside your
+        search. The listing has no VIN.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {message && <CopyButton text={message} label="Copy a message asking for the VIN and title" className="btn btn-primary" />}
+        <ExternalLink href={c.fit.url} className="btn btn-secondary">Open the listing</ExternalLink>
+        <NotInterested id={r.id} track={r.track ?? null} />
       </div>
-      <ExternalLink href={c.fit.url} className="link mt-0.5 inline-block shrink-0 text-sm sm:mt-0">Listing on {c.fit.where.split(" ")[0] || "the site"}</ExternalLink>
     </li>
   );
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const SHORT: Record<string, string> = {
+  passed: "Not interested",
+  cheap: "Too cheap to be real",
+  accident: "Accident or fraud sign",
+  warning: "Serious warning",
+  "title-risk": "Priced like a salvage car",
+  "no-vin": "No VIN",
+  "bad-vin": "Bad VIN",
+  "vin-unconfirmed": "VIN not confirmed yet",
+  outside: "Just outside your search",
+  overpay: "Overpriced",
+  sold: "May have sold",
+  unchecked: "Not checked",
+};
 
-export function LastRunCard({ ranAt, run, view, checks, earlier, market }: {
+export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market }: {
   ranAt: string;
+  /** "3 hours ago" (worked out by the page, which renders per request). */
+  ago: string;
   run: CollectorRun;
   view: RunView;
   checks: Map<string, PickCheck>;
+  /** The closest calls' seller messages, by listing address. */
+  messages: Map<string, string>;
   earlier: { ranAt: string; report: CollectorRun }[];
   market: string | null;
 }) {
-  const leftOut = view.left.reduce((n, g) => n + g.cars.length, 0);
-  const cars = view.worth.length + view.askTitle.length + leftOut;
   const read = run.pages.reduce((n, p) => n + p.read, 0);
+  const steps = runFunnel(view, read);
+  // Pages that read nothing or failed: Facebook logged out, a site blocking the PC, a changed page.
+  const trouble = run.pages.filter((p) => p.error || p.read === 0);
+  const groups: ChipGroup[] = view.left.map((g) => ({
+    reason: g.reason,
+    label: LEFT_TEXT[g.reason],
+    short: SHORT[g.reason] ?? LEFT_TEXT[g.reason],
+    cars: g.cars.map((c) => {
+      const vin = c.r ? (c.r.vin ?? c.r.car.vin) : null;
+      const why = c.why === LEFT_TEXT[g.reason] ? "" : c.why;
+      return {
+        key: c.fit.url,
+        text: runCarText(c),
+        why: [why, vin && !why.includes(vin) ? `VIN ${vin}` : null].filter(Boolean).join(". "),
+        url: c.fit.url,
+        where: c.fit.where.split(" ")[0] || "the site",
+        id: c.r?.id ?? null,
+        track: c.r?.track ?? null,
+      };
+    }),
+  }));
   return (
     <section id="last-run" className="card scroll-mt-20">
-      <h2 className="text-xl font-semibold">Last collector run</h2>
-      <p className="nums mt-1 text-sm text-muted">
-        {when(ranAt)} Eastern. {run.pages.length} pages searched, {read.toLocaleString("en-US")} listings read, {cars} different car{cars === 1 ? "" : "s"} matched your searches&apos; filters
-        {view.repeats ? ` (and ${view.repeats} repeats of the same cars)` : ""}.
-      </p>
-      <p className="nums mt-3 text-[1.05rem]">
-        <strong>{view.worth.length}</strong> worth a look{view.askTitle.length ? <>, <strong>{view.askTitle.length}</strong> to ask about the title first</> : null}, <strong>{leftOut}</strong> left out.
-      </p>
-      <p className="text-sm text-muted">
-        A car gets through only with a VIN that NHTSA confirms is the car in the ad, no accident mentioned, a believable price, no serious warning and a clean title on record. Each one
-        then gets VinVerdict&apos;s full free check.
-      </p>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 className="text-xl font-semibold">Last collector run</h2>
+        <p className="nums text-sm text-muted">
+          {ago}, {when(ranAt)} Eastern. {run.pages.length} pages searched{view.repeats ? `, ${view.repeats} repeat listings merged` : ""}.
+        </p>
+      </div>
+      {trouble.length > 0 && (
+        <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-foreground">
+          <strong>{trouble.length} page{trouble.length === 1 ? "" : "s"} read nothing</strong> ({trouble.slice(0, 4).map((p) => p.where).join(", ")}{trouble.length > 4 ? ` and ${trouble.length - 4} more` : ""}
+          {trouble.find((p) => p.error) ? `; for example: ${trouble.find((p) => p.error)!.error}` : ""}). If they&apos;re Facebook pages, open Facebook in the collector&apos;s browser and log in again.
+        </p>
+      )}
 
-      <div className="mt-5 space-y-6">
+      <Funnel steps={steps} />
+
+      <h3 className="mt-6 text-lg font-semibold">
+        Worth a look <span className="nums font-normal text-muted">({view.worth.length})</span>
+      </h3>
+      <div className="mt-3 space-y-6">
         {view.worth.length ? (
           view.worth.map((c) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle={false} />)
         ) : (
-          <p className="rounded-md bg-surface-muted px-4 py-3 text-[0.95rem]">No car this run passed every check. Why each was left out is below.</p>
+          <p className="text-[0.95rem] text-muted">
+            None this run: no car had a VIN NHTSA confirms, no accident mentioned, a believable price, no serious warning and a clean title on record.
+            {view.closest.length ? " The closest calls are below." : ""}
+          </p>
         )}
       </div>
 
@@ -205,26 +283,24 @@ export function LastRunCard({ ranAt, run, view, checks, earlier, market }: {
         </>
       )}
 
-      {view.left.length > 0 && (
-        <details className="group mt-8 border-t border-border pt-4">
-          <summary className="cursor-pointer list-none">
-            <span className="font-semibold">Left out ({leftOut})</span>
-            <span className="ml-2 text-sm text-accent group-open:hidden">Show why</span>
-            <span className="mt-0.5 block text-sm text-muted">
-              {view.left.map((g) => `${LEFT_TEXT[g.reason].split(" (")[0]} (${g.cars.length})`).join(", ")}
-            </span>
-          </summary>
-          <div className="mt-4 space-y-5">
-            {view.left.map((g) => (
-              <div key={g.reason}>
-                <h4 className="text-[0.95rem] font-semibold">
-                  {LEFT_TEXT[g.reason]} <span className="nums font-normal text-muted">({g.cars.length})</span>
-                </h4>
-                <ul className="mt-1 divide-y divide-border">{g.cars.map((c) => <LeftRow key={c.fit.url} c={c} why={c.why === LEFT_TEXT[g.reason] ? "" : c.why} />)}</ul>
-              </div>
-            ))}
-          </div>
-        </details>
+      {view.closest.length > 0 && (
+        <>
+          <h3 className="mt-8 text-lg font-semibold">
+            Closest calls: only the VIN is missing <span className="nums font-normal text-muted">({view.closest.length})</span>
+          </h3>
+          <p className="text-sm text-muted">Ask the seller for the VIN and the title. Once you have the VIN, paste it into VinVerdict to check the car.</p>
+          <ul className="mt-2">{view.closest.slice(0, 8).map((c) => <Closest key={c.fit.url} c={c} message={messages.get(c.r!.url)} />)}</ul>
+        </>
+      )}
+
+      {groups.length > 0 && (
+        <div className="mt-8 border-t border-border pt-4">
+          <h3 className="font-semibold">
+            Left out <span className="nums font-normal text-muted">({groups.reduce((n, g) => n + g.cars.length, 0)})</span>
+          </h3>
+          <p className="mb-3 text-sm text-muted">Tap a reason to see its cars.</p>
+          <LeftChips groups={groups} />
+        </div>
       )}
 
       <div className="mt-6 space-y-2 border-t border-border pt-4 text-sm">
@@ -234,7 +310,8 @@ export function LastRunCard({ ranAt, run, view, checks, earlier, market }: {
           <ul className="mt-2 space-y-0.5">
             {run.pages.map((pg, i) => (
               <li key={i} className="nums [overflow-wrap:anywhere]">
-                {pg.url ? <ExternalLink href={pg.url} className="link">{pg.where}</ExternalLink> : pg.where}: {pg.read} read, {pg.fit} matched the filters, {pg.added} new <span className="text-muted">({pg.search})</span>
+                {pg.url ? <ExternalLink href={pg.url} className="link">{pg.where}</ExternalLink> : pg.where}: {pg.read} read, {pg.fit} matched the filters, {pg.added} new
+                {pg.error ? <span className="text-warn"> ({pg.error})</span> : null} <span className="text-muted">({pg.search})</span>
               </li>
             ))}
           </ul>

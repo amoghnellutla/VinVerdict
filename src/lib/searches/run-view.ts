@@ -20,7 +20,7 @@ import type { RunFit } from "./collector-run";
 import { cleanTitleFrom, fraudDoubt, noAccidentSeen, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 export type RunCar = { fit: RunFit; r: Reviewed | null };
-export type LeftReason = "cheap" | "accident" | "warning" | "title-risk" | "no-vin" | "bad-vin" | "vin-unconfirmed" | "outside" | "overpay" | "sold" | "unchecked";
+export type LeftReason = "passed" | "cheap" | "accident" | "warning" | "title-risk" | "no-vin" | "bad-vin" | "vin-unconfirmed" | "outside" | "overpay" | "sold" | "unchecked";
 export type RunView = {
   /** Worth a look, best first (deal tier, then out-the-door cost): every check passed, clean title on record. */
   worth: RunCar[];
@@ -30,9 +30,32 @@ export type RunView = {
   left: { reason: LeftReason; cars: (RunCar & { why: string })[] }[];
   /** How many listings in the run's list were the same car again (one car on several search pages or sites). */
   repeats: number;
+  /**
+   * Closest calls: left out only for a missing VIN (a believable price, no accident or warning, inside the search, not
+   * an overpay, still listed). The VIN from the seller is all that stands between them and the checks.
+   */
+  closest: RunCar[];
 };
 
+/** The run as a funnel: each stage keeps the cars that passed every check up to it, in the order they're checked. */
+export function runFunnel(view: RunView, read: number): { label: string; n: number }[] {
+  const out = (reasons: LeftReason[]) => view.left.filter((g) => reasons.includes(g.reason)).reduce((n, g) => n + g.cars.length, 0);
+  const cars = view.worth.length + view.askTitle.length + out(ORDER) - out(["passed"]);
+  const steps: [string, LeftReason[]][] = [
+    ["Believable price", ["cheap"]],
+    ["No accident or serious warning", ["accident", "warning", "title-risk"]],
+    ["VIN confirmed by NHTSA", ["bad-vin", "no-vin", "vin-unconfirmed"]],
+    ["Inside your search, not overpriced", ["outside", "overpay", "sold", "unchecked"]],
+  ];
+  const rows = [{ label: "Listings read", n: read }, { label: "Cars that matched your filters", n: cars }];
+  let n = cars;
+  for (const [label, reasons] of steps) rows.push({ label, n: (n -= out(reasons)) });
+  rows.push({ label: "Clean title (on record, or stated in the ad)", n: view.worth.length });
+  return rows;
+}
+
 export const LEFT_TEXT: Record<LeftReason, string> = {
+  passed: "You marked it not interested",
   cheap: "Price too low to be real (bait, a down payment shown as the price, or a scam)",
   accident: "An accident, or a sign of odometer or ownership fraud",
   warning: "A serious warning",
@@ -45,7 +68,7 @@ export const LEFT_TEXT: Record<LeftReason, string> = {
   sold: "Not seen in the latest searches (may have sold)",
   unchecked: "Not checked: not among your search's saved cars (removed since, or not kept)",
 };
-const ORDER: LeftReason[] = ["cheap", "accident", "warning", "title-risk", "bad-vin", "no-vin", "vin-unconfirmed", "outside", "overpay", "sold", "unchecked"];
+const ORDER: LeftReason[] = ["passed", "cheap", "accident", "warning", "title-risk", "bad-vin", "no-vin", "vin-unconfirmed", "outside", "overpay", "sold", "unchecked"];
 const TIER_RANK = { great: 0, good: 1, fair: 2, overpay: 3 } as const;
 
 /** One key per listing: the address without its query, fragment, "www." or trailing slash (a Facebook item by its number). */
@@ -68,6 +91,7 @@ const vinOf = (r: Reviewed) => {
 
 /** Why a checked car is left out, or null when it passes (the title is judged apart). */
 export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null {
+  if (r.track?.status === "passed") return { reason: "passed", why: LEFT_TEXT.passed };
   const stop = r.flags.find((f) => f.level === "stop");
   if (stop && /too cheap to trust/i.test(stop.text)) return { reason: "cheap", why: stop.text };
   const accident = r.flags.find((f) => f.level !== "good" && /accident|record of damage|odometer|A dealer lists this same VIN/i.test(f.text));
@@ -125,7 +149,8 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
   const best = (a: RunCar, b: RunCar) => (a.r!.tier ? TIER_RANK[a.r!.tier] : 4) - (b.r!.tier ? TIER_RANK[b.r!.tier] : 4) || a.r!.cost - b.r!.cost;
   worth.sort(best);
   askTitle.sort(best);
-  return { worth, askTitle, left: ORDER.filter((x) => left.has(x)).map((reason) => ({ reason, cars: left.get(reason)! })), repeats };
+  const closest = (left.get("no-vin") ?? []).filter((c) => !c.r!.car.miss && c.r!.tier !== "overpay" && !c.r!.maybeSold);
+  return { worth, askTitle, left: ORDER.filter((x) => left.has(x)).map((reason) => ({ reason, cars: left.get(reason)! })), repeats, closest };
 }
 
 /** A listing in words: the checked car ("2021 Toyota Camry Hybrid LE, $14,500, 61,000 mi, Miami, FL"), else the run's label. */

@@ -55,6 +55,17 @@ export function cleanTitleFrom(r: Pick<Reviewed, "source" | "car" | "track">): "
   return r.source === "dealer" || r.source === "private seller" ? "carfax" : "listing";
 }
 
+/**
+ * The lowest believable asking price for a search's cars: below it, the review calls a car "too cheap to trust" (under
+ * half of what the cheapest tenth of similar cars in the US ask), rounded down to $500 so the floor never cuts a car the
+ * review would believe. The PC collector starts its Facebook and Craigslist searches here instead of at $1,000 (Amogh's
+ * Dec 10 run: 16 of 23 cars were $1,000-$3,000 bait, because those searches sort cheapest first). Null without the
+ * national picture (5+ cars).
+ */
+export function baitFloor(s: { market?: SearchMarket | null }): number | null {
+  return s.market && s.market.n >= 5 && s.market.p10 > 0 ? Math.max(1_000, Math.floor((0.5 * s.market.p10) / 500) * 500) : null;
+}
+
 /** No accident mentioned anywhere we can see (the listing, its feed, or a flag). */
 export const noAccidentSeen = (r: Pick<Reviewed, "car" | "flags">) => r.car.accident !== "reported" && !r.flags.some((f) => /accident|record of damage/i.test(f.text) && f.level !== "good");
 
@@ -374,7 +385,7 @@ export function phoneWorthy(r: Reviewed): boolean {
   const accident = !noAccidentSeen(r) || fraudDoubt(r);
   // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
   const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
-  return (r.tier === "great" || r.tier === "good") && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !accident && !r.stop && r.check?.level !== "stop";
+  return r.track?.status !== "passed" && (r.tier === "great" || r.tier === "good") && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !accident && !r.stop && r.check?.level !== "stop";
 }
 
 /**
@@ -399,7 +410,7 @@ export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car">, b: Pick<Revi
 export function newGoodDeals(reviewed: Reviewed[], since: string): NewDeal[] {
   const t = Date.parse(since);
   return reviewed
-    .filter((r) => Date.parse(r.firstSeen) >= t && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"))
+    .filter((r) => Date.parse(r.firstSeen) >= t && r.track?.status !== "passed" && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"))
     .map((r) => ({
       title: carName(r.car, { make: false }),
       price: r.price,

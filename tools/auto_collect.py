@@ -82,8 +82,14 @@ def api(cfg: dict, payload: dict) -> dict:
             return {"error": f"HTTP {e.code}"}
 
 
+def floor_of(s: dict):
+    """Where a cheapest-first search starts: an explicit price band, else the search's believable-price floor from
+    VinVerdict (below it a car is bait or a down payment shown as the price), else $1,000."""
+    return s.get("minPrice") or s.get("floor") or "1000"
+
+
 def fb_url(s: dict, hub: str) -> str:
-    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "sortBy": "price_ascend", "minPrice": s.get("minPrice") or "1000", "minYear": s["minYear"], "maxYear": s["maxYear"]}
+    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "sortBy": "price_ascend", "minPrice": floor_of(s), "minYear": s["minYear"], "maxYear": s["maxYear"]}
     if s.get("maxPrice"):
         q["maxPrice"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -99,7 +105,7 @@ def site_url(s: dict, site: str) -> str:
     """Nationwide search pages on the big listing sites (each checked with a real browser, Dec 2026). Filters the
     site doesn't take (hybrid on CarMax, years on Carvana) are applied by VinVerdict when the cards arrive."""
     make, model, hyb = slug(s["make"]), slug(s["model"]), bool(s.get("hybrid"))
-    y0, y1, top, bot = s["minYear"], s["maxYear"], s.get("maxPrice"), s.get("minPrice")
+    y0, y1, top, bot = s["minYear"], s["maxYear"], s.get("maxPrice"), s.get("minPrice") or s.get("floor")
     if site == "autotempest":  # one page shows CarGurus, Cars.com, Carvana, TrueCar and more
         q = {"make": make, "model": model, "zip": s.get("zip") or "66952", "radius": "any", "minyear": y0, "maxyear": y1, "sort": "price_asc"}
         if hyb:
@@ -171,7 +177,7 @@ NO_THROTTLE = ["--disable-backgrounding-occluded-windows", "--disable-renderer-b
 
 def cl_url(s: dict, site: str) -> str:
     # Craigslist needs every word in the title: the model (and "hybrid") only, not the make.
-    q = {"query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": s.get("minPrice") or "1000", "searchNearby": "2", "sort": "priceasc"}
+    q = {"query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": floor_of(s), "searchNearby": "2", "sort": "priceasc"}
     if s.get("maxPrice"):
         q["max_price"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -328,7 +334,7 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str) ->
     stops the run's own results.
     """
     report = {
-        "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"]} for r in rows],
+        "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"], **({"error": str(r["error"])[:120]} if r.get("error") else {})} for r in rows],
         "fits": [{"url": k["url"], "label": k["label"], "where": r["where"], "search": r["search"]} for r, k in unique_fits(rows)],
         "deals": len(deals),
     }
@@ -471,7 +477,7 @@ def run(show: bool) -> int:
                 norm = lambda u: u.rstrip("/")
                 done = {norm(u) for u in seen}
                 # (Facebook and Craigslist cards leave out miles and VIN; the big sites' cards have them.)
-                fresh = [u for u in r.get("kept", []) if norm(u) not in done][: max(0, LISTINGS_PER_RUN - opened)] if kind in ("fb", "cl") else []
+                fresh = [u for u in r.get("open", r.get("kept", [])) if norm(u) not in done][: max(0, LISTINGS_PER_RUN - opened)] if kind in ("fb", "cl") else []
                 for u in fresh:
                     pause()
                     try:

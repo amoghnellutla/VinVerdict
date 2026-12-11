@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { vinCheckDigit } from "@/lib/vin";
-import { listingKey, runCarText, runView, worthSummary } from "./run-view";
+import { listingKey, runCarText, runFunnel, runView, worthSummary } from "./run-view";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 import type { RunFit } from "./collector-run";
 
@@ -87,5 +87,45 @@ describe("the full check on the picks", () => {
     const v = runView([fit(1), fit(2)], [car(1), car(2)], new Map([[car(2).url, ["Asks for a wire transfer or gift cards"]]]));
     expect(v.worth.map((c) => c.r!.id)).toEqual([1]);
     expect(v.left).toEqual([{ reason: "warning", cars: [expect.objectContaining({ why: "VinVerdict's check of the listing: Asks for a wire transfer or gift cards" })] }]);
+  });
+});
+
+describe("the believable-price floor the collector searches from", () => {
+  it("half the cheapest tenth of similar cars, rounded down to $500, never under $1,000; none without the national picture", async () => {
+    const { baitFloor } = await import("./review");
+    const market = (p10: number, n = 1_312) => ({ market: { n, p10, p25: p10, median: p10, at: "2026-12-10" } });
+    expect(baitFloor(market(18_030))).toBe(9_000);
+    expect(baitFloor(market(1_500))).toBe(1_000);
+    expect(baitFloor(market(18_030, 4))).toBeNull();
+    expect(baitFloor({ market: null })).toBeNull();
+  });
+});
+
+describe("not interested", () => {
+  it("a car marked not interested is never a pick, a phone alert or best for you", async () => {
+    const { phoneWorthy } = await import("./review");
+    const { bestAcross } = await import("./best");
+    const passed = car(1, { track: { status: "passed", quote: null, note: "", at: FIRST } });
+    const v = runView([fit(1)], [passed]);
+    expect(v.worth).toEqual([]);
+    expect(v.left[0].reason).toBe("passed");
+    expect(phoneWorthy(passed)).toBe(false);
+    expect(bestAcross([{ search: { id: 1, name: "s" }, reviewed: [passed] }])).toEqual([]);
+  });
+});
+
+describe("the run as a funnel, and the closest calls", () => {
+  it("each stage keeps what passed every check before it; a car missing only its VIN is a closest call", () => {
+    const reviewed = [
+      car(1),
+      car(2, { stop: true, flags: [{ level: "stop", text: "Under half of what the cheapest similar cars ask: too cheap to trust" }], price: 1_000 }),
+      car(3, { vin: null, flags: [] }),
+      car(4, { vin: null, flags: [], car: { miss: "price" } }),
+      car(5, { car: { accident: "reported" } }),
+      car(6, { car: { cleanTitle: null } }),
+    ];
+    const v = runView([1, 2, 3, 4, 5, 6].map((i) => fit(i)), reviewed);
+    expect(runFunnel(v, 885).map((s) => s.n)).toEqual([885, 6, 5, 4, 2, 2, 1]);
+    expect(v.closest.map((c) => c.r!.id)).toEqual([3]);
   });
 });

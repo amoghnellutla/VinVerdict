@@ -5,7 +5,8 @@
  * links, whole numbers, capped lists), so nothing else can ride along. Pure.
  */
 
-export type RunPage = { search: string; searchId: number | null; where: string; url: string | null; read: number; fit: number; added: number };
+/** `error`: what went wrong reading the page (shown so a blocked or logged-out site is noticed), else absent. */
+export type RunPage = { search: string; searchId: number | null; where: string; url: string | null; read: number; fit: number; added: number; error?: string };
 export type RunFit = { url: string; label: string; where: string; search: string };
 export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number };
 
@@ -27,7 +28,8 @@ export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
   const pages: RunPage[] = r.pages.slice(0, 150).flatMap((x) => {
     const p = x as Record<string, unknown>;
     const where = text(p?.where, 60);
-    return where ? [{ search: text(p.search, 80), searchId: Number.isInteger(p.searchId) ? (p.searchId as number) : null, where, url: url(p.url), read: int(p.read), fit: int(p.fit), added: int(p.new ?? p.added) }] : [];
+    const error = text(p.error, 120);
+    return where ? [{ search: text(p.search, 80), searchId: Number.isInteger(p.searchId) ? (p.searchId as number) : null, where, url: url(p.url), read: int(p.read), fit: int(p.fit), added: int(p.new ?? p.added), ...(error ? { error } : {}) }] : [];
   });
   const fits: RunFit[] = (Array.isArray(r.fits) ? r.fits : []).slice(0, 400).flatMap((x) => {
     const f = x as Record<string, unknown>;

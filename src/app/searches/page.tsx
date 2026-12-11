@@ -13,7 +13,7 @@ import { notesOf } from "@/lib/ai/research-auto";
 import { bestAcross, type BestCar } from "@/lib/searches/best";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { REF } from "@/lib/sources";
-import { reviewFound } from "@/lib/searches/review";
+import { reviewFound, sellerMessage } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { carName } from "@/lib/deal/market";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
@@ -236,5 +236,15 @@ async function LastRuns({ searches }: { searches: SavedSearch[] }) {
     m.ok && m.value.some((x) => x.total > 0)
       ? `Comparison data kept: ${m.value.map((x) => `${x.label} ${x.total.toLocaleString("en-US")} (${x.cleanWords.toLocaleString("en-US")} say clean title)`).join(", ")}.`
       : null;
-  return <LastRunCard ranAt={last.ranAt} run={last.report} view={view} checks={checks} earlier={earlier} market={market} />;
+  // The closest calls' messages to the seller (asking for the VIN and the title), with out the door in the buyer's state.
+  const state = zip ? zipToState(zip) : null;
+  const otdAt = (price: number, r: (typeof reviewed)[number]) =>
+    state && r.car.year ? Math.round(outTheDoor({ state, price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total) : null;
+  const messages = new Map(
+    view.closest.map((c) => {
+      const r = c.r!;
+      return [r.url, sellerMessage(r, reviewed.filter((x) => x.searchId === r.searchId), (p) => otdAt(p, r))];
+    }),
+  );
+  return <LastRunCard ranAt={last.ranAt} ago={ago(last.ranAt)} run={last.report} view={view} checks={checks} messages={messages} earlier={earlier} market={market} />;
 }

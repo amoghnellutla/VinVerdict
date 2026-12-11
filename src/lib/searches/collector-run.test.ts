@@ -8,7 +8,7 @@ describe("the collector's run report", () => {
     const run = cleanRun({
       pages: [
         { search: "toyota Camry Hybrid 2020–2024", searchId: 4, where: "Facebook miami", url: "https://www.facebook.com/marketplace/miami/search?query=camry", read: 24, fit: 4, new: 4 },
-        { search: "x", where: "Web offerup", url: "javascript:alert(1)", read: 57.9, fit: -2, new: "3" },
+        { search: "x", where: "Web offerup", url: "javascript:alert(1)", read: 57.9, fit: -2, new: "3", error: "Timeout 45000ms exceeded\u0007" },
         { where: "" }, // no place: dropped
       ],
       fits: [
@@ -20,7 +20,8 @@ describe("the collector's run report", () => {
     }, NOW)!;
     expect(run.at).toBe(NOW.toISOString());
     expect(run.pages).toHaveLength(2);
-    expect(run.pages[1]).toMatchObject({ url: null, read: 57, fit: 0, added: 0 });
+    expect(run.pages[1]).toMatchObject({ url: null, read: 57, fit: 0, added: 0, error: "Timeout 45000ms exceeded" });
+    expect(run.pages[0]).not.toHaveProperty("error");
     expect(run.fits).toEqual([{ url: "https://www.facebook.com/marketplace/item/1/", label: "2021 Camry Hybrid LE $14,500", where: "Facebook miami", search: "Camry" }]);
     expect(run).not.toHaveProperty("extra");
     expect(cleanRun({ pages: [] })).toBeNull();

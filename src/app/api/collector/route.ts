@@ -4,7 +4,7 @@ import { feeFor } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
 import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
-import { newGoodDeals, reviewFound, trackedDrops } from "@/lib/searches/review";
+import { baitFloor, newGoodDeals, reviewFound, trackedDrops } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
 import { cleanRun } from "@/lib/searches/collector-run";
@@ -56,7 +56,8 @@ export async function POST(request: Request) {
   if (body.op === "searches") {
     // An unknown key reads as no searches (it can't tell a wrong key from an empty list): say so plainly.
     if (!searches.length) return NextResponse.json({ searches: [], note: "No active searches for this key (or the key was replaced)." });
-    return NextResponse.json({ searches });
+    // Each search's believable-price floor: the collector starts its cheapest-first searches there, not at $1,000.
+    return NextResponse.json({ searches: searches.map((s) => ({ ...s, floor: baitFloor(s) })) });
   }
   if (!searches.length) return bad("Unknown key, or no active searches.", 401);
 
@@ -201,7 +202,10 @@ export async function POST(request: Request) {
     const added = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: rows, p_run: "collector" });
     if (added.error || (added.data as number) < 0) return bad("Couldn't save the listings.", 503);
     // Which cards fit: the collector opens those (new ones) for their miles, VIN and words. And the new good deals.
-    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number, kept: rows.map((r) => r.url), deals: (added.data as number) > 0 ? await dealsFor(s) : [], drops: rows.length > 0 ? await dropsFor(s) : [] });
+    // The ones worth opening for their miles, VIN and words: not those under the believable-price floor (bait).
+    const floor = baitFloor(s);
+    const open = rows.filter((r) => floor == null || r.price >= floor).map((r) => r.url);
+    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number, kept: rows.map((r) => r.url), open, deals: (added.data as number) > 0 ? await dealsFor(s) : [], drops: rows.length > 0 ? await dropsFor(s) : [] });
   }
   return bad("Unknown request.");
 }
