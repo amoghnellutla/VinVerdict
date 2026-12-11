@@ -11,6 +11,7 @@ import { parseListing } from "@/lib/listing/parse";
 import { buildVerdict } from "@/lib/verdict";
 import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review";
 import { vinInfo } from "@/lib/searches/vin-info";
+import { NOT_SERIOUS } from "@/lib/searches/pick-check";
 import { getSearch, listFound, listTraining, vinSightings } from "@/lib/searches/store";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { researcher } from "@/lib/ai/researchers";
@@ -37,8 +38,6 @@ export default function SearchResultsPage({ params }: { params: Promise<{ id: st
   );
 }
 
-// Findings that don't make a car unsafe to consider (said elsewhere: the missing VIN, a manual gearbox, no price).
-const NOT_SERIOUS = new Set(["no-vin", "no-price", "manual", "accident-unknown"]);
 
 /**
  * The full free VinVerdict check, by itself, on the good and great deals (at most 30): the same verdict as pasting the

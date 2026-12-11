@@ -85,8 +85,12 @@ export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null
   return null;
 }
 
-/** The run's listings, each with its checked car (by listing address), each car once, sorted as above. */
-export function runView(fits: RunFit[], reviewed: Reviewed[]): RunView {
+/**
+ * The run's listings, each with its checked car (by listing address), each car once, sorted as above. `serious`: what
+ * VinVerdict's full check (lib/searches/pick-check) found serious in a pick's listing, by its address: such a car is
+ * left out with a serious warning.
+ */
+export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<string, string[]>): RunView {
   const byKey = new Map<string, Reviewed>();
   for (const r of reviewed) {
     byKey.set(listingKey(r.url), r);
@@ -113,7 +117,8 @@ export function runView(fits: RunFit[], reviewed: Reviewed[]): RunView {
       add("unchecked", { fit, r, why: LEFT_TEXT.unchecked });
       continue;
     }
-    const out = leftFor(r);
+    const found = serious?.get(r.url) ?? [];
+    const out = found.length ? { reason: "warning" as const, why: `VinVerdict's check of the listing: ${found.join("; ")}` } : leftFor(r);
     if (out) add(out.reason, { fit, r, why: out.why });
     else (cleanTitleFrom(r) ? worth : askTitle).push({ fit, r });
   }

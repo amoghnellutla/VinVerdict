@@ -25,6 +25,7 @@ import { Auctions, type AuctionsInfo } from "./Auctions";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { moreFor } from "@/lib/searches/more";
 import { REF } from "@/lib/sources";
+import { checkText } from "@/lib/searches/check-text";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
 import { listingFacts } from "@/lib/ai/research-facts";
 import { ValueChart } from "./ValueChart";
@@ -39,17 +40,6 @@ type Sort = "value" | "otd" | "new" | "drop";
 
 const TONE = { stop: "text-bad", check: "text-warn", good: "text-good" } as const;
 const MARK = { stop: "Serious", check: "Check", good: "Good" } as const;
-
-/** The listing's facts as a paste for VinVerdict's own check (its words when they were read, else its card facts). */
-function checkText(r: Reviewed): string {
-  const c = r.car;
-  return (
-    c.adText ??
-    [carName(c), `$${r.price.toLocaleString("en-US")}`, c.fee?.amount != null && c.fee.amount > 0 && feeIsExact(c.fee) ? `Documentation fee $${c.fee.amount.toLocaleString("en-US")}` : "", c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "", c.vin ? `VIN ${c.vin}` : "", c.seller === "private" ? "Private seller" : c.dealer ? `Dealer: ${c.dealer}` : "", [c.city, c.state].filter(Boolean).join(", "), r.url]
-      .filter(Boolean)
-      .join("\n")
-  );
-}
 
 type ModelInfo = { n: number; left: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
 

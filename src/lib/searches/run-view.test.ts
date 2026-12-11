@@ -81,3 +81,11 @@ describe("the collector run, sorted", () => {
     expect(listingKey("https://www.cars.com/vehicledetail/9/?a=1")).toBe("cars.com/vehicledetail/9");
   });
 });
+
+describe("the full check on the picks", () => {
+  it("a serious finding in the listing moves a pick out, with what was found", () => {
+    const v = runView([fit(1), fit(2)], [car(1), car(2)], new Map([[car(2).url, ["Asks for a wire transfer or gift cards"]]]));
+    expect(v.worth.map((c) => c.r!.id)).toEqual([1]);
+    expect(v.left).toEqual([{ reason: "warning", cars: [expect.objectContaining({ why: "VinVerdict's check of the listing: Asks for a wire transfer or gift cards" })] }]);
+  });
+});
