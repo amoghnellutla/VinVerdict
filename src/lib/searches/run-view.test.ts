@@ -99,6 +99,20 @@ describe("the believable-price floor the collector searches from", () => {
     expect(baitFloor(market(18_030, 4))).toBeNull();
     expect(baitFloor({ market: null })).toBeNull();
   });
+
+  it("the collector opens fitting, believable cards, cheapest against the most he'll pay first", async () => {
+    const { openOrder } = await import("./review");
+    const s = { maxPrice: 15_000, market: { n: 1_312, p10: 18_030, p25: 18_030, median: 18_030, at: "2026-12-10" } };
+    const row = (url: string, price: number, miss?: string) => ({ url, price, car: miss ? { miss } : {} });
+    const got = openOrder([row("a", 14_500), row("bait", 3_000), row("b", 9_900), row("over", 16_000, "price"), row("c", 12_000)], s);
+    expect(got).toEqual([
+      { u: "b", score: 0.66 },
+      { u: "c", score: 0.8 },
+      { u: "a", score: 0.967 },
+    ]);
+    // No most-he'll-pay: by price; no national picture: no floor.
+    expect(openOrder([row("a", 8_000), row("b", 2_000)], { maxPrice: null, market: null }).map((o) => o.u)).toEqual(["b", "a"]);
+  });
 });
 
 describe("not interested", () => {

@@ -68,6 +68,25 @@ export function baitFloor(s: { market?: SearchMarket | null }): number | null {
   return s.market && s.market.n >= 5 && s.market.p10 > 0 ? Math.max(1_000, Math.floor((0.5 * s.market.p10) / 500) * 500) : null;
 }
 
+/**
+ * Which cards from a Facebook or Craigslist page the collector should open (for their miles, VIN and words), each with
+ * a score: lowest first, the most promising. Only cards that fit (a near miss, say over the price, stays over it on
+ * its page) and are at or above the bait floor. The score is the asking price against the search's most he'll pay, so
+ * the collector can rank cards from every page of a run together and spend its few opens a run on the cheapest real
+ * cars (the Dec 11 run read 1,124 listings and could open 20, the first pages' cards in page order).
+ */
+export function openOrder(
+  rows: { url: string; price: number; car: { miss?: unknown } }[],
+  s: { maxPrice?: number | null; market?: SearchMarket | null },
+): { u: string; score: number }[] {
+  const floor = baitFloor(s);
+  const top = s.maxPrice != null && s.maxPrice > 0 ? s.maxPrice : null;
+  return rows
+    .filter((r) => !r.car.miss && (floor == null || r.price >= floor))
+    .map((r) => ({ u: r.url, score: top ? Math.round((r.price / top) * 1_000) / 1_000 : r.price }))
+    .sort((a, b) => a.score - b.score);
+}
+
 /** No accident mentioned anywhere we can see (the listing, its feed, or a flag). */
 export const noAccidentSeen = (r: Pick<Reviewed, "car" | "flags">) => r.car.accident !== "reported" && !r.flags.some((f) => /accident|record of damage/i.test(f.text) && f.level !== "good");
 

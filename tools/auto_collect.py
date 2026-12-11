@@ -346,6 +346,23 @@ def listing_key(url: str) -> str:
     return f"facebook:{m.group(1)}" if m else (url or "").split("?")[0].split("#")[0].rstrip("/").lower()
 
 
+def best_opens(cands: list[tuple[dict, str, float]], state: dict, n: int) -> list[tuple[dict, str]]:
+    """The n listings to open: each once (by listing), never one opened before for its search, lowest score first
+    (the asking price against the search's most you'll pay; ties keep the order they were read)."""
+    out, keys, before = [], set(), {}
+    for s, u, _ in sorted(cands, key=lambda c: c[2]):
+        k, sid = listing_key(u), str(s["id"])
+        if sid not in before:
+            before[sid] = {listing_key(x) for x in state["seen"].get(sid, [])}
+        if k in keys or k in before[sid]:
+            continue
+        keys.add(k)
+        out.append((s, u))
+        if len(out) >= n:
+            break
+    return out
+
+
 def unique_fits(rows: list[dict]) -> list[tuple[dict, dict]]:
     """Every listing that matched, once: the same car shows on several search pages (one per query and place)."""
     seen, out = set(), []
@@ -528,6 +545,7 @@ def run(show: bool) -> int:
     added_total = 0
     market_total = 0
     opened = 0
+    to_open: list[tuple[dict, str, float]] = []
     # What this run searched and found, for the report (REPORT): every search page with its link and counts, and the
     # listings that fit, with their links.
     report: list[dict] = list(dealer_pages)
@@ -580,30 +598,34 @@ def run(show: bool) -> int:
                                "kept": [{"url": u, "label": label.get(u) or label.get(u.rstrip("/")) or u} for u in kept]})
                 state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
                 print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
-                # Open new listings (their miles, VIN and words aren't on the search card).
-                # Only the cards that fit the search (the server says which), and only new ones.
-                seen = state["seen"].setdefault(str(s["id"]), [])
-                norm = lambda u: u.rstrip("/")
-                done = {norm(u) for u in seen}
-                # (Facebook and Craigslist cards leave out miles and VIN; the big sites' cards have them.)
-                fresh = [u for u in r.get("open", r.get("kept", [])) if norm(u) not in done][: max(0, LISTINGS_PER_RUN - opened)] if kind in ("fb", "cl") else []
-                for u in fresh:
-                    pause()
-                    try:
-                        page.goto(u, wait_until="domcontentloaded", timeout=45000)
-                        page.wait_for_timeout(4000)
-                        text = page.evaluate("() => document.body.innerText")[:6000]
-                        got = api(cfg, {"op": "add", "search": s["id"], "items": [{"u": u, "t": text, "p": 1}], "since": since})
-                        keep(got.get("deals"), got.get("drops"))
-                    except Exception as e:
-                        print("  couldn't open a listing:", str(e)[:80])
-                    seen.append(u)
-                    opened += 1
-                state["seen"][str(s["id"])] = seen[-3000:]
+                # Cards to open later (their miles, VIN and words aren't on a Facebook or Craigslist card; the big
+                # sites' cards have them): the ones that fit, ranked by the server, gathered from every page first.
+                if kind in ("fb", "cl"):
+                    ranked = [o for o in r.get("opens") or [] if isinstance(o, dict) and isinstance(o.get("u"), str)]
+                    for o in ranked or [{"u": u, "score": 1} for u in r.get("open", []) if isinstance(u, str)]:
+                        to_open.append((s, o["u"], o.get("score") if isinstance(o.get("score"), (int, float)) else 1))
                 save(STATE, state)
             except Exception as e:
                 print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
             pause()
+        # Open the run's most promising new listings, cheapest against the most you'll pay first, from every page
+        # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).
+        for s, u in best_opens(to_open, state, LISTINGS_PER_RUN):
+            pause()
+            try:
+                page.goto(u, wait_until="domcontentloaded", timeout=45000)
+                page.wait_for_timeout(4000)
+                text = page.evaluate("() => document.body.innerText")[:6000]
+                got = api(cfg, {"op": "add", "search": s["id"], "items": [{"u": u, "t": text, "p": 1}], "since": since})
+                keep(got.get("deals"), got.get("drops"))
+            except Exception as e:
+                print("  couldn't open a listing:", str(e)[:80])
+            seen = state["seen"].setdefault(str(s["id"]), [])
+            seen.append(u)
+            state["seen"][str(s["id"])] = seen[-3000:]
+            opened += 1
+            save(STATE, state)
+        print(f"Opened {opened} listing{'s' if opened != 1 else ''} of {len({listing_key(u) for _, u, _ in to_open})} that fit.")
         ctx.close()
     save(STATE, state)
     base = cfg.get("base", "https://vinverdict.vercel.app")
