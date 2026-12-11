@@ -6,27 +6,30 @@ import { OwnerHub } from "@/components/cars/OwnerHub";
 import { CollectorSetup, NewSearchForm, SearchRowActions } from "@/components/searches/SearchControls";
 import { LastLook } from "@/components/searches/LastLook";
 import { mi, usd } from "@/lib/format";
-import { ExternalLink } from "@/components/ExternalLink";
 import { researcher } from "@/lib/ai/researchers";
 import { allResearch, getResearch } from "@/lib/ai/research-store";
 import { notesOf } from "@/lib/ai/research-auto";
-import { bestAcross, type BestCar } from "@/lib/searches/best";
+import { bestAcross, ruledOut, type BestCar } from "@/lib/searches/best";
+import { BOARD_MAX, type BoardCar } from "@/lib/searches/board";
+import { boardPick } from "@/lib/searches/board-ai";
+import { BestBoard, type BoardRow } from "@/components/searches/BestBoard";
+import { DECISION_TEXT } from "@/lib/verdict/analyst";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { REF } from "@/lib/sources";
-import { reviewFound, sellerMessage } from "@/lib/searches/review";
+import { reviewFound, sellerMessage, type Reviewed } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { carName } from "@/lib/deal/market";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { zipToState } from "@/lib/geo/zip";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
-import type { SavedSearch } from "@/lib/searches/match";
+import { matches, type SavedSearch } from "@/lib/searches/match";
 import { collectorKeyInfo, listCollectorRuns, listFound, listSearches, listTraining, vinSightings } from "@/lib/searches/store";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { listGenRows, marketCounts } from "@/lib/market/store";
 import { GENERATIONS } from "@/lib/cars/generations";
 import { generationPrice, generationPrices } from "@/lib/searches/generation-price";
-import { runView } from "@/lib/searches/run-view";
-import { cleanDeepList, withRules, type DeepShown } from "@/lib/searches/deep-result";
+import { listingKey, runView } from "@/lib/searches/run-view";
+import { cleanDeepList, headlineBody, withRules, type DeepShown } from "@/lib/searches/deep-result";
 import { myRulesAction } from "@/app/actions/rules";
 import { checkPicks } from "@/lib/searches/pick-check";
 import { LastRunCard } from "@/components/searches/LastRunCard";
@@ -135,7 +138,12 @@ const genRowsOnce = cache(() => listGenRows(90));
 const reviewActive = cache(async (searches: SavedSearch[]) => {
   const active = searches.filter((s) => s.active).slice(0, 5);
   if (!active.length) return [];
-  const rows = await genRowsOnce();
+  // What paused searches found (the searches before My rules) counts too when the car fits an active search: the best
+  // so far comes from every run since the first (Amogh 2026-12-11).
+  const [rows, pausedFound] = await Promise.all([
+    genRowsOnce(),
+    Promise.all(searches.filter((s) => !s.active).slice(0, 10).map((s) => listFound(s.id))).then((all) => all.flatMap((f) => (f.ok ? f.value : []))),
+  ]);
   // A generation with few cars in a search is judged against its own generation in the market table.
   const gen = rows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(rows.value, c) : undefined;
   const can = !!(await researcher());
@@ -144,8 +152,10 @@ const reviewActive = cache(async (searches: SavedSearch[]) => {
   return (
     await Promise.all(
       active.map(async (s) => {
-        const [f, training] = await Promise.all([listFound(s.id), listTraining(s.make, s.model)]);
-        if (!f.ok) return null;
+        const [own, training] = await Promise.all([listFound(s.id), listTraining(s.make, s.model)]);
+        if (!own.ok) return null;
+        const have = new Set(own.value.map((x) => listingKey(x.url)));
+        const f = { ok: true as const, value: [...own.value, ...pausedFound.filter((x) => !have.has(listingKey(x.url)) && matches({ ...x.car, price: x.price, url: x.url }, s))] };
         // Every VIN checked like on the search's own page: its check digit, NHTSA's decode against the ad (free,
         // cached), and the same VIN listed elsewhere at another price.
         const vinList = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
@@ -159,12 +169,52 @@ const reviewActive = cache(async (searches: SavedSearch[]) => {
   ).filter((x): x is NonNullable<typeof x> => !!x);
 });
 
+/** The collector's last 5 run reports, and his saved rules, read once a request. */
+const runsOnce = cache(() => listCollectorRuns(5));
+const rulesOnce = cache(() => myRulesAction());
+
+/**
+ * The deep checks' answers (the full check with the price check and the free AI analyst), newest first across the
+ * stored runs (the collector re-sends each for a week), with his saved rules applied again: they always win.
+ */
+const deepAnswers = cache(async () => {
+  const [r, mine] = await Promise.all([runsOnce(), rulesOnce()]);
+  const deep = new Map<string, DeepShown>();
+  if (r.ok) for (const run of r.value) for (const d of cleanDeepList(run.report.deep)) if (!deep.has(d.key)) deep.set(d.key, withRules(d, mine?.rules ?? null));
+  return deep;
+});
+
+/** The free AI's "which one first" (lib/searches/board), or nothing when it's busy: the board stands without it. */
+async function BoardAdvice({ cars }: { cars: BoardCar[] }) {
+  const pick = await boardPick(cars).catch(() => null);
+  if (!pick) return null;
+  const name = (id: string) => cars.find((c) => c.id === id)?.name ?? "";
+  return (
+    <div className="mt-3 rounded-md border border-border bg-surface-muted px-4 py-3">
+      <p className="font-semibold">Go after this one first: {name(pick.first)}</p>
+      <p className="mt-1 max-w-[70ch] text-[0.95rem]">{pick.why}</p>
+      {pick.watch && <p className="mt-1 max-w-[70ch] text-[0.95rem]"><span className="font-semibold">Before paying:</span> {pick.watch}</p>}
+      {pick.notes.length > 0 && (
+        <details className="mt-1 text-sm">
+          <summary className="cursor-pointer text-muted hover:text-foreground">And the others</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {pick.notes.map((n) => <li key={n.id}><span className="font-semibold">{name(n.id)}:</span> {n.text}</li>)}
+          </ul>
+        </details>
+      )}
+      <p className="mt-2 text-xs text-muted">Written by a free AI model from the facts below; code checked every number against them.</p>
+    </div>
+  );
+}
+
 async function BestForYou({ searches }: { searches: SavedSearch[] }) {
-  const items = await reviewActive(searches);
+  const [items, deep] = await Promise.all([reviewActive(searches), deepAnswers()]);
   if (!items.length) return null;
-  const best = bestAcross(items, 5);
-  if (!best.length) return null;
-  // The same, within 400 miles of the search's ZIP, when that list differs: a car you can go and see.
+  const deepOf = (r: Reviewed) => [r.url, ...r.alsoOn.map((a) => a.url)].map((u) => deep.get(listingKey(u))).find(Boolean);
+  const best = bestAcross(items, 8, deepOf);
+  const out = ruledOut(items, deepOf);
+  if (!best.length && !out.length) return null;
+  // The best within 400 miles of the search's ZIP that aren't on the board already: a car you can go and see.
   const NEAR = 400;
   const near = bestAcross(
     items.map((i) => {
@@ -172,54 +222,81 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
       return { ...i, reviewed: home ? i.reviewed.filter((r) => r.car.lat != null && r.car.lng != null && milesBetween(home, { lat: r.car.lat, lng: r.car.lng }) <= NEAR) : [] };
     }),
     3,
-  ).filter((n) => !best.slice(0, 3).some((b) => b.r.url === n.r.url));
+    deepOf,
+  ).filter((n) => !best.some((b) => b.r.url === n.r.url));
   const zipOf = new Map(items.map((i) => [i.search.id, i.zip]));
-  const row = ({ search, r, verified, done, left }: BestCar) => {
-          const zip = zipOf.get(search.id) ?? null;
-          const state = zip ? zipToState(zip) : null;
-          const total = state && r.car.year ? Math.round(outTheDoor({ state, price: r.price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total) : null;
-          const home = zip ? zipPoint(zip) : null;
-          const away = home && r.car.lat != null && r.car.lng != null ? milesBetween(home, { lat: r.car.lat, lng: r.car.lng }) : null;
-          return (
-            <li key={`${search.id}:${r.id}`} className="nums border-t border-border pt-2">
-              <p>
-                <span className={`tag mr-2 ${verified ? "bg-good-soft text-good" : "bg-surface-muted text-muted"}`}>{verified ? "Clean title on record" : "Closest to verified"}</span>
-                <strong>{usd(total ?? r.cost)}</strong> {total ? "out the door" : "price + fee"}: {carName(r.car)}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}
-                {r.perYear != null ? ` (${r.perYear.toLocaleString("en-US")} a year)` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ")}
-                {away != null ? ` (${aboutMiles(away)})` : ""}
-              </p>
-              <p className="text-sm text-muted">
-                From <Link href={`/searches/${search.id}`} className="link">{search.name}</Link>{r.below != null && r.below > 0 ? `; about ${usd(r.below)} under typical for its year and miles` : ""}.{" "}
-                <ExternalLink href={r.url} className="link">Open the listing</ExternalLink>
-                {r.dealerReport ? <> · <ExternalLink href={r.dealerReport.url} className="link">its free {r.dealerReport.label}</ExternalLink></> : null}
-              </p>
-              {done.length > 0 && <p className="text-sm text-good">{done.map((x) => `✓ ${x}`).join(" · ")}</p>}
-              {(() => {
-                const b = batteryFor(r.car);
-                return b ? <p className="text-sm text-muted">{batteryText(b)} <ExternalLink href={REF[b.term.source].href} className="link">source</ExternalLink></p> : null;
-              })()}
-              {left.length > 0 && <p className="text-sm text-warn">Left: {left.join(" · ")}</p>}
-            </li>
-          );
+  const facts = (x: BestCar) => {
+    const { search, r } = x;
+    const zip = zipOf.get(search.id) ?? null;
+    const state = zip ? zipToState(zip) : null;
+    const total = state && r.car.year ? Math.round(outTheDoor({ state, price: r.price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total) : null;
+    const home = zip ? zipPoint(zip) : null;
+    const away = home && r.car.lat != null && r.car.lng != null ? milesBetween(home, { lat: r.car.lat, lng: r.car.lng }) : null;
+    const place = [r.car.city, r.car.state].filter(Boolean).join(", ");
+    const under = r.below != null && r.below > 0 ? `about ${usd(r.below)} under a typical price for its year and miles` : r.below != null && r.below < 0 ? `about ${usd(-r.below)} over a typical price for its year and miles` : null;
+    const b = batteryFor(r.car);
+    return { total, state, away, place, under, battery: b ? { text: batteryText(b), href: REF[b.term.source].href } : null };
   };
+  const rowOf = (x: BestCar): BoardRow => {
+    const { search, r, verified, done, left, deep: d } = x;
+    const f = facts(x);
+    const miles = r.car.miles != null ? `${mi(r.car.miles)}${r.perYear != null ? ` (${r.perYear.toLocaleString("en-US")} a year)` : ""}` : "miles not shown";
+    const where = [f.place, f.away != null ? aboutMiles(f.away) + " away" : null].filter(Boolean).join(", ");
+    return {
+      key: `${search.id}:${r.id}`,
+      name: carName(r.car) || "This car",
+      money: usd(f.total ?? r.cost),
+      moneyNote: f.total ? `out the door in ${f.state}` : "price + fee",
+      meta: [miles, where, f.under].filter(Boolean).join("; "),
+      verified,
+      deep: d ? { label: DECISION_TEXT[d.decision], good: d.decision === "strong", body: [headlineBody(d), d.money?.label ? `VIN price check: ${d.money.label.toLowerCase()}, fair ${usd(d.money.low)} to ${usd(d.money.high)}.` : ""].filter(Boolean).join(" ") } : null,
+      done,
+      left,
+      battery: f.battery,
+      search: { name: search.name, href: `/searches/${search.id}` },
+      url: r.url,
+      report: r.dealerReport ? { url: r.dealerReport.url, label: r.dealerReport.label } : null,
+    };
+  };
+  // The facts the free AI weighs to say which one first: the same ones the board shows, numbers as written.
+  const boardCars: BoardCar[] = [...best, ...near].slice(0, BOARD_MAX).map((x, i) => {
+    const f = facts(x);
+    const d = x.deep;
+    return {
+      id: `c${i + 1}`,
+      name: `${carName(x.r.car) || "car"}${f.place ? ` in ${f.place}` : ""}`,
+      verified: x.verified,
+      facts: [
+        f.total ? `${usd(f.total)} out the door in ${f.state} (asking ${usd(x.r.price)})` : `asking ${usd(x.r.price)}`,
+        x.r.car.miles != null ? `${mi(x.r.car.miles)}${x.r.perYear != null ? `, ${x.r.perYear.toLocaleString("en-US")} miles a year` : ""}` : "miles not shown",
+        f.away != null ? `${aboutMiles(f.away)} from the buyer` : "distance from the buyer not known",
+        x.r.car.seller === "private" ? "private seller" : "dealer",
+        f.under ?? "no typical price to compare with",
+        ...(f.battery ? [f.battery.text] : []),
+        ...x.done.map((t) => `checked: ${t}`),
+        ...(x.left.length ? [`not checked yet: ${x.left.join("; ")}`] : []),
+        ...(d ? [`deep check: ${DECISION_TEXT[d.decision]}. ${headlineBody(d)}`, ...(d.money ? [`VIN price check: ${d.money.label ?? "no label"}, fair ${usd(d.money.low)} to ${usd(d.money.high)}, most likely ${usd(d.money.likely)}`] : []), ...d.reasons.slice(0, 3)] : []),
+      ].map((t) => t.slice(0, 300)),
+    };
+  });
+  const firstSeen = items.flatMap((i) => i.reviewed.map((r) => r.firstSeen)).sort()[0];
+  const since = firstSeen ? new Date(firstSeen).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }) : null;
+  const considered = new Set(items.flatMap((i) => i.reviewed.map((r) => listingKey(r.url)))).size;
   return (
-    <section className="card">
-      <h2 className="text-xl font-semibold">Best for you right now</h2>
-      <p className="text-sm text-muted">
-        The strongest cars across all your searches together: a clean title on record first, then the ones that passed the most free checks (what&apos;s left is
-        listed). Nothing with a serious warning, a title question, or outside your searches.
-      </p>
-      <ol className="mt-3 space-y-3">
-        {best.map((item) => row(item))}
-      </ol>
-      {near.length > 0 && (
-        <>
-          <h3 className="mt-5 font-semibold">Within {NEAR} miles of you</h3>
-          <p className="text-sm text-muted">The best of the same, close enough to see in person (and to have your mechanic check).</p>
-          <ol className="mt-2 space-y-3">{near.map((item) => row(item))}</ol>
-        </>
-      )}
-    </section>
+    <BestBoard
+      since={since}
+      considered={considered}
+      rows={best.map(rowOf)}
+      near={near.map(rowOf)}
+      ruledOut={out.map((x) => ({ key: x.deep.key, name: `${carName(x.r.car) || "This car"}, ${usd(x.r.price)}`, why: headlineBody(x.deep) || x.deep.reasons[0] || "the deep check said skip", url: x.r.url }))}
+      advice={
+        boardCars.length >= 2 ? (
+          <Suspense fallback={<p className="mt-3 text-sm text-muted">Comparing the top cars…</p>}>
+            <BoardAdvice cars={boardCars} />
+          </Suspense>
+        ) : null
+      }
+    />
   );
 }
 
@@ -231,7 +308,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
  * Laid out by components/searches/LastRunCard. The phone's note links here (#last-run).
  */
 async function LastRuns({ searches }: { searches: SavedSearch[] }) {
-  const [r, m, checked, genRows, mine] = await Promise.all([listCollectorRuns(5), marketCounts(), reviewActive(searches), genRowsOnce(), myRulesAction()]);
+  const [r, m, checked, genRows, deep] = await Promise.all([runsOnce(), marketCounts(), reviewActive(searches), genRowsOnce(), deepAnswers()]);
   if (!r.ok) return r.reason === "not-set-up" ? <p className="text-sm text-muted">The collector&apos;s run reports appear here once supabase/migrations/20261209_collector_runs.sql has been run in Supabase.</p> : null;
   if (!r.value.length) return null;
   const [last, ...earlier] = r.value;
@@ -262,9 +339,5 @@ async function LastRuns({ searches }: { searches: SavedSearch[] }) {
   const gens = GENERATIONS.filter((g) => active.some((s) => s.hybrid !== false && s.make.toLowerCase() === g.make.toLowerCase() && s.model.toLowerCase() === g.model.toLowerCase() && s.minYear <= (g.to ?? 9999) && s.maxYear >= g.from));
   const strip = genRows.ok ? generationPrices(rows, gens) : [];
   const genOf = new Map([...view.worth, ...view.askTitle].map((c) => [c.r!.url, generationPrice(rows, { ...c.r!.car, url: c.r!.url, vin: c.r!.vin ?? c.r!.car.vin })]));
-  // The deep checks (the full check with the price check and the free AI analyst), newest first across the stored runs
-  // (a car checked on an earlier run keeps its answer for a week), with his saved rules applied again: they always win.
-  const deep = new Map<string, DeepShown>();
-  for (const run of r.value) for (const d of cleanDeepList(run.report.deep)) if (!deep.has(d.key)) deep.set(d.key, withRules(d, mine?.rules ?? null));
   return <LastRunCard ranAt={last.ranAt} ago={ago(last.ranAt)} run={last.report} view={view} checks={checks} messages={messages} earlier={earlier} market={market} gens={genOf} strip={strip} deep={deep} />;
 }

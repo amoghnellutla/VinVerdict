@@ -192,7 +192,7 @@ function Pick({ c, check, askTitle, gen, deep }: { c: RunCar; check: PickCheck |
 
       {deep && <DeepAnswer d={deep} asking={r.price} />}
 
-      <Checks folded={!!deep}>
+      <Checks asks={[!title ? "the title" : null, check?.ask.length ? "what the listing says" : null, check?.recalls?.count ? "open recalls" : null, check?.battery?.over ? "the hybrid battery" : null].filter((x): x is string => !!x)}>
       <dl className="mt-3 divide-y divide-border border-y border-border">
         <Row label="VIN" tone="good">
           <span className="nums [overflow-wrap:anywhere]">{vin}</span> is the car in the ad (NHTSA){check?.decoded ? `: ${check.decoded}` : ""}
@@ -257,11 +257,14 @@ function Pick({ c, check, askTitle, gen, deep }: { c: RunCar; check: PickCheck |
 }
 
 /** The check rows: open, or folded under "Every check" when the deep check's answer is above them. */
-function Checks({ folded, children }: { folded: boolean; children: ReactNode }) {
-  if (!folded) return <>{children}</>;
+/** Every check row, folded under one line that names what needs asking (Amogh 2026-12-11: less on screen at once). */
+function Checks({ asks, children }: { asks: string[]; children: ReactNode }) {
   return (
     <details className="mt-3">
-      <summary className="cursor-pointer text-sm text-muted hover:text-foreground">Every check (VIN, title, accidents, price, the listing, recalls, safety, battery)</summary>
+      <summary className="cursor-pointer text-sm hover:text-foreground">
+        <span className="text-muted">Every check (VIN, title, accidents, price, the listing, recalls, safety, battery)</span>
+        {asks.length > 0 && <span>: ask about {asks.join(", ")}</span>}
+      </summary>
       {children}
     </details>
   );
@@ -286,9 +289,9 @@ function Generations({ rows, view }: { rows: GenStrip; view: RunView }) {
   const all = [...view.worth, ...view.askTitle, ...view.left.flatMap((g) => g.cars)];
   const count = (gen: Generation, cars: RunCar[]) => cars.filter((c) => c.r && generationOf(c.r.car.make, c.r.car.model, c.r.car.year) === gen).length;
   return (
-    <div className="mt-8 border-t border-border pt-4">
-      <h3 className="font-semibold">By generation</h3>
-      <p className="text-sm text-muted">Asking prices of listings saying clean title, last 90 days, any miles (the middle half). Each pick above is compared with its own generation at similar miles.</p>
+    <details className="mt-6 border-t border-border pt-4">
+      <summary className="cursor-pointer font-semibold">Typical asking prices by generation</summary>
+      <p className="mt-1 text-sm text-muted">Asking prices of listings saying clean title, last 90 days, any miles (the middle half). Each pick above is compared with its own generation at similar miles.</p>
       <ul className="nums mt-2 divide-y divide-border border-y border-border text-sm">
         <li className="hidden gap-x-4 py-1.5 text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_12rem_6rem_7rem]" aria-hidden="true">
           <span>Generation</span>
@@ -315,7 +318,7 @@ function Generations({ rows, view }: { rows: GenStrip; view: RunView }) {
           </li>
         ))}
       </ul>
-    </div>
+    </details>
   );
 }
 
@@ -324,11 +327,9 @@ function Funnel({ steps }: { steps: { label: string; n: number }[] }) {
   const [read, matched, ...rest] = steps;
   const base = Math.max(1, matched.n);
   return (
-    <div className="mt-4">
-      <p className="nums text-sm text-muted">
-        {read.n.toLocaleString("en-US")} listings read, {matched.n} different car{matched.n === 1 ? "" : "s"} matched your filters. Then, one check at a time:
-      </p>
-      <ol className="mt-2 space-y-1.5">
+    <div className="mt-2">
+      <p className="sr-only">{read.n.toLocaleString("en-US")} listings read; then, one check at a time:</p>
+      <ol className="space-y-1.5">
         {[matched, ...rest].map((s, i) => (
           <li key={s.label} className="grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-x-3 sm:grid-cols-[16rem_minmax(0,1fr)_2.5rem]">
             <span className={`text-sm ${i === 0 ? "text-muted" : ""}`}>{s.label}</span>
@@ -349,10 +350,7 @@ function Closest({ c, message }: { c: RunCar; message: string | undefined }) {
   return (
     <li className="border-t border-border py-3 first:border-t-0">
       <p className="nums font-semibold [overflow-wrap:anywhere]">{runCarText(c)}</p>
-      <p className="text-sm text-muted">
-        {r.below != null && r.below > 0 ? `About ${usd(r.below)} under a typical price for its year and miles. ` : ""}Passed everything else: a believable price, no accident mentioned, inside your
-        search. The listing has no VIN.
-      </p>
+      {r.below != null && r.below > 0 && <p className="nums text-sm text-muted">About {usd(r.below)} under a typical price for its year and miles.</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {message && <CopyButton text={message} label="Copy a message asking for the VIN and title" className="btn btn-primary" />}
         <ExternalLink href={c.fit.url} className="btn btn-secondary">Open the listing</ExternalLink>
@@ -436,13 +434,23 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 className="text-xl font-semibold">Last collector run</h2>
         <p className="nums text-sm text-muted">
-          {ago}, {when(ranAt)} Eastern. {run.pages.length} pages searched{view.repeats ? `, ${view.repeats} repeat listings merged` : ""}.
+          {ago}, {when(ranAt)} Eastern
         </p>
       </div>
+      {/* The run in one sentence (Amogh 2026-12-11: the old card was "clumsy"); the step-by-step folds away. */}
+      <p className="nums mt-1 text-[0.95rem]">
+        {read.toLocaleString("en-US")} listings read on {run.pages.length} pages; {steps[1]?.n ?? 0} different car{steps[1]?.n === 1 ? "" : "s"} matched your filters;{" "}
+        <strong>{view.worth.length} worth a look</strong>
+        {checkedDeep.length ? `, ${checkedDeep.length} deep-checked` : ""}
+        {view.askTitle.length ? `, ${view.askTitle.length} to ask about the title` : ""}
+        {view.closest.length ? `, ${view.closest.length} missing only the VIN` : ""}.
+      </p>
       {trouble.length > 0 && (
         <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-foreground">
           <strong>{trouble.length} page{trouble.length === 1 ? "" : "s"} read nothing</strong> ({trouble.slice(0, 4).map((p) => p.where).join(", ")}{trouble.length > 4 ? ` and ${trouble.length - 4} more` : ""}
-          {trouble.find((p) => p.error) ? `; for example: ${trouble.find((p) => p.error)!.error}` : ""}). If they&apos;re Facebook pages, open Facebook in the collector&apos;s browser and log in again.
+          {trouble.find((p) => p.error) ? `; for example: ${trouble.find((p) => p.error)!.error}` : ""}).
+          {/* Log-in advice only when a Facebook page loaded and showed nothing: a timeout is the network, not the account. */}
+          {trouble.some((p) => p.where.startsWith("Facebook") && !p.error) ? " If Facebook shows nothing, open it in the collector's browser and log in again." : ""}
         </p>
       )}
       {wallSites.length > 0 && (
@@ -451,21 +459,21 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
         </p>
       )}
 
-      <Funnel steps={steps} />
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer text-muted hover:text-foreground">How the run narrowed it down{view.repeats ? ` (${view.repeats} repeat listings merged)` : ""}</summary>
+        <Funnel steps={steps} />
+      </details>
 
-      <h3 className="mt-6 text-lg font-semibold">
-        Worth a look <span className="nums font-normal text-muted">({view.worth.length})</span>
-      </h3>
-      <div className="mt-3 space-y-6">
-        {view.worth.length ? (
-          worth.map(({ c, d }) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle={false} gen={gens.get(c.r!.url)} deep={d} />)
-        ) : (
-          <p className="text-[0.95rem] text-muted">
-            None this run: no car had a VIN NHTSA confirms, no accident mentioned, a believable price, no serious warning and a clean title on record.
-            {view.closest.length ? " The closest calls are below." : ""}
-          </p>
-        )}
-      </div>
+      {view.worth.length > 0 && (
+        <>
+          <h3 className="mt-6 text-lg font-semibold">
+            Worth a look <span className="nums font-normal text-muted">({view.worth.length})</span>
+          </h3>
+          <div className="mt-3 space-y-6">
+            {worth.map(({ c, d }) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle={false} gen={gens.get(c.r!.url)} deep={d} />)}
+          </div>
+        </>
+      )}
 
       {view.askTitle.length > 0 && (
         <>
@@ -482,7 +490,7 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
           <h3 className="mt-8 text-lg font-semibold">
             Closest calls: only the VIN is missing <span className="nums font-normal text-muted">({view.closest.length})</span>
           </h3>
-          <p className="text-sm text-muted">Ask the seller for the VIN and the title. Once you have the VIN, paste it into VinVerdict to check the car.</p>
+          <p className="text-sm text-muted">They passed everything else (a believable price, no accident mentioned, inside your search). Ask the seller for the VIN and the title, then paste the VIN into VinVerdict.</p>
           <ul className="mt-2">{view.closest.slice(0, 8).map((c) => <Closest key={c.fit.url} c={c} message={messages.get(c.r!.url)} />)}</ul>
         </>
       )}

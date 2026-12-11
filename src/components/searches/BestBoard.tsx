@@ -1,0 +1,114 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { ExternalLink } from "@/components/ExternalLink";
+
+/**
+ * "Best so far" (Amogh 2026-12-11: "one stop for the best listings so far"; the old list was "clumsy": every check of
+ * every car spelled out). One line per car: what it is, what it costs out the door, where, how it compares, and the
+ * deep check's answer when there is one; everything else folds into "Checks and what's left".
+ */
+export type BoardRow = {
+  key: string;
+  name: string;
+  /** "$12,825 out the door in NJ", else the asking price. */
+  money: string;
+  moneyNote: string;
+  /** Miles, place and distance, and how it compares with a typical price, in one line. */
+  meta: string;
+  verified: boolean;
+  deep: { label: string; good: boolean; body: string } | null;
+  done: string[];
+  left: string[];
+  battery: { text: string; href: string } | null;
+  search: { name: string; href: string };
+  url: string;
+  report: { url: string; label: string } | null;
+};
+
+function Row({ r, n }: { r: BoardRow; n: number }) {
+  return (
+    <li className="border-t border-border py-3 first:border-t-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <p className="min-w-0 font-semibold [text-wrap:balance]">
+          <span className="nums mr-2 text-muted">{n}.</span>
+          {r.name}
+        </p>
+        <p className="nums font-semibold">
+          {r.money} <span className="text-sm font-normal text-muted">{r.moneyNote}</span>
+        </p>
+      </div>
+      <p className="nums mt-0.5 text-sm text-muted">{r.meta}</p>
+      <p className="mt-1 text-sm">
+        <span className={`tag mr-2 ${r.verified ? "bg-good-soft text-good" : "bg-surface-muted text-foreground"}`}>{r.verified ? "Clean title on record" : "Title not confirmed yet"}</span>
+        {r.deep && (
+          <>
+            <span className={r.deep.good ? "font-semibold text-good" : "font-semibold"}>Deep check: {r.deep.label}.</span> {r.deep.body}
+          </>
+        )}
+      </p>
+      <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <ExternalLink href={r.url} className="link font-semibold">Open the listing</ExternalLink>
+        {r.report && <ExternalLink href={r.report.url} className="link">Its free {r.report.label}</ExternalLink>}
+        <details className="group w-full">
+          <summary className="cursor-pointer text-muted hover:text-foreground">Checks and what&apos;s left ({r.done.length} done, {r.left.length} left)</summary>
+          <div className="mt-2 space-y-1.5 pl-1">
+            {r.done.length > 0 && <p><span className="font-semibold">Done:</span> {r.done.join("; ")}.</p>}
+            {r.left.length > 0 && <p><span className="font-semibold">Still to do:</span> {r.left.join("; ")}.</p>}
+            {r.battery && (
+              <p>
+                {r.battery.text} <ExternalLink href={r.battery.href} className="link">warranty terms</ExternalLink>
+              </p>
+            )}
+            <p className="text-muted">
+              From <Link href={r.search.href} className="link">{r.search.name}</Link>.
+            </p>
+          </div>
+        </details>
+      </div>
+    </li>
+  );
+}
+
+export function BestBoard({ since, considered, rows, near, ruledOut, advice }: {
+  /** The first time any of these cars was found ("Dec 6"). */
+  since: string | null;
+  considered: number;
+  rows: BoardRow[];
+  near: BoardRow[];
+  ruledOut: { key: string; name: string; why: string; url: string }[];
+  /** The free AI's "which one first" (streamed in; nothing when the AI is busy). */
+  advice: ReactNode;
+}) {
+  return (
+    <section className="card" aria-labelledby="best-so-far">
+      <h2 id="best-so-far" className="text-xl font-semibold">Best so far</h2>
+      <p className="mt-1 max-w-[70ch] text-sm text-muted">
+        The strongest of the {considered.toLocaleString("en-US")} cars your searches have found{since ? ` since ${since}` : ""}, from every run, still listed. Cars with a clean title on record come first; nothing with a serious warning or a deep check that said skip.
+      </p>
+      {advice}
+      <ol className="mt-3">
+        {rows.map((r, i) => <Row key={r.key} r={r} n={i + 1} />)}
+      </ol>
+      {near.length > 0 && (
+        <>
+          <h3 className="mt-5 font-semibold">Close enough to see in person</h3>
+          <ol className="mt-1">
+            {near.map((r, i) => <Row key={r.key} r={r} n={rows.length + i + 1} />)}
+          </ol>
+        </>
+      )}
+      {ruledOut.length > 0 && (
+        <details className="mt-4 border-t border-border pt-3 text-sm">
+          <summary className="cursor-pointer text-muted hover:text-foreground">Ruled out by the deep check ({ruledOut.length})</summary>
+          <ul className="mt-2 space-y-1">
+            {ruledOut.map((x) => (
+              <li key={x.key}>
+                <ExternalLink href={x.url} className="link">{x.name}</ExternalLink>: {x.why}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}

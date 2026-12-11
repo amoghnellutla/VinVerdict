@@ -46,3 +46,25 @@ describe("best for you: both models side by side", () => {
     expect(best.some((b) => b.search.name === "Accord")).toBe(true);
   });
 });
+
+describe("best so far and the deep check (Amogh 2026-12-11)", () => {
+  const deep = (decision: "skip" | "closer-look" | "strong") => ({ key: "k", decision, headline: "h", reasons: [] }) as never;
+  it("a car the deep check said to skip is off the board and listed apart; a deep-checked one rises", async () => {
+    const { ruledOut } = await import("./best");
+    const items = [{ search: { id: 1, name: "Camry" }, reviewed: [car(1, { car: { cleanTitle: true } }), car(2, { car: { cleanTitle: true } }), car(3, { car: { cleanTitle: true }, below: 3_000 })] }];
+    const answers: Record<number, unknown> = { 3: deep("skip"), 2: deep("closer-look") };
+    const deepOf = (r: Reviewed) => answers[r.id] as never;
+    const best = bestAcross(items, 8, deepOf);
+    expect(best.map((b) => b.r.id)).toEqual([2, 1]);
+    expect(best[0].deep?.decision).toBe("closer-look");
+    expect(ruledOut(items, deepOf).map((x) => x.r.id)).toEqual([3]);
+  });
+});
+
+describe("one car once on the board", () => {
+  it("the same VIN found by two searches shows once", () => {
+    const a = { search: { id: 1, name: "A" }, reviewed: [car(1, { car: { cleanTitle: true } })] };
+    const b = { search: { id: 2, name: "B" }, reviewed: [car(2, { vin: "VIN1", car: { cleanTitle: true, vin: "VIN1" } })] };
+    expect(bestAcross([a, b], 8).length).toBe(1);
+  });
+});
