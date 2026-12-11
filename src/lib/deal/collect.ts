@@ -12,6 +12,7 @@ import { alwaysHybrid } from "@/lib/cars/generations";
 import { parseListing } from "@/lib/listing/parse";
 import { isStateCode } from "@/lib/geo/zip";
 import { hybridFrom, type MarketCar } from "./market";
+import { feesIncluded } from "./offer";
 
 export const COLLECT_HASH = "#collect=";
 export const COLLECT_MAX = 80;
@@ -266,7 +267,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     })(),
     price: l.price,
     miles: tooFewMiles(l.miles, l.year, now) ? null : l.miles,
-    feesIncluded: null,
+    feesIncluded: feesIncluded(text) ? true : null,
     color: l.exteriorColor,
     dealer: place?.dealer ?? (verified ? /^Sold by\n(.{2,60})$/m.exec(text)?.[1].trim() : null) ?? host,
     // A Craigslist post's own place, in its title ("(mount joy)"), when nothing else names one.

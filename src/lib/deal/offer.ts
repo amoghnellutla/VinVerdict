@@ -9,10 +9,11 @@ import type { RankedCar } from "./rank";
 /**
  * "Price includes fees" (CarGurus), "includes all dealer fees", "price includes all costs … except …", and a price's
  * own footnote line "*Includes Dealer Fees" (dealer sites). Not Autotrader's "Estimate includes dealer fees: $799",
- * which is a payment estimate adding a fee the price leaves out.
+ * which is a payment estimate adding a fee the price leaves out. TrueCar's card line "Dealer fees/add-ons included"
+ * (since May 2026 its advertised prices carry the dealer's mandatory fees, doc and prep fees included).
  */
 export function feesIncluded(text: string): boolean {
-  return /\bprice includes (?:all )?(?:dealer |doc(?:umentation)? )?fees\b|\bincludes all (?:dealer |doc(?:umentation)? )?fees\b|\bprice includes all costs\b|(?:^|\*)[ \t]*includes (?:all )?dealer fees\b(?![ \t]*:)/im.test(text);
+  return /\bprice includes (?:all )?(?:dealer |doc(?:umentation)? )?fees\b|\bincludes all (?:dealer |doc(?:umentation)? )?fees\b|\bprice includes all costs\b|(?:^|\*)[ \t]*includes (?:all )?dealer fees\b(?![ \t]*:)|^[ \t]*dealer fees(?:\/add-ons)? included[ \t]*$/im.test(text);
 }
 
 // Extras dealers add at signing that a buyer can refuse (not taxes or the state's own fees).

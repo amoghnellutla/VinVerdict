@@ -160,3 +160,15 @@ describe("an opened OfferUp listing (live check 2026-12-11)", () => {
     expect(cardToCar({ u: "https://offerup.com/item/detail/1a99e7f4", t: own }, "offerup.com")).toMatchObject({ price: 13000, miles: 111566, seller: "private", cleanTitle: true, city: "Dumfries", state: "VA" });
   });
 });
+
+describe("a card that says its price includes the dealer's fees (live check 2026-12-11)", () => {
+  it("TrueCar's 'Dealer fees/add-ons included' adds no fee on top; Autotrader's payment estimate isn't that", async () => {
+    const { feeFor } = await import("./fees");
+    const t = "2015 Toyota Camry\nHybrid XLE\nUsed · 127,555 mi · 40/38 MPG\nADVERTISED PRICE\n$11,928\nExcellent price\nDealer fees/add-ons included\nSee your actual price\nHybrid\nNo accidents\nClean title\nGreat Auto LLC - Rutherford, NJ\nVIN: 4T1BD1FK2FU165394\n108 mi away • $264 delivery • Rutherford, NJ";
+    const c = cardToCar({ u: "https://www.truecar.com/used-cars-for-sale/listing/4T1BD1FK2FU165394/2015-toyota-camry/", t }, "truecar.com")!;
+    expect(c).toMatchObject({ price: 11928, feesIncluded: true, seller: "dealer", dealer: "Great Auto LLC", state: "NJ" });
+    expect(feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded, state: "MD" })).toEqual({ amount: 0, source: "included" });
+    const at = cardToCar({ u: "https://www.autotrader.com/cars-for-sale/vehicle/1", t: "Used 2015 Toyota Camry Hybrid XLE\n127K mi\n$11,928\nEstimate includes dealer fees: $799\nSmith Toyota" }, "autotrader.com")!;
+    expect(at.feesIncluded).toBeNull();
+  });
+});
