@@ -9,7 +9,9 @@ import { mi, usd } from "@/lib/format";
 import type { CollectorRun } from "@/lib/searches/collector-run";
 import type { PickCheck } from "@/lib/searches/pick-check";
 import { cleanTitleFrom, SEARCH_TIER_TEXT } from "@/lib/searches/review";
-import { LEFT_TEXT, runCarText, runFunnel, type RunCar, type RunView } from "@/lib/searches/run-view";
+import { LEFT_TEXT, listingKey, runCarText, runFunnel, type RunCar, type RunView } from "@/lib/searches/run-view";
+import { headlineBody, type DeepShown } from "@/lib/searches/deep-result";
+import { DECISION_TEXT, type Decision } from "@/lib/verdict/analyst";
 import { CopyButton } from "@/components/CopyButton";
 import { LeftChips, NotInterested, type ChipGroup } from "./RunControls";
 
@@ -62,16 +64,94 @@ const Source = ({ href, children }: { href: string; children: ReactNode }) => (
   </>
 );
 
+const DECISION_TONE: Record<Decision, Tone> = { strong: "good", "closer-look": "ask", skip: "bad" };
+const DECISION_RANK: Record<Decision, number> = { strong: 0, "closer-look": 1, skip: 3 };
+
+/** A pick's deep check, by its listing or the same car's other listings. */
+const deepOf = (deep: Map<string, DeepShown>, c: RunCar) => (c.r ? [c.r.url, ...c.r.alsoOn.map((a) => a.url)].map((u) => deep.get(listingKey(u))).find(Boolean) : undefined);
+
+/**
+ * VinVerdict's answer for a deep-checked car (Auto search plan, step 4): the decision and why, the money, then what is
+ * confirmed (official records, records, bad news a feed reports) apart from what is assumed (the ad's words, estimates,
+ * a feed's good news), each with its source or why it's only an assumption.
+ */
+function DeepAnswer({ d, asking }: { d: DeepShown; asking: number }) {
+  const m = d.money;
+  return (
+    <section aria-label="VinVerdict's answer" className="mt-4">
+      <p className="flex items-start gap-2 text-lg font-semibold leading-snug">
+        <Mark tone={DECISION_TONE[d.decision]} />
+        <span>{DECISION_TEXT[d.decision]}</span>
+      </p>
+      {headlineBody(d) && <p className="mt-1 max-w-[68ch] text-[0.95rem]">{headlineBody(d)}</p>}
+      {d.corrected && <p className="mt-1 text-sm text-muted">{d.corrected}</p>}
+      {d.reasons.length > 0 && (
+        <ul className="mt-2 max-w-[68ch] list-disc space-y-0.5 pl-5 text-[0.95rem]">
+          {d.reasons.slice(0, 4).map((r) => <li key={r}>{r}</li>)}
+        </ul>
+      )}
+      {m && (
+        <div className="mt-3">
+          <p className="text-sm font-semibold">Money</p>
+          <p className="nums text-[0.95rem]">
+            Fair range {usd(m.low)} to {usd(m.high)}, most likely {usd(m.likely)}.{m.label ? ` At ${usd(d.price)}: ${m.label.toLowerCase()}.` : ""}
+            {m.open != null ? ` Open at ${usd(m.open)}` : ""}{m.walkAway != null ? `${m.open != null ? "," : ""} walk away above ${usd(m.walkAway)}` : ""}{m.open != null || m.walkAway != null ? "." : ""}
+          </p>
+          <p className="text-sm text-muted">From {m.basis}; {m.confidence} confidence.</p>
+        </div>
+      )}
+      <div className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+        <div>
+          <p className="text-sm font-semibold">Confirmed</p>
+          {d.confirmed.length ? (
+            <ul className="mt-1 space-y-1 text-[0.95rem] leading-snug">
+              {d.confirmed.slice(0, 8).map((x) => (
+                <li key={x.text}>
+                  {x.text}
+                  {x.href ? <Source href={x.href}>{x.source}</Source> : <span className="text-sm text-muted"> ({x.source})</span>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-[0.95rem] text-muted">Nothing beyond the VIN is confirmed by a record yet.</p>
+          )}
+        </div>
+        <div>
+          <p className="text-sm font-semibold">Assumptions</p>
+          {d.assumptions.length ? (
+            <ul className="mt-1 space-y-1 text-[0.95rem] leading-snug">
+              {d.assumptions.slice(0, 8).map((x) => (
+                <li key={x.text}>
+                  {x.text} <span className="text-sm text-muted">({x.why})</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-[0.95rem] text-muted">None.</p>
+          )}
+        </div>
+      </div>
+      <p className="mt-3 text-sm text-muted">
+        Deep-checked {new Date(d.at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" })}
+        {d.price !== asking ? ` when it asked ${usd(d.price)}` : ""}.{" "}
+        {d.by === "ai" ? "Written by a free AI model; every claim checked against the facts by code." : "Built by code from the facts (the free AI wasn't used this time)."}
+        {d.note ? ` ${d.note}` : ""}
+      </p>
+    </section>
+  );
+}
+
 const TITLE_FROM = { you: "Clean, from your history check", carfax: "Clean, from Carfax (through the dealer's feed)", listing: "Clean title stated in the ad (the ad's word, not a history report)" } as const;
 
-function Pick({ c, check, askTitle, gen }: { c: RunCar; check: PickCheck | undefined; askTitle: boolean; gen: GenPrice | null | undefined }) {
+function Pick({ c, check, askTitle, gen, deep }: { c: RunCar; check: PickCheck | undefined; askTitle: boolean; gen: GenPrice | null | undefined; deep?: DeepShown }) {
   const r = c.r!;
   const car = r.car;
   const vin = r.vin ?? car.vin;
   const title = cleanTitleFrom(r);
   const history = r.track?.history === "clean";
   const place = [car.city, car.state].filter(Boolean).join(", ");
-  const todo = [askTitle ? "Ask the seller whether the title is clean, in their name, with no loan on it" : null, history ? null : "Get a history report for this VIN (Carfax or AutoCheck): accidents, owners, title", check?.recalls?.count ? "Check this VIN's open recalls on NHTSA" : null, "Have a mechanic look it over before paying"].filter((x): x is string => !!x);
+  const basic = [askTitle ? "Ask the seller whether the title is clean, in their name, with no loan on it" : null, history ? null : "Get a history report for this VIN (Carfax or AutoCheck): accidents, owners, title", check?.recalls?.count ? "Check this VIN's open recalls on NHTSA" : null, "Have a mechanic look it over before paying"].filter((x): x is string => !!x);
+  const todo = deep ? [...new Set([...deep.todo, ...basic])].slice(0, 7) : basic;
   return (
     <article className="border-t border-border pt-5 first:border-t-0 first:pt-0">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-2">
@@ -94,6 +174,9 @@ function Pick({ c, check, askTitle, gen }: { c: RunCar; check: PickCheck | undef
         </div>
       </header>
 
+      {deep && <DeepAnswer d={deep} asking={r.price} />}
+
+      <Checks folded={!!deep}>
       <dl className="mt-3 divide-y divide-border border-y border-border">
         <Row label="VIN" tone="good">
           <span className="nums [overflow-wrap:anywhere]">{vin}</span> is the car in the ad (NHTSA){check?.decoded ? `: ${check.decoded}` : ""}
@@ -137,6 +220,7 @@ function Pick({ c, check, askTitle, gen }: { c: RunCar; check: PickCheck | undef
           </Row>
         )}
       </dl>
+      </Checks>
 
       <div className="mt-3">
         <p className="text-sm font-semibold">Still to do</p>
@@ -152,6 +236,17 @@ function Pick({ c, check, askTitle, gen }: { c: RunCar; check: PickCheck | undef
         <NotInterested id={r.id} track={r.track ?? null} />
       </div>
     </article>
+  );
+}
+
+/** The check rows: open, or folded under "Every check" when the deep check's answer is above them. */
+function Checks({ folded, children }: { folded: boolean; children: ReactNode }) {
+  if (!folded) return <>{children}</>;
+  return (
+    <details className="mt-3">
+      <summary className="cursor-pointer text-sm text-muted hover:text-foreground">Every check (VIN, title, accidents, price, the listing, recalls, safety, battery)</summary>
+      {children}
+    </details>
   );
 }
 
@@ -266,7 +361,7 @@ const SHORT: Record<string, string> = {
   unchecked: "Not checked",
 };
 
-export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market, gens, strip }: {
+export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market, gens, strip, deep }: {
   ranAt: string;
   /** "3 hours ago" (worked out by the page, which renders per request). */
   ago: string;
@@ -280,9 +375,17 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
   /** Each pick's generation price at similar miles, by listing address. */
   gens: Map<string, GenPrice | null>;
   strip: GenStrip;
+  /** The deep checks' answers (his saved rules applied again), by listing. */
+  deep: Map<string, DeepShown>;
 }) {
   const read = run.pages.reduce((n, p) => n + p.read, 0);
-  const steps = runFunnel(view, read);
+  // Deep-checked cars first, by their answer (a Skip goes last); the rest keep the run's order.
+  const worth = view.worth.map((c) => ({ c, d: deepOf(deep, c) })).sort((a, b) => (a.d ? DECISION_RANK[a.d.decision] : 2) - (b.d ? DECISION_RANK[b.d.decision] : 2));
+  const checkedDeep = worth.filter((x) => x.d);
+  const steps = [
+    ...runFunnel(view, read),
+    ...(checkedDeep.length ? [{ label: "Deep-checked: price, history and analyst", n: checkedDeep.length }, { label: "Strong candidates", n: checkedDeep.filter((x) => x.d!.decision === "strong").length }] : []),
+  ];
   // Pages that read nothing or failed: Facebook logged out, a site blocking the PC, a changed page.
   const trouble = run.pages.filter((p) => p.error || p.read === 0);
   const groups: ChipGroup[] = view.left.map((g) => ({
@@ -325,7 +428,7 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
       </h3>
       <div className="mt-3 space-y-6">
         {view.worth.length ? (
-          view.worth.map((c) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle={false} gen={gens.get(c.r!.url)} />)
+          worth.map(({ c, d }) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle={false} gen={gens.get(c.r!.url)} deep={d} />)
         ) : (
           <p className="text-[0.95rem] text-muted">
             None this run: no car had a VIN NHTSA confirms, no accident mentioned, a believable price, no serious warning and a clean title on record.

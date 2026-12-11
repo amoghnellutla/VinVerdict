@@ -26,6 +26,8 @@ import { listGenRows, marketCounts } from "@/lib/market/store";
 import { GENERATIONS } from "@/lib/cars/generations";
 import { generationPrice, generationPrices } from "@/lib/searches/generation-price";
 import { runView } from "@/lib/searches/run-view";
+import { cleanDeepList, withRules, type DeepShown } from "@/lib/searches/deep-result";
+import { myRulesAction } from "@/app/actions/rules";
 import { checkPicks } from "@/lib/searches/pick-check";
 import { LastRunCard } from "@/components/searches/LastRunCard";
 
@@ -223,7 +225,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
  * Laid out by components/searches/LastRunCard. The phone's note links here (#last-run).
  */
 async function LastRuns({ searches }: { searches: SavedSearch[] }) {
-  const [r, m, checked, genRows] = await Promise.all([listCollectorRuns(5), marketCounts(), reviewActive(searches), listGenRows(90)]);
+  const [r, m, checked, genRows, mine] = await Promise.all([listCollectorRuns(5), marketCounts(), reviewActive(searches), listGenRows(90), myRulesAction()]);
   if (!r.ok) return r.reason === "not-set-up" ? <p className="text-sm text-muted">The collector&apos;s run reports appear here once supabase/migrations/20261209_collector_runs.sql has been run in Supabase.</p> : null;
   if (!r.value.length) return null;
   const [last, ...earlier] = r.value;
@@ -254,5 +256,9 @@ async function LastRuns({ searches }: { searches: SavedSearch[] }) {
   const gens = GENERATIONS.filter((g) => active.some((s) => s.hybrid !== false && s.make.toLowerCase() === g.make.toLowerCase() && s.model.toLowerCase() === g.model.toLowerCase() && s.minYear <= (g.to ?? 9999) && s.maxYear >= g.from));
   const strip = genRows.ok ? generationPrices(rows, gens) : [];
   const genOf = new Map([...view.worth, ...view.askTitle].map((c) => [c.r!.url, generationPrice(rows, { ...c.r!.car, url: c.r!.url, vin: c.r!.vin ?? c.r!.car.vin })]));
-  return <LastRunCard ranAt={last.ranAt} ago={ago(last.ranAt)} run={last.report} view={view} checks={checks} messages={messages} earlier={earlier} market={market} gens={genOf} strip={strip} />;
+  // The deep checks (the full check with the price check and the free AI analyst), newest first across the stored runs
+  // (a car checked on an earlier run keeps its answer for a week), with his saved rules applied again: they always win.
+  const deep = new Map<string, DeepShown>();
+  for (const run of r.value) for (const d of cleanDeepList(run.report.deep)) if (!deep.has(d.key)) deep.set(d.key, withRules(d, mine?.rules ?? null));
+  return <LastRunCard ranAt={last.ranAt} ago={ago(last.ranAt)} run={last.report} view={view} checks={checks} messages={messages} earlier={earlier} market={market} gens={genOf} strip={strip} deep={deep} />;
 }

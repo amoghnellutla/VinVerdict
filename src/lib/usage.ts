@@ -92,6 +92,48 @@ export async function quotaBlock(needs: Partial<Record<Provider, number>>, o: { 
   return null;
 }
 
+/** One deep check's paid calls: the owner's price check (the live listing, the VIN's history, the price sources). */
+export const DEEP_CHECK_CALLS: Partial<Record<Provider, number>> = { marketcheck: 4, autodev: 2 };
+
+/**
+ * How many deep checks may run now, spread evenly over the rest of the month (Amogh: "spread over the month"). Pure.
+ * For each provider a deep check uses: what's left this month under the 5% margin, less every remaining day's
+ * automatic dealer searches (`dealerPerDay`, today included), divided by the days left (today included) and by one
+ * check's calls, gives the day's share; `today` (deep checks already run today) comes off it. The smallest wins.
+ */
+export function deepAllowance(i: { used: Record<Provider, number>; now: Date; dealerPerDay: Partial<Record<Provider, number>>; today: number; cost?: Partial<Record<Provider, number>> }): { left: number; why: string | null } {
+  const cost = i.cost ?? DEEP_CHECK_CALLS;
+  const days = new Date(Date.UTC(i.now.getUTCFullYear(), i.now.getUTCMonth() + 1, 0)).getUTCDate();
+  const daysLeft = days - i.now.getUTCDate() + 1;
+  let left = Infinity;
+  let why: string | null = null;
+  for (const [p, c] of Object.entries(cost) as [Provider, number][]) {
+    if (!c) continue;
+    const spare = MONTHLY_LIMIT[p] * (1 - RESERVE) - i.used[p] - (i.dealerPerDay[p] ?? 0) * daysLeft;
+    const perDay = Math.floor(spare / daysLeft / c);
+    const n = perDay - i.today;
+    if (n < left) {
+      left = n;
+      why =
+        n > 0 ? null
+          : spare < c ? `The rest of this month's free ${NAME[p]} lookups are kept for the daily dealer searches.`
+            : perDay < 1 ? `What's left of this month's free ${NAME[p]} lookups, spread over the ${daysLeft} days left, is under one deep check a day; the next one waits.`
+              : `Today's share of the free ${NAME[p]} lookups for deep checks is used; more tomorrow.`;
+    }
+  }
+  return { left: Math.max(0, left === Infinity ? 0 : left), why };
+}
+
+/** The deep checks allowed now, from the meter (every login and the demo visitors). Unreadable meter: none. */
+export async function deepBudget(dealerPerDay: Partial<Record<Provider, number>>, today: number): Promise<{ left: number; why: string | null }> {
+  const used = await getUsage({ strict: true });
+  const guest = await guestMonthChecks();
+  if (!used || guest == null) return { left: 0, why: "Can't read the free lookup meter right now, so no deep check runs (VinVerdict never risks a paid call)." };
+  used.marketcheck += guest * 2;
+  used.autodev += guest * 2;
+  return deepAllowance({ used, now: new Date(), dealerPerDay, today });
+}
+
 /** Demo visitors' live price checks this month; null when it can't be read. */
 async function guestMonthChecks(): Promise<number | null> {
   const db = await createSupabase();

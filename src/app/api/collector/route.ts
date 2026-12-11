@@ -7,11 +7,13 @@ import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { baitFloor, newGoodDeals, reviewFound, trackedDrops } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
-import { cleanRun } from "@/lib/searches/collector-run";
+import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
+import { deepCheck } from "@/lib/searches/deep-check";
+import { deepSummary } from "@/lib/searches/deep-result";
 import { listingKey, runView, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { marketRow } from "@/lib/market/rows";
-import { quotaBlock } from "@/lib/usage";
+import { deepBudget, quotaBlock, type Provider } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
 
 /**
@@ -39,7 +41,7 @@ const bad = (message: string, status = 400) => NextResponse.json({ error: messag
 export async function POST(request: Request) {
   const raw = await request.text();
   if (raw.length > MAX_BODY) return bad("Too large.", 413);
-  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown };
+  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -120,17 +122,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ searches: out });
   }
 
-  // The run's report (pages searched, listings that fit), shown on the Auto search page.
-  if (body.op === "run") {
-    const run = cleanRun(body.report);
-    if (!run) return bad("The run report wasn't understood.");
-    const { error: e } = await db.rpc("collector_add_run", { p_key_hash: hash, p_report: run });
-    if (e) return bad("The run report couldn't be saved (has supabase/migrations/20261209_collector_runs.sql been run?).", 503);
-    // The phone note names only the new cars worth a look: every listing the run matched, checked like on the Auto
-    // search page (this run's VINs decoded by NHTSA, free and cached; no one is waiting, so up to 20 seconds), sorted
-    // by lib/searches/run-view.
-    const inRun = new Set(run.fits.map((x) => listingKey(x.url)));
-    const reviewed = (
+  // Every listing a run matched, checked like on the Auto search page (its VINs decoded by NHTSA, free and cached,
+  // within `vinMs`), for lib/searches/run-view.
+  const reviewRun = async (fits: RunFit[], vinMs: number) => {
+    const inRun = new Set(fits.map((x) => listingKey(x.url)));
+    return (
       await Promise.all(
         searches.map(async (s) => {
           const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
@@ -138,12 +134,57 @@ export async function POST(request: Request) {
           const rows = (f.data as FoundRow[]).map(foundFrom);
           const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
           const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
-          const vins = await vinInfo(rows.filter((x) => inRun.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, 20_000);
+          const vins = await vinInfo(rows.filter((x) => inRun.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, vinMs);
           return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model });
         }),
       )
     ).flat();
-    return NextResponse.json({ saved: true, summary: worthSummary(runView(run.fits, reviewed), since) });
+  };
+
+  // The deep check (Auto search plan, step 4): one car per request (each request must finish inside the server's
+  // limit), chosen here, never by the collector: the run's next car worth a look (clean title on record, best deal
+  // first) not deep-checked in the last week at this price or lower (`done`, from the collector's own list). Only
+  // inside the day's even share of the free quota (`deepBudget`), and the price check asks the strict guard again.
+  if (body.op === "deep") {
+    const started = Date.now();
+    const fits = cleanFits(body.fits);
+    const done = new Map(
+      (Array.isArray(body.done) ? body.done.slice(0, 500) : []).flatMap((x) => {
+        const d = x as { key?: unknown; price?: unknown };
+        return typeof d?.key === "string" && typeof d.price === "number" && Number.isFinite(d.price) ? [[d.key.slice(0, 300), d.price] as const] : [];
+      }),
+    );
+    const today = typeof body.today === "number" && Number.isInteger(body.today) && body.today >= 0 ? Math.min(body.today, 50) : 0;
+    const budget = await deepBudget({ marketcheck: searches.reduce((n, s) => n + dealerCalls(s), 0) }, today);
+    if (budget.left < 1) return NextResponse.json({ result: null, left: 0, stop: budget.why });
+    const view = runView(fits, await reviewRun(fits, 10_000));
+    const next = view.worth.map((c) => c.r!).find((r) => {
+      const was = done.get(listingKey(r.url));
+      return was == null || r.price < was;
+    });
+    if (!next) return NextResponse.json({ result: null, left: budget.left, stop: "No new car worth a deep check in this run." });
+    const s = searches.find((x) => x.id === next.searchId) ?? searches[0];
+    const record = async (counts: Partial<Record<Provider, number>>) => {
+      for (const [p, n] of Object.entries(counts) as [Provider, number][]) if (n > 0) await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: p, p_calls: n });
+    };
+    const result = await deepCheck(next, { search: s, zip: s.zip ?? searches.find((x) => x.zip)?.zip ?? null, record, untilMs: started + 54_000 });
+    return NextResponse.json({ result, left: budget.left - 1 });
+  }
+
+  // The run's report (pages searched, listings that fit, the deep checks), shown on the Auto search page.
+  if (body.op === "run") {
+    const run = cleanRun(body.report);
+    if (!run) return bad("The run report wasn't understood.");
+    const { error: e } = await db.rpc("collector_add_run", { p_key_hash: hash, p_report: run });
+    if (e) return bad("The run report couldn't be saved (has supabase/migrations/20261209_collector_runs.sql been run?).", 503);
+    // The phone note: the deep checks' answers first, then the new cars worth a look (every listing the run matched,
+    // checked like on the Auto search page; no one is waiting, so up to 20 seconds for NHTSA), sorted by run-view.
+    const view = runView(run.fits, await reviewRun(run.fits, 20_000));
+    const checked = new Set((run.deep ?? []).map((d) => d.key));
+    const worth = worthSummary({ ...view, worth: view.worth.filter((c) => !checked.has(listingKey(c.r!.url))) }, since);
+    // Answers from earlier runs ride along so the page keeps them; only the ones made during this run are news.
+    const deep = deepSummary((run.deep ?? []).filter((d) => Date.parse(d.at) >= Date.parse(since)));
+    return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null });
   }
 
   // The cards a collector page sent, read into cars (the same reader for its searches and the market table).

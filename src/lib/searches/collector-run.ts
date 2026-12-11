@@ -5,10 +5,13 @@
  * links, whole numbers, capped lists), so nothing else can ride along. Pure.
  */
 
+import { cleanDeepList, type DeepResult } from "./deep-result";
+
 /** `error`: what went wrong reading the page (shown so a blocked or logged-out site is noticed), else absent. */
 export type RunPage = { search: string; searchId: number | null; where: string; url: string | null; read: number; fit: number; added: number; error?: string };
 export type RunFit = { url: string; label: string; where: string; search: string };
-export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number };
+/** `deep`: the deep checks the collector asked for during the run (lib/searches/deep-result), absent on older runs. */
+export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number; deep?: DeepResult[] };
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
 const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(100_000, Math.floor(v)) : 0);
@@ -22,8 +25,17 @@ const url = (v: unknown) => {
   }
 };
 
+/** The run's listings that fit, as sent (also the deep check's request): linked, capped. */
+export function cleanFits(raw: unknown): RunFit[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, 400).flatMap((x) => {
+    const f = x as Record<string, unknown>;
+    const u = url(f?.url);
+    return u ? [{ url: u, label: text(f.label, 140) || u, where: text(f.where, 60), search: text(f.search, 80) }] : [];
+  });
+}
+
 export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
-  const r = raw as { pages?: unknown; fits?: unknown; deals?: unknown } | null;
+  const r = raw as { pages?: unknown; fits?: unknown; deals?: unknown; deep?: unknown } | null;
   if (!r || typeof r !== "object" || !Array.isArray(r.pages)) return null;
   const pages: RunPage[] = r.pages.slice(0, 150).flatMap((x) => {
     const p = x as Record<string, unknown>;
@@ -31,11 +43,8 @@ export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
     const error = text(p.error, 120);
     return where ? [{ search: text(p.search, 80), searchId: Number.isInteger(p.searchId) ? (p.searchId as number) : null, where, url: url(p.url), read: int(p.read), fit: int(p.fit), added: int(p.new ?? p.added), ...(error ? { error } : {}) }] : [];
   });
-  const fits: RunFit[] = (Array.isArray(r.fits) ? r.fits : []).slice(0, 400).flatMap((x) => {
-    const f = x as Record<string, unknown>;
-    const u = url(f?.url);
-    return u ? [{ url: u, label: text(f.label, 140) || u, where: text(f.where, 60), search: text(f.search, 80) }] : [];
-  });
+  const fits = cleanFits(r.fits);
   if (!pages.length) return null;
-  return { at: now.toISOString(), pages, fits, deals: int(r.deals) };
+  const deep = cleanDeepList(r.deep);
+  return { at: now.toISOString(), pages, fits, deals: int(r.deals), ...(deep.length ? { deep } : {}) };
 }

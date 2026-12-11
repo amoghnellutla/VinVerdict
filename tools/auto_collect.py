@@ -68,12 +68,12 @@ def save(path: Path, data) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
-def api(cfg: dict, payload: dict) -> dict:
+def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
     """POST to VinVerdict's collector API with the key; never prints the key."""
     body = json.dumps({"key": cfg["key"], **payload}).encode()
     req = urllib.request.Request(cfg["base"].rstrip("/") + "/api/collector", data=body, headers={"Content-Type": "application/json", "User-Agent": "VinVerdict-collector/1"}, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
@@ -326,7 +326,57 @@ def unique_fits(rows: list[dict]) -> list[tuple[dict, dict]]:
     return out
 
 
-def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str) -> None:
+DEEP_PER_RUN = int(os.environ.get("VV_DEEP", "3"))
+DEEP_KEEP_DAYS = 7
+
+
+def run_fits(rows: list[dict]) -> list[dict]:
+    return [{"url": k["url"], "label": k["label"], "where": r["where"], "search": r["search"]} for r, k in unique_fits(rows)]
+
+
+def deep_checks(cfg: dict, rows: list[dict], state: dict) -> list[dict]:
+    """
+    VinVerdict's deep check of the best cars this run found (Auto search plan, step 4): the full check with the price
+    check and the free AI analyst, one car per request. VinVerdict picks the car and refuses beyond the day's even share
+    of the free quota; this only remembers which listings were checked (a week, unless the price drops) and how many
+    today, so the same car isn't checked twice. Every answer from the last week rides along with each run's report
+    (newest 10), so the Auto search page keeps showing it while the car is listed; the phone note names only new ones.
+    """
+    fits = run_fits(rows)
+    now = time.time()
+    checked = {k: v for k, v in state.get("deep", {}).items() if now - v.get("at", 0) < DEEP_KEEP_DAYS * 86400}
+    state["deep"] = checked
+    if not fits or DEEP_PER_RUN < 1:
+        return kept_answers(checked)
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    for _ in range(DEEP_PER_RUN):
+        today = sum(1 for v in checked.values() if v.get("day") == day)
+        done = [{"key": k, "price": v["price"]} for k, v in checked.items()]
+        got = api(cfg, {"op": "deep", "fits": fits, "done": done, "today": today}, timeout=90)
+        result = got.get("result")
+        if "error" in got or not result:
+            if got.get("error") and got["error"] != "Unknown request.":
+                print("Deep check:", got["error"])
+            elif got.get("stop"):
+                print("Deep check:", got["stop"])
+            break
+        checked[result["key"]] = {"at": now, "day": day, "price": result["price"], "result": result}
+        state["deep"] = checked
+        save(STATE, state)
+        print(f"Deep check: {result['name']} ${result['price']:,}: {result['decision']}")
+        if got.get("left", 0) < 1:
+            break
+    state["deep"] = checked
+    return kept_answers(checked)
+
+
+def kept_answers(checked: dict) -> list[dict]:
+    """The last week's deep-check answers, newest first, at most 10 (what a run report carries)."""
+    rows = sorted((v for v in checked.values() if isinstance(v.get("result"), dict)), key=lambda v: -v.get("at", 0))
+    return [v["result"] for v in rows[:10]]
+
+
+def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None) -> None:
     """
     The run's report to VinVerdict, shown on the Auto search page ("Last collector run": every listing checked and
     sorted), and, only when new cars are worth a look (a VIN NHTSA confirms, no accident mentioned, a believable price,
@@ -335,8 +385,9 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str) ->
     """
     report = {
         "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"], **({"error": str(r["error"])[:120]} if r.get("error") else {})} for r in rows],
-        "fits": [{"url": k["url"], "label": k["label"], "where": r["where"], "search": r["search"]} for r, k in unique_fits(rows)],
+        "fits": run_fits(rows),
         "deals": len(deals),
+        "deep": deep or [],
     }
     if not report["pages"]:
         return
@@ -500,7 +551,13 @@ def run(show: bool) -> int:
     save(STATE, state)
     base = cfg.get("base", "https://vinverdict.vercel.app")
     write_report(report, deals, base)
-    send_run(cfg, report, deals, base, since)
+    try:
+        deep = deep_checks(cfg, report, state)
+    except Exception as e:  # a slow or unreachable VinVerdict never stops the run's own report
+        print("Deep check skipped:", str(e)[:120])
+        deep = kept_answers(state.get("deep", {}))
+    save(STATE, state)
+    send_run(cfg, report, deals, base, since, deep)
     print(f"Report of everything this run searched and found: on your Auto search page ({base.rstrip('/')}/searches#last-run), and on this PC with --report")
     print(f"Done: {added_total} new listings, {len(deals)} new good or great deals, {market_total} new cars in the market table.")
     for d in deals.values():
