@@ -2,6 +2,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ExternalLink } from "@/components/ExternalLink";
 import { carName } from "@/lib/deal/market";
+import { generationOf, generationText, type Generation } from "@/lib/cars/generations";
+import { genPlace, genPriceText, type GenPrice } from "@/lib/searches/generation-price";
+
 import { mi, usd } from "@/lib/format";
 import type { CollectorRun } from "@/lib/searches/collector-run";
 import type { PickCheck } from "@/lib/searches/pick-check";
@@ -9,6 +12,8 @@ import { cleanTitleFrom, SEARCH_TIER_TEXT } from "@/lib/searches/review";
 import { LEFT_TEXT, runCarText, runFunnel, type RunCar, type RunView } from "@/lib/searches/run-view";
 import { CopyButton } from "@/components/CopyButton";
 import { LeftChips, NotInterested, type ChipGroup } from "./RunControls";
+
+export type GenStrip = { gen: Generation; price: GenPrice | null; n: number }[];
 
 /**
  * The collector's last run, for Amogh (2026-12-10: "make it look good and easy to read"): the picks first, each with
@@ -59,7 +64,7 @@ const Source = ({ href, children }: { href: string; children: ReactNode }) => (
 
 const TITLE_FROM = { you: "Clean, from your history check", carfax: "Clean, from Carfax (through the dealer's feed)", listing: "Clean title stated in the ad (the ad's word, not a history report)" } as const;
 
-function Pick({ c, check, askTitle }: { c: RunCar; check: PickCheck | undefined; askTitle: boolean }) {
+function Pick({ c, check, askTitle, gen }: { c: RunCar; check: PickCheck | undefined; askTitle: boolean; gen: GenPrice | null | undefined }) {
   const r = c.r!;
   const car = r.car;
   const vin = r.vin ?? car.vin;
@@ -107,6 +112,7 @@ function Pick({ c, check, askTitle }: { c: RunCar; check: PickCheck | undefined;
               : "No typical price for it yet (too few similar cars)"}
           {r.tier ? ` (${SEARCH_TIER_TEXT[r.tier].toLowerCase()} among what your search found)` : ""}
         </Row>
+        {gen && <GenRow p={gen} price={r.price} />}
         <Row label="The listing" tone={check?.ask.length ? "ask" : check ? "good" : "info"}>
           {!check ? "Not checked this time" : check.ask.length ? `Ask about: ${check.ask.join("; ")}` : "No scam signs in its words (VinVerdict's scam rules)"}
         </Row>
@@ -146,6 +152,58 @@ function Pick({ c, check, askTitle }: { c: RunCar; check: PickCheck | undefined;
         <NotInterested id={r.id} track={r.track ?? null} />
       </div>
     </article>
+  );
+}
+
+const PLACE = { below: "This one asks less than most", inside: "This one is in that range", above: "This one asks more than most" } as const;
+
+/** The car against its own generation's asking prices at similar miles (market table, clean-title listings). */
+function GenRow({ p, price }: { p: GenPrice; price: number }) {
+  const place = genPlace(price, p);
+  return (
+    <Row label="Its generation" tone={p.assumption ? "info" : place === "above" ? "ask" : place === "below" ? "good" : "info"}>
+      {generationText(p.gen)}: similar cars ask {genPriceText(p)}. {PLACE[place]}.
+      {p.assumption ? ` Only ${p.n} listings, so take it as a rough guide (an assumption), not a measurement.` : ""}
+      <Source href={p.gen.source.href}>which years</Source>
+    </Row>
+  );
+}
+
+/** Each generation in the active searches: what its clean-title listings ask, and what this run found of it. */
+function Generations({ rows, view }: { rows: GenStrip; view: RunView }) {
+  const all = [...view.worth, ...view.askTitle, ...view.left.flatMap((g) => g.cars)];
+  const count = (gen: Generation, cars: RunCar[]) => cars.filter((c) => c.r && generationOf(c.r.car.make, c.r.car.model, c.r.car.year) === gen).length;
+  return (
+    <div className="mt-8 border-t border-border pt-4">
+      <h3 className="font-semibold">By generation</h3>
+      <p className="text-sm text-muted">Asking prices of listings saying clean title, last 90 days, any miles (the middle half). Each pick above is compared with its own generation at similar miles.</p>
+      <ul className="nums mt-2 divide-y divide-border border-y border-border text-sm">
+        <li className="hidden gap-x-4 py-1.5 text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_12rem_6rem_7rem]" aria-hidden="true">
+          <span>Generation</span>
+          <span>Typical asking</span>
+          <span className="text-right">This run: matched</span>
+          <span className="text-right">Passed the checks</span>
+        </li>
+        {rows.map(({ gen, price, n }) => (
+          <li key={`${gen.make}${gen.name}`} className="grid gap-x-4 gap-y-0.5 py-2 sm:grid-cols-[minmax(0,1fr)_12rem_6rem_7rem]">
+            <span className="font-semibold sm:font-normal">{generationText(gen)}</span>
+            <span>
+              <span className="sm:hidden">Typical asking: </span>
+              {price ? (
+                <>
+                  {usd(price.low)}–{usd(price.high)}
+                  <span className="text-muted sm:block"> ({price.n} listings{price.assumption ? ", a rough guide" : ""})</span>
+                </>
+              ) : (
+                <span className="text-muted">not enough listings yet ({n})</span>
+              )}
+            </span>
+            <span className="sm:text-right"><span className="sm:hidden">This run: </span>{count(gen, all)}<span className="sm:hidden"> matched</span></span>
+            <span className="sm:text-right">{count(gen, [...view.worth, ...view.askTitle])}<span className="sm:hidden"> passed the checks</span></span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -208,7 +266,7 @@ const SHORT: Record<string, string> = {
   unchecked: "Not checked",
 };
 
-export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market }: {
+export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market, gens, strip }: {
   ranAt: string;
   /** "3 hours ago" (worked out by the page, which renders per request). */
   ago: string;
@@ -219,6 +277,9 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
   messages: Map<string, string>;
   earlier: { ranAt: string; report: CollectorRun }[];
   market: string | null;
+  /** Each pick's generation price at similar miles, by listing address. */
+  gens: Map<string, GenPrice | null>;
+  strip: GenStrip;
 }) {
   const read = run.pages.reduce((n, p) => n + p.read, 0);
   const steps = runFunnel(view, read);
@@ -264,7 +325,7 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
       </h3>
       <div className="mt-3 space-y-6">
         {view.worth.length ? (
-          view.worth.map((c) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle={false} />)
+          view.worth.map((c) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle={false} gen={gens.get(c.r!.url)} />)
         ) : (
           <p className="text-[0.95rem] text-muted">
             None this run: no car had a VIN NHTSA confirms, no accident mentioned, a believable price, no serious warning and a clean title on record.
@@ -278,7 +339,7 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
           <h3 className="mt-8 text-lg font-semibold">Passed the checks, but ask about the title first</h3>
           <p className="text-sm text-muted">The ad doesn&apos;t say the title is clean and nothing on record does.</p>
           <div className="mt-4 space-y-6">
-            {view.askTitle.map((c) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle />)}
+            {view.askTitle.map((c) => <Pick key={c.fit.url} c={c} check={checks.get(c.r!.url)} askTitle gen={gens.get(c.r!.url)} />)}
           </div>
         </>
       )}
@@ -292,6 +353,8 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
           <ul className="mt-2">{view.closest.slice(0, 8).map((c) => <Closest key={c.fit.url} c={c} message={messages.get(c.r!.url)} />)}</ul>
         </>
       )}
+
+      {strip.length > 0 && <Generations rows={strip} view={view} />}
 
       {groups.length > 0 && (
         <div className="mt-8 border-t border-border pt-4">

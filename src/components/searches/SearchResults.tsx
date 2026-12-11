@@ -463,8 +463,10 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                 <div className="flex flex-1 flex-col gap-1 p-3">
                   <p className="text-sm text-muted">
                     {sourceName(r)}{c.dealer && !/facebook|craigslist/.test(r.source) && c.seller !== "private" ? ` · ${c.dealer}` : ""}
-                    <button type="button" aria-pressed={stars.includes(r.url)} aria-label={stars.includes(r.url) ? "Unstar this car" : "Star this car"} onClick={() => toggleStar(r.url)} className={`mr-2 text-base ${stars.includes(r.url) ? "text-warn" : "text-muted hover:text-foreground"}`}>
-                      {stars.includes(r.url) ? "★" : "☆"}
+                    <button type="button" aria-pressed={stars.includes(r.url)} aria-label={stars.includes(r.url) ? "Unstar this car" : "Star this car"} onClick={() => toggleStar(r.url)} className={`-my-1.5 mr-1 inline-grid size-8 place-items-center rounded-md align-middle ${stars.includes(r.url) ? "text-warn" : "text-muted hover:text-foreground"}`}>
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill={stars.includes(r.url) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
+                        <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
+                      </svg>
                     </button>
                     {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
                     {r.tier ? (

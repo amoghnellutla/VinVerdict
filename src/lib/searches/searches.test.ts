@@ -549,8 +549,8 @@ describe("priced like a rebuilt or salvage car (Amogh's three branded Accords)",
 
   it("writes each model year's NHTSA record", async () => {
     const { yearRecordText } = await import("./export");
-    const rec = yearRecordText({ year: 2021, cars: 6, middle: null, cheapest: null, recalls: 2, parkIt: true, complaints: 516, crashOrFire: 21, topProblem: "Engine", stars: "5★" });
-    expect(rec).toBe("2021: 2 recalls (one says park it until fixed), 516 owner complaints (21 crash or fire), most about engine, 5★ crash rating (NHTSA)");
+    const rec = yearRecordText({ year: 2021, cars: 6, middle: null, cheapest: null, recalls: 2, parkIt: true, complaints: 516, crashOrFire: 21, topProblem: "Engine", stars: "5-star" });
+    expect(rec).toBe("2021: 2 recalls (one says park it until fixed), 516 owner complaints (21 crash or fire), most about engine, 5-star crash rating (NHTSA)");
     expect(yearRecordText(undefined)).toBe("");
   });
 });

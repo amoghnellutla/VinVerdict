@@ -19,7 +19,7 @@ export type YearRow = {
   complaints: number | null;
   crashOrFire: number | null;
   topProblem: string | null;
-  /** NHTSA's overall crash rating for that year ("5★", or "4–5★" across body styles); null: not rated or not known. */
+  /** NHTSA's overall crash rating for that year ("5-star", or "4–5-star" across body styles); null: not rated or not known. */
   stars: string | null;
 };
 
@@ -29,7 +29,7 @@ export type YearNhtsa = { recalls: Recall[] | null; complaints: ComplaintSummary
 export function starsLabel(ratings: SafetyRating[] | null | undefined): string | null {
   const all = [...new Set((ratings ?? []).map((r) => r.overall).filter((x): x is number => typeof x === "number" && x >= 1 && x <= 5))].sort();
   if (!all.length) return null;
-  return all.length === 1 ? `${all[0]}★` : `${all[0]}–${all[all.length - 1]}★`;
+  return all.length === 1 ? `${all[0]}-star` : `${all[0]}–${all[all.length - 1]}-star`;
 }
 
 const median = (xs: number[]) => {

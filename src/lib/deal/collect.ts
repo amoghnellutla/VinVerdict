@@ -8,6 +8,7 @@
  * Pure and browser-safe, apart from the bookmark's own code (a string).
  */
 
+import { alwaysHybrid } from "@/lib/cars/generations";
 import { parseListing } from "@/lib/listing/parse";
 import { isStateCode } from "@/lib/geo/zip";
 import { hybridFrom, type MarketCar } from "./market";
@@ -140,7 +141,8 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     make: l.make,
     model: l.model,
     trim: trimFrom(text),
-    hybrid: hybridFrom(text),
+    // A 2025+ Camry is a hybrid whatever the ad says (lib/cars/generations).
+    hybrid: alwaysHybrid(l.make, l.model, l.year) ? true : hybridFrom(text),
     price: l.price,
     miles: l.miles,
     feesIncluded: null,

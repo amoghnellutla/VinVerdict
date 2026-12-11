@@ -23,6 +23,7 @@ import { dealerWarning, titleRiskScore, type TitleModel } from "./title-model";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
 import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
+import { noHybridThatYear } from "@/lib/cars/generations";
 import type { FoundListing } from "./store";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
@@ -235,6 +236,12 @@ export function reviewFound(
       const older = (s: Sighting) => !!s.firstSeen && Date.parse(s.firstSeen) <= Date.parse(f.firstSeen);
       const more = c.miles != null ? elsewhere.filter((s) => s.miles != null && s.miles - c.miles! >= ODOMETER_GAP && older(s)).sort((a, b) => b.miles! - a.miles!)[0] : undefined;
       if (more) flags.push({ level: "check", text: `${ODOMETER_FLAG}: the same VIN is listed with ${more.miles!.toLocaleString("en-US")} miles (${more.source}), ${(more.miles! - c.miles!).toLocaleString("en-US")} more than this ad. Miles never go down: ask for a photo of the odometer and check a history report's mileage before paying (a rolled-back odometer, or a typo in one ad)` });
+    }
+
+    // A hybrid in a model year that had none (FuelEconomy.gov lists no 2013 or 2016 Accord Hybrid): a gas car sold as
+    // a hybrid, or the wrong year.
+    if (c.hybrid === true && noHybridThatYear(c.make, c.model, c.year)) {
+      flags.push({ level: "check", text: `${c.make} made no ${c.model} Hybrid for ${c.year} (FuelEconomy.gov): it's a gas ${c.model} sold as a hybrid, or the year is wrong. Check the VIN and the badge` });
     }
 
     // The seller's own words (collected listing pages).

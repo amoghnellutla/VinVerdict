@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
@@ -25,6 +26,8 @@ export default function CheckedCarsPage() {
 }
 
 async function CarList() {
+  // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
+  await connection();
   const r = await listCars();
   if (!r.ok) return r.error === "not-set-up" ? <SetupNote /> : <p className="text-bad">Couldn&apos;t load your cars just now. Reload to try again.</p>;
   if (r.value.length === 0) {

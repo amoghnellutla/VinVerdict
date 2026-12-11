@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/PageHeader";
@@ -21,6 +22,8 @@ export default function MfaPage({ searchParams }: PageProps<"/mfa">) {
 }
 
 async function Step({ next }: { next: string | null }) {
+  // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
+  await connection();
   const login = await currentLogin();
   if (!login) redirect(LOGIN_PATH);
   const supabase = await createSupabase();

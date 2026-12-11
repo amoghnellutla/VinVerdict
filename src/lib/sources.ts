@@ -32,6 +32,15 @@ export const REF = {
   fhwa: { name: "FHWA: average miles driven per year", href: "https://www.fhwa.dot.gov/ohim/onh00/bar8.htm" },
   vinRule: { name: "49 CFR Part 565: the federal VIN standard", href: "https://www.ecfr.gov/current/title-49/subtitle-B/chapter-V/part-565" },
   nhtsaRecalls: { name: "NHTSA recall lookup", href: "https://www.nhtsa.gov/recalls" },
+  // Car generations by US model year (lib/cars/generations.ts), read 2026-12-10. Which years had a hybrid is from
+  // FuelEconomy.gov's model lists (fuelEconomyModels).
+  fuelEconomyModels: { name: "FuelEconomy.gov: models sold each year", href: "https://www.fueleconomy.gov/feg/findacar.shtml" },
+  camryXV50: { name: "Toyota Camry (XV50), 2012–2017 model years", href: "https://en.wikipedia.org/wiki/Toyota_Camry_(XV50)" },
+  camryXV70: { name: "Toyota Camry (XV70), 2018–2024 model years", href: "https://en.wikipedia.org/wiki/Toyota_Camry_(XV70)" },
+  camryXV80: { name: "Toyota Camry (XV80), 2025 on, hybrid only", href: "https://en.wikipedia.org/wiki/Toyota_Camry_(XV80)" },
+  accord9: { name: "Honda Accord (ninth generation), 2013–2017; no 2016 Accord Hybrid", href: "https://en.wikipedia.org/wiki/Honda_Accord_(ninth_generation)" },
+  accord10: { name: "Honda Accord (tenth generation), 2018–2022", href: "https://en.wikipedia.org/wiki/Honda_Accord_(tenth_generation)" },
+  accord11: { name: "Honda Accord (eleventh generation), 2023 on", href: "https://en.wikipedia.org/wiki/Honda_Accord_(eleventh_generation)" },
   // Checked 2026-11-19 by search-engine index ("Car Safety Ratings"; nhtsa.gov blocks scripts).
   nhtsaRatings: { name: "NHTSA 5-Star Safety Ratings", href: "https://www.nhtsa.gov/ratings" },
   ftcFakeDealer: { name: "FTC: scammers are spoofing car dealership websites (Sept 2026)", href: "https://consumer.ftc.gov/consumer-alerts/2026/09/scammers-are-spoofing-car-dealership-websites-what-you-need-know" },

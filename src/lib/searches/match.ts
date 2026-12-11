@@ -3,6 +3,7 @@
  * (MarketCheck, Auto.dev, Facebook Marketplace, Craigslist) matches it. Pure.
  */
 
+import { alwaysHybrid } from "@/lib/cars/generations";
 import { milesPerYear } from "@/lib/deal/insights";
 import type { MarketCar } from "@/lib/deal/market";
 
@@ -102,8 +103,10 @@ export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | n
   if (c.make && key(c.make) !== key(s.make)) return "model";
   if (c.year == null || c.year < s.minYear || c.year > s.maxYear) return "year";
   if (s.maxPrice != null && c.price > s.maxPrice) return "price";
-  if (s.hybrid === true && c.hybrid !== true) return "powertrain";
-  if (s.hybrid === false && c.hybrid === true) return "powertrain";
+  // A 2025+ Camry is a hybrid whatever its ad or feed says (lib/cars/generations).
+  const hybrid = c.hybrid === true || alwaysHybrid(c.make, c.model, c.year);
+  if (s.hybrid === true && !hybrid) return "powertrain";
+  if (s.hybrid === false && hybrid) return "powertrain";
   if (s.seller !== "all" && c.seller !== s.seller) return "seller";
   if (s.cleanTitle && c.cleanTitle !== true) return "title";
   if (c.accident === "reported") return "accident";

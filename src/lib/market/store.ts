@@ -3,6 +3,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { createSupabase } from "@/lib/supabase/server";
 import type { Result } from "@/lib/searches/store";
 import { MARKET_MODELS } from "./rows";
+import type { GenRow } from "@/lib/searches/generation-price";
 
 /**
  * Reading the market table (supabase/migrations/20261209b_market_listings.sql) with the owner's session; RLS keeps
@@ -53,6 +54,32 @@ export async function listMarket(days = 90, limit = 20_000): Promise<Result<Mark
       prices: Array.isArray(r.prices) ? (r.prices as { p: number; at: string }[]).map((x) => ({ price: x.p, at: x.at })) : [],
       firstSeen: r.first_seen,
       lastSeen: r.last_seen,
+    })),
+  };
+}
+
+/**
+ * The last 90 days' listings with only what the generation prices need (lib/searches/generation-price): the title and
+ * accident facts the clean label reads, not the whole stored car.
+ */
+export async function listGenRows(days = 90, limit = 20_000): Promise<Result<GenRow[]>> {
+  const db = await createSupabase();
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const { data, error } = await db
+    .from("market_listings")
+    .select("url, vin, make, model, year, price, miles, cleanTitle:car->cleanTitle, accident:car->accident, adText:car->>adText")
+    .gte("last_seen", since)
+    .limit(limit);
+  if (error) return { ok: false, reason: notSetUp(error) ? "not-set-up" : "error" };
+  return {
+    ok: true,
+    value: (data ?? []).map((r) => ({
+      url: r.url, vin: r.vin, make: r.make, model: r.model, year: r.year, price: r.price, miles: r.miles,
+      car: {
+        cleanTitle: r.cleanTitle === true ? true : null,
+        accident: typeof r.accident === "string" ? (r.accident as MarketCar["accident"]) : null,
+        adText: typeof r.adText === "string" ? r.adText : undefined,
+      },
     })),
   };
 }

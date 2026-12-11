@@ -6,8 +6,10 @@ import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { readSearchForm, readTrack, type Track } from "@/lib/searches/match";
 import { baseModel, judgeByModel, observation, trainPriceModel, type ModelVerdict } from "@/lib/searches/price-model";
-import { createSearch, deleteSearch, editSearch, getSearch, listingsOf, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
+import { createSearch, deleteSearch, editSearch, getSearch, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
+import { searchesFromRules } from "@/lib/searches/from-rules";
+import { myRulesAction } from "./rules";
 import { cheaperFound, type SimilarCar } from "@/lib/searches/similar";
 import { isVinFormat, normalizeVin } from "@/lib/vin";
 import { quotaBlock, recordUsage } from "@/lib/usage";
@@ -94,6 +96,35 @@ export async function runSearchAction(id: number, now = false): Promise<RunState
   await updateSearch(id, { lastDealerRun: new Date().toISOString(), market: r.market });
   revalidatePath(`/searches/${id}`);
   return { status: "done", added: up.value, seen: r.fit, checked: r.checked, found: r.found, privateFound: r.privateFound, notes: r.notes, left: r.left };
+}
+
+export type RulesPlanState =
+  | { ok: false; message: string }
+  | { ok: true; done: boolean; create: string[]; pause: string[]; keep: string[] };
+
+/**
+ * "Set up my searches from My rules": one whole-range search per car in his saved rules, and the searches it covers
+ * paused (never deleted). `apply` false only says what would change; true does it.
+ */
+export async function searchesFromRulesAction(apply: boolean): Promise<RulesPlanState> {
+  const user = await currentUser();
+  if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  if (!rateLimit(`rules-searches:${user.id}`, 6, 60_000)) return { ok: false, message: "Too many tries in a minute. Wait a moment." };
+  const mine = await myRulesAction();
+  if (!mine) return { ok: false, message: "Your rules couldn't load just now. Try again." };
+  if (!mine.rules.models.length) return { ok: false, message: "Add the cars you'd buy to My rules first." };
+  const all = await listSearches();
+  if (!all.ok) return { ok: false, message: all.reason === "not-set-up" ? notSetUp : "Couldn't read your searches just now. Try again." };
+  const plan = searchesFromRules(mine.rules, all.value);
+  const said = { create: plan.create.map((s) => s.name), pause: plan.pause.map((s) => s.name), keep: plan.keep.map((s) => s.name) };
+  if (!apply || (!plan.create.length && !plan.pause.length)) return { ok: true, done: false, ...said };
+  for (const s of plan.create) {
+    const r = await createSearch(s);
+    if (!r.ok) return { ok: false, message: "Couldn't save the new searches just now. Try again." };
+  }
+  for (const s of plan.pause) await updateSearch(s.id, { active: false });
+  revalidatePath("/searches");
+  return { ok: true, done: true, ...said };
 }
 
 /** A new private key for the PC collector (shown once; a new one replaces the old). */

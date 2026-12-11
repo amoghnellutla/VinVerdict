@@ -22,7 +22,9 @@ import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import type { SavedSearch } from "@/lib/searches/match";
 import { collectorKeyInfo, listCollectorRuns, listFound, listSearches, listTraining, vinSightings } from "@/lib/searches/store";
 import { vinInfo } from "@/lib/searches/vin-info";
-import { marketCounts } from "@/lib/market/store";
+import { listGenRows, marketCounts } from "@/lib/market/store";
+import { GENERATIONS } from "@/lib/cars/generations";
+import { generationPrice, generationPrices } from "@/lib/searches/generation-price";
 import { runView } from "@/lib/searches/run-view";
 import { checkPicks } from "@/lib/searches/pick-check";
 import { LastRunCard } from "@/components/searches/LastRunCard";
@@ -221,7 +223,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
  * Laid out by components/searches/LastRunCard. The phone's note links here (#last-run).
  */
 async function LastRuns({ searches }: { searches: SavedSearch[] }) {
-  const [r, m, checked] = await Promise.all([listCollectorRuns(5), marketCounts(), reviewActive(searches)]);
+  const [r, m, checked, genRows] = await Promise.all([listCollectorRuns(5), marketCounts(), reviewActive(searches), listGenRows(90)]);
   if (!r.ok) return r.reason === "not-set-up" ? <p className="text-sm text-muted">The collector&apos;s run reports appear here once supabase/migrations/20261209_collector_runs.sql has been run in Supabase.</p> : null;
   if (!r.value.length) return null;
   const [last, ...earlier] = r.value;
@@ -246,5 +248,11 @@ async function LastRuns({ searches }: { searches: SavedSearch[] }) {
       return [r.url, sellerMessage(r, reviewed.filter((x) => x.searchId === r.searchId), (p) => otdAt(p, r))];
     }),
   );
-  return <LastRunCard ranAt={last.ranAt} ago={ago(last.ranAt)} run={last.report} view={view} checks={checks} messages={messages} earlier={earlier} market={market} />;
+  // Each generation the active searches cover, and each pick against its own generation at similar miles.
+  const rows = genRows.ok ? genRows.value : [];
+  const active = searches.filter((s) => s.active);
+  const gens = GENERATIONS.filter((g) => active.some((s) => s.hybrid !== false && s.make.toLowerCase() === g.make.toLowerCase() && s.model.toLowerCase() === g.model.toLowerCase() && s.minYear <= (g.to ?? 9999) && s.maxYear >= g.from));
+  const strip = genRows.ok ? generationPrices(rows, gens) : [];
+  const genOf = new Map([...view.worth, ...view.askTitle].map((c) => [c.r!.url, generationPrice(rows, { ...c.r!.car, url: c.r!.url, vin: c.r!.vin ?? c.r!.car.vin })]));
+  return <LastRunCard ranAt={last.ranAt} ago={ago(last.ranAt)} run={last.report} view={view} checks={checks} messages={messages} earlier={earlier} market={market} gens={genOf} strip={strip} />;
 }

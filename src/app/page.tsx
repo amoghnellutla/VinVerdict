@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { Analyzer } from "@/components/analyzer/Analyzer";
 import { cookies } from "next/headers";
@@ -80,6 +81,8 @@ function OwnerIntro() {
 
 /** Owner (two-step login) gets the full app; anyone else gets the demo. */
 async function ForViewer() {
+  // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
+  await connection();
   const owner = await currentUser();
   if (owner) return <Analyzer intro={<OwnerIntro />} play={playData()} />;
   // This browser was the owner's, but the login has ended: say so, instead of quietly showing the visitor version.

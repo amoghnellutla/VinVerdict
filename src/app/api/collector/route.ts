@@ -170,8 +170,10 @@ export async function POST(request: Request) {
     if (!rows.length) return 0;
     try {
       const r = await db.rpc("collector_add_market", { p_key_hash: hash, p_rows: rows });
+      if (r.error) console.error("market rows", r.error.code ?? "", (r.error.message ?? "").slice(0, 160));
       return r.error || typeof r.data !== "number" || r.data < 0 ? null : r.data;
-    } catch {
+    } catch (e) {
+      console.error("market rows", String(e).slice(0, 160));
       return null;
     }
   };

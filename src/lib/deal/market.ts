@@ -55,6 +55,7 @@ export type MarketCar = {
 };
 
 export type { Fee } from "./fees";
+import { alwaysHybrid } from "@/lib/cars/generations";
 import type { Fee } from "./fees";
 
 /**
@@ -155,7 +156,7 @@ export function parseMarketCheck(body: unknown): MarketCar[] {
       make: str(b.make),
       model: str(b.model),
       trim: str(b.trim),
-      hybrid: mcHybrid(str(b.powertrain_type), str(x.heading)),
+      hybrid: alwaysHybrid(str(b.make), str(b.model), num(b.year)) ? true : mcHybrid(str(b.powertrain_type), str(x.heading)),
       price,
       miles: num(x.miles),
       feesIncluded: x.price_includes_fees === true ? true : null,
@@ -197,7 +198,7 @@ export function parseAutoDev(body: unknown): MarketCar[] {
       make: str(v.make),
       model: str(v.model),
       trim: str(v.trim),
-      hybrid: hybridFrom(str(v.fuel), str(v.model), str(v.trim), str(v.series)),
+      hybrid: alwaysHybrid(str(v.make), str(v.model), num(v.year)) ? true : hybridFrom(str(v.fuel), str(v.model), str(v.trim), str(v.series)),
       price,
       miles: num(r.miles),
       feesIncluded: null,

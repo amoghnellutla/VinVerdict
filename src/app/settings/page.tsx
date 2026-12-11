@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { RulesSetting } from "@/components/settings/RulesSetting";
+import { SearchesFromRules } from "@/components/settings/SearchesFromRules";
 import { ZipSetting } from "@/components/settings/ZipSetting";
 import { listCars } from "@/lib/cars/store";
 import { getUsage, MONTHLY_LIMIT } from "@/lib/usage";
@@ -19,6 +21,7 @@ export default function SettingsPage() {
       <section className="mt-10 border-t border-border pt-8" id="rules">
         <h2 className="section-title">My rules</h2>
         <RulesSetting />
+        <SearchesFromRules />
       </section>
       <section className="mt-10 border-t border-border pt-8">
         <h2 className="section-title">Setup status</h2>
@@ -31,6 +34,8 @@ export default function SettingsPage() {
 }
 
 async function Status() {
+  // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
+  await connection();
   const [cars, usage] = await Promise.all([listCars(), getUsage()]);
   const keys = { marketcheck: !!process.env.MARKETCHECK_API_KEY, autodev: !!process.env.AUTODEV_API_KEY };
   const rows: [string, boolean, string][] = [
