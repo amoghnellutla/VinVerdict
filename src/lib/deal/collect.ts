@@ -111,6 +111,18 @@ function fuelHybrid(text: string): boolean | null | undefined {
   return /\bhybrid\b/i.test(title) ? null : false;
 }
 
+/**
+ * A Facebook listing saved before Dec 11 kept Facebook's suggestions in its words (and could read as a hybrid from
+ * them): read the saved words up to the suggestions and settle hybrid from them again, the way new ones are saved.
+ */
+export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year">>(car: C, url: string): C {
+  if (!car?.adText || !/facebook\.com/.test(url)) return car;
+  const own = car.adText.split(FB_NOT_THIS_CAR)[0];
+  if (own === car.adText) return car;
+  const f = fuelHybrid(own);
+  return { ...car, adText: own, hybrid: alwaysHybrid(car.make, car.model, car.year) ? true : f === undefined ? hybridFrom(own) : f };
+}
+
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
 export function cardToCar(card: { u: string; t: string }, from: string, now = new Date()): MarketCar | null {
   // Photo-gallery dots and other lines with no letters or digits (Craigslist cards start with a row of "•").

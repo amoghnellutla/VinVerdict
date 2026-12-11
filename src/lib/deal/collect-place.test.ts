@@ -57,3 +57,15 @@ describe("an opened Facebook listing (live check 2026-12-11)", () => {
     expect(c).toMatchObject({ hybrid: false, year: 2016, price: 11_500 });
   });
 });
+
+describe("a Facebook listing saved before the fix", () => {
+  it("is read without Facebook's suggestions, and hybrid is settled again from its own words", async () => {
+    const { pageWordsFixed } = await import("./collect");
+    const old = { make: "Toyota", model: "Camry", year: 2022, hybrid: true, adText: "2022 Toyota camry se\n$17,900\nDriven 53,000 miles\nFuel type: Gasoline\nClean title\nToday's picks\n$160\nPhantom A10 Electric Scooter" };
+    expect(pageWordsFixed(old, "https://www.facebook.com/marketplace/item/1/")).toMatchObject({ hybrid: false, adText: "2022 Toyota camry se\n$17,900\nDriven 53,000 miles\nFuel type: Gasoline\nClean title" });
+    // Not Facebook, or nothing to cut: unchanged.
+    expect(pageWordsFixed(old, "https://sfbay.craigslist.org/x/1.html")).toBe(old);
+    const clean = { ...old, adText: "2022 Toyota camry hybrid se\n$17,900\nFuel type: Hybrid" };
+    expect(pageWordsFixed(clean, "https://www.facebook.com/marketplace/item/1/")).toBe(clean);
+  });
+});
