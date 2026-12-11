@@ -322,6 +322,7 @@ export function reviewFound(
       for (const h of evaluateScamRules({ text: c.adText, listing: read, now }).hits) {
         if (SERIOUS.has(h.id)) flags.push({ level: "stop", text: h.title });
         else if (h.id === "accident-reported") flags.push({ level: "check", text: "The listing mentions an accident" });
+        else if (h.id === "ebay-checkout") flags.push({ level: "check", text: "Asks you to buy through eBay: open its eBay page yourself (not from a link or an emailed invoice), check the VIN and seller match this ad, and pay only in eBay's own checkout" });
       }
     } else if (c.titleBranded) flags.push({ level: "stop", text: "The listing says the title is branded (salvage, rebuilt or similar)" });
     // A Facebook or Craigslist "private" listing that sells like a dealer's (lib/deal/collect `dealerSignsOf`).

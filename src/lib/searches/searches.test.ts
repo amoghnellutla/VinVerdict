@@ -60,6 +60,12 @@ describe("does a found car fit the search?", () => {
     const r = reviewFound([found(3, { seller: "dealer", dealerSigns: "it offers financing" })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
     expect(r.flags).toContainEqual({ level: "check", text: expect.stringMatching(/^Sells like a dealer \(it offers financing\): ask for the dealership's name and license/) });
   });
+  it("an ad that says to buy through eBay is a check, not a stop (a real Craigslist dealer post, Dec 11)", () => {
+    const adText = "2013 Toyota Camry XLE Hybrid - $7,300 (San Diego)\nPrice is Firm\nPurchased through Ebay Motors secure checkout the price for this car is $7,300\nhttps://www.ebay.com/itm/237181806159\nClean Title\n195,500 miles\nSold by Dealer";
+    const r = reviewFound([found(4, { seller: "dealer", adText })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(r.flags).toContainEqual({ level: "check", text: expect.stringMatching(/^Asks you to buy through eBay: open its eBay page yourself/) });
+    expect(r.stop).toBe(false);
+  });
   it("stores only http(s) links and names the source", () => {
     expect(toRow(car({ url: "javascript:alert(1)" }), "x")).toBeNull();
     expect(sourceOf("https://www.facebook.com/marketplace/item/1/")).toBe("facebook");

@@ -66,6 +66,18 @@ describe("evaluateScamRules", () => {
     expect(ids(r)).toEqual(expect.arrayContaining(["pay-app-upfront", "shipping-only", "seller-remote"]));
   });
 
+  it("warns when the ad says to buy through eBay, not when the car is only also on eBay (a real Craigslist post, Dec 11)", () => {
+    const post = `${GOOD_TEXT}\nPrice is Firm\n\nPurchased through Ebay Motors secure checkout the price for this car is $7,300\n\nhttps://www.ebay.com/itm/237181806159`;
+    const r = run(post);
+    expect(r.hits.find((h) => h.id === "ebay-checkout")).toMatchObject({ action: "flag" });
+    expect(ids(run(`${GOOD_TEXT}\nYou can pay through eBay checkout.`))).toContain("ebay-checkout");
+    expect(ids(run(`${GOOD_TEXT}\nAlso listed on eBay Motors.`))).not.toContain("ebay-checkout");
+    // The protection story is still hidden as the shipping scam, said once.
+    const story = ids(run("The car is covered by eBay Motors vehicle protection, it ships from the warehouse."));
+    expect(story).toContain("shipping-only");
+    expect(story).not.toContain("ebay-checkout");
+  });
+
   it("hides gift cards, wire transfers and auction cars", () => {
     expect(ids(run("pay with gift cards"))).toContain("pay-gift-card");
     expect(ids(run("wire transfer only"))).toContain("pay-wire");

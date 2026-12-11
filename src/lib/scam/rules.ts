@@ -225,6 +225,11 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
     /\bsend (me )?(the )?(money|payment|funds)\b[^.!?]{0,40}\b(mail|ship|deliver|drop)/.test(t);
   if (shippingStory || (shipsOnly && !dealer && !CAN_SEE.test(t)) || (payThenDeliver && !dealer && !CAN_SEE.test(t))) {
     add("shipping-only", "hide", "Shipping only", "A seller who can only ship or drop off the car after payment (not show it) is a classic scam.");
+  } else if (/\b(purchas\w*|buy|bought|pay\w*|check ?out)\b[^.!?]{0,40}\bebay\b|\bebay( motors)?\b[^.!?]{0,30}\b(secure )?(checkout|check out|purchase|payment)\b/.test(t)) {
+    // "Purchased through Ebay Motors secure checkout" with an eBay link (a Craigslist dealer post, Dec 11): it may be a
+    // real eBay listing, but a fake eBay invoice is how this scam takes the money.
+    add("ebay-checkout", "flag", "Asks you to buy through eBay",
+      "Only safe on ebay.com itself: open the car's eBay page yourself (not from a link or an emailed invoice), check its VIN and seller match this ad, and pay only in eBay's own checkout, never by wire, gift card or an \"eBay agent\".");
   }
   // The seller is away *now* ("I am deployed overseas", "I'm out of the country"), not
   // "I'm stationed at Joint Base McGuire, see it any evening" or "moving out of state next month".
