@@ -31,6 +31,20 @@ describe("best for you right now, across searches", () => {
     expect(best[1].done).toHaveLength(2); // web search + NHTSA match: closer than car 1
   });
 
+  it("cars with a clean title on record are ordered by the car, not by which free checks happened to run first", () => {
+    const clean = { cleanTitle: true };
+    const best = bestAcross([{ search: { id: 1, name: "s" }, reviewed: [
+      car(1, { ...searched, car: clean, below: -165, tier: "fair", flags: [{ level: "good", text: "The VIN matches the ad (NHTSA)" }] }),
+      car(2, { car: clean, below: 1_486 }),
+      car(3, { ...searched, car: clean, below: 205 }),
+      // Without a clean title on record: the most checks done still comes first.
+      car(4, { below: 3_000 }),
+      car(5, { ...searched, below: 100 }),
+    ] }], 5);
+    expect(best.map((b) => b.r.id)).toEqual([2, 3, 1, 5]);
+    expect(best[0].done).toHaveLength(0);
+  });
+
   it("among equals, fewer miles a year first", () => {
     const best = bestAcross([{ search: { id: 1, name: "s" }, reviewed: [car(1, { ...searched, perYear: 22_000 }), car(2, { ...searched, perYear: 9_000 }), car(3, { ...searched, perYear: 17_000 })] }]);
     expect(best.map((b) => b.r.id)).toEqual([2, 3, 1]);

@@ -86,7 +86,10 @@ export function bestAcross(items: { search: { id: number; name: string }; review
       (a, b) =>
         Number(b.verified) - Number(a.verified) ||
         deepRank(a) - deepRank(b) ||
-        b.done.length - a.done.length ||
+        // How close to verified: only for cars without a clean title on record. Among those with one, the free checks
+        // done say which ran first (the web search and NHTSA's decode finish for some cars before others), not which
+        // car is better: a car $165 over typical led one $1,486 under with fewer miles (Dec 11).
+        (a.verified ? 0 : b.done.length - a.done.length) ||
         Number(heavy(a.r)) - Number(heavy(b.r)) ||
         (heavy(a.r) && heavy(b.r) ? (a.r.perYear ?? Infinity) - (b.r.perYear ?? Infinity) : 0) ||
         tier(a.r) - tier(b.r) ||
