@@ -30,6 +30,7 @@ import os
 import random
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -42,6 +43,9 @@ HOME = Path(os.environ["VV_COLLECTOR_HOME"]) if os.environ.get("VV_COLLECTOR_HOM
 CONFIG = HOME / "collector.json"
 REPORT = HOME / "last-run.html"
 LOG = HOME / "last-run.log"
+# Every run's report and log, by when it started (Amogh 2026-12-11: audit every run, to keep improving from its issues).
+RUNS = HOME / "runs"
+KEEP_RUNS = 120  # about a month at 4 runs a day
 STATE = HOME / "collector-state.json"
 PROFILE = HOME / "collector-browser"
 TASK = "VinVerdict collector"
@@ -385,6 +389,25 @@ class RunLog:
                 self.out.flush()
             except Exception:
                 pass
+
+
+def archive_run(started: float) -> None:
+    """
+    A copy of this run's report and log in RUNS, named by when the run started, the newest KEEP_RUNS kept: the next run
+    overwrites last-run.html and last-run.log, so a run nobody read before the next one was lost to the audit (the 7:48
+    AM log of Dec 11 was gone by 1:48 PM). A file this run didn't write (it stopped before its report) isn't copied.
+    """
+    name = time.strftime("%Y-%m-%d_%H%M", time.localtime(started))
+    try:
+        RUNS.mkdir(parents=True, exist_ok=True)
+        for src, ext in ((REPORT, ".html"), (LOG, ".log")):
+            if src.exists() and src.stat().st_mtime >= started:
+                shutil.copyfile(src, RUNS / f"{name}{ext}")
+        for ext in (".html", ".log"):
+            for old in sorted(RUNS.glob(f"*{ext}"))[:-KEEP_RUNS]:
+                old.unlink()
+    except OSError as e:
+        print("Couldn't keep a copy of this run:", str(e)[:120])
 
 
 # The run's lines worth a second look in the report: opens, the deep check, alerts, and what went wrong.
@@ -803,8 +826,12 @@ def main() -> int:
         return 0
     if a.schedule or a.unschedule:
         return schedule(a.schedule)
+    started = time.time()
     sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
-    return run(a.show)
+    try:
+        return run(a.show)
+    finally:
+        archive_run(started)
 
 
 if __name__ == "__main__":
