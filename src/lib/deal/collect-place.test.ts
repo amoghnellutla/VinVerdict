@@ -93,3 +93,13 @@ describe("an opened Craigslist post (live check 2026-12-11: six Camry Hybrids, a
     expect(pageWordsFixed(saved, u).seller).toBe("dealer");
   });
 });
+
+describe("a Craigslist post's place (live check 2026-12-11)", () => {
+  it("the title's place is the city when nothing else names one; the map point is kept only inside the US", async () => {
+    const { mapPoint } = await import("./collect");
+    const t = ["CL", "south coast >", "for sale by dealer >", "2016 Toyota Camry Hybrid LE 4dr Sedan - $13995.00 (hyannis port)", "fuel: gas", "Nice car. ".repeat(70)].join("\n");
+    expect(cardToCar({ u: "https://www.craigslist.org/view/d/hyannis-2016/HDNz", t }, "craigslist")).toMatchObject({ city: "Hyannis Port", price: 13_995 });
+    expect(mapPoint([41.66666, -70.300992])).toEqual({ lat: 41.667, lng: -70.301 });
+    for (const bad of [[51.5, -0.12], ["41", "-70"], [41.6], null, [Number.NaN, -70]]) expect(mapPoint(bad)).toBeNull();
+  });
+});

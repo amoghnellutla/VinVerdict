@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cardToCar, collectSource, COLLECT_MAX, COLLECT_PAGE_CHARS } from "@/lib/deal/collect";
+import { cardToCar, collectSource, COLLECT_MAX, COLLECT_PAGE_CHARS, mapPoint } from "@/lib/deal/collect";
 import { feeFor } from "@/lib/deal/fees";
 import { carName } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
@@ -199,17 +199,21 @@ export async function POST(request: Request) {
   const carsOf = (raw: unknown) =>
     (Array.isArray(raw) ? raw.slice(0, COLLECT_MAX + 20) : [])
       .flatMap((x) => {
-        const it = x as { u?: unknown; t?: unknown; p?: unknown };
+        const it = x as { u?: unknown; t?: unknown; p?: unknown; g?: unknown };
         if (typeof it.u !== "string" || typeof it.t !== "string") return [];
         try {
           const url = new URL(it.u);
           if (url.protocol !== "https:" && url.protocol !== "http:") return [];
-          return [{ u: url.toString(), t: it.t.slice(0, it.p === 1 ? COLLECT_PAGE_CHARS : 400) }];
+          return [{ u: url.toString(), t: it.t.slice(0, it.p === 1 ? COLLECT_PAGE_CHARS : 400), g: mapPoint(it.g) }];
         } catch {
           return [];
         }
       })
-      .map((card) => cardToCar(card, new URL(card.u).hostname))
+      .map((card) => {
+        const c = cardToCar(card, new URL(card.u).hostname);
+        // A Craigslist post's map point, sent by the collector when it opens the post: its distance from the buyer.
+        return c && card.g && c.lat == null ? { ...c, lat: card.g.lat, lng: card.g.lng } : c;
+      })
       .filter((c): c is NonNullable<typeof c> => c !== null)
       .map((c) => ({ ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded, state: c.state }) }));
   // Every Camry Hybrid and Accord Hybrid read, at any price, kept as comparison data (supabase 20261209b). A failure

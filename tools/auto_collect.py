@@ -616,7 +616,13 @@ def run(show: bool) -> int:
                 page.goto(u, wait_until="domcontentloaded", timeout=45000)
                 page.wait_for_timeout(4000)
                 text = page.evaluate("() => document.body.innerText")[:6000]
-                got = api(cfg, {"op": "add", "search": s["id"], "items": [{"u": u, "t": text, "p": 1}], "since": since})
+                item = {"u": u, "t": text, "p": 1}
+                # A Craigslist post's map point (its text has no state, so no distance otherwise).
+                if "craigslist.org" in u:
+                    g = page.evaluate("() => { const m = document.querySelector('#map[data-latitude]'); return m ? [Number(m.dataset.latitude), Number(m.dataset.longitude)] : null }")
+                    if isinstance(g, list) and len(g) == 2:
+                        item["g"] = g
+                got = api(cfg, {"op": "add", "search": s["id"], "items": [item], "since": since})
                 keep(got.get("deals"), got.get("drops"))
             except Exception as e:
                 print("  couldn't open a listing:", str(e)[:80])

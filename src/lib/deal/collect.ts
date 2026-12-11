@@ -125,6 +125,18 @@ export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "
   return { ...car, adText: own, hybrid: alwaysHybrid(car.make, car.model, car.year) ? true : f === undefined ? hybridFrom(own) : f };
 }
 
+/**
+ * A listing's map point as the collector sends it ([lat, lng], from a Craigslist post's map): kept only when it is two
+ * numbers inside the US (the 50 states and Puerto Rico), rounded to about a tenth of a mile.
+ */
+export function mapPoint(g: unknown): { lat: number; lng: number } | null {
+  if (!Array.isArray(g) || g.length !== 2) return null;
+  const [lat, lng] = g;
+  if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < 17.5 || lat > 71.5 || lng < -179.9 || lng > -65) return null;
+  return { lat: Math.round(lat * 1_000) / 1_000, lng: Math.round(lng * 1_000) / 1_000 };
+}
+
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
 export function cardToCar(card: { u: string; t: string }, from: string, now = new Date()): MarketCar | null {
   // Photo-gallery dots and other lines with no letters or digits (Craigslist cards start with a row of "•").
@@ -154,7 +166,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   // price asked now; a dealer's description can carry an older one (Dec 11: "Price: $13,400" below, and the car was
   // dropped as having no price).
   const craigslist = /craigslist\.org/.test(card.u);
-  const head = craigslist ? /^.{6,160}? - \$(\d{1,3}(?:,\d{3})+|\d{3,6})(?:\.\d\d)?(?: \([^)]{1,60}\))?$/m.exec(text) : null;
+  const head = craigslist ? /^.{6,160}? - \$(\d{1,3}(?:,\d{3})+|\d{3,6})(?:\.\d\d)?(?: \(([^)]{1,60})\))?$/m.exec(text) : null;
   if (head) l.price = Number(head[1].replace(/,/g, ""));
   // "$1", "$299": a placeholder or a payment, not a car's price.
   if (l.price != null && l.price < 500) return null;
@@ -198,7 +210,8 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     feesIncluded: null,
     color: l.exteriorColor,
     dealer: place?.dealer ?? host,
-    city: place?.city ?? null,
+    // A Craigslist post's own place, in its title ("(mount joy)"), when nothing else names one.
+    city: place?.city ?? (head?.[2] && /^[A-Za-z .'-]{2,40}$/.test(head[2].trim()) ? head[2].trim().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : null),
     state: place?.state ?? null,
     lat: null,
     lng: null,
