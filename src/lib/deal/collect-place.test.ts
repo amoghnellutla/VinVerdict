@@ -140,3 +140,23 @@ describe("miles too few to be the odometer (live check 2026-12-11, OfferUp)", ()
     expect(fewMilesFixed({ year: 2013, miles: 112000 }, now)).toEqual({ year: 2013, miles: 112000 });
   });
 });
+
+describe("an opened OfferUp listing (live check 2026-12-11)", () => {
+  const menu = ["2016 Toyota Camry Hybrid for Sale in East Haven, CT - OfferUp", "Skip to main content", "For sale", "Kennett Square", "Post", "Get the app", "Log in", "Vehicles", "Navigate Categories by tabbing to the major areas. Use the Down key to open the subcategory and then use the Down key once more to enter it.", "Home", "›", "Cars & Trucks", "Take action", "Back to main", ""];
+  const others = ["Skip Advertisement", "Related searches", "Honda Civic", "Toyota Tacoma", "Similar items", "Clean", "$8,200", "Philadelphia, PA", "2017 Hyundai Sonata Hybrid", "$9,500", "Broomall, PA", "C&A Autos's other offers", "2017 Toyota Corolla", "$6,999", "190k miles", "New Haven, CT", "Footer links"];
+  it("a rebuilt title, a dealer seller, the price now and the listing's own place", () => {
+    const t = [...menu, "$8,999", "", "$9,999", "2016 Toyota Camry Hybrid", "", "113,000 Miles", "43/39 MPG", "Front-Wheel Drive", "Automatic", "Hybrid", "Rebuilt title", "", "Last updated 5 days ago in East Haven, CT", "Listed in categories:", "Sold by", "", "C&A Autos", "", "Verified Auto Dealer", "Business Information", "14920 Hwy 187", "Eureka Springs, AR 72631, USA", "Description", "2016 Toyota Camry XLE LIMITED Hybrid 113,000 miles 8,999 miles branded title", "Details", "Condition", "Very Good", "Title Status", "rebuilt", ...others].join("\n");
+    const c = cardToCar({ u: "https://offerup.com/item/detail/8d72e541-4bf9-33db-8807-c05a0b4ef2f8", t }, "offerup.com");
+    expect(c).toMatchObject({ year: 2016, price: 8999, hybrid: true, titleBranded: true, seller: "dealer", dealer: "C&A Autos", city: "East Haven", state: "CT" });
+    expect(c?.cleanTitle).toBeNull();
+    expect(c?.adText).not.toMatch(/Corolla|Sonata/);
+  });
+  it("a verified dealer's VIN and miles; a private seller's 'Posted ... in' place", () => {
+    const dealer = [...menu, "$13,995", "2016 Toyota Camry Hybrid", "127,316 Miles", "FWD", "Regular unleaded", "VIN", "4T1BD1FK5GU190789", "Posted in Bay Shore, NY", "Sold by", "AR Motorsports", "4.8", "(Google reviews)", "Verified Auto Dealer", "Description", "Financing available-- bad/no credit/ITIN/No license? OK!", ...others].join("\n");
+    const d = cardToCar({ u: "https://offerup.com/item/detail/2ab937c0", t: dealer }, "offerup.com");
+    expect(d).toMatchObject({ price: 13995, miles: 127316, vin: "4T1BD1FK5GU190789", hybrid: true, seller: "dealer", dealer: "AR Motorsports", city: "Bay Shore", state: "NY" });
+    expect(d?.dealerSigns).toBeUndefined();
+    const own = [...menu, "$13,000", "2013 Toyota Camry Hybrid", "111,566 Miles", "Clean title", "Posted 13 days ago in Dumfries, VA", "Sold by", "Harris", "Joined Mar 2025", "Ask", "Make offer", "Description", "2013 Toyota Camry Hybird XLE. Clean title, Mileage 111,566", ...others].join("\n");
+    expect(cardToCar({ u: "https://offerup.com/item/detail/1a99e7f4", t: own }, "offerup.com")).toMatchObject({ price: 13000, miles: 111566, seller: "private", cleanTitle: true, city: "Dumfries", state: "VA" });
+  });
+});

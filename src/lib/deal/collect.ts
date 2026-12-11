@@ -96,6 +96,13 @@ export function trimFrom(text: string): string | null {
 
 /** Where an opened Facebook listing's own words end: the suggestions and other listings Facebook adds below it. */
 const FB_NOT_THIS_CAR = /\n\s*(?:Today[’']s picks|Related listings|Similar listings|Sponsored|More from this seller|See more on Facebook)\s*\n/i;
+/**
+ * Where an opened OfferUp listing's own words end: its "Related searches", "Similar items" (other cars, with their own
+ * prices and places) and the seller's other offers (with their miles) follow it (live check 2026-12-11).
+ */
+const OFFERUP_NOT_THIS_CAR = /\n\s*(?:Related searches|Similar items|Item location map)\s*\n/i;
+/** A whole price on its own line ("$8,999"). */
+const MONEY_LINE = /^\$\s?(\d{1,3}(?:,\d{3})*)$/;
 
 /**
  * The listing's own fuel type, as Facebook's vehicle details ("Fuel type: Gasoline") or Craigslist's attributes
@@ -180,7 +187,11 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   // An opened Facebook listing ends with Facebook's suggestions ("Today's picks": an electric scooter, a gas string
   // trimmer, a "$123,456" yard sale) and its log-in box: not this car's words (Dec 11: "electric" in a suggestion made
   // three gasoline Camrys read as hybrids).
-  const own = /facebook\.com/.test(card.u) ? card.t.split(FB_NOT_THIS_CAR)[0] : card.t;
+  const offerup = /offerup\.com/.test(card.u);
+  // An opened OfferUp listing starts below the site's menus, at "Take action": with the menus kept, its title sat late
+  // enough in the page to read as another car's card, and its miles were dropped with it.
+  const ouPage = offerup ? card.t.split(OFFERUP_NOT_THIS_CAR)[0] : "";
+  const own = /facebook\.com/.test(card.u) ? card.t.split(FB_NOT_THIS_CAR)[0] : offerup ? ouPage.slice(Math.max(0, ouPage.search(/^Take action$/m))) : card.t;
   const text = own.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
   const l = parseListing(text);
   // Autotrader's cards print the price without "$" ("Great Price / 21,591"): on a card, a line that is only a
@@ -191,11 +202,14 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     if (n >= 1_000 && n <= 250_000 && n !== l.miles) l.price = n;
   }
   // A "Price drop" card showing the new and the old price ("$20,998 / $21,998", CarMax): the lower is the price now.
-  // Facebook Marketplace prints the two on the card's first two lines, the new one first ("$3,200 / $3,700").
+  // Facebook Marketplace prints the two on the card's first two lines, the new one first ("$3,200 / $3,700"); an
+  // opened OfferUp listing on two lines of their own below the site's menus ("$8,999 / $9,999", Dec 11).
   const two = l.unsure?.find((u) => u.field === "price")?.values.filter((v): v is number => typeof v === "number");
   if (!l.price && two?.length === 2) {
-    const [first, second] = text.split("\n").slice(0, 2).map((x) => x.trim());
-    const top = [first, second].map((x) => /^\$\s?(\d{1,3}(?:,\d{3})*)$/.exec(x ?? "")?.[1]).map((x) => (x ? Number(x.replace(/,/g, "")) : null));
+    const lines = text.split("\n").map((x) => x.trim());
+    const at = offerup ? Math.max(0, lines.findIndex((x, i) => MONEY_LINE.test(x) && MONEY_LINE.test(lines[i + 1] ?? ""))) : 0;
+    const [first, second] = lines.slice(at, at + 2);
+    const top = [first, second].map((x) => MONEY_LINE.exec(x ?? "")?.[1]).map((x) => (x ? Number(x.replace(/,/g, "")) : null));
     if (/\bprice (?:drop|cut|reduced)\b|\breduced\b/i.test(text)) l.price = Math.min(...two);
     else if (top[0] != null && top[1] != null && top[0] < top[1]) l.price = top[0];
   }
@@ -225,12 +239,18 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     const dash = /^(.{2,60}) - ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x);
     if (dash && isStateCode(dash[3])) return { city: dash[2], state: dash[3], dealer: dash[1].trim() };
     // "Listed ... in" first: "Listed a day ago in Riverside, CA" also reads as one city name otherwise (Dec 11).
-    const m = /^Listed .{1,40}? in ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x) ?? /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x);
+    // An opened OfferUp listing: "Posted in Bay Shore, NY", "Posted 13 days ago in Dumfries, VA", "Last updated 5 days
+    // ago in East Haven, CT".
+    const m = /^(?:Listed|Posted|Last updated)(?: .{1,40}?)? in ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x) ?? /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x);
     return m && isStateCode(m[2]) ? { city: m[1], state: m[2], dealer: null } : null;
   };
   const place = text.split("\n").map(placeOf).find((p) => p != null) ?? null;
-  // Only an opened listing's page (a card is too short to tell), and not a Craigslist post that says it's a dealer's.
-  const asDealer = privateSite && card.t.length > 600 && !(craigslist && /^for sale by dealer\b/im.test(text)) ? dealerSignsOf(text) : null;
+  // An opened OfferUp listing names a dealer seller under "Sold by", marked "Verified Auto Dealer" (Dec 11: a rebuilt
+  // title Camry from "C&A Autos" and AR Motorsports' Camry were both read as private sales).
+  const verified = offerup && /^Verified Auto Dealer$/m.test(text);
+  const saysDealer = (craigslist && /^for sale by dealer\b/im.test(text)) || verified;
+  // Only an opened listing's page (a card is too short to tell), and not one that says it's a dealer's.
+  const asDealer = privateSite && card.t.length > 600 && !saysDealer ? dealerSignsOf(text) : null;
   return {
     id: `you:${card.u}`,
     source: "you",
@@ -248,7 +268,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     miles: tooFewMiles(l.miles, l.year, now) ? null : l.miles,
     feesIncluded: null,
     color: l.exteriorColor,
-    dealer: place?.dealer ?? host,
+    dealer: place?.dealer ?? (verified ? /^Sold by\n(.{2,60})$/m.exec(text)?.[1].trim() : null) ?? host,
     // A Craigslist post's own place, in its title ("(mount joy)"), when nothing else names one.
     city: place?.city ?? (head?.[2] && /^[A-Za-z .'-]{2,40}$/.test(head[2].trim()) ? head[2].trim().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : null),
     state: place?.state ?? null,
@@ -263,7 +283,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     // Craigslist says who posts on the post itself ("for sale by dealer >"): many of its cars are dealers' (Dec 11: all
     // six Camry Hybrids opened), and a dealer is judged as one (fees, its own warnings).
     // A Facebook or Craigslist "by owner" listing that sells like a dealer's is judged as a dealer's, and said.
-    seller: (craigslist && /^for sale by dealer\b/im.test(text)) || asDealer ? "dealer" : privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
+    seller: saysDealer || asDealer ? "dealer" : privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
     ...(asDealer ? { dealerSigns: asDealer } : {}),
     seenAt: now.toISOString(),
     // A listing's whole page (not a card): keep its words for the scam checks.

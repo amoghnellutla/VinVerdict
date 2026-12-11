@@ -598,9 +598,11 @@ def run(show: bool) -> int:
                                "kept": [{"url": u, "label": label.get(u) or label.get(u.rstrip("/")) or u} for u in kept]})
                 state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
                 print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
-                # Cards to open later (their miles, VIN and words aren't on a Facebook or Craigslist card; the big
-                # sites' cards have them): the ones that fit, ranked by the server, gathered from every page first.
-                if kind in ("fb", "cl"):
+                # Cards to open later (their miles, VIN and words aren't on a Facebook, Craigslist or OfferUp card; the
+                # big sites' cards have them): the ones that fit, ranked by the server, gathered from every page first.
+                # An OfferUp card hides a rebuilt title and a dealer seller (Dec 11: a $8,999 2016 Camry Hybrid fit
+                # from its card; its page says "Rebuilt title", sold by a verified dealer).
+                if kind in ("fb", "cl") or site == "offerup":
                     ranked = [o for o in r.get("opens") or [] if isinstance(o, dict) and isinstance(o.get("u"), str)]
                     for o in ranked or [{"u": u, "score": 1} for u in r.get("open", []) if isinstance(u, str)]:
                         to_open.append((s, o["u"], o.get("score") if isinstance(o.get("score"), (int, float)) else 1))
