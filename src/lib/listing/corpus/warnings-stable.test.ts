@@ -32,7 +32,9 @@ const verdictOf = (text: string) => {
 
 const tally = { added: 0, lost: 0 };
 
-describe("warnings stay with this car", () => {
+// Each test runs the whole corpus through the verdict twice: about a second alone, past Vitest's 5 seconds when the
+// full suite runs in parallel on a busy machine (Dec 11), so it gets the same room as the other whole-corpus tests.
+describe("warnings stay with this car", { timeout: 60_000 }, () => {
   for (const [how, mutate] of Object.entries({
     "other cars with history badges after": (t: string) => `${t}\n\n${BADGED.join("\n")}\n`,
     "car cards with history badges after": (t: string) => `${t}\n\n${BADGED_CARDS.join("\n")}\n`,

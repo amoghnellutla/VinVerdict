@@ -457,6 +457,7 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict) -> list[dict]:
     checked = {k: v for k, v in state.get("deep", {}).items() if now - v.get("at", 0) < DEEP_KEEP_DAYS * 86400}
     state["deep"] = checked
     if not fits or DEEP_PER_RUN < 1:
+        print("Deep check: none (no listing in this run fits a search)." if not fits else "Deep check: off (VV_DEEP is 0).")
         return kept_answers(checked)
     day = time.strftime("%Y-%m-%d", time.gmtime())
     for _ in range(DEEP_PER_RUN):

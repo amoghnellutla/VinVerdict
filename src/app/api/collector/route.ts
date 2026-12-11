@@ -11,7 +11,7 @@ import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches
 import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
 import { deepCheck } from "@/lib/searches/deep-check";
 import { deepSummary } from "@/lib/searches/deep-result";
-import { listingKey, runView, worthSummary } from "@/lib/searches/run-view";
+import { deepCandidates, listingKey, runView, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { marketRow } from "@/lib/market/rows";
 import { deepBudget, quotaBlock, type Provider } from "@/lib/usage";
@@ -162,11 +162,11 @@ export async function POST(request: Request) {
     const budget = await deepBudget({ marketcheck: searches.reduce((n, s) => n + dealerCalls(s), 0) }, today);
     if (budget.left < 1) return NextResponse.json({ result: null, left: 0, stop: budget.why });
     const view = runView(fits, await reviewRun(fits, 10_000));
-    const next = view.worth.map((c) => c.r!).find((r) => {
+    const next = deepCandidates(view).map((c) => c.r!).find((r) => {
       const was = done.get(listingKey(r.url));
       return was == null || r.price < was;
     });
-    if (!next) return NextResponse.json({ result: null, left: budget.left, stop: "No new car worth a deep check in this run." });
+    if (!next) return NextResponse.json({ result: null, left: budget.left, stop: "No new Great or Good deal with a clean title in this run (a fair-priced car isn't worth the day's paid check)." });
     const s = searches.find((x) => x.id === next.searchId) ?? searches[0];
     const record = async (counts: Partial<Record<Provider, number>>) => {
       for (const [p, n] of Object.entries(counts) as [Provider, number][]) if (n > 0) await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: p, p_calls: n });

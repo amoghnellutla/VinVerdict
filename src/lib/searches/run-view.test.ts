@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { vinCheckDigit } from "@/lib/vin";
-import { listingKey, runCarText, runFunnel, runView, worthSummary } from "./run-view";
+import { deepCandidates, listingKey, runCarText, runFunnel, runView, worthSummary } from "./run-view";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 import type { RunFit } from "./collector-run";
 
@@ -53,6 +53,14 @@ describe("the collector run, sorted", () => {
       overpay: [10],
       unchecked: ["https://www.facebook.com/marketplace/item/12/"],
     });
+  });
+
+  it("the day's paid deep check goes only to a Great or Good deal worth a look, best first; a fair or unpriced car waits", () => {
+    const reviewed = [car(30, { tier: "fair", cost: 9_000 }), car(31, { tier: null }), car(32, { tier: "good", cost: 12_000 }), car(33, { tier: "great", cost: 13_000 }), car(34, { tier: "good", car: { cleanTitle: null } })];
+    const v = runView([30, 31, 32, 33, 34].map((i) => fit(i)), reviewed);
+    expect(v.worth.map((c) => c.r!.id)).toEqual([33, 32, 30, 31]);
+    expect(deepCandidates(v).map((c) => c.r!.id)).toEqual([33, 32]);
+    expect(deepCandidates(runView([fit(30)], [reviewed[0]]))).toEqual([]);
   });
 
   it("each car once: the same listing on several search pages, another address for it, or the same VIN on another site", () => {
