@@ -11,7 +11,8 @@
 import type { ChatMessage } from "@/lib/ai/client";
 import { foreignLinks, inventedNumbers, plain } from "@/lib/ai/guard";
 
-export type BoardCar = { id: string; name: string; verified: boolean; facts: string[] };
+/** `title`: the clean title in words (review `cleanTitleWords`); without it, verified reads as "on record". */
+export type BoardCar = { id: string; name: string; verified: boolean; title?: string; facts: string[] };
 export type BoardPick = { first: string; why: string; notes: { id: string; text: string }[]; watch: string | null };
 
 export const BOARD_MAX = 6;
@@ -29,7 +30,7 @@ const SYSTEM = [
 ].join("\n");
 
 export function boardMessages(cars: BoardCar[]): ChatMessage[] {
-  const body = cars.map((c) => `[${c.id}] ${c.name}${c.verified ? " (clean title on record)" : " (no clean title on record yet)"}\n${c.facts.map((f) => `- ${f}`).join("\n")}`).join("\n\n");
+  const body = cars.map((c) => `[${c.id}] ${c.name}${c.title ? ` (${c.title})` : c.verified ? " (clean title on record)" : " (no clean title on record yet)"}\n${c.facts.map((f) => `- ${f}`).join("\n")}`).join("\n\n");
   return [
     { role: "system", content: SYSTEM },
     { role: "user", content: `CARS:\n<<<\n${body}\n>>>` },

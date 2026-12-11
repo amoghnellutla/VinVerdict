@@ -266,7 +266,7 @@ def phone_send(cfg: dict, msg: dict) -> bool:
 def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
     """
     A phone alert for each new deal that meets the rule (VinVerdict marks it `phone`): a Great or Good deal, a real VIN
-    that NHTSA confirms, a clean title on record, no accident mentioned and no title question. Each alert opens the listing when tapped, and has its link
+    that NHTSA confirms, a clean title (a record, or the ad's word, said as such), no accident mentioned and no title question. Each alert opens the listing when tapped, and has its link
     and VIN in the text. A listing is alerted once; at most 5 a run (the rest are on the Auto search page).
     """
     if not cfg.get("phone"):
@@ -278,9 +278,13 @@ def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
     for d in sorted(fresh, key=lambda d: d["price"])[:5]:
         miles = f"{d['miles']:,} mi" if d.get("miles") else "miles not shown"
         under = f" About ${d['under']:,} under a typical price for cars like it." if d.get("under") else ""
+        # Only a record is "on record": the ad's own "clean title" is the seller's word (Dec 11: every alert said "on
+        # record", whatever the source).
+        title = {"you": "Clean title on record (your history check)", "carfax": "Clean title on record (Carfax, via the dealer feed)",
+                 "listing": "The ad says clean title, not on record yet"}.get(d.get("titleFrom"), "Title not confirmed")
         text = (
             f"${d['price']:,}, {miles}{', ' + d['place'] if d.get('place') else ''}.{under}\n"
-            f"VIN {d['vin']} (matches NHTSA). Clean title on record; no accident mentioned: confirm with the history report before paying.\n"
+            f"VIN {d['vin']} (matches NHTSA). {title}; no accident mentioned: confirm both with the history report before paying.\n"
             f"{d['url']}"
         )
         ok = phone_send(cfg, {

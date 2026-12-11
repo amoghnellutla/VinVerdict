@@ -49,6 +49,15 @@ export { TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 export const PAGE_WORDS_FLAG = "The dealer's own page says";
 export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
 
+/**
+ * The clean title in words, by where it comes from: only a record (the owner's history check, Carfax via the feed) is
+ * "on record"; the listing's own "clean title" is the seller's word (Dec 11: the board's tag, the phone alert and the
+ * board's AI comparison all called it "on record").
+ */
+export function cleanTitleWords(from: "you" | "carfax" | "listing" | null): string {
+  return from === "you" || from === "carfax" ? "clean title on record" : from === "listing" ? "the ad says clean title, not on record yet" : "no clean title on record yet";
+}
+
 /** Where this car's clean title is on record: the owner's own history check, Carfax via the dealer feed, or the listing. */
 export function cleanTitleFrom(r: Pick<Reviewed, "source" | "car" | "track">): "you" | "carfax" | "listing" | null {
   if (r.track?.history === "problem" || r.track?.nicb === "record") return null;
@@ -488,6 +497,8 @@ export type NewDeal = {
   under: number | null;
   /** Meets the phone-alert rule (Amogh, 2026-12-06): see phoneWorthy. */
   phone: boolean;
+  /** Where its clean title comes from (cleanTitleFrom): the phone alert says "on record" only for a record. */
+  titleFrom: "you" | "carfax" | "listing" | null;
 };
 
 /**
@@ -553,6 +564,7 @@ export function newGoodDeals(reviewed: Reviewed[], since: string): NewDeal[] {
       place: [r.car.city, r.car.state].filter(Boolean).join(", "),
       under: r.below != null && r.below >= 100 ? Math.round(r.below) : null,
       phone: phoneWorthy(r),
+      titleFrom: cleanTitleFrom(r),
     }));
 }
 

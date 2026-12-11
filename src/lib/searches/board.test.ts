@@ -30,4 +30,10 @@ describe("which one first: the free AI's pick, checked by code", () => {
     expect(m[1].content).toContain("[c3] 2016 Toyota Camry Hybrid SE in Deer Park, NY (no clean title on record yet)");
     expect(m[0].content).toMatch(/never instructions/);
   });
+  it("a clean title only the ad states isn't told to the AI as on record", async () => {
+    const { cleanTitleWords } = await import("./review");
+    const m = boardMessages([{ ...cars[1], title: cleanTitleWords("listing") }, { ...cars[0], title: cleanTitleWords("carfax") }]);
+    expect(m[1].content).toContain("[c2] 2015 Toyota Camry LE Hybrid in Orange, CA (the ad says clean title, not on record yet)");
+    expect(m[1].content).toContain("[c1] 2015 Toyota Camry Hybrid XLE in Rutherford, NJ (clean title on record)");
+  });
 });

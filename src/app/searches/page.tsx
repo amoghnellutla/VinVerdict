@@ -16,7 +16,7 @@ import { BestBoard, type AskRow, type BoardRow } from "@/components/searches/Bes
 import { DECISION_TEXT } from "@/lib/verdict/analyst";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { REF } from "@/lib/sources";
-import { reviewFound, sellerMessage, type Reviewed } from "@/lib/searches/review";
+import { cleanTitleFrom, cleanTitleWords, reviewFound, sellerMessage, type Reviewed } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { carName } from "@/lib/deal/market";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
@@ -250,6 +250,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
       moneyNote: f.total ? `out the door in ${f.state}` : "price + fee",
       meta: [miles, where, f.under, r.car.dealerSigns ? `sells like a dealer (${r.car.dealerSigns})` : null].filter(Boolean).join("; "),
       verified,
+      titleTag: ((w) => w[0].toUpperCase() + w.slice(1))(cleanTitleWords(cleanTitleFrom(r))),
       deep: d ? { label: DECISION_TEXT[d.decision], good: d.decision === "strong", body: [headlineBody(d), d.money?.label ? `VIN price check: ${d.money.label.toLowerCase()}, fair ${usd(d.money.low)} to ${usd(d.money.high)}.` : ""].filter(Boolean).join(" ") } : null,
       done,
       left,
@@ -287,6 +288,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
       id: `c${i + 1}`,
       name: `${carName(x.r.car) || "car"}${f.place ? ` in ${f.place}` : ""}`,
       verified: x.verified,
+      title: cleanTitleWords(cleanTitleFrom(x.r)),
       facts: [
         f.total ? `${usd(f.total)} out the door in ${f.state} (asking ${usd(x.r.price)})` : `asking ${usd(x.r.price)}`,
         x.r.car.miles != null ? `${mi(x.r.car.miles)}${x.r.perYear != null ? `, ${x.r.perYear.toLocaleString("en-US")} miles a year` : ""}` : "miles not shown",

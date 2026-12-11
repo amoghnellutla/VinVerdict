@@ -19,6 +19,8 @@ export type BoardRow = {
   /** Miles, place and distance, and how it compares with a typical price, in one line. */
   meta: string;
   verified: boolean;
+  /** The tag for a verified car: "Clean title on record", or "The ad says clean title, not on record yet". */
+  titleTag: string;
   deep: { label: string; good: boolean; body: string } | null;
   done: string[];
   left: string[];
@@ -78,7 +80,7 @@ function Row({ r, n }: { r: BoardRow; n: number }) {
       </div>
       <p className="nums mt-0.5 text-sm text-muted">{r.meta}</p>
       <p className="mt-1 text-sm">
-        <span className={`tag mr-2 ${r.verified ? "bg-good-soft text-good" : "bg-surface-muted text-foreground"}`}>{r.verified ? "Clean title on record" : "Title not confirmed yet"}</span>
+        <span className={`tag mr-2 ${r.verified ? "bg-good-soft text-good" : "bg-surface-muted text-foreground"}`}>{r.verified ? r.titleTag : "Title not confirmed yet"}</span>
         {r.deep && (
           <>
             <span className={r.deep.good ? "font-semibold text-good" : "font-semibold"}>Deep check: {r.deep.label}.</span> {r.deep.body}
@@ -123,7 +125,7 @@ export function BestBoard({ since, considered, rows, near, ask, ruledOut, advice
     <section className="card" aria-labelledby="best-so-far">
       <h2 id="best-so-far" className="text-xl font-semibold">Best so far</h2>
       <p className="mt-1 max-w-[70ch] text-sm text-muted">
-        The strongest of the {considered.toLocaleString("en-US")} cars your searches have found{since ? ` since ${since}` : ""}, from every run, still listed. Cars with a clean title on record come first; nothing with a serious warning or a deep check that said skip.
+        The strongest of the {considered.toLocaleString("en-US")} cars your searches have found{since ? ` since ${since}` : ""}, from every run, still listed. Cars with a clean title (on record, or stated in the ad, said which) come first; nothing with a serious warning or a deep check that said skip.
       </p>
       {advice}
       <ol className="mt-3">

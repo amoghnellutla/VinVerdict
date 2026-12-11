@@ -184,6 +184,8 @@ describe("the PC's notice names new good deals only", () => {
     expect(deals.some((d) => d.under != null)).toBe(true);
     expect(deals.every((d) => ["https://d200.example.com/car", "https://d201.example.com/car", "https://d202.example.com/car"].includes(d.url))).toBe(true);
     expect(newGoodDeals(r, "2026-12-06T11:30:00Z")).toEqual([]);
+    // Each says where its clean title comes from: here the listings' own words, which the phone alert must not call a record.
+    expect(deals.every((d) => d.titleFrom === "listing")).toBe(true);
   });
 });
 
