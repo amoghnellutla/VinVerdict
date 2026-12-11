@@ -415,8 +415,19 @@ export function reviewFound(
   const kept: Reviewed[] = [];
   for (const r of [...out].sort((a, b) => score(b) - score(a))) {
     const twin = kept.find((k) => k.url !== r.url && sameCar(k, r));
-    if (twin) twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
-    else kept.push(r);
+    if (twin) {
+      twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
+      // Found before under its other listing: not a new car (a repost isn't a new deal to announce).
+      if (Date.parse(r.firstSeen) < Date.parse(twin.firstSeen)) {
+        twin.firstSeen = r.firstSeen;
+        twin.isNew = r.isNew;
+      }
+      // Still listed elsewhere (or reposted): not "may have sold" because one of its listings went quiet.
+      if (twin.maybeSold && !r.maybeSold) {
+        twin.maybeSold = false;
+        twin.flags = twin.flags.filter((x) => !/^Not seen in the latest searches/.test(x.text));
+      }
+    } else kept.push(r);
   }
   for (const k of kept) {
     const other = k.alsoOn.find((a) => Math.abs(a.price - k.price) >= 100);
@@ -495,9 +506,10 @@ export function phoneWorthy(r: Reviewed): boolean {
  * very same odometer reading (not a round number: a 122,903-mile car is one car, whatever each site asks), or a
  * rounded reading within 1,000 miles of the other at the same price (within $300).
  */
-export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car">, b: Pick<Reviewed, "vin" | "price" | "car">): boolean {
+export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car"> & { url?: string }, b: Pick<Reviewed, "vin" | "price" | "car"> & { url?: string }): boolean {
   if (a.vin && b.vin) return a.vin === b.vin;
   const ma = a.car.miles, mb = b.car.miles;
+  if (craigslistRepost(a, b) && (ma == null || mb == null || ma === mb)) return true;
   if (ma == null || mb == null || !a.car.year || a.car.year !== b.car.year) return false;
   const ta = (a.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase();
   const tb = (b.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase();
@@ -505,6 +517,19 @@ export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car">, b: Pick<Revi
   if (ma === mb) return ma % 1000 !== 0 || Math.abs(a.price - b.price) <= 300;
   const rounded = ma % 1000 === 0 || mb % 1000 === 0;
   return rounded && Math.abs(ma - mb) < 1000 && Math.abs(a.price - b.price) <= 300;
+}
+
+/** A Craigslist post's title words, from its address ("/view/d/las-vegas-16-camry-xle-hybrid-lamotors/<id>"). */
+const clSlug = (url?: string) => (url ? /craigslist\.org\/(?:view\/)?d\/([^/]+)\//.exec(url)?.[1] ?? null : null);
+
+/**
+ * The same Craigslist post put up again (a new address, the same title words, year and price): sellers repost to stay
+ * on top (Dec 11: one Las Vegas dealer's 2016 Camry Hybrid, VIN 4T1BD1FK0GU186259, eight times; every pair opened had
+ * the same VIN or odometer). Until a post is opened, its card has no miles or VIN to join it by.
+ */
+function craigslistRepost(a: Pick<Reviewed, "price" | "car"> & { url?: string }, b: Pick<Reviewed, "price" | "car"> & { url?: string }): boolean {
+  const s = clSlug(a.url);
+  return !!s && s === clSlug(b.url) && a.price === b.price && !!a.car.year && a.car.year === b.car.year;
 }
 
 /** New good or great deals since `since` (no serious warning, fits the search, still listed): for the PC's notice. */

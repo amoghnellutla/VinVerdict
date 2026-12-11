@@ -271,7 +271,9 @@ def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
     if not cfg.get("phone"):
         return
     sent = state.setdefault("alerted", [])
-    fresh = [d for d in deals if d.get("phone") and d["url"] not in sent]
+    # Once per car: a reposted listing has a new address but the same VIN (every alert has one).
+    vin_of = lambda d: f"vin:{d['vin'].upper()}" if isinstance(d.get("vin"), str) and d["vin"] else None
+    fresh = [d for d in deals if d.get("phone") and d["url"] not in sent and vin_of(d) not in sent]
     for d in sorted(fresh, key=lambda d: d["price"])[:5]:
         miles = f"{d['miles']:,} mi" if d.get("miles") else "miles not shown"
         under = f" About ${d['under']:,} under a typical price for cars like it." if d.get("under") else ""
@@ -290,6 +292,8 @@ def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
         })
         if ok:
             sent.append(d["url"])
+            if vin_of(d):
+                sent.append(vin_of(d))
             print(f"  Phone alert sent: {d['title']} ${d['price']:,}")
     state["alerted"] = sent[-1000:]
 
@@ -350,13 +354,19 @@ def best_opens(cands: list[tuple[dict, str, float]], state: dict, n: int) -> lis
     """The n listings to open: each once (by listing), never one opened before for its search, lowest score first
     (the asking price against the search's most you'll pay; ties keep the order they were read)."""
     out, keys, before = [], set(), {}
-    for s, u, _ in sorted(cands, key=lambda c: c[2]):
+    for s, u, score in sorted(cands, key=lambda c: c[2]):
         k, sid = listing_key(u), str(s["id"])
         if sid not in before:
             before[sid] = {listing_key(x) for x in state["seen"].get(sid, [])}
-        if k in keys or k in before[sid]:
+        # A Craigslist repost (the same title words in its address, the same price against the search's most) is the
+        # same car: one open is enough (Dec 11: one dealer's Camry was up eight times).
+        m = re.search(r"craigslist\.org/(?:view/)?d/([^/]+)/", u)
+        repost = (sid, m.group(1), score) if m else None
+        if k in keys or k in before[sid] or (repost and repost in keys):
             continue
         keys.add(k)
+        if repost:
+            keys.add(repost)
         out.append((s, u))
         if len(out) >= n:
             break
@@ -499,8 +509,12 @@ def run(show: bool) -> int:
     drops: dict[str, dict] = {}
 
     def keep(found, dropped=None) -> None:
+        # One entry per car: a reposted Craigslist car has a new address each time but the same VIN (Dec 11: one
+        # Las Vegas dealer's Camry Hybrid was listed three times among the run's new deals).
         for d in found or []:
-            deals[d["url"]] = d
+            k = f"vin:{d['vin'].upper()}" if isinstance(d.get("vin"), str) and d["vin"] else d["url"]
+            if k not in deals or d["price"] < deals[k]["price"]:
+                deals[k] = d
         # Price drops on cars you're working on (the tracker): the biggest drop seen for each car this run.
         for d in dropped or []:
             if d["url"] not in drops or d["drop"] > drops[d["url"]]["drop"]:
@@ -646,9 +660,9 @@ def run(show: bool) -> int:
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
     out = send_run(cfg, report, deals, base, since, deep)
-    for u in [u for u in deals if listing_key(u) in out]:
-        print(f"  Not a deal after the whole run's review: {deals[u].get('title', u)}")
-        del deals[u]
+    for k in [k for k, d in deals.items() if listing_key(d["url"]) in out]:
+        print(f"  Not a deal after the whole run's review: {deals[k].get('title', deals[k]['url'])}")
+        del deals[k]
     phone_alerts(cfg, list(deals.values()), state)
     save(STATE, state)
     write_report(report, deals, base)

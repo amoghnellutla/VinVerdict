@@ -341,6 +341,31 @@ describe("the same car on two sites is one row", () => {
     expect(sameCar(c({ year: 2022, miles: 120_000 }, 18_510), c({ year: 2022, miles: 120_000 }, 19_400))).toBe(false);
     expect(sameCar(c({ year: 2022, miles: 122_903 }, 15_495), c({ year: 2022, miles: 122_950 }, 15_495))).toBe(false); // two exact readings 47 apart: two cars
   });
+  it("a Craigslist repost is the same car until something says otherwise (live run 2026-12-11)", async () => {
+    const { sameCar } = await import("./review");
+    const B = "https://www.craigslist.org/view/d/";
+    const c = (url: string, o: Partial<MarketCar>, price: number, vin: string | null = null) => ({ url, vin, price, car: { ...car(), ...o } });
+    // One Las Vegas dealer's 2016 Camry Hybrid, posted eight times: an opened post (VIN, miles) and a card (neither).
+    const opened = c(B + "las-vegas-16-camry-xle-hybrid-lamotors/g3PVeCiSTcfVVubJR411ek", { year: 2016, miles: 110_000 }, 10_999, "4T1BD1FK0GU186259");
+    const card = c(B + "las-vegas-16-camry-xle-hybrid-lamotors/kZGNodWZ8Z4nAWH9Tnguof", { year: 2016, miles: null }, 10_999);
+    expect(sameCar(opened, card)).toBe(true);
+    // The same title words but another price, another year, other miles or another VIN: another car.
+    expect(sameCar(opened, { ...card, price: 11_499 })).toBe(false);
+    expect(sameCar(opened, { ...card, car: { ...card.car, year: 2015 } })).toBe(false);
+    expect(sameCar(opened, { ...card, car: { ...card.car, miles: 96_512 } })).toBe(false);
+    expect(sameCar(opened, { ...card, vin: "4T1BD1FK1GU190000" })).toBe(false);
+    expect(sameCar(opened, c(B + "las-vegas-2016-toyota-camry-hybrid/x", { year: 2016, miles: null }, 10_999))).toBe(false);
+  });
+  it("a reposted car is one row: first seen when it was first found, not 'may have sold' while a repost is up", () => {
+    const B = "https://www.craigslist.org/view/d/las-vegas-16-camry-xle-hybrid-lamotors/";
+    const old = found(1, { year: 2022, miles: 50_123, vin: "4T1C31AK3NU577272", url: B + "old", price: 14_000 }, { source: "craigslist", url: B + "old", price: 14_000, firstSeen: "2026-11-20T00:00:00Z", lastSeen: "2026-11-28T00:00:00Z" });
+    const fresh = found(2, { year: 2022, miles: null, url: B + "new", price: 14_000 }, { source: "craigslist", url: B + "new", price: 14_000, firstSeen: "2026-12-06T08:00:00Z", lastSeen: "2026-12-06T08:00:00Z" });
+    const rows = reviewFound([old, fresh], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ url: B + "old", firstSeen: "2026-11-20T00:00:00Z", isNew: false, maybeSold: false });
+    expect(rows[0].alsoOn.map((a) => a.url)).toEqual([B + "new"]);
+    expect(rows[0].flags.some((f) => /may have sold/.test(f.text))).toBe(false);
+  });
 });
 
 describe("the Excel workbook", () => {
