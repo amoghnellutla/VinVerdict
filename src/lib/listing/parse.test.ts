@@ -453,3 +453,13 @@ describe("the trim the ad names right after the model (Amogh, 2026-12-10)", () =
     expect(parseListing("2016 Toyota Camry SE, 100,000 mi, $12,000").adHybrid).toBeNull();
   });
 });
+
+describe("a model year after the word 'mileage' (an AutoTempest card, live check 2026-12-11)", () => {
+  it("'This LOW MILEAGE 2013 Toyota...' isn't 2,013 miles; the card's own '90,672 mi.' stands", () => {
+    const t = "2013 Toyota Camry Hybrid XLE\n$14,797\n Good Deal\n90,672 mi.\n16 days ago\n Bethesda, MD (162 mi. from 08540)\nJim Coleman Toyota\nThis LOW MILEAGE 2013 Toyota Camry Hybrid XLE sedan delivers impressive efficien ... Read More";
+    expect(parseListing(t)).toMatchObject({ miles: 90_672 });
+    // A real reading written that way still counts.
+    expect(parseListing("2019 Honda Accord, mileage 2019 miles, $24,000").miles).toBe(2_019);
+    expect(parseListing("2019 Honda Accord. Mileage: 45,000. $18,500").miles).toBe(45_000);
+  });
+});

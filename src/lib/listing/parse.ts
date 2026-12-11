@@ -467,6 +467,9 @@ function readMiles(text: string): { miles: number | null; unsure?: number[] } {
   for (const m of text.matchAll(labelled)) {
     // "Odometer: 84,000 km (52,195 miles)": kilometres aren't miles; the miles are read below.
     if (/^\s*(?:km|kms|kilomet)/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10))) continue;
+    // "This LOW MILEAGE 2013 Toyota Camry...": a model year after the word, not 2,013 miles (a dealer's card, Dec 11:
+    // it made the real "90,672 mi." unsure).
+    if (!m[2] && /^(?:19[89]\d|20[0-4]\d)$/.test(m[1]) && /^\s*(?!mi\b|miles\b)[a-z]/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue;
     const n = parseNumber(m[1], m[2]);
     if (ok(n) && n > 0) seen.push(n);
   }
