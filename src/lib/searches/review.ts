@@ -304,7 +304,7 @@ export function reviewFound(
         if (SERIOUS.has(h.id)) flags.push({ level: "stop", text: h.title });
         else if (h.id === "accident-reported") flags.push({ level: "check", text: "The listing mentions an accident" });
       }
-    }
+    } else if (c.titleBranded) flags.push({ level: "stop", text: "The listing says the title is branded (salvage, rebuilt or similar)" });
 
     // Price.
     const m = ref;

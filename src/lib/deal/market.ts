@@ -34,6 +34,8 @@ export type MarketCar = {
   carfaxUrl: string | null;
   /** true only when a source says clean title; null = not stated. */
   cleanTitle: true | null;
+  /** The listing itself says the title is branded (salvage, rebuilt, flood...): only from its own words. */
+  titleBranded?: true;
   /** "reported" only when a source says so; null = not known. */
   accident: "none" | "reported" | null;
   daysListed: number | null;

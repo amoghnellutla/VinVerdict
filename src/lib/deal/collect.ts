@@ -160,6 +160,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     url: card.u,
     carfaxUrl: null,
     cleanTitle: l.titleStatus === "clean" ? true : null,
+    ...(l.titleStatus !== "clean" && l.titleStatus !== "unknown" ? { titleBranded: true as const } : {}),
     accident: l.accident === "reported" ? "reported" : l.accident === "none" ? "none" : null,
     daysListed: null,
     seller: privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",

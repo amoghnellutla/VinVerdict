@@ -93,7 +93,7 @@ export const MISS_TEXT: Record<Miss, string> = {
   price: "over your price",
   powertrain: "not stated as a hybrid",
   seller: "a different kind of seller",
-  title: "no clean title stated",
+  title: "the listing says the title is branded",
   accident: "an accident reported",
   miles: "over your miles",
   perYear: "over your miles a year",
@@ -108,7 +108,11 @@ export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | n
   if (s.hybrid === true && !hybrid) return "powertrain";
   if (s.hybrid === false && hybrid) return "powertrain";
   if (s.seller !== "all" && c.seller !== s.seller) return "seller";
-  if (s.cleanTitle && c.cleanTitle !== true) return "title";
+  // "Clean title only" leaves out a car whose listing says its title is branded. A title not stated isn't a reason:
+  // search cards almost never show it (the live run of 2026-12-11 left out every Facebook and Craigslist card that
+  // way, real Camry Hybrids included, before the collector could open them). Such a car is kept, opened, and never
+  // recommended until a clean title is on record (lib/searches/review `cleanTitleFrom`).
+  if (s.cleanTitle && c.titleBranded) return "title";
   if (c.accident === "reported") return "accident";
   if (c.miles != null) {
     if (s.maxMiles != null && c.miles > s.maxMiles) return "miles";

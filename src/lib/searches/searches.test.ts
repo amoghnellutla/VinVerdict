@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MarketCar } from "@/lib/deal/market";
 import { matches, readSearchForm, sourceOf, toRow, type SearchInput } from "./match";
-import { reviewFound } from "./review";
+import { cleanTitleFrom, reviewFound } from "./review";
+import { cardToCar } from "@/lib/deal/collect";
 import type { FoundListing } from "./store";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
@@ -39,6 +40,21 @@ describe("does a found car fit the search?", () => {
     // A Facebook card without miles is kept: its page is read for them.
     expect(matches(car({ miles: null }), search, NOW)).toBe(true);
     expect(matches(car({ model: "Camry Hybrid" }), search, NOW)).toBe(true);
+  });
+  it("'clean title only' keeps a card that doesn't state the title, drops one that says branded (live run 2026-12-11)", () => {
+    const strict = { ...search, cleanTitle: true };
+    // A Craigslist card as it was read: no title on it. Kept, so the collector opens it and reads the listing.
+    const card = cardToCar({ u: "https://newyork.craigslist.org/view/d/west-babylon-2014-toyota-camry-hybri/1", t: "2022 Toyota Camry HYBRID LE\n8h ago\n28k mi\nWest Babylon\n$13,999" }, "craigslist", NOW)!;
+    expect(matches(card, strict, NOW)).toBe(true);
+    const branded = cardToCar({ u: "https://newyork.craigslist.org/view/d/x/2", t: "2022 Toyota Camry HYBRID LE REBUILT TITLE\n8h ago\n28k mi\nWest Babylon\n$9,999" }, "craigslist", NOW)!;
+    expect(branded.titleBranded).toBe(true);
+    expect(matches(branded, strict, NOW)).toBe(false);
+    // Kept but never recommended: no clean title on record means no Worth a look, no alert.
+    const r = reviewFound([found(1, { cleanTitle: null })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(cleanTitleFrom(r)).toBeNull();
+    // A branded card under a search without the filter is a serious warning.
+    const b = reviewFound([found(2, { titleBranded: true })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(b.stop).toBe(true);
   });
   it("stores only http(s) links and names the source", () => {
     expect(toRow(car({ url: "javascript:alert(1)" }), "x")).toBeNull();
