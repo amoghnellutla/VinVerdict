@@ -97,6 +97,16 @@ describe("parseListing", () => {
     // The dealer's name, only above its opening hours (toyota.com); never guessed from other lines.
     expect(parseListing("2020 Camry $20,167\nDCH Wappingers Falls Toyota\nOpen Today|9:00 AM - 8:00 PM").dealerName).toBe("DCH Wappingers Falls Toyota");
     expect(parseListing("2020 Camry $20,167\nGreat car, runs well\nOpen Today|9:00 AM").dealerName).toBeNull();
+    // Autotrader's dealer card below "similar styles from this dealer" (corpus case 79): name and place, read from the
+    // whole page; a page with two different dealers' cards gives neither.
+    const card = "Used 2015 Toyota Camry Hybrid XLE $7,995\nCheck out similar styles from this dealer\nRaleigh Imports LLC\nKBB.com® Dealer Rating\n4.4\n(521)\n3400 Capital Blvd, Raleigh, NC 27604(opens in new tab)\n(919) 867-0390\nClosed\nView all hours";
+    expect(parseListing(card)).toMatchObject({ dealerName: "Raleigh Imports LLC", dealerCard: { name: "Raleigh Imports LLC", city: "Raleigh", state: "NC", zip: "27604" } });
+    const two = `${card}\nDurham Motors LLC\n12 Main St, Durham, NC 27701\nOpen today`;
+    expect(parseListing(two).dealerCard).toBeNull();
+    // An address with no hours or phone after it isn't a dealer card.
+    expect(parseListing("2015 Toyota Camry $7,995\nRaleigh Imports LLC\n3400 Capital Blvd, Raleigh, NC 27604\nGreat car").dealerCard).toBeNull();
+    // "Imports" names a dealer too (the Raleigh Camry's seller, 2026-12-10).
+    expect(parseListing("2015 Toyota Camry Hybrid XLE $7,995\nRaleigh Imports\nOpen today 9:00am - 7:00pm").dealerName).toBe("Raleigh Imports");
     expect(parseListing("2020 Toyota Camry $20,167 DCH Wappingers Falls Toyota").dealerName).toBeNull();
     // Private ads answer their own questions. "Salvage? No" must never read as a salvage title.
     const qa = (s: string) => parseListing(`2015 Honda Civic LX $7,500 120,000 miles. ${s}`);

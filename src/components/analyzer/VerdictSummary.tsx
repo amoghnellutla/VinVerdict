@@ -50,6 +50,9 @@ export function VerdictSummary({ facts, ai }: { facts: Fact[]; ai: boolean }) {
   const current = got?.key === key;
   const v = current ? got!.verdict : code;
   const byId = new Map(facts.map((f) => [f.id, f]));
+  // Found on one website only and not already a reason: shown with its link, never weighed.
+  const cited = new Set(v.reasons.flatMap((r) => r.cites));
+  const elsewhere = facts.filter((f) => f.trust === "outside" && !cited.has(f.id));
 
   return (
     <section id="final-verdict" aria-labelledby="final-verdict-title" className={`rounded-lg border-l-4 px-5 py-5 ${TONE[v.decision]}`}>
@@ -79,6 +82,19 @@ export function VerdictSummary({ facts, ai }: { facts: Fact[]; ai: boolean }) {
           <p className="font-semibold">What would change this</p>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
             {v.changeMind.map((c) => <li key={c}>{c}</li>)}
+          </ul>
+        </div>
+      )}
+      {elsewhere.length > 0 && (
+        <div className="mt-3">
+          <p className="font-semibold">Found elsewhere (not confirmed)</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
+            {elsewhere.map((f) => (
+              <li key={f.id} className="[overflow-wrap:anywhere]">
+                {f.text} <span className="text-muted">({f.source})</span>
+                {f.href && <> <ExternalLink href={f.href} className="link">source</ExternalLink></>}
+              </li>
+            ))}
           </ul>
         </div>
       )}

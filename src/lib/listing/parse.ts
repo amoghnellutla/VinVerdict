@@ -57,6 +57,11 @@ export type ParsedListing = {
   /** The dealer's name when the page shows it above its opening hours ("DCH Wappingers Falls Toyota / Open Today|9:00 AM"). */
   dealerName?: string | null;
   /**
+   * The dealer's card with its street address, when the page has exactly one (Autotrader shows it after "Check out
+   * similar styles from this dealer": name, rating, "3400 Capital Blvd, Raleigh, NC 27604", phone, hours).
+   */
+  dealerCard?: { name: string; city: string; state: string; zip: string } | null;
+  /**
    * Facts the ad gives two different answers for ("$29,995" and "$27,995" with nothing saying which is the
    * price). The field itself is then null: VinVerdict shows "not sure" and the ad's choices, never a guess.
    * Only present when there is at least one.
@@ -871,6 +876,7 @@ export function parseListing(input: string): ParsedListing {
   const { url, host } = findUrl(raw);
   // This car's facts come from its own part of the page, not the "Similar vehicles" below it.
   const { raw: carRaw, mixed } = thisCarPart(raw);
+  const card = findDealerCard(raw);
   const own = findVin(carRaw);
   const { vin, typed: vinTyped } = own.vin ? own : findVin(raw);
   // Facts come from the text without its links: a search link's
@@ -939,7 +945,8 @@ export function parseListing(input: string): ParsedListing {
     zip: findZip(carRaw.replace(URL_RE, " ")),
     distanceMiles: findDistance(text),
     phones: findPhones(raw.replace(URL_RE, " ")),
-    dealerName: findDealerName(carRaw),
+    dealerName: findDealerName(carRaw) ?? card?.name ?? null,
+    dealerCard: card,
     ...(unsure.length ? { unsure } : {}),
   };
 }
@@ -971,13 +978,39 @@ function findAdHybrid(text: string, at: number, make: string | null, model: stri
   return null;
 }
 
-const DEALER_WORD = new RegExp(String.raw`\b(?:${Object.keys(MODELS).join("|")}|chevy|motors?|auto(?:s|motive| group| mall|plex)?|cars|dealership)\b`, "i");
+const DEALER_WORD = new RegExp(String.raw`\b(?:${Object.keys(MODELS).join("|")}|chevy|motors?|auto(?:s|motive| group| mall|plex)?|imports?|cars|dealership)\b`, "i");
 
 /**
  * A dealer's name, only in one strict layout: a short line naming a car brand or a dealer word,
  * directly above its opening hours. Nothing else is guessed (a wrong name would send the buyer
  * to verify the wrong business).
  */
+const CARD_ADDRESS = /^\d+[^,]{2,60}, ([A-Za-z][A-Za-z .'-]{1,40}), ([A-Z]{2}) (\d{5})(?:-\d{4})?\b/;
+const CARD_STATES = new Set("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" "));
+
+/**
+ * The dealer's card: a business-shaped name (a dealer word or LLC/Inc), at most 4 lines above a full US street
+ * address, with its hours or phone right after. Read from the whole page (Autotrader puts it below this car's part),
+ * so it counts only when the page has exactly one such card: a page of other dealers' cards gives nothing.
+ */
+function findDealerCard(raw: string): { name: string; city: string; state: string; zip: string } | null {
+  const lines = raw.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  const cards: { name: string; city: string; state: string; zip: string }[] = [];
+  lines.forEach((line, i) => {
+    const a = line.match(CARD_ADDRESS);
+    if (!a || !CARD_STATES.has(a[2])) return;
+    if (!lines.slice(i + 1, i + 4).some((l) => /^(?:open|closed|view all hours|hours)\b|^\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4}$/i.test(l))) return;
+    for (let j = i - 1; j >= Math.max(0, i - 4); j--) {
+      const name = lines[j];
+      if (name.length > 60 || !/^[A-Z0-9][\w&'.-]*(?: [\w&'.-]+){1,7}$/.test(name)) continue;
+      if (!DEALER_WORD.test(name) && !/\b(?:llc|inc|co|corp)\.?$/i.test(name)) continue;
+      cards.push({ name, city: a[1].trim(), state: a[2], zip: a[3] });
+      return;
+    }
+  });
+  return cards.length === 1 || (cards.length > 1 && cards.every((c) => c.name === cards[0].name && c.zip === cards[0].zip)) ? cards[0] : null;
+}
+
 function findDealerName(raw: string): string | null {
   const lines = raw.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   for (let i = 0; i < lines.length - 1; i++) {

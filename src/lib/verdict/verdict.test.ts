@@ -9,12 +9,12 @@ const ids = facts.map((f) => f.id);
 
 describe("the evidence pack", () => {
   it("has every fact, each with its trust, worst first, conflicts included", () => {
-    expect(ids).toEqual(expect.arrayContaining(["rule:accidents", "rule:price", "rule:title", "rule:model", "f:live-accident", "conflict:accident", "conflict:trim", "price", "price:offer", "price:disagree", "miles", "battery", "history:relisted", "history:days", "distance", "recalls", "outside:1"]));
+    expect(ids).toEqual(expect.arrayContaining(["rule:accidents", "rule:price", "rule:title", "rule:model", "f:live-accident", "conflict:accident", "conflict:trim", "price", "price:offer", "price:disagree", "miles", "battery", "history:relisted", "history:days", "distance", "recalls", "outside:dealer-complaint-1"]));
     expect(facts[0].weight).toBe("bad");
     expect(facts.find((f) => f.id === "rule:accidents")!.text).toBe('Your rule "No accidents": NOT met. Accident reported (Auto.dev listing data: 1 reported).');
     expect(facts.find((f) => f.id === "conflict:accident")!.trust).toBe("feed");
     expect(facts.find((f) => f.id === "conflict:trim")!.text).toMatch(/The ad says XLE; Auto.dev lists it as LE/);
-    expect(facts.find((f) => f.id === "outside:1")!.trust).toBe("outside");
+    expect(facts.find((f) => f.id === "outside:dealer-complaint-1")).toMatchObject({ trust: "outside", weight: "info", topic: "outside" });
     expect(facts.find((f) => f.id === "battery")).toMatchObject({ trust: "official", weight: "warn" });
     expect(parseFacts(JSON.parse(JSON.stringify(facts)))!.map((f) => f.id)).toEqual(ids);
   });
@@ -23,7 +23,7 @@ describe("the evidence pack", () => {
     const m = analystMessages(facts, "good deal for a clean-title, no-accident buyer under $15k?");
     const user = m[1].content as string;
     expect(user).toContain("[conflict:accident] (feed, bad news) The ad says no accidents");
-    expect(user).toContain("[outside:1] (outside, needs checking)");
+    expect(user).toContain("[outside:dealer-complaint-1] (outside) A buyer says");
     expect(user).toContain("QUESTION: good deal for a clean-title");
   });
 });
@@ -65,7 +65,7 @@ describe("the fact-checker", () => {
     expect(limitsOf(clean).must).toBeNull();
     const v = checkVerdict({
       decision: "skip", headline: "Skip it.",
-      reasons: [{ text: "Found elsewhere, not confirmed: it ran through a dealer auction.", cites: ["outside:1"] }],
+      reasons: [{ text: "Found elsewhere, not confirmed: a buyer says the dealer hid the history report.", cites: ["outside:dealer-complaint-1"] }],
       answer: "Yes, offer $6,000.", changeMind: [],
     }, clean, "what should I offer?")!;
     expect(v.decision).toBe("closer-look");

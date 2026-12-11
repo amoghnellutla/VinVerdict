@@ -4,6 +4,11 @@ import { useEffect, useState } from "react";
 import { researchVinAction, type ResearchState } from "@/app/actions/research";
 import { ExternalLink } from "@/components/ExternalLink";
 import { titleSearched } from "@/lib/searches/review";
+import { vinAgreement } from "@/lib/verdict/outside";
+
+/** The research's answer for the verdict: what it found, and on how many separate sites carrying the VIN. */
+export type WebAnswer = { verdict: "problem" | "damage" | "none"; headline: string; sites: number; href: string | null };
+const answerOf = (r: ResearchState): WebAnswer | null => (r.status === "ok" ? { verdict: r.stored.verdict, headline: r.stored.headline, ...vinAgreement(r.stored.result) } : null);
 
 const OWNERS_ONLY = /owners only/i;
 
@@ -13,7 +18,7 @@ const OWNERS_ONLY = /owners only/i;
  * record turns it into a stop; nothing found is said to be no proof; a search that never saw the car is said to be no
  * check. Shows nothing to a login without research (or a visitor).
  */
-export function AutoResearch({ vin, listing, onResult }: { vin: string; listing?: Record<string, unknown>; onResult?: (r: { verdict: "problem" | "damage" | "none"; headline: string } | null) => void }) {
+export function AutoResearch({ vin, listing, onResult }: { vin: string; listing?: Record<string, unknown>; onResult?: (r: WebAnswer | null) => void }) {
   const [state, setState] = useState<ResearchState | null>(null);
   const [busy, setBusy] = useState(true);
   const run = (force: boolean) => {
@@ -21,7 +26,7 @@ export function AutoResearch({ vin, listing, onResult }: { vin: string; listing?
     researchVinAction({ vin, listing, force }).then((r) => {
       setState(r);
       setBusy(false);
-      onResult?.(r.status === "ok" ? { verdict: r.stored.verdict, headline: r.stored.headline } : null);
+      onResult?.(answerOf(r));
     });
   };
   useEffect(() => {
@@ -30,7 +35,7 @@ export function AutoResearch({ vin, listing, onResult }: { vin: string; listing?
       if (!live) return;
       setState(r);
       setBusy(false);
-      onResult?.(r.status === "ok" ? { verdict: r.stored.verdict, headline: r.stored.headline } : null);
+      onResult?.(answerOf(r));
     });
     return () => {
       live = false;

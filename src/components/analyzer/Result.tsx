@@ -60,7 +60,9 @@ import { ListingHistory } from "./ListingHistory";
 import { OutTheDoor } from "./OutTheDoor";
 import { PriceCheck, type Details } from "./PriceCheck";
 import { ReportSources } from "./ReportSources";
-import { AutoResearch } from "@/components/research/AutoResearch";
+import { AutoResearch, type WebAnswer } from "@/components/research/AutoResearch";
+import { dealerResearchAction } from "@/app/actions/research";
+import { dealerFacts, searchableDealer, type DealerResearch } from "@/lib/verdict/outside";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import type { RuleHit } from "@/lib/scam/rules";
 import { DealFinder } from "./DealFinder";
@@ -199,7 +201,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     };
   }, [guest]);
   // The web research's answer for this VIN (AutoResearch), owners with research on only.
-  const [web, setWeb] = useState<{ verdict: "problem" | "damage" | "none"; headline: string } | null>(null);
+  const [web, setWeb] = useState<WebAnswer | null>(null);
   const tell = (t: Told) => {
     const zip = t.facts?.findLast((f) => f.kind === "zip");
     const st = zip ? zipToState(String(zip.value)) : null;
@@ -257,6 +259,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   const trimUsed = vinOnly && details.trim !== null ? details.trim.trim() || null : known.trim;
   const m: Analysis = useMemo(() => ({ ...a, listing: { ...known.merged, miles: milesUsed } }), [a, known, milesUsed]);
 
+
   // What the seller wrote back (checked on this device), and a random phrase for their "photo with a note".
   const [replies, setReplies] = useState("");
   const [phrase] = useState(() => proofPhrase());
@@ -278,6 +281,25 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   );
 
   const goodVin = a.vinCheck?.ok ? a.listing.vin : null;
+  // What the web says about the dealer (owners with research on; lib/verdict/outside.ts): once the place is known (the
+  // feed's city once the price check is back, else the ad's dealer card, else the state from its ZIP), one cached
+  // search per dealer.
+  const [dealerWeb, setDealerWeb] = useState<DealerResearch | null>(null);
+  const dealerName = m.listing.sellerType === "dealer" ? m.listing.dealerName ?? (live && !liveSeller(live).mismatch ? liveSeller(live).name : null) : null;
+  const dealerCity = live?.city ?? m.listing.dealerCard?.city ?? null;
+  const dealerState = live?.state ?? m.listing.dealerCard?.state ?? (m.listing.zip ? zipToState(m.listing.zip) : null);
+  const placeSettled = !goodVin || (!pricePending && priceState.status !== "idle");
+  useEffect(() => {
+    if (guest || !placeSettled || !searchableDealer(dealerName) || (!dealerCity && !dealerState)) return;
+    let on = true;
+    dealerResearchAction({ name: dealerName, city: dealerCity, state: dealerState })
+      .then((r) => on && setDealerWeb(r.status === "ok" ? r.research : null))
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [guest, placeSettled, dealerName, dealerCity, dealerState]);
+
   const deviceDraft = useMemo(() => draftFields(a), [a]);
   const [inList] = useState(() => loadList().cars.some((c) => c.id === listCarId(goodVin, a.text)));
   const proofSum = useMemo(() => summarizeProof(proofs, goodVin, known.merged.miles), [proofs, goodVin, known]);
@@ -467,7 +489,9 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     history: history ? { sellers: historySellers, salePeriods: history.salePeriods.length, daysListed: history.daysListed, firstSeen: history.stints[0]?.firstSeen ?? null } : null,
     feed: live ? { name: live.source, accidentCount: live.accidentCount, trim: live.trim } : null,
     ad: { accident: original.listing.accident, trim: original.listing.trim ?? null },
-    distance: m.listing.distanceMiles, recalls: a.recalls?.length ?? null, outside: [],
+    distance: m.listing.distanceMiles, recalls: a.recalls?.length ?? null,
+    web: web ? { sites: web.sites, href: web.href } : null,
+    outside: dealerWeb ? dealerFacts(dealerWeb) : [],
   });
   const pageCtx: PageContext = {
     facts,

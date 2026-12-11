@@ -25,6 +25,9 @@ export const input: EvidenceInput = {
   battery: { text: "Hybrid battery warranty: over (Toyota: 8 years/100,000 miles from first use). A replacement would be yours to pay: have the battery's health checked", over: true, href: "https://www.toyota.com/warranty" },
   history: { sellers: ["Raleigh Imports", "CarMax Raleigh"], salePeriods: 3, daysListed: 51, firstSeen: "2025-03-02T00:00:00Z" },
   feed: { name: "Auto.dev", accidentCount: 1, trim: "LE" }, ad: { accident: "none", trim: "XLE" },
-  distance: 320, recalls: 2, outside: [{ text: "An auction listing for this VIN from 2025 shows it ran through a dealer auction", href: "https://example-auction.test/lot/1" }],
+  distance: 320, recalls: 2, outside: [{
+    key: "dealer-complaint-1", confirmed: false, weight: "info", href: "https://reviews.example.test/raleigh-imports", source: "Found online: reviews.example.test",
+    text: 'A buyer says the dealer would not show the history report before the sale ("They refused to give me the Carfax until I signed")',
+  }],
 };
 export const camryFacts = buildEvidence(input);

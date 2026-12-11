@@ -8,13 +8,15 @@
 import type { Evidence as FindingEvidence, Severity } from "@/lib/decision";
 import type { Fit } from "@/lib/rules/rules";
 import type { PriceAnswer } from "@/lib/value/answer";
+import type { OutsideFact } from "./outside";
 
 /**
  * How far a fact can be trusted, best first: an official record (NHTSA, FuelEconomy.gov), a record the buyer read or
- * attached, the listing feeds (bad news only), the ad and the seller's words, what VinVerdict worked out, what the
- * buyer said, and what was found elsewhere online (not confirmed).
+ * attached, the listing feeds (bad news only), the same bad news on two or more separate websites (confirmed online),
+ * what VinVerdict worked out, the ad and the seller's words, what the buyer said, and what was found on one website
+ * (not confirmed).
  */
-export type Trust = "official" | "record" | "feed" | "ad" | "computed" | "told" | "outside";
+export type Trust = "official" | "record" | "feed" | "web" | "ad" | "computed" | "told" | "outside";
 export type Weight = "bad" | "warn" | "good" | "info";
 export type Topic = "rules" | "price" | "history" | "car" | "seller" | "listing" | "costs" | "outside";
 export type Fact = { id: string; text: string; trust: Trust; weight: Weight; topic: Topic; source: string; href?: string | null };
@@ -24,12 +26,13 @@ export const TRUST_TEXT: Record<Trust, string> = {
   official: "official record",
   record: "a record you read or attached",
   feed: "listing data: adds bad news, never clears a car",
+  web: "confirmed online: the same on two or more separate sites",
   ad: "the seller's words, not verified",
   computed: "worked out by VinVerdict",
   told: "what you told VinVerdict",
   outside: "found elsewhere, not confirmed",
 };
-export const TRUST_RANK: Record<Trust, number> = { official: 0, record: 1, feed: 2, computed: 3, ad: 4, told: 5, outside: 6 };
+export const TRUST_RANK: Record<Trust, number> = { official: 0, record: 1, feed: 2, web: 3, computed: 4, ad: 5, told: 6, outside: 7 };
 const WEIGHT_RANK: Record<Weight, number> = { bad: 0, warn: 1, good: 2, info: 3 };
 
 const FINDING_TRUST: Record<FindingEvidence, Trust> = {
@@ -70,8 +73,13 @@ export type EvidenceInput = {
   ad: { accident: "none" | "reported" | "unknown"; trim: string | null };
   distance: number | null;
   recalls: number | null;
-  /** What web research found for this VIN (owners), already a finding when it's bad news. */
-  outside: { text: string; href: string | null }[];
+  /**
+   * The VIN web research behind the "web-" findings (owners): how many separate sites carrying this VIN show it (two or
+   * more: confirmed online), and the first one's link.
+   */
+  web?: { sites: number; href: string | null } | null;
+  /** What outside research found (the dealer's reputation, `dealerFacts`): unconfirmed unless two sites agree. */
+  outside: OutsideFact[];
 };
 
 /** Rule facts: each of the buyer's rules, met, not met or not known, with its source in the text. */
@@ -92,13 +100,17 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
   out.push(...ruleFacts(e.fit, e.fitFromQuestion));
 
   for (const f of e.findings) {
+    // A VIN record on two or more separate sites carrying the VIN is confirmed online; on one, it's still unconfirmed.
+    const web = f.evidence === "web" ? e.web ?? null : null;
+    const confirmed = !!web && web.sites >= 2;
     out.push({
       id: `f:${f.id}`,
       text: clip(`${f.title}. ${f.reason}`),
-      trust: FINDING_TRUST[f.evidence],
+      trust: confirmed ? "web" : FINDING_TRUST[f.evidence],
       weight: SEVERITY_WEIGHT[f.severity],
-      topic: f.evidence === "web" ? "outside" : f.id.startsWith("history-") || f.id.startsWith("live-") || f.id.startsWith("report-") ? "history" : "listing",
-      source: FINDING_SOURCE[f.evidence],
+      topic: f.evidence === "web" ? (confirmed ? "history" : "outside") : f.id.startsWith("history-") || f.id.startsWith("live-") || f.id.startsWith("report-") ? "history" : "listing",
+      source: web ? `Web research: ${web.sites} site${web.sites === 1 ? "" : "s"} carrying this VIN` : FINDING_SOURCE[f.evidence],
+      ...(web?.href ? { href: web.href } : {}),
     });
   }
 
@@ -160,7 +172,9 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
     out.push({ id: "distance", topic: "seller", trust: "ad", weight: e.distance > 200 ? "warn" : "info", source: "The ad", text: `${e.distance.toLocaleString("en-US")} miles from you${e.distance > 200 ? ": a long trip to see it, and harder to walk away once you're there" : ""}.` });
   }
   if (e.recalls != null) out.push({ id: "recalls", topic: "car", trust: "official", weight: e.recalls > 0 ? "info" : "good", source: "NHTSA", text: `${e.recalls} safety recall${e.recalls === 1 ? "" : "s"} on record for this model (NHTSA); check open ones for this VIN.` });
-  e.outside.slice(0, 5).forEach((o, i) => out.push({ id: `outside:${i + 1}`, topic: "outside", trust: "outside", weight: "warn", source: "Found elsewhere online", href: o.href, text: clip(o.text) }));
+  for (const o of e.outside.slice(0, 5)) {
+    out.push({ id: `outside:${o.key}`, topic: o.confirmed ? "seller" : "outside", trust: o.confirmed ? "web" : "outside", weight: o.weight, source: o.source, href: o.href, text: clip(o.text, 420) });
+  }
 
   // Most decisive first: weight, then the buyer's own rules, then how far it can be trusted.
   const rules = (f: Fact) => (f.topic === "rules" ? 0 : 1);

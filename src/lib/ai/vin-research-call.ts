@@ -23,7 +23,8 @@ export const SITES_CREDITS = 1;
 
 export type ResearchResult = { ok: true; research: VinResearch; credits: number } | { ok: false; reason: "unconfigured" | "busy" | "quota" };
 
-async function search(key: string, body: Record<string, unknown>): Promise<Page[] | null> {
+/** One Tavily search (the key from the caller); the pages, or null when it didn't answer. The caller counts the credits first. */
+export async function search(key: string, body: Record<string, unknown>): Promise<Page[] | null> {
   try {
     const res = await fetch(ENDPOINT, {
       method: "POST",
