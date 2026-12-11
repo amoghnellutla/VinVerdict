@@ -3,16 +3,16 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { SearchResults } from "@/components/searches/SearchResults";
-import { decodeVin, getComplaintSummary, getRecalls, getSafetyRatings } from "@/lib/nhtsa/client";
+import { getComplaintSummary, getRecalls, getSafetyRatings } from "@/lib/nhtsa/client";
 import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { yearRows, type YearNhtsa } from "@/lib/searches/years";
 import { carName } from "@/lib/deal/market";
 import { parseListing } from "@/lib/listing/parse";
 import { buildVerdict } from "@/lib/verdict";
 import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review";
+import { vinInfo } from "@/lib/searches/vin-info";
 import { getSearch, listFound, listTraining, vinSightings } from "@/lib/searches/store";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
-import { checkVin } from "@/lib/vin";
 import { researcher } from "@/lib/ai/researchers";
 import { currentUser } from "@/lib/auth/session";
 import { researchFor } from "@/lib/ai/research-auto";
@@ -35,20 +35,6 @@ export default function SearchResultsPage({ params }: { params: Promise<{ id: st
       </Suspense>
     </>
   );
-}
-
-/** NHTSA's decode of each VIN (free, cached for weeks), at most 60 per page: a VIN that fails its check digit isn't sent. */
-async function vinInfo(vins: string[]): Promise<Record<string, VinInfo>> {
-  const out: Record<string, VinInfo> = {};
-  await Promise.all(
-    vins.slice(0, 60).map(async (v) => {
-      if (!checkVin(v).ok) return void (out[v] = { valid: false });
-      // NHTSA within the page's budget: a late or failed decode is "not decoded" this time (cached for next time).
-      const d = await withinBudget(decodeVin(v), NHTSA_PAGE_BUDGET_MS);
-      out[v] = d ? { valid: true, year: d.year, make: d.make, model: d.model, decoded: d } : { valid: true };
-    }),
-  );
-  return out;
 }
 
 // Findings that don't make a car unsafe to consider (said elsewhere: the missing VIN, a manual gearbox, no price).

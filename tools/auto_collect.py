@@ -28,6 +28,7 @@ import base64
 import json
 import os
 import random
+import re
 import secrets
 import subprocess
 import sys
@@ -287,8 +288,9 @@ def write_report(rows: list[dict], deals: dict, base: str) -> None:
     for r in rows:
         out.append(f"<tr><td>{esc(r['search'])}</td><td>{link(r['url'], r['where'])}</td><td class=n>{r['read']}</td><td class='n{' fit' if r['fit'] else ''}'>{r['fit']}</td><td class=n>{r['new']}</td></tr>")
     out.append("</table>")
-    fits = [(r, k) for r in rows for k in r["kept"]]
-    out.append(f"<h2>Listings that fit ({len(fits)})</h2>")
+    fits = unique_fits(rows)
+    out.append(f"<h2>Listings that matched the filters ({len(fits)}, not yet checked)</h2>")
+    out.append(f"<p class=muted>Each is checked (VIN, accidents, title, scam signs, price) on {link(base.rstrip('/') + '/searches#last-run', 'your Auto search page')}: only the cars that pass are listed there as worth a look.</p>")
     if fits:
         out.append("<table><tr><th>Listing</th><th>Where</th><th>Search</th></tr>")
         for r, k in fits:
@@ -300,26 +302,46 @@ def write_report(rows: list[dict], deals: dict, base: str) -> None:
     REPORT.write_text("\n".join(out), encoding="utf-8")
 
 
-def send_run(cfg: dict, rows: list[dict], deals: dict, base: str) -> None:
+def listing_key(url: str) -> str:
+    """One key per listing (a Facebook item by its number; otherwise the address without its query or trailing slash)."""
+    m = re.search(r"facebook\.com/marketplace/item/(\d+)", url or "")
+    return f"facebook:{m.group(1)}" if m else (url or "").split("?")[0].split("#")[0].rstrip("/").lower()
+
+
+def unique_fits(rows: list[dict]) -> list[tuple[dict, dict]]:
+    """Every listing that matched, once: the same car shows on several search pages (one per query and place)."""
+    seen, out = set(), []
+    for r in rows:
+        for k in r["kept"]:
+            key = listing_key(k["url"])
+            if key not in seen:
+                seen.add(key)
+                out.append((r, k))
+    return out
+
+
+def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str) -> None:
     """
-    The run's report to VinVerdict, shown on the Auto search page ("Last collector run"), and, only when new cars fit,
-    a short phone note that opens it (Amogh, 2026-12-09). A failure here never stops the run's own results.
+    The run's report to VinVerdict, shown on the Auto search page ("Last collector run": every listing checked and
+    sorted), and, only when new cars are worth a look (a VIN NHTSA confirms, no accident mentioned, a believable price,
+    a clean title on record), a short phone note naming them (Amogh, 2026-12-09 and 2026-12-10). A failure here never
+    stops the run's own results.
     """
     report = {
         "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"]} for r in rows],
-        "fits": [{"url": k["url"], "label": k["label"], "where": r["where"], "search": r["search"]} for r in rows for k in r["kept"]],
+        "fits": [{"url": k["url"], "label": k["label"], "where": r["where"], "search": r["search"]} for r, k in unique_fits(rows)],
         "deals": len(deals),
     }
     if not report["pages"]:
         return
-    got = api(cfg, {"op": "run", "report": report})
+    got = api(cfg, {"op": "run", "report": report, "since": since})
     if "error" in got:
         print("Run report not saved on VinVerdict:", got["error"])
         return
     summary = got.get("summary")
     if summary and cfg.get("phone"):
         link = base.rstrip("/") + "/searches#last-run"
-        phone_send(cfg, {"title": "VinVerdict: new cars fit your search", "message": f"{summary}. Tap to see the run report.", "click": link, "tags": ["mag"], "priority": 3,
+        phone_send(cfg, {"title": "VinVerdict: new cars worth a look", "message": f"{summary}. Tap to see their checks.", "click": link, "tags": ["mag"], "priority": 3,
                          "actions": [{"action": "view", "label": "See the report", "url": link}]})
 
 
@@ -472,7 +494,7 @@ def run(show: bool) -> int:
     save(STATE, state)
     base = cfg.get("base", "https://vinverdict.vercel.app")
     write_report(report, deals, base)
-    send_run(cfg, report, deals, base)
+    send_run(cfg, report, deals, base, since)
     print(f"Report of everything this run searched and found: on your Auto search page ({base.rstrip('/')}/searches#last-run), and on this PC with --report")
     print(f"Done: {added_total} new listings, {len(deals)} new good or great deals, {market_total} new cars in the market table.")
     for d in deals.values():

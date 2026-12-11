@@ -37,12 +37,3 @@ export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
   if (!pages.length) return null;
   return { at: now.toISOString(), pages, fits, deals: int(r.deals) };
 }
-
-/** The phone note after a run, only when new cars fit (Amogh's choice): "5 new cars fit: Camry Hybrid (4), Accord (1)". */
-export function runSummary(run: Pick<CollectorRun, "pages">): string | null {
-  const bySearch = new Map<string, number>();
-  for (const p of run.pages) if (p.added > 0) bySearch.set(p.search, (bySearch.get(p.search) ?? 0) + p.added);
-  const total = [...bySearch.values()].reduce((a, b) => a + b, 0);
-  if (!total) return null;
-  return `${total} new car${total === 1 ? "" : "s"} fit: ${[...bySearch].map(([s, n]) => `${s} (${n})`).join(", ")}`;
-}

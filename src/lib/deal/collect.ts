@@ -126,7 +126,12 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   })();
   const privateSite = /facebook\.com|craigslist\.org|offerup\.com/.test(host);
   // A card's own place line ("Miami, FL" on Facebook, "Edison, NJ" elsewhere).
-  const place = text.split("\n").map((x) => x.trim()).map((x) => /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x)).find((m) => m && isStateCode(m[2]));
+  // An opened Facebook listing says it as "Listed 2 days ago in Edison, NJ".
+  const place = text
+    .split("\n")
+    .map((x) => x.trim())
+    .map((x) => /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x) ?? /^Listed .{1,40}? in ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x))
+    .find((m) => m && isStateCode(m[2]));
   return {
     id: `you:${card.u}`,
     source: "you",

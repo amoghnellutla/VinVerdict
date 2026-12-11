@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { vinCheckDigit } from "@/lib/vin";
+import { listingKey, runCarText, runView, worthSummary } from "./run-view";
+import { VIN_MATCH_TEXT, type Reviewed } from "./review";
+import type { RunFit } from "./collector-run";
+
+/** A real-looking VIN: 17 characters with the right check digit (the 9th). */
+const realVin = (serial: number) => {
+  const v = `4T1BD1FK0FU${String(100000 + serial)}`;
+  return v.slice(0, 8) + vinCheckDigit(v) + v.slice(9);
+};
+const MATCH = { level: "good" as const, text: VIN_MATCH_TEXT };
+const FIRST = "2026-12-10T08:00:00Z";
+
+const car = (id: number, o: Partial<Omit<Reviewed, "car">> & { car?: object } = {}): Reviewed => {
+  const vin = o.vin === undefined ? realVin(id) : o.vin;
+  return {
+    id, searchId: 1, url: `https://www.facebook.com/marketplace/item/${id}/`, vin, price: 12_900, cost: 13_600, below: 1_500, perYear: 10_000, stop: false, titleRisk: false, maybeSold: false,
+    tier: "good", flags: [MATCH], research: null, track: null, source: "facebook", alsoOn: [], firstSeen: FIRST,
+    ...o,
+    car: { year: 2016, make: "Toyota", model: "Camry", hybrid: true, trim: "XLE", vin, miles: 88_000, city: "Raleigh", state: "NC", cleanTitle: true, accident: null, miss: undefined, ...(o.car ?? {}) },
+  } as unknown as Reviewed;
+};
+const fit = (id: number, query = ""): RunFit => ({ url: `https://www.facebook.com/marketplace/item/${id}/${query}`, label: "$1,000", where: "Facebook raleigh", search: "Camry Hybrid" });
+
+describe("the collector run, sorted", () => {
+  it("only a car with a confirmed VIN, no accident, a believable price and a clean title is worth a look", () => {
+    const reviewed = [
+      car(1),
+      car(2, { stop: true, flags: [{ level: "stop", text: "Under half of what the cheapest similar cars ask: too cheap to trust (bait or a down payment shown as the price)" }], price: 1_000 }),
+      car(3, { vin: null, flags: [] }),
+      car(4, { flags: [MATCH, { level: "check", text: "The listing mentions an accident" }] }),
+      car(5, { car: { accident: "reported" } }),
+      car(6, { flags: [] }), // NHTSA didn't confirm the VIN
+      car(7, { vin: "4T1BD1FK5FU100007" }), // wrong check digit
+      car(8, { car: { cleanTitle: null } }), // passes, but the title isn't stated
+      car(9, { car: { miss: "price" } }),
+      car(10, { tier: "overpay" }),
+      car(11, { titleRisk: true }),
+    ];
+    const v = runView([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => fit(i)), reviewed);
+    expect(v.worth.map((c) => c.r!.id)).toEqual([1]);
+    expect(v.askTitle.map((c) => c.r!.id)).toEqual([8]);
+    const why = Object.fromEntries(v.left.map((g) => [g.reason, g.cars.map((c) => c.r?.id ?? c.fit.url)]));
+    expect(why).toEqual({
+      cheap: [2],
+      accident: [4, 5],
+      "title-risk": [11],
+      "bad-vin": [7],
+      "no-vin": [3],
+      "vin-unconfirmed": [6],
+      outside: [9],
+      overpay: [10],
+      unchecked: ["https://www.facebook.com/marketplace/item/12/"],
+    });
+  });
+
+  it("each car once: the same listing on several search pages, another address for it, or the same VIN on another site", () => {
+    const same = car(20, { alsoOn: [{ source: "craigslist", url: "https://raleigh.craigslist.org/cto/d/raleigh-camry/20.html", price: 12_900 }] });
+    const twin = car(21, { url: "https://www.cars.com/vehicledetail/21/", vin: same.vin, car: { vin: same.vin } });
+    const fits = [fit(20), fit(20, "?ref=search"), { ...fit(0), url: "https://m.facebook.com/marketplace/item/20" }, { ...fit(0), url: "https://raleigh.craigslist.org/cto/d/raleigh-camry/20.html" }, { ...fit(0), url: "https://www.cars.com/vehicledetail/21" }];
+    const v = runView(fits, [same, twin]);
+    expect(v.worth).toHaveLength(1);
+    expect(v.repeats).toBe(4);
+    expect(v.left).toEqual([]);
+  });
+
+  it("names a car by what it is, never by the card's price text", () => {
+    const v = runView([fit(1)], [car(1)]);
+    expect(runCarText(v.worth[0])).toBe("2016 Toyota Camry Hybrid XLE, $12,900, 88,000 mi, Raleigh, NC");
+  });
+
+  it("the phone note: only new cars worth a look, else nothing", () => {
+    const v = runView([fit(1), fit(2), fit(3)], [car(1), car(2, { firstSeen: "2026-12-01T00:00:00Z" }), car(3, { vin: null, flags: [] })]);
+    expect(worthSummary(v, "2026-12-10T07:00:00Z")).toBe("1 new car worth a look: 2016 Toyota Camry Hybrid XLE, $12,900, 88,000 mi, Raleigh, NC");
+    expect(worthSummary(v, "2026-12-10T09:00:00Z")).toBeNull();
+  });
+
+  it("a listing's key ignores tracking, www/m. and trailing slashes", () => {
+    expect(listingKey("https://m.facebook.com/marketplace/item/123/?ref=x")).toBe("facebook:123");
+    expect(listingKey("https://www.cars.com/vehicledetail/9/?a=1")).toBe("cars.com/vehicledetail/9");
+  });
+});

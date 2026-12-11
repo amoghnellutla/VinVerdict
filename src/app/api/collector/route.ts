@@ -4,12 +4,12 @@ import { feeFor } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
 import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
-import { newGoodDeals, reviewFound, trackedDrops, type VinInfo } from "@/lib/searches/review";
-import { decodeVin } from "@/lib/nhtsa/client";
-import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
+import { newGoodDeals, reviewFound, trackedDrops } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
-import { cleanRun, runSummary } from "@/lib/searches/collector-run";
+import { cleanRun } from "@/lib/searches/collector-run";
+import { listingKey, runView, worthSummary } from "@/lib/searches/run-view";
+import { vinInfo } from "@/lib/searches/vin-info";
 import { marketRow } from "@/lib/market/rows";
 import { quotaBlock } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
@@ -78,13 +78,7 @@ export async function POST(request: Request) {
     const t = Date.parse(since);
     const toDecode = [...new Set(first.filter((r) => r.tier === "great" && r.vin && Date.parse(r.firstSeen) >= t).map((r) => r.vin!))].slice(0, 10);
     if (!toDecode.length) return newGoodDeals(first, since);
-    const vins: Record<string, VinInfo> = {};
-    await Promise.all(
-      toDecode.map(async (v) => {
-        const d = await withinBudget(decodeVin(v), NHTSA_PAGE_BUDGET_MS);
-        if (d) vins[v] = { valid: true, year: d.year, make: d.make, model: d.model };
-      }),
-    );
+    const vins = await vinInfo(toDecode, 10);
     return newGoodDeals(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model }), since);
   };
 
@@ -131,7 +125,24 @@ export async function POST(request: Request) {
     if (!run) return bad("The run report wasn't understood.");
     const { error: e } = await db.rpc("collector_add_run", { p_key_hash: hash, p_report: run });
     if (e) return bad("The run report couldn't be saved (has supabase/migrations/20261209_collector_runs.sql been run?).", 503);
-    return NextResponse.json({ saved: true, summary: runSummary(run) });
+    // The phone note names only the new cars worth a look: every listing the run matched, checked like on the Auto
+    // search page (this run's VINs decoded by NHTSA, free and cached; no one is waiting, so up to 20 seconds), sorted
+    // by lib/searches/run-view.
+    const inRun = new Set(run.fits.map((x) => listingKey(x.url)));
+    const reviewed = (
+      await Promise.all(
+        searches.map(async (s) => {
+          const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+          if (f.error || !Array.isArray(f.data)) return [];
+          const rows = (f.data as FoundRow[]).map(foundFrom);
+          const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
+          const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
+          const vins = await vinInfo(rows.filter((x) => inRun.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, 20_000);
+          return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model });
+        }),
+      )
+    ).flat();
+    return NextResponse.json({ saved: true, summary: worthSummary(runView(run.fits, reviewed), since) });
   }
 
   // The cards a collector page sent, read into cars (the same reader for its searches and the market table).

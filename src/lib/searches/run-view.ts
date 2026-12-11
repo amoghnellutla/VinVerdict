@@ -1,0 +1,145 @@
+/**
+ * What a collector run found, sorted for Amogh (2026-12-10: the raw "Listings that fit" list, Facebook prices like
+ * "$1,000" as names, the same car three times, no VIN or accident check, was "not even 1% useful"). Every listing the
+ * run matched goes through the same checks as its search's page (`reviewFound`, with NHTSA's VIN decode), each car
+ * once (by VIN, else by listing), and only a car that passes his standing rules is "worth a look":
+ * - a real VIN in the listing (17 characters, check digit right) that NHTSA decodes to the car in the ad;
+ * - no accident mentioned anywhere (the ad, a feed, his own check) and no sign of odometer or ownership fraud;
+ * - a believable price (not "too cheap to trust": bait or a down payment shown as the price) and no serious warning;
+ * - inside the search, not priced like a rebuilt or salvage car, not an overpay, not gone from the latest searches;
+ * - a clean title on record (his check, Carfax, or stated in the ad). A car that passes everything else but doesn't
+ *   state its title is listed apart: "ask for the title first".
+ * "No accident mentioned" is never "no accidents": the page says so. Everything else is left out with its reason, so
+ * nothing is hidden. Pure.
+ */
+
+import { carName } from "@/lib/deal/market";
+import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
+import { MISS_TEXT } from "./match";
+import type { RunFit } from "./collector-run";
+import { cleanTitleFrom, fraudDoubt, noAccidentSeen, VIN_MATCH_TEXT, type Reviewed } from "./review";
+
+export type RunCar = { fit: RunFit; r: Reviewed | null };
+export type LeftReason = "cheap" | "accident" | "warning" | "title-risk" | "no-vin" | "bad-vin" | "vin-unconfirmed" | "outside" | "overpay" | "sold" | "unchecked";
+export type RunView = {
+  /** Worth a look, best first (deal tier, then out-the-door cost): every check passed, clean title on record. */
+  worth: RunCar[];
+  /** Every check passed except the title: the ad doesn't state it and nothing on record does. */
+  askTitle: RunCar[];
+  /** Left out, by reason (in this order), each car with what it was left out for. */
+  left: { reason: LeftReason; cars: (RunCar & { why: string })[] }[];
+  /** How many listings in the run's list were the same car again (one car on several search pages or sites). */
+  repeats: number;
+};
+
+export const LEFT_TEXT: Record<LeftReason, string> = {
+  cheap: "Price too low to be real (bait, a down payment shown as the price, or a scam)",
+  accident: "An accident, or a sign of odometer or ownership fraud",
+  warning: "A serious warning",
+  "title-risk": "Priced like a rebuilt or salvage car, and no clean title on record",
+  "no-vin": "No VIN in the listing",
+  "bad-vin": "The VIN isn't real or belongs to another car",
+  "vin-unconfirmed": "VIN not confirmed yet (NHTSA didn't answer in time; checked again on the next visit)",
+  outside: "Just outside your search",
+  overpay: "Priced above most similar cars (overpay)",
+  sold: "Not seen in the latest searches (may have sold)",
+  unchecked: "Not checked: not among your search's saved cars (removed since, or not kept)",
+};
+const ORDER: LeftReason[] = ["cheap", "accident", "warning", "title-risk", "bad-vin", "no-vin", "vin-unconfirmed", "outside", "overpay", "sold", "unchecked"];
+const TIER_RANK = { great: 0, good: 1, fair: 2, overpay: 3 } as const;
+
+/** One key per listing: the address without its query, fragment, "www." or trailing slash (a Facebook item by its number). */
+export function listingKey(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase().replace(/^(www|m)\./, "");
+    const fb = host.endsWith("facebook.com") ? u.pathname.match(/\/marketplace\/item\/(\d+)/) : null;
+    return fb ? `facebook:${fb[1]}` : `${host}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return url;
+  }
+}
+
+/** The listing's VIN, upper-cased, when it has one. */
+const vinOf = (r: Reviewed) => {
+  const v = r.vin ?? r.car.vin;
+  return v ? normalizeVin(v) : null;
+};
+
+/** Why a checked car is left out, or null when it passes (the title is judged apart). */
+export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null {
+  const stop = r.flags.find((f) => f.level === "stop");
+  if (stop && /too cheap to trust/i.test(stop.text)) return { reason: "cheap", why: stop.text };
+  const accident = r.flags.find((f) => f.level !== "good" && /accident|record of damage|odometer|A dealer lists this same VIN/i.test(f.text));
+  if (!noAccidentSeen(r) || fraudDoubt(r)) return { reason: "accident", why: accident?.text ?? "The listing or a feed reports an accident" };
+  if (stop && /VIN/.test(stop.text)) return { reason: "bad-vin", why: stop.text };
+  if (stop) return { reason: "warning", why: stop.text };
+  if (r.titleRisk) return { reason: "title-risk", why: LEFT_TEXT["title-risk"] };
+  const vin = vinOf(r);
+  if (!vin) return { reason: "no-vin", why: "No VIN in the listing: ask the seller for it, then check it here" };
+  if (!isVinFormat(vin) || vinCheckDigit(vin) !== vin[8]) return { reason: "bad-vin", why: `The VIN ${vin} fails its check digit: it's mistyped or made up` };
+  if (!r.flags.some((f) => f.text === VIN_MATCH_TEXT)) return { reason: "vin-unconfirmed", why: LEFT_TEXT["vin-unconfirmed"] };
+  if (r.car.miss) return { reason: "outside", why: `Just outside your search: ${MISS_TEXT[r.car.miss]}` };
+  if (r.tier === "overpay") return { reason: "overpay", why: LEFT_TEXT.overpay };
+  if (r.maybeSold) return { reason: "sold", why: LEFT_TEXT.sold };
+  return null;
+}
+
+/** The run's listings, each with its checked car (by listing address), each car once, sorted as above. */
+export function runView(fits: RunFit[], reviewed: Reviewed[]): RunView {
+  const byKey = new Map<string, Reviewed>();
+  for (const r of reviewed) {
+    byKey.set(listingKey(r.url), r);
+    // The same car on other sites is one row on the search page: its other links find it too.
+    for (const a of r.alsoOn) if (!byKey.has(listingKey(a.url))) byKey.set(listingKey(a.url), r);
+  }
+  const seen = new Set<string>();
+  let repeats = 0;
+  const worth: RunCar[] = [];
+  const askTitle: RunCar[] = [];
+  const left = new Map<LeftReason, (RunCar & { why: string })[]>();
+  const add = (reason: LeftReason, c: RunCar & { why: string }) => left.set(reason, [...(left.get(reason) ?? []), c]);
+  for (const fit of fits) {
+    const r = byKey.get(listingKey(fit.url)) ?? null;
+    // One row per car: the same listing on several search pages, the same car on two sites, the same VIN anywhere.
+    const vin = r ? vinOf(r) : null;
+    const k = vin ? `vin:${vin}` : r ? `car:${r.searchId}:${r.id}` : listingKey(fit.url);
+    if (seen.has(k)) {
+      repeats++;
+      continue;
+    }
+    seen.add(k);
+    if (!r) {
+      add("unchecked", { fit, r, why: LEFT_TEXT.unchecked });
+      continue;
+    }
+    const out = leftFor(r);
+    if (out) add(out.reason, { fit, r, why: out.why });
+    else (cleanTitleFrom(r) ? worth : askTitle).push({ fit, r });
+  }
+  const best = (a: RunCar, b: RunCar) => (a.r!.tier ? TIER_RANK[a.r!.tier] : 4) - (b.r!.tier ? TIER_RANK[b.r!.tier] : 4) || a.r!.cost - b.r!.cost;
+  worth.sort(best);
+  askTitle.sort(best);
+  return { worth, askTitle, left: ORDER.filter((x) => left.has(x)).map((reason) => ({ reason, cars: left.get(reason)! })), repeats };
+}
+
+/** A listing in words: the checked car ("2021 Toyota Camry Hybrid LE, $14,500, 61,000 mi, Miami, FL"), else the run's label. */
+export function runCarText(c: RunCar): string {
+  const r = c.r;
+  if (!r) return c.fit.label;
+  const place = [r.car.city, r.car.state].filter(Boolean).join(", ");
+  return [carName(r.car) || c.fit.label, `$${r.price.toLocaleString("en-US")}`, r.car.miles != null ? `${r.car.miles.toLocaleString("en-US")} mi` : "miles not shown", place || null].filter(Boolean).join(", ");
+}
+
+/**
+ * The phone note for a run: only the cars worth a look that were first found since the run started (a car seen on an
+ * earlier run was already reported), up to three named. Null when there are none: no note for listings that merely
+ * matched the filters.
+ */
+export function worthSummary(view: RunView, since: string): string | null {
+  const t = Date.parse(since);
+  const fresh = view.worth.filter((c) => Number.isFinite(t) && Date.parse(c.r!.firstSeen) >= t);
+  if (!fresh.length) return null;
+  const named = fresh.slice(0, 3).map(runCarText).join("; ");
+  return `${fresh.length} new car${fresh.length === 1 ? "" : "s"} worth a look: ${named}${fresh.length > 3 ? `; and ${fresh.length - 3} more` : ""}`;
+}

@@ -149,6 +149,10 @@ describe("the Collect bookmark", () => {
     expect(cl).toMatchObject({ year: 2023, price: 18_200, miles: 79_000, hybrid: true, cleanTitle: true });
     expect(cardToCar({ u: "https://x.com/1", t: "Nice car, call me" }, "x.com")).toBeNull();
   });
+  it("an opened Facebook listing's place ('Listed 11 weeks ago in Brooklyn, NY')", () => {
+    const page = "2007 Toyota camry SE Sedan 4D\n$4,000\nListed 11 weeks ago in Brooklyn, NY\nAbout this vehicle\nDriven 148,000 miles";
+    expect(cardToCar({ u: "https://www.facebook.com/marketplace/item/7/", t: page }, "facebook.com")).toMatchObject({ city: "Brooklyn", state: "NY", miles: 148_000 });
+  });
   it("real Facebook cards (Dec 2026): a price drop's new price is first; '$1' and '$299' placeholders and parts aren't cars", () => {
     const u = "https://www.facebook.com/marketplace/item/1/";
     expect(cardToCar({ u, t: "$3,200\n$3,700\n2013 Toyota Camry SE\nEast Elmhurst, NY" }, "facebook.com")).toMatchObject({ year: 2013, model: "Camry", price: 3_200 });

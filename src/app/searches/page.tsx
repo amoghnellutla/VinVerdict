@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { CollectorSetup, NewSearchForm, SearchRowActions } from "@/components/searches/SearchControls";
 import { LastLook } from "@/components/searches/LastLook";
@@ -13,18 +13,17 @@ import { notesOf } from "@/lib/ai/research-auto";
 import { bestAcross, type BestCar } from "@/lib/searches/best";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { REF } from "@/lib/sources";
-import { reviewFound, VIN_MATCH_TEXT } from "@/lib/searches/review";
+import { cleanTitleFrom, reviewFound, SEARCH_TIER_TEXT } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { carName } from "@/lib/deal/market";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { zipToState } from "@/lib/geo/zip";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
-import { decodeVin } from "@/lib/nhtsa/client";
-import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
-import { checkVin } from "@/lib/vin";
 import type { SavedSearch } from "@/lib/searches/match";
-import { collectorKeyInfo, listCollectorRuns, listFound, listSearches, listTraining } from "@/lib/searches/store";
+import { collectorKeyInfo, listCollectorRuns, listFound, listSearches, listTraining, vinSightings } from "@/lib/searches/store";
+import { vinInfo } from "@/lib/searches/vin-info";
 import { marketCounts } from "@/lib/market/store";
+import { LEFT_TEXT, runCarText, runView, type RunCar } from "@/lib/searches/run-view";
 
 export const metadata: Metadata = { title: "Auto search" };
 
@@ -60,7 +59,7 @@ async function Searches() {
         <BestForYou searches={r.value} />
       </Suspense>
       <Suspense fallback={null}>
-        <LastRuns />
+        <LastRuns searches={r.value} />
       </Suspense>
       <section>
         <h2 className="section-title">New search</h2>
@@ -120,36 +119,37 @@ function SetupSteps() {
  * verified, with what's done and what's left. Uses only what's stored (no new web searches here), the same price model,
  * and NHTSA's free decode of the finalists' VINs.
  */
-async function BestForYou({ searches }: { searches: SavedSearch[] }) {
+/**
+ * Every active search's found cars, checked (`reviewFound`: VIN, scam signs, too cheap to trust, price against its
+ * twins), from what's stored only. Shared by "Best for you" and the last run's card in one request (React `cache`).
+ */
+const reviewActive = cache(async (searches: SavedSearch[]) => {
   const active = searches.filter((s) => s.active).slice(0, 5);
-  if (!active.length) return null;
+  if (!active.length) return [];
   const can = !!(await researcher());
   const known = can ? await allResearch() : null;
   const branded = new Set((known ?? []).filter((x) => x.verdict !== "none").map((x) => x.vin));
-  const items = (
+  return (
     await Promise.all(
       active.map(async (s) => {
         const [f, training] = await Promise.all([listFound(s.id), listTraining(s.make, s.model)]);
         if (!f.ok) return null;
+        // Every VIN checked like on the search's own page: its check digit, NHTSA's decode against the ad (free,
+        // cached), and the same VIN listed elsewhere at another price.
+        const vinList = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
+        const [vins, seen] = await Promise.all([vinInfo(vinList), vinSightings(vinList)]);
         const model = training.ok ? trainPriceModel(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car))) : null;
-        const vins = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
-        const stored = can ? await getResearch(vins) : null;
-        const reviewed = reviewFound(f.value, s, { vins: {}, sightings: [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined });
+        const stored = can ? await getResearch(vinList) : null;
+        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined });
         return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip };
       }),
     )
   ).filter((x): x is NonNullable<typeof x> => !!x);
-  // NHTSA's decode of the finalists' VINs (free, cached): a match is one of the free checks.
-  const first = bestAcross(items, 10);
-  await Promise.all(
-    first.map(async ({ r }) => {
-      const vin = r.vin ?? r.car.vin;
-      if (!vin || !checkVin(vin).ok) return;
-      const d = await withinBudget(decodeVin(vin), NHTSA_PAGE_BUDGET_MS);
-      const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").toLowerCase().replace(/[^a-z0-9]/g, "") === (b ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (d && (!d.year || d.year === r.car.year) && same(d.make, r.car.make) && !r.flags.some((x) => x.text === VIN_MATCH_TEXT)) r.flags.push({ level: "good", text: VIN_MATCH_TEXT });
-    }),
-  );
+});
+
+async function BestForYou({ searches }: { searches: SavedSearch[] }) {
+  const items = await reviewActive(searches);
+  if (!items.length) return null;
   const best = bestAcross(items, 5);
   if (!best.length) return null;
   // The same, within 400 miles of the search's ZIP, when that list differs: a car you can go and see.
@@ -211,50 +211,108 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
   );
 }
 
+const TITLE_FROM = { you: "clean title (your history check)", carfax: "clean title (Carfax, through the dealer's feed)", listing: "clean title stated in the ad" } as const;
+
+/** One car the run found: what it is, its price and miles, its VIN and what was checked, where it was, and its links. */
+function RunCarRow({ c, why }: { c: RunCar; why?: string }) {
+  const r = c.r;
+  const vin = r ? (r.vin ?? r.car.vin) : null;
+  const title = r ? cleanTitleFrom(r) : null;
+  const history = r?.track?.history === "clean";
+  return (
+    <li className="nums border-t border-border pt-2 [overflow-wrap:anywhere]">
+      <p>
+        {why === undefined && r?.tier && <span className={`tag mr-2 ${r.tier === "great" || r.tier === "good" ? "bg-good-soft text-good" : "bg-surface-muted text-muted"}`}>{SEARCH_TIER_TEXT[r.tier]}</span>}
+        <strong>{runCarText(c)}</strong>
+      </p>
+      {why !== undefined ? (
+        (why || vin) && <p className="text-sm text-muted">{why}{vin && !why.includes(vin) ? `${why ? " " : ""}(VIN ${vin})` : ""}</p>
+      ) : (
+        <>
+          <p className="text-sm text-good">
+            ✓ VIN {vin} matches the ad (NHTSA){title ? ` · ✓ ${TITLE_FROM[title]}` : ""} · ✓ {history ? "no accidents (your history check)" : "no accident mentioned in the ad or feeds"}
+            {r?.below != null && r.below > 0 ? ` · ✓ about ${usd(r.below)} under typical for its year and miles` : ""}
+          </p>
+          {!history && <p className="text-sm text-warn">Left: {title ? "" : "ask for the title, "}a history report for this VIN (no accident mentioned isn&apos;t proof of none), then a mechanic&apos;s look.</p>}
+        </>
+      )}
+      <p className="text-sm">
+        <ExternalLink href={c.fit.url} className="link">Open the listing</ExternalLink> <span className="text-muted">({c.fit.where})</span>
+        {r ? <>{" · "}<Link href={`/searches/${r.searchId}`} className="link">all its checks</Link></> : null}
+      </p>
+    </li>
+  );
+}
+
 /**
- * The PC collector's last runs (Amogh, 2026-12-09: shown automatically, not on request): the newest in full (every page
- * searched, linked, with listings read / fit / new, and every listing that fit, linked), earlier ones as a line each.
- * The phone's "new cars fit" note links here (#last-run).
+ * The PC collector's last runs (Amogh, 2026-12-09: shown automatically, not on request). Every listing the newest run
+ * matched is checked like on its search's page and sorted (lib/searches/run-view; Amogh 2026-12-10: the raw list of
+ * links named "$1,000", the same car three times, no VIN or accident check, was useless): "Worth a look" only for a car
+ * whose VIN NHTSA confirms, with no accident mentioned, a believable price, no serious warning and a clean title on
+ * record; passed-but-no-title apart; the rest under "Left out", grouped by why. Every page searched and earlier runs
+ * stay folded away. The phone's note links here (#last-run).
  */
-async function LastRuns() {
-  const [r, m] = await Promise.all([listCollectorRuns(5), marketCounts()]);
+async function LastRuns({ searches }: { searches: SavedSearch[] }) {
+  const [r, m, checked] = await Promise.all([listCollectorRuns(5), marketCounts(), reviewActive(searches)]);
   if (!r.ok) return r.reason === "not-set-up" ? <p className="text-sm text-muted">The collector&apos;s run reports appear here once supabase/migrations/20261209_collector_runs.sql has been run in Supabase.</p> : null;
   if (!r.value.length) return null;
   const [last, ...earlier] = r.value;
   const run = last.report;
-  const totals = run.pages.reduce((a, p) => ({ read: a.read + p.read, fit: a.fit + p.fit, added: a.added + p.added }), { read: 0, fit: 0, added: 0 });
+  const view = runView(run.fits, checked.flatMap((i) => i.reviewed));
+  const cars = view.worth.length + view.askTitle.length + view.left.reduce((n, g) => n + g.cars.length, 0);
+  const leftOut = cars - view.worth.length - view.askTitle.length;
+  const read = run.pages.reduce((n, p) => n + p.read, 0);
   const when = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return (
     <section id="last-run" className="card scroll-mt-20">
       <h2 className="text-xl font-semibold">Last collector run</h2>
-      <p className="text-sm text-muted">
-        {when(last.ranAt)} (Eastern): {run.pages.length} pages searched, {totals.read.toLocaleString("en-US")} listings read, {totals.fit} fit your searches, {totals.added} new
-        {run.deals ? `, ${run.deals} new good or great deal${run.deals === 1 ? "" : "s"}` : ""}. The cars are checked and ranked on each search&apos;s page.
+      <p className="text-sm text-muted nums">
+        {when(last.ranAt)} (Eastern): {run.pages.length} pages searched, {read.toLocaleString("en-US")} listings read, {cars} different car{cars === 1 ? "" : "s"} matched your searches&apos; filters
+        {view.repeats ? ` (${view.repeats} more were the same cars again)` : ""}. Each was checked: the VIN (NHTSA), accidents, the title, scam signs and the price
+        against similar cars.
       </p>
+      <h3 className="mt-3 font-semibold">Worth a look ({view.worth.length})</h3>
+      {view.worth.length ? (
+        <ol className="mt-1 space-y-3">{view.worth.map((c) => <RunCarRow key={c.fit.url} c={c} />)}</ol>
+      ) : (
+        <p className="text-sm text-muted">
+          None this run: no car had a VIN NHTSA confirms, no accident mentioned, a believable price, no serious warning and a clean title on record.
+          {leftOut ? " Why each was left out is below." : ""}
+        </p>
+      )}
+      {view.askTitle.length > 0 && (
+        <>
+          <h3 className="mt-4 font-semibold">Passed every check, but ask for the title first ({view.askTitle.length})</h3>
+          <p className="text-sm text-muted">The ad doesn&apos;t say the title is clean and nothing on record does: ask the seller before going.</p>
+          <ol className="mt-1 space-y-3">{view.askTitle.map((c) => <RunCarRow key={c.fit.url} c={c} />)}</ol>
+        </>
+      )}
+      {view.left.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer">
+            <span className="font-semibold">Left out ({leftOut})</span>
+            <span className="text-sm text-muted">: {view.left.map((g) => { const t = LEFT_TEXT[g.reason].split(" (")[0]; return `${g.cars.length} ${t.startsWith("VIN") ? t : t[0].toLowerCase() + t.slice(1)}`; }).join(", ")}</span>
+          </summary>
+          {view.left.map((g) => (
+            <div key={g.reason} className="mt-3">
+              <h4 className="font-semibold">{LEFT_TEXT[g.reason]} ({g.cars.length})</h4>
+              <ul className="mt-1 space-y-2 text-sm">{g.cars.map((c) => <RunCarRow key={c.fit.url} c={c} why={c.why === LEFT_TEXT[g.reason] ? "" : c.why} />)}</ul>
+            </div>
+          ))}
+        </details>
+      )}
       {m.ok && m.value.some((x) => x.total > 0) && (
-        <p className="mt-1 text-sm text-muted nums">
-          Comparison data kept (every price, for judging each car against its twins):{" "}
+        <p className="mt-3 text-sm text-muted nums">
+          Comparison data kept (every price, for judging each car against similar ones):{" "}
           {m.value.map((x) => `${x.label} ${x.total.toLocaleString("en-US")} (${x.cleanWords.toLocaleString("en-US")} say clean title)`).join(", ")}. <Link href="/searches/market" className="link">See every listing kept, linked</Link>
         </p>
       )}
-      {run.fits.length > 0 && (
-        <>
-          <h3 className="mt-3 font-semibold">Listings that fit ({run.fits.length})</h3>
-          <ul className="mt-1 space-y-1 text-sm">
-            {run.fits.slice(0, 60).map((f) => (
-              <li key={f.url} className="[overflow-wrap:anywhere]">
-                <ExternalLink href={f.url} className="link">{f.label}</ExternalLink> <span className="text-muted">({f.where}; {f.search})</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
       <details className="mt-3">
-        <summary className="cursor-pointer font-semibold">Every page searched ({run.pages.length})</summary>
+        <summary className="cursor-pointer text-muted hover:text-foreground">Every page searched ({run.pages.length})</summary>
         <ul className="mt-1 space-y-0.5 text-sm">
           {run.pages.map((pg, i) => (
             <li key={i} className="nums [overflow-wrap:anywhere]">
-              {pg.url ? <ExternalLink href={pg.url} className="link">{pg.where}</ExternalLink> : pg.where}: {pg.read} read, <span className={pg.fit ? "font-semibold text-good" : ""}>{pg.fit} fit</span>, {pg.added} new <span className="text-muted">({pg.search})</span>
+              {pg.url ? <ExternalLink href={pg.url} className="link">{pg.where}</ExternalLink> : pg.where}: {pg.read} read, {pg.fit} matched the filters, {pg.added} new <span className="text-muted">({pg.search})</span>
             </li>
           ))}
         </ul>
@@ -264,8 +322,8 @@ async function LastRuns() {
           <summary className="cursor-pointer text-muted hover:text-foreground">Earlier runs</summary>
           <ul className="mt-1 space-y-0.5 text-sm text-muted">
             {earlier.map((e) => {
-              const t = e.report.pages.reduce((a, p) => ({ fit: a.fit + p.fit, added: a.added + p.added }), { fit: 0, added: 0 });
-              return <li key={e.ranAt} className="nums">{when(e.ranAt)}: {e.report.pages.length} pages, {t.fit} fit, {t.added} new</li>;
+              const t = e.report.pages.reduce((a, p) => ({ read: a.read + p.read, added: a.added + p.added }), { read: 0, added: 0 });
+              return <li key={e.ranAt} className="nums">{when(e.ranAt)}: {e.report.pages.length} pages, {t.read.toLocaleString("en-US")} listings read, {t.added} new</li>;
             })}
           </ul>
         </details>

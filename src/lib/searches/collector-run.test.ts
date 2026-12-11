@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanRun, runSummary } from "./collector-run";
+import { cleanRun } from "./collector-run";
 
 const NOW = new Date("2026-12-09T12:48:00Z");
 
@@ -25,15 +25,5 @@ describe("the collector's run report", () => {
     expect(run).not.toHaveProperty("extra");
     expect(cleanRun({ pages: [] })).toBeNull();
     expect(cleanRun("nope")).toBeNull();
-  });
-
-  it("the phone note only when new cars fit, per search", () => {
-    const run = cleanRun({ pages: [
-      { search: "Camry", where: "Facebook miami", read: 24, fit: 4, new: 4 },
-      { search: "Camry", where: "Web autotrader", read: 8, fit: 1, new: 1 },
-      { search: "Accord", where: "Web carmax", read: 10, fit: 2, new: 0 },
-    ] }, NOW)!;
-    expect(runSummary(run)).toBe("5 new cars fit: Camry (5)");
-    expect(runSummary({ pages: run.pages.map((p) => ({ ...p, added: 0 })) })).toBeNull();
   });
 });
