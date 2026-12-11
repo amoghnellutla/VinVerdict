@@ -103,3 +103,25 @@ describe("a Craigslist post's place (live check 2026-12-11)", () => {
     for (const bad of [[51.5, -0.12], ["41", "-70"], [41.6], null, [Number.NaN, -70]]) expect(mapPoint(bad)).toBeNull();
   });
 });
+
+describe("a 'private' listing that sells like a dealer's (live check 2026-12-11)", () => {
+  const u = "https://www.facebook.com/marketplace/item/1692149008982680/";
+  const page = (title: string, reviews: string) =>
+    ["Marketplace", title, "$9,990", "Listed 16 hours ago in West Sacramento, CA", "About this vehicle", "Driven 186,516 miles", "Fuel type: Hybrid", "Clean title", "Seller's description", "Clean Title(FIRM PRICE). Runs and drives great, all records. ".repeat(6), "Seller information", "Homayoon", "(82)", "Seller reviews", reviews, "Today's picks", "$5", "Lamp"].join("\n");
+
+  it("financing offered, or reviews naming a dealership: judged as a dealer's and said; many reviews alone isn't a sign", async () => {
+    const a = cardToCar({ u, t: page("2015 Honda accord hybrid ex-l clean title finance available", "Stand up guy, very helpful.") }, "facebook");
+    expect(a).toMatchObject({ seller: "dealer", dealerSigns: "it offers financing", price: 9_990, hybrid: true });
+    const b = cardToCar({ u, t: page("2015 Honda accord hybrid touring clean title", "Gentle Drive Auto Group is one of the best dealerships") }, "facebook");
+    expect(b).toMatchObject({ seller: "dealer", dealerSigns: "its seller's reviews name a dealership" });
+    const c = cardToCar({ u, t: page("2015 Honda accord hybrid touring", "Great to deal with, better than any dealer.") }, "facebook");
+    expect(c).toMatchObject({ seller: "private" });
+    expect(c!.dealerSigns).toBeUndefined();
+  });
+
+  it("a saved listing is read the same way", async () => {
+    const { pageWordsFixed } = await import("./collect");
+    const saved = { make: "Honda", model: "Accord", year: 2015, hybrid: true, seller: "private" as const, adText: "2015 Honda accord hybrid\nWe finance, all credit welcome" };
+    expect(pageWordsFixed(saved, u)).toMatchObject({ seller: "dealer", dealerSigns: "it offers financing" });
+  });
+});

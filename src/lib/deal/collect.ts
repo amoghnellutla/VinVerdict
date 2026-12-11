@@ -114,15 +114,25 @@ function fuelHybrid(text: string): boolean | undefined {
 /**
  * Listings saved before Dec 11, read the way new ones are saved: a Facebook listing kept Facebook's suggestions in
  * its words (and could read as a hybrid from them): its saved words up to the suggestions, hybrid settled again; a
- * Craigslist post "for sale by dealer" was saved as a private seller's.
+ * Craigslist post "for sale by dealer" was saved as a private seller's; a listing that sells like a dealer's
+ * (`dealerSignsOf`) was saved as a private seller's, unsaid.
  */
-export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year"> & { seller?: MarketCar["seller"] }>(car: C, url: string): C {
-  if (car?.adText && /craigslist\.org/.test(url) && car.seller === "private" && /^for sale by dealer\b/im.test(car.adText)) return { ...car, seller: "dealer" };
-  if (!car?.adText || !/facebook\.com/.test(url)) return car;
-  const own = car.adText.split(FB_NOT_THIS_CAR)[0];
-  if (own === car.adText) return car;
-  const f = fuelHybrid(own);
-  return { ...car, adText: own, hybrid: alwaysHybrid(car.make, car.model, car.year) ? true : f === undefined ? hybridFrom(own) : f };
+export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year"> & { seller?: MarketCar["seller"]; dealerSigns?: string }>(car: C, url: string): C {
+  if (!car?.adText) return car;
+  if (/craigslist\.org/.test(url) && car.seller === "private" && /^for sale by dealer\b/im.test(car.adText)) return { ...car, seller: "dealer" };
+  let out = car;
+  if (/facebook\.com/.test(url)) {
+    const own = car.adText.split(FB_NOT_THIS_CAR)[0];
+    if (own !== car.adText) {
+      const f = fuelHybrid(own);
+      out = { ...out, adText: own, hybrid: alwaysHybrid(car.make, car.model, car.year) ? true : f === undefined ? hybridFrom(own) : f };
+    }
+  }
+  if (/facebook\.com|craigslist\.org/.test(url) && out.seller === "private" && !out.dealerSigns) {
+    const signs = dealerSignsOf(out.adText!);
+    if (signs) out = { ...out, seller: "dealer", dealerSigns: signs };
+  }
+  return out;
 }
 
 /**
@@ -135,6 +145,19 @@ export function mapPoint(g: unknown): { lat: number; lng: number } | null {
   if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   if (lat < 17.5 || lat > 71.5 || lng < -179.9 || lng > -65) return null;
   return { lat: Math.round(lat * 1_000) / 1_000, lng: Math.round(lng * 1_000) / 1_000 };
+}
+
+/**
+ * An opened Facebook or Craigslist listing that sells like a dealer's, from strong signs only: it offers financing, or
+ * its seller's reviews name a dealership (Dec 11: two 2015 Accord Hybrids, "finance available", from a seller with 82
+ * reviews, one calling them "Gentle Drive Auto Group ... one of the best dealerships"). Many reviews alone isn't one.
+ */
+export function dealerSignsOf(text: string): string | null {
+  const signs: string[] = [];
+  if (/\b(?:financ(?:e|ing) (?:is )?available|we finance|in-house financing|buy here,? pay here|easy financing|bad credit,? no problem)\b/i.test(text)) signs.push("it offers financing");
+  const reviews = text.split(/\n\s*Seller reviews\s*\n/i)[1] ?? "";
+  if (/\b(?:dealership|auto group|auto sales|car lot)\b/i.test(reviews)) signs.push("its seller's reviews name a dealership");
+  return signs.length ? signs.join(" and ") : null;
 }
 
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
@@ -192,6 +215,8 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     return m && isStateCode(m[2]) ? { city: m[1], state: m[2], dealer: null } : null;
   };
   const place = text.split("\n").map(placeOf).find((p) => p != null) ?? null;
+  // Only an opened listing's page (a card is too short to tell), and not a Craigslist post that says it's a dealer's.
+  const asDealer = privateSite && card.t.length > 600 && !(craigslist && /^for sale by dealer\b/im.test(text)) ? dealerSignsOf(text) : null;
   return {
     id: `you:${card.u}`,
     source: "you",
@@ -223,7 +248,9 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     daysListed: null,
     // Craigslist says who posts on the post itself ("for sale by dealer >"): many of its cars are dealers' (Dec 11: all
     // six Camry Hybrids opened), and a dealer is judged as one (fees, its own warnings).
-    seller: craigslist && /^for sale by dealer\b/im.test(text) ? "dealer" : privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
+    // A Facebook or Craigslist "by owner" listing that sells like a dealer's is judged as a dealer's, and said.
+    seller: (craigslist && /^for sale by dealer\b/im.test(text)) || asDealer ? "dealer" : privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
+    ...(asDealer ? { dealerSigns: asDealer } : {}),
     seenAt: now.toISOString(),
     // A listing's whole page (not a card): keep its words for the scam checks.
     ...(card.t.length > 600 ? { adText: text.slice(0, 4_000) } : {}),

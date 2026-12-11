@@ -324,6 +324,8 @@ export function reviewFound(
         else if (h.id === "accident-reported") flags.push({ level: "check", text: "The listing mentions an accident" });
       }
     } else if (c.titleBranded) flags.push({ level: "stop", text: "The listing says the title is branded (salvage, rebuilt or similar)" });
+    // A Facebook or Craigslist "private" listing that sells like a dealer's (lib/deal/collect `dealerSignsOf`).
+    if (c.dealerSigns) flags.push({ level: "check", text: `Sells like a dealer (${c.dealerSigns}): ask for the dealership's name and license and the out-the-door price with every fee, and make sure the title is in the seller's name or the dealership's` });
 
     // Price.
     const m = ref;

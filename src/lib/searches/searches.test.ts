@@ -56,6 +56,10 @@ describe("does a found car fit the search?", () => {
     const b = reviewFound([found(2, { titleBranded: true })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
     expect(b.stop).toBe(true);
   });
+  it("a listing that sells like a dealer's is said, with what to ask", () => {
+    const r = reviewFound([found(3, { seller: "dealer", dealerSigns: "it offers financing" })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(r.flags).toContainEqual({ level: "check", text: expect.stringMatching(/^Sells like a dealer \(it offers financing\): ask for the dealership's name and license/) });
+  });
   it("stores only http(s) links and names the source", () => {
     expect(toRow(car({ url: "javascript:alert(1)" }), "x")).toBeNull();
     expect(sourceOf("https://www.facebook.com/marketplace/item/1/")).toBe("facebook");
