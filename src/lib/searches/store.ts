@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { pageWordsFixed } from "@/lib/deal/collect";
+import { fewMilesFixed, pageWordsFixed } from "@/lib/deal/collect";
 import type { MarketCar } from "@/lib/deal/market";
 import { createSupabase } from "@/lib/supabase/server";
 import type { SavedSearch, SearchInput, SearchMarket, Track } from "./match";
@@ -119,7 +119,7 @@ function placeFixed(car: FoundListing["car"]): FoundListing["car"] {
   return m && (!car.dealer || /\./.test(car.dealer)) ? { ...car, dealer: m[1].trim(), city: m[2] } : car;
 }
 
-export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: pageWordsFixed(placeFixed(r.car), r.url), price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen, track: r.track ?? null });
+export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: fewMilesFixed(pageWordsFixed(placeFixed(r.car), r.url)), price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen, track: r.track ?? null });
 
 /** What a search has found, seen in the last `days` days (older listings have usually sold). */
 export async function listFound(searchId: number, days = 21): Promise<Result<FoundListing[]>> {

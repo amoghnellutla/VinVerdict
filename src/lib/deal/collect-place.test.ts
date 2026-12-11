@@ -125,3 +125,18 @@ describe("a 'private' listing that sells like a dealer's (live check 2026-12-11)
     expect(pageWordsFixed(saved, u)).toMatchObject({ seller: "dealer", dealerSigns: "it offers financing" });
   });
 });
+
+describe("miles too few to be the odometer (live check 2026-12-11, OfferUp)", () => {
+  const now = new Date("2026-12-11T12:00:00Z");
+  it("a 2014 car's '95 miles' is unknown, not 95; a nearly new car's low miles stay", async () => {
+    const { cardToCar, fewMilesFixed } = await import("./collect");
+    const old = cardToCar({ u: "https://offerup.com/item/detail/1", t: "2014 Toyota Camry Hybrid\n$7,500\n95 miles\nBrooklyn, NY" }, "offerup.com", now);
+    expect(old).toMatchObject({ year: 2014, price: 7500, miles: null });
+    const real = cardToCar({ u: "https://offerup.com/item/detail/2", t: "2016 Toyota Camry Hybrid\n$8,999\n113k miles\nEast Haven, CT" }, "offerup.com", now);
+    expect(real?.miles).toBe(113000);
+    const fresh = cardToCar({ u: "https://offerup.com/item/detail/3", t: "2026 Toyota Camry\n$31,500\n420 miles\nEdison, NJ" }, "offerup.com", now);
+    expect(fresh?.miles).toBe(420);
+    expect(fewMilesFixed({ year: 2013, miles: 112 }, now)).toEqual({ year: 2013, miles: null });
+    expect(fewMilesFixed({ year: 2013, miles: 112000 }, now)).toEqual({ year: 2013, miles: 112000 });
+  });
+});

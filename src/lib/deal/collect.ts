@@ -112,6 +112,20 @@ function fuelHybrid(text: string): boolean | undefined {
 }
 
 /**
+ * Miles too few to be the odometer: under 1,000 on a car two or more model years old. Private sellers type the miles
+ * in thousands (Dec 11, OfferUp: "2014 Toyota Camry Hybrid | $7,500 | 95 miles"); read as 95 miles, the car looked
+ * nearly new and joined the price model's comparisons at zero miles. Such miles are unknown, not guessed as 95,000.
+ */
+export function tooFewMiles(miles: number | null | undefined, year: number | null | undefined, now = new Date()): boolean {
+  return miles != null && year != null && miles < 1_000 && now.getFullYear() - year >= 2;
+}
+
+/** A saved car with miles too few to be the odometer (`tooFewMiles`), its miles unknown. */
+export function fewMilesFixed<C extends { miles?: number | null; year?: number | null } | null>(car: C, now = new Date()): C {
+  return car && tooFewMiles(car.miles, car.year, now) ? { ...car, miles: null } : car;
+}
+
+/**
  * Listings saved before Dec 11, read the way new ones are saved: a Facebook listing kept Facebook's suggestions in
  * its words (and could read as a hybrid from them): its saved words up to the suggestions, hybrid settled again; a
  * Craigslist post "for sale by dealer" was saved as a private seller's; a listing that sells like a dealer's
@@ -231,7 +245,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
       return f === undefined ? hybridFrom(text) : f;
     })(),
     price: l.price,
-    miles: l.miles,
+    miles: tooFewMiles(l.miles, l.year, now) ? null : l.miles,
     feesIncluded: null,
     color: l.exteriorColor,
     dealer: place?.dealer ?? host,

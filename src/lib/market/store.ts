@@ -1,5 +1,6 @@
 import "server-only";
 import type { MarketCar } from "@/lib/deal/market";
+import { fewMilesFixed, tooFewMiles } from "@/lib/deal/collect";
 import { createSupabase } from "@/lib/supabase/server";
 import type { Result } from "@/lib/searches/store";
 import { MARKET_MODELS } from "./rows";
@@ -48,8 +49,8 @@ export async function listMarket(days = 90, limit = 20_000): Promise<Result<Mark
       model: r.model,
       year: r.year,
       price: r.price,
-      miles: r.miles,
-      car: r.car as MarketCar,
+      miles: tooFewMiles(r.miles, r.year) ? null : r.miles,
+      car: fewMilesFixed(r.car as MarketCar),
       // Stored as { p, at } (collector_add_market).
       prices: Array.isArray(r.prices) ? (r.prices as { p: number; at: string }[]).map((x) => ({ price: x.p, at: x.at })) : [],
       firstSeen: r.first_seen,
@@ -83,7 +84,7 @@ export async function listGenRows(days = 90, limit = 20_000): Promise<Result<Gen
   return {
     ok: true,
     value: (data as { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; cleanTitle: unknown; accident: unknown; adText: unknown }[]).map((r) => ({
-      url: r.url, vin: r.vin, make: r.make, model: r.model, year: r.year, price: r.price, miles: r.miles,
+      url: r.url, vin: r.vin, make: r.make, model: r.model, year: r.year, price: r.price, miles: tooFewMiles(r.miles, r.year) ? null : r.miles,
       car: {
         cleanTitle: r.cleanTitle === true ? true : null,
         accident: typeof r.accident === "string" ? (r.accident as MarketCar["accident"]) : null,
