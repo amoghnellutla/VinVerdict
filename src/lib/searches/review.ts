@@ -168,6 +168,10 @@ const name = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 // The seller's words that are a scam pattern or a serious problem (not "no VIN" or "no price": those are checks).
+// The seller's words to settle before paying (scam-rule flags): shown as checks. A Craigslist post's "title status:
+// missing" or "lien" said nothing on Auto search (Dec 11). Price, miles and VIN flags aren't here: the review judges
+// those itself.
+const AT_PAYING = new Set(["curbstoning", "lien", "title-washing", "pay-app", "rushed", "auction-broker"]);
 const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "shipping-only", "seller-remote", "email-hidden", "title-brand", "odometer-unknown", "no-inspection", "story-title", "auction"]);
 
 export function reviewFound(
@@ -323,6 +327,7 @@ export function reviewFound(
         if (SERIOUS.has(h.id)) flags.push({ level: "stop", text: h.title });
         else if (h.id === "accident-reported") flags.push({ level: "check", text: "The listing mentions an accident" });
         else if (h.id === "ebay-checkout") flags.push({ level: "check", text: "Asks you to buy through eBay: open its eBay page yourself (not from a link or an emailed invoice), check the VIN and seller match this ad, and pay only in eBay's own checkout" });
+        else if (AT_PAYING.has(h.id)) flags.push({ level: "check", text: `${h.title}: ${h.reason}` });
       }
     } else if (c.titleBranded) flags.push({ level: "stop", text: "The listing says the title is branded (salvage, rebuilt or similar)" });
     // A Facebook or Craigslist "private" listing that sells like a dealer's (lib/deal/collect `dealerSignsOf`).

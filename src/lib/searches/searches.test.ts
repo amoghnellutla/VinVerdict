@@ -66,6 +66,14 @@ describe("does a found car fit the search?", () => {
     expect(r.flags).toContainEqual({ level: "check", text: expect.stringMatching(/^Asks you to buy through eBay: open its eBay page yourself/) });
     expect(r.stop).toBe(false);
   });
+  it("a private post's 'title status: missing' or 'lien' is said before paying, not silent", () => {
+    const post = (ts: string) => ["2014 Toyota Camry Hybrid LE - $9,500 (austin)", "fuel: hybrid", "odometer: 120,345", `title status: ${ts}`, "Runs great, see it anytime."].join("\n");
+    const review = (ts: string) => reviewFound([found(5, { seller: "private", adText: post(ts) })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(review("missing").flags).toContainEqual({ level: "check", text: expect.stringMatching(/^Title not in seller's name: /) });
+    expect(review("lien").flags).toContainEqual({ level: "check", text: expect.stringMatching(/^Lien on the title: A lender still owns part of the car/) });
+    expect(review("missing").stop).toBe(false);
+    expect(review("clean").flags.some((f) => /^(Title not in|Lien on)/.test(f.text))).toBe(false);
+  });
   it("stores only http(s) links and names the source", () => {
     expect(toRow(car({ url: "javascript:alert(1)" }), "x")).toBeNull();
     expect(sourceOf("https://www.facebook.com/marketplace/item/1/")).toBe("facebook");
