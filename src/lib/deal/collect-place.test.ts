@@ -25,3 +25,35 @@ describe("rows saved before the fix are read right", () => {
     expect(foundFrom({ ...row, car: { ...row.car, city: "Winston-Salem" } } as never).car.city).toBe("Winston-Salem");
   });
 });
+
+describe("an opened Facebook listing (live check 2026-12-11)", () => {
+  // The shape of a real page: the car, then Facebook's suggestions and its log-in box.
+  const page = (details: string, title = "2022 Toyota camry se", listed = "Listed 3 hours ago in Mission Viejo, CA") =>
+    [
+      "Marketplace", "Categories", "Vehicles", "Electronics", title, "$17,900", listed, "Message", "About this vehicle", "Driven 53,000 miles", "Automatic transmission", details, "Clean title", "",
+      "This vehicle has no significant damage or problems.", "Seller's description", "Hello, I am selling my car, well kept and serviced on time. ".repeat(8) + "See more", "Seller information",
+      "Today's picks", "Rialto, CA", "$160", "Phantom A10 Electric Scooter 28miles range", "$123,456", "Biggest Bestest Yard Sale Saturday!!!", "$35", "Craftsman WS 210 Gas String Trimmer",
+      "See more on Facebook", "Email or phone number", "Password", "Log In",
+    ].join("\n");
+  const u = "https://www.facebook.com/marketplace/item/1519120803457476/";
+
+  it("the stated fuel type settles hybrid or not; Facebook's suggestions are not the car's words", () => {
+    const gas = cardToCar({ u, t: page("Fuel type: Gasoline") }, "facebook");
+    expect(gas).toMatchObject({ hybrid: false, price: 17_900, miles: 53_000, cleanTitle: true, city: "Mission Viejo", state: "CA" });
+    expect(gas!.adText).not.toMatch(/Scooter|Trimmer|Yard Sale/);
+    expect(cardToCar({ u, t: page("Fuel type: Hybrid", "2022 Toyota camry hybrid se") }, "facebook")!.hybrid).toBe(true);
+    // No fuel type stated: an "electric scooter" suggestion no longer makes it a hybrid.
+    expect(cardToCar({ u, t: page("Exterior color: Grey") }, "facebook")!.hybrid).toBeNull();
+    // The title says hybrid, the details gasoline: not known, so never a hybrid match.
+    expect(cardToCar({ u, t: page("Fuel type: Gasoline", "2016 Toyota camry hybrid") }, "facebook")!.hybrid).toBeNull();
+  });
+
+  it("'Listed a day ago in Riverside, CA' gives the city alone", () => {
+    expect(cardToCar({ u, t: page("Fuel type: Gasoline", "2021 Toyota camry", "Listed a day ago in Riverside, CA") }, "facebook")).toMatchObject({ city: "Riverside", state: "CA" });
+  });
+
+  it("Craigslist's 'fuel: gas' says not a hybrid", () => {
+    const c = cardToCar({ u: "https://sfbay.craigslist.org/eby/cto/d/x/7999.html", t: "2016 Toyota Camry SE - $11,500 (Oakland)\ncondition: good\nfuel: gas\nodometer: 98000\ntitle status: clean\n" + "Runs great. ".repeat(60) }, "craigslist");
+    expect(c).toMatchObject({ hybrid: false, year: 2016, price: 11_500 });
+  });
+});

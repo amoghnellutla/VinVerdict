@@ -94,10 +94,31 @@ export function trimFrom(text: string): string | null {
   return next.length <= 24 ? TRIM.exec(next)?.[1] ?? null : null;
 }
 
+/** Where an opened Facebook listing's own words end: the suggestions and other listings Facebook adds below it. */
+const FB_NOT_THIS_CAR = /\n\s*(?:Today[’']s picks|Related listings|Similar listings|Sponsored|More from this seller|See more on Facebook)\s*\n/i;
+
+/**
+ * The listing's own fuel type, as Facebook's vehicle details ("Fuel type: Gasoline") or Craigslist's attributes
+ * ("fuel: gas") state it: it settles hybrid or not. When the listing's own title says hybrid and the details say
+ * gasoline, it's not known (never a hybrid match).
+ */
+function fuelHybrid(text: string): boolean | null | undefined {
+  const fuel = /^\s*(?:Fuel type|fuel):\s*(.+)$/im.exec(text)?.[1] ?? null;
+  if (!fuel) return undefined;
+  if (/hybrid|electric/i.test(fuel)) return true;
+  if (!/gas|diesel|flex/i.test(fuel)) return undefined;
+  const title = text.split("\n").find((x) => /\b(?:19|20)\d\d\b/.test(x)) ?? "";
+  return /\bhybrid\b/i.test(title) ? null : false;
+}
+
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
 export function cardToCar(card: { u: string; t: string }, from: string, now = new Date()): MarketCar | null {
   // Photo-gallery dots and other lines with no letters or digits (Craigslist cards start with a row of "•").
-  const text = card.t.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
+  // An opened Facebook listing ends with Facebook's suggestions ("Today's picks": an electric scooter, a gas string
+  // trimmer, a "$123,456" yard sale) and its log-in box: not this car's words (Dec 11: "electric" in a suggestion made
+  // three gasoline Camrys read as hybrids).
+  const own = /facebook\.com/.test(card.u) ? card.t.split(FB_NOT_THIS_CAR)[0] : card.t;
+  const text = own.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
   const l = parseListing(text);
   // Autotrader's cards print the price without "$" ("Great Price / 21,591"): on a card, a line that is only a
   // comma number (not miles) is its price.
@@ -134,7 +155,8 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     const x = line.trim().replace(/\s*\(\d[\d,]* mi\.? from \d{5}\)$/, "");
     const dash = /^(.{2,60}) - ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x);
     if (dash && isStateCode(dash[3])) return { city: dash[2], state: dash[3], dealer: dash[1].trim() };
-    const m = /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x) ?? /^Listed .{1,40}? in ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x);
+    // "Listed ... in" first: "Listed a day ago in Riverside, CA" also reads as one city name otherwise (Dec 11).
+    const m = /^Listed .{1,40}? in ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x) ?? /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x);
     return m && isStateCode(m[2]) ? { city: m[1], state: m[2], dealer: null } : null;
   };
   const place = text.split("\n").map(placeOf).find((p) => p != null) ?? null;
@@ -147,7 +169,10 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     model: l.model,
     trim: trimFrom(text),
     // A 2025+ Camry is a hybrid whatever the ad says (lib/cars/generations).
-    hybrid: alwaysHybrid(l.make, l.model, l.year) ? true : hybridFrom(text),
+    hybrid: alwaysHybrid(l.make, l.model, l.year) ? true : (() => {
+      const f = fuelHybrid(text);
+      return f === undefined ? hybridFrom(text) : f;
+    })(),
     price: l.price,
     miles: l.miles,
     feesIncluded: null,

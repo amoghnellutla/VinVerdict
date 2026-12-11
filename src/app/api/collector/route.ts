@@ -241,11 +241,17 @@ export async function POST(request: Request) {
     const items = Array.isArray(body.items) ? body.items.slice(0, COLLECT_MAX + 20) : [];
     const cars = carsOf(items);
     await toMarket(cars);
+    // An opened listing's page (it carries the ad's words) that shows the car doesn't fit after all (a branded title,
+    // an accident, gasoline, too many miles) is saved anyway: it corrects the card read earlier, which looked like a
+    // fit, and the review leaves it out (Dec 11: before, the page was dropped and the card's guess stayed).
+    const corrected = new Set<string>();
     const rows = cars
       .flatMap((c) => {
         if (matches(c, s as SavedSearch)) return [c];
         const miss = nearMiss(c, s as SavedSearch);
-        return miss ? [{ ...c, miss }] : [];
+        if (miss) return [{ ...c, miss }];
+        if (c.adText && c.url) corrected.add(c.url);
+        return c.adText ? [c] : [];
       })
       .map((c) => toRow(c, sourceOf(c.url!)))
       .filter((r): r is NonNullable<typeof r> => r !== null)
@@ -254,8 +260,9 @@ export async function POST(request: Request) {
     if (added.error || (added.data as number) < 0) return bad("Couldn't save the listings.", 503);
     // Which cards the collector opens for their miles, VIN and words: those that fit, not bait, cheapest against the
     // most he'll pay first, with a score so it can rank the whole run's cards together. And the new good deals.
-    const opens = openOrder(rows, s);
-    return NextResponse.json({ read: items.length, matched: rows.length, added: added.data as number, kept: rows.map((r) => r.url), open: opens.map((o) => o.u), opens, deals: (added.data as number) > 0 ? await dealsFor(s) : [], drops: rows.length > 0 ? await dropsFor(s) : [] });
+    const fits = rows.filter((r) => !corrected.has(r.url));
+    const opens = openOrder(fits, s);
+    return NextResponse.json({ read: items.length, matched: fits.length, added: added.data as number, kept: fits.map((r) => r.url), open: opens.map((o) => o.u), opens, deals: (added.data as number) > 0 ? await dealsFor(s) : [], drops: rows.length > 0 ? await dropsFor(s) : [] });
   }
   return bad("Unknown request.");
 }
