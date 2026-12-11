@@ -7,6 +7,8 @@ import { getComplaintSummary, getRecalls, getSafetyRatings } from "@/lib/nhtsa/c
 import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
 import { yearRows, type YearNhtsa } from "@/lib/searches/years";
 import { carName } from "@/lib/deal/market";
+import { listGenRows } from "@/lib/market/store";
+import { generationPrice } from "@/lib/searches/generation-price";
 import { parseListing } from "@/lib/listing/parse";
 import { buildVerdict } from "@/lib/verdict";
 import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review";
@@ -169,7 +171,10 @@ async function Results({ id }: { id: number }) {
   const model = training.ok
     ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car)))
     : null;
-  const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model };
+  // A generation with few cars here is judged against its own generation in the market table.
+  const genRows = await listGenRows(90);
+  const gen = genRows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(genRows.value, c) : undefined;
+  const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model, gen };
   let reviewed = reviewFound(f.value, s.value, base);
   // Owners only (RESEARCH_USER_IDS): each car's web research, and a few new searches for the best candidates. A record
   // found online then counts in the review (a serious warning keeps the car out of every pick).

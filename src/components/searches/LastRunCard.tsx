@@ -90,6 +90,14 @@ function DeepAnswer({ d, asking }: { d: DeepShown; asking: number }) {
           {d.reasons.slice(0, 4).map((r) => <li key={r}>{r}</li>)}
         </ul>
       )}
+      {d.changeMind.length > 0 && (
+        <div className="mt-3">
+          <p className="text-sm font-semibold">What would change this</p>
+          <ul className="mt-1 max-w-[68ch] list-disc space-y-0.5 pl-5 text-[0.95rem]">
+            {d.changeMind.map((x) => <li key={x}>{x}</li>)}
+          </ul>
+        </div>
+      )}
       {m && (
         <div className="mt-3">
           <p className="text-sm font-semibold">Money</p>
@@ -151,13 +159,21 @@ function Pick({ c, check, askTitle, gen, deep }: { c: RunCar; check: PickCheck |
   const history = r.track?.history === "clean";
   const place = [car.city, car.state].filter(Boolean).join(", ");
   const basic = [askTitle ? "Ask the seller whether the title is clean, in their name, with no loan on it" : null, history ? null : "Get a history report for this VIN (Carfax or AutoCheck): accidents, owners, title", check?.recalls?.count ? "Check this VIN's open recalls on NHTSA" : null, "Have a mechanic look it over before paying"].filter((x): x is string => !!x);
-  const todo = deep ? [...new Set([...deep.todo, ...basic])].slice(0, 7) : basic;
+  // The deep check's to-dos first; a basic one that says the same thing ("Get a history report for this VIN (Carfax or
+  // AutoCheck)" and the same with ": accidents, owners, title") isn't listed twice.
+  const same = (t: string) => t.split(":")[0].trim().toLowerCase();
+  const todo = deep ? [...deep.todo, ...basic].filter((t, i, all) => all.findIndex((x) => same(x) === same(t)) === i).slice(0, 7) : basic;
+  // The VIN price check (this car's own listing history and similar cars) outranks the search's rough ranking: the live
+  // audit found a car tagged Good deal by the search that the price check called Priced high.
+  const vinLabel = deep?.money?.label ?? null;
+  const tag = vinLabel ?? (r.tier ? SEARCH_TIER_TEXT[r.tier] : null);
+  const tagGood = vinLabel ? /^(great|good)/i.test(vinLabel) : r.tier === "great" || r.tier === "good";
   return (
     <article className="border-t border-border pt-5 first:border-t-0 first:pt-0">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-2">
         <div className="min-w-0">
           <p className="text-sm text-muted">
-            {r.tier && <span className={`tag mr-2 ${r.tier === "great" || r.tier === "good" ? "bg-good-soft text-good" : "bg-surface-muted text-foreground"}`}>{SEARCH_TIER_TEXT[r.tier]}</span>}
+            {tag && <span className={`tag mr-2 ${tagGood ? "bg-good-soft text-good" : "bg-surface-muted text-foreground"}`}>{tag}{vinLabel ? ", VIN price check" : ""}</span>}
             {c.fit.where}, for {c.fit.search || "your search"}
           </p>
           <h4 className="mt-1 text-xl font-semibold tracking-[-0.015em] [text-wrap:balance]">{carName(car) || c.fit.label}</h4>
@@ -187,13 +203,14 @@ function Pick({ c, check, askTitle, gen, deep }: { c: RunCar; check: PickCheck |
         <Row label="Accidents" tone={history ? "good" : "info"}>
           {history ? "None, from your history check" : "None mentioned in the ad or the listing feeds. That isn't proof of none: the history report settles it"}
         </Row>
-        <Row label="Price" tone={r.tier === "great" || r.tier === "good" ? "good" : "info"}>
+        <Row label="Price" tone={tagGood ? "good" : "info"}>
           {r.below != null && r.below > 0
             ? `About ${usd(r.below)} under a typical price for a ${car.year ?? "car"} with its miles`
             : r.below != null
               ? `About ${usd(-r.below)} over a typical price for its year and miles`
               : "No typical price for it yet (too few similar cars)"}
           {r.tier ? ` (${SEARCH_TIER_TEXT[r.tier].toLowerCase()} among what your search found)` : ""}
+          {vinLabel && deep?.money ? `. The VIN price check says ${vinLabel.toLowerCase()} (fair ${usd(deep.money.low)} to ${usd(deep.money.high)})` : ""}
         </Row>
         {gen && <GenRow p={gen} price={r.price} />}
         <Row label="The listing" tone={check?.ask.length ? "ask" : check ? "good" : "info"}>
@@ -387,7 +404,15 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
     ...(checkedDeep.length ? [{ label: "Deep-checked: price, history and analyst", n: checkedDeep.length }, { label: "Strong candidates", n: checkedDeep.filter((x) => x.d!.decision === "strong").length }] : []),
   ];
   // Pages that read nothing or failed: Facebook logged out, a site blocking the PC, a changed page.
-  const trouble = run.pages.filter((p) => p.error || p.read === 0);
+  // A site's bot check (the collector says so, and skips that site's other pages for the run) is told apart: logging in
+  // again doesn't help there.
+  const walled = run.pages.filter((p) => p.error && /bot check/i.test(p.error));
+  const SITE_NAME: Record<string, string> = { autotempest: "AutoTempest", autotrader: "Autotrader", truecar: "TrueCar", carvana: "Carvana", offerup: "OfferUp", carmax: "CarMax" };
+  const wallSites = [...new Set(walled.map((p) => {
+    const [kind, site] = p.where.split(" ");
+    return kind === "Web" && site ? SITE_NAME[site] ?? site : kind;
+  }))];
+  const trouble = run.pages.filter((p) => (p.error || p.read === 0) && !walled.includes(p));
   const groups: ChipGroup[] = view.left.map((g) => ({
     reason: g.reason,
     label: LEFT_TEXT[g.reason],
@@ -418,6 +443,11 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
         <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-foreground">
           <strong>{trouble.length} page{trouble.length === 1 ? "" : "s"} read nothing</strong> ({trouble.slice(0, 4).map((p) => p.where).join(", ")}{trouble.length > 4 ? ` and ${trouble.length - 4} more` : ""}
           {trouble.find((p) => p.error) ? `; for example: ${trouble.find((p) => p.error)!.error}` : ""}). If they&apos;re Facebook pages, open Facebook in the collector&apos;s browser and log in again.
+        </p>
+      )}
+      {wallSites.length > 0 && (
+        <p className="mt-2 text-sm text-muted">
+          {wallSites.join(", ")} showed a bot check instead of listings, so the collector left {wallSites.length === 1 ? "that site" : "those sites"} for the next run. Nothing to do: big sites do this at times.
         </p>
       )}
 

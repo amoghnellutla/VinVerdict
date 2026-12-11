@@ -48,11 +48,13 @@ export type PickCheck = {
   href: string;
 };
 
-const decodedText = (d: DecodedVin) => {
+export const decodedText = (d: DecodedVin) => {
   const engine = d.displacementL ? `${d.displacementL} L${d.cylinders ? ` ${d.cylinders}-cylinder` : ""}` : null;
   // NHTSA writes "4x2" for a two-wheel-drive car and "4x4" or "AWD" for the rest.
   const drive = d.driveType ? d.driveType.replace(/^4x2$/i, "two-wheel drive").replace(/^4x4$/i, "four-wheel drive") : null;
-  return [d.trim, engine, drive, powertrainText(d)?.toLowerCase()].filter(Boolean).join(", ") || null;
+  // A trim that already says hybrid ("Hybrid", "Hybrid XLE") isn't followed by "hybrid (gas + electric)" again.
+  const power = powertrainText(d)?.toLowerCase() ?? null;
+  return [d.trim, engine, drive, d.trim && /hybrid/i.test(d.trim) && power?.startsWith("hybrid") ? null : power].filter(Boolean).join(", ") || null;
 };
 
 /** The model year's NHTSA record, under the hybrid's own name first ("Camry Hybrid"), else the plain model. */

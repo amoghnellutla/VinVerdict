@@ -8,7 +8,9 @@
  * - Confirmed: official records (NHTSA, the maker's warranty terms), records, VIN finds confirmed on two or more sites,
  *   and the bad news a listing feed reports (a feed adds bad news; its "no accidents" never clears a car).
  * - Assumptions: the ad's own words, VinVerdict's estimates, a feed's good news, finds on one website, each with why.
- * - Still to do: the checks not done yet, his rules not known yet, what would change the decision.
+ * - Still to do: the checks not done yet and his rules not known yet.
+ * - What would change this: what the verdict says would move the decision (outcomes, not tasks; kept apart from the
+ *   to-dos since the live audit of 2026-12-11 showed "Full accident report shows minor damage" listed as a to-do).
  */
 
 import { DECISION_TEXT, type Decision, type Verdict } from "@/lib/verdict/analyst";
@@ -37,6 +39,8 @@ export type DeepResult = {
   assumptions: DeepAssumption[];
   money: DeepMoney | null;
   todo: string[];
+  /** What would move the decision (the verdict's own words). */
+  changeMind: string[];
   /** The car's facts for his rules, so the page can apply his own saved rules again (they always win). */
   fit: FitCar;
   /** The price check ran (MarketCheck, Auto.dev); else why not. */
@@ -92,8 +96,9 @@ export function deepFrom(i: {
     reasons,
     confirmed, assumptions,
     money: a ? { low: a.low, high: a.high, likely: a.likely, label: a.labelText, open: a.open, walkAway: a.walkAway, basis: a.basisText, confidence: a.confidence } : null,
-    // What to do next; a reason already says itself above.
-    todo: [...new Set([...i.verdict.changeMind, ...open])].filter((t) => !reasons.includes(t)),
+    // What to do next, and apart from it what would change the answer; a reason already says itself above.
+    todo: [...new Set(open)].filter((t) => !reasons.includes(t)),
+    changeMind: [...new Set(i.verdict.changeMind)].filter((t) => !reasons.includes(t) && !open.includes(t)),
     fit: i.fit, priced: i.priced, note: i.note,
   };
 }
@@ -173,6 +178,7 @@ export function cleanDeep(raw: unknown): DeepResult | null {
     assumptions,
     money,
     todo: texts(d.todo, 8, 300),
+    changeMind: texts(d.changeMind, 4, 300),
     fit, priced: d.priced === true, note: text(d.note, 200) || null,
   };
 }

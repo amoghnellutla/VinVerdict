@@ -65,15 +65,24 @@ export async function listMarket(days = 90, limit = 20_000): Promise<Result<Mark
 export async function listGenRows(days = 90, limit = 20_000): Promise<Result<GenRow[]>> {
   const db = await createSupabase();
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  const { data, error } = await db
-    .from("market_listings")
-    .select("url, vin, make, model, year, price, miles, cleanTitle:car->cleanTitle, accident:car->accident, adText:car->>adText")
-    .gte("last_seen", since)
-    .limit(limit);
-  if (error) return { ok: false, reason: notSetUp(error) ? "not-set-up" : "error" };
+  // Supabase answers at most 1,000 rows a request: read in pages (in a fixed order), or the prices would rest on an
+  // arbitrary first thousand once the table is bigger.
+  const PAGE = 1_000;
+  const data: Record<string, unknown>[] = [];
+  for (let from = 0; from < limit; from += PAGE) {
+    const r = await db
+      .from("market_listings")
+      .select("url, vin, make, model, year, price, miles, cleanTitle:car->cleanTitle, accident:car->accident, adText:car->>adText")
+      .gte("last_seen", since)
+      .order("url")
+      .range(from, Math.min(from + PAGE, limit) - 1);
+    if (r.error) return { ok: false, reason: notSetUp(r.error) ? "not-set-up" : "error" };
+    data.push(...((r.data ?? []) as Record<string, unknown>[]));
+    if ((r.data ?? []).length < PAGE) break;
+  }
   return {
     ok: true,
-    value: (data ?? []).map((r) => ({
+    value: (data as { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; cleanTitle: unknown; accident: unknown; adText: unknown }[]).map((r) => ({
       url: r.url, vin: r.vin, make: r.make, model: r.model, year: r.year, price: r.price, miles: r.miles,
       car: {
         cleanTitle: r.cleanTitle === true ? true : null,

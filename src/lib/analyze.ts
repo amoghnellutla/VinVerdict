@@ -98,7 +98,15 @@ export async function analyzeListing(text: string, fixes: ListingFixes | null = 
       trim: decoded?.trim ?? null,
     };
     // NHTSA's safety APIs spell some models differently from the VIN decoder (Lexus "ES" → "ES350").
-    const nhtsa = { ...vehicle, model: nhtsaModelName(vehicle.make, vehicle.model, decoded?.trim ?? null, text) };
+    let nhtsa = { ...vehicle, model: nhtsaModelName(vehicle.make, vehicle.model, decoded?.trim ?? null, text) };
+    // NHTSA files a hybrid under its own name with its own recalls ("Camry Hybrid": the 2016's recall 17V462000 isn't
+    // under "Camry", and the gas Camry's two aren't the hybrid's). Use it when NHTSA knows it (any recall or complaint
+    // under it), else the plain name. Free, cached calls.
+    if (target.hybrid && !/hybrid/i.test(nhtsa.model)) {
+      const h = { ...nhtsa, model: `${nhtsa.model} Hybrid` };
+      const [hr, hc] = await Promise.allSettled([getRecalls(h), getComplaintSummary(h)]);
+      if ((hr.status === "fulfilled" && hr.value.length > 0) || (hc.status === "fulfilled" && (hc.value?.total ?? 0) > 0)) nhtsa = h;
+    }
     nhtsaVehicle = nhtsa;
     // The years either side, for "is this a good year?" (free, cached; a failure only hides that row).
     const neighbours = [vehicle.year - 1, vehicle.year + 1].filter((y) => y >= 1981 && y <= new Date().getFullYear());

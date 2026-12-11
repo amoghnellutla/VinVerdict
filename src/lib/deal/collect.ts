@@ -127,12 +127,17 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   })();
   const privateSite = /facebook\.com|craigslist\.org|offerup\.com/.test(host);
   // A card's own place line ("Miami, FL" on Facebook, "Edison, NJ" elsewhere).
-  // An opened Facebook listing says it as "Listed 2 days ago in Edison, NJ".
-  const place = text
-    .split("\n")
-    .map((x) => x.trim())
-    .map((x) => /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x) ?? /^Listed .{1,40}? in ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x))
-    .find((m) => m && isStateCode(m[2]));
+  // An opened Facebook listing says it as "Listed 2 days ago in Edison, NJ". TrueCar puts the dealer first
+  // ("Smith Toyota - Edison, NJ"), AutoTempest the distance after ("Gardena, CA (2422 mi. from 08540)"): the dealer
+  // and the distance aren't part of the city (the live audit of 2026-12-11 found them stored as the city).
+  const placeOf = (line: string): { city: string; state: string; dealer: string | null } | null => {
+    const x = line.trim().replace(/\s*\(\d[\d,]* mi\.? from \d{5}\)$/, "");
+    const dash = /^(.{2,60}) - ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x);
+    if (dash && isStateCode(dash[3])) return { city: dash[2], state: dash[3], dealer: dash[1].trim() };
+    const m = /^([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x) ?? /^Listed .{1,40}? in ([A-Z][A-Za-z .'-]{1,40}), ([A-Z]{2})$/.exec(x);
+    return m && isStateCode(m[2]) ? { city: m[1], state: m[2], dealer: null } : null;
+  };
+  const place = text.split("\n").map(placeOf).find((p) => p != null) ?? null;
   return {
     id: `you:${card.u}`,
     source: "you",
@@ -147,9 +152,9 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     miles: l.miles,
     feesIncluded: null,
     color: l.exteriorColor,
-    dealer: host,
-    city: place ? place[1] : null,
-    state: place ? place[2] : null,
+    dealer: place?.dealer ?? host,
+    city: place?.city ?? null,
+    state: place?.state ?? null,
     lat: null,
     lng: null,
     url: card.u,

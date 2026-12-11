@@ -129,9 +129,15 @@ function SetupSteps() {
  * Every active search's found cars, checked (`reviewFound`: VIN, scam signs, too cheap to trust, price against its
  * twins), from what's stored only. Shared by "Best for you" and the last run's card in one request (React `cache`).
  */
+/** The market table's last 90 days, read once a request (each generation's asking prices). */
+const genRowsOnce = cache(() => listGenRows(90));
+
 const reviewActive = cache(async (searches: SavedSearch[]) => {
   const active = searches.filter((s) => s.active).slice(0, 5);
   if (!active.length) return [];
+  const rows = await genRowsOnce();
+  // A generation with few cars in a search is judged against its own generation in the market table.
+  const gen = rows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(rows.value, c) : undefined;
   const can = !!(await researcher());
   const known = can ? await allResearch() : null;
   const branded = new Set((known ?? []).filter((x) => x.verdict !== "none").map((x) => x.vin));
@@ -146,7 +152,7 @@ const reviewActive = cache(async (searches: SavedSearch[]) => {
         const [vins, seen] = await Promise.all([vinInfo(vinList), vinSightings(vinList)]);
         const model = training.ok ? trainPriceModel(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car))) : null;
         const stored = can ? await getResearch(vinList) : null;
-        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined });
+        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined, gen });
         return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip };
       }),
     )
@@ -225,7 +231,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
  * Laid out by components/searches/LastRunCard. The phone's note links here (#last-run).
  */
 async function LastRuns({ searches }: { searches: SavedSearch[] }) {
-  const [r, m, checked, genRows, mine] = await Promise.all([listCollectorRuns(5), marketCounts(), reviewActive(searches), listGenRows(90), myRulesAction()]);
+  const [r, m, checked, genRows, mine] = await Promise.all([listCollectorRuns(5), marketCounts(), reviewActive(searches), genRowsOnce(), myRulesAction()]);
   if (!r.ok) return r.reason === "not-set-up" ? <p className="text-sm text-muted">The collector&apos;s run reports appear here once supabase/migrations/20261209_collector_runs.sql has been run in Supabase.</p> : null;
   if (!r.value.length) return null;
   const [last, ...earlier] = r.value;

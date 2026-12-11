@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cardToCar, collectSource, COLLECT_MAX, COLLECT_PAGE_CHARS } from "@/lib/deal/collect";
 import { feeFor } from "@/lib/deal/fees";
+import { carName } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
 import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
@@ -95,7 +96,7 @@ export async function POST(request: Request) {
   };
 
   if (body.op === "dealers") {
-    const out: { search: number; name: string; ran: boolean; note: string; deals: Awaited<ReturnType<typeof dealsFor>>; drops?: Awaited<ReturnType<typeof dropsFor>> }[] = [];
+    const out: { search: number; name: string; ran: boolean; note: string; deals: Awaited<ReturnType<typeof dealsFor>>; drops?: Awaited<ReturnType<typeof dropsFor>>; checked?: number; kept?: { url: string; label: string }[] }[] = [];
     // One search per request when it names one (each takes 10-20 seconds).
     for (const s of typeof body.search === "number" ? searches.filter((x) => x.id === body.search) : searches) {
       const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
@@ -117,7 +118,10 @@ export async function POST(request: Request) {
         if (r.rows.length === 0) break;
       }
       if (r.market) await db.rpc("collector_set_market", { p_key_hash: hash, p_search: s.id, p_market: r.market });
-      out.push({ search: s.id, name: s.name, ran: true, note: `${r.fit} of the cheapest ${r.checked} fit (${added} new). ${r.left ?? ""} ${r.notes.join(" ")}`.trim(), deals: await dealsFor(s), drops: await dropsFor(s) });
+      // The cars that fit, for the run's report: shown on the run card and deep-checked like the collector's own finds
+      // (the live run of 2026-12-11 left the dealer search's finds out of both).
+      const kept = r.rows.filter((x) => !x.car.miss).slice(0, 40).map((x) => ({ url: x.url, label: `${carName(x.car)}, $${x.price.toLocaleString("en-US")}`.slice(0, 140) }));
+      out.push({ search: s.id, name: s.name, ran: true, note: `${r.fit} of the cheapest ${r.checked} fit (${added} new). ${r.left ?? ""} ${r.notes.join(" ")}`.trim(), deals: await dealsFor(s), drops: await dropsFor(s), checked: r.checked, kept });
     }
     return NextResponse.json({ searches: out });
   }
@@ -184,7 +188,11 @@ export async function POST(request: Request) {
     const worth = worthSummary({ ...view, worth: view.worth.filter((c) => !checked.has(listingKey(c.r!.url))) }, since);
     // Answers from earlier runs ride along so the page keeps them; only the ones made during this run are news.
     const deep = deepSummary((run.deep ?? []).filter((d) => Date.parse(d.at) >= Date.parse(since)));
-    return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null });
+    // The cars the whole run's review left out, or the deep check said to skip: the collector's own "good deal"
+    // notices were worked out mid-run on part of the data and drop these (the live run of 2026-12-11 announced a $7,500
+    // Camry the final review called too cheap to trust).
+    const notDeals = [...view.left.flatMap((g) => g.cars.map((c) => c.fit.url)), ...(run.deep ?? []).filter((d) => d.decision === "skip").map((d) => d.url)].slice(0, 300);
+    return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, notDeals });
   }
 
   // The cards a collector page sent, read into cars (the same reader for its searches and the market table).

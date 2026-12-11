@@ -3,6 +3,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { cardToCar } from "@/lib/deal/collect";
 import { matches, type SearchInput } from "@/lib/searches/match";
 import { reviewFound } from "@/lib/searches/review";
+import type { GenPrice } from "@/lib/searches/generation-price";
 import type { FoundListing } from "@/lib/searches/store";
 import { alwaysHybrid, GENERATIONS, generationOf, generationText, noHybridThatYear } from "./generations";
 
@@ -85,5 +86,73 @@ describe("deals ranked within each generation (Amogh 2026-12-10: find the top 1%
     expect(great).toEqual(["XV50", "XV70"]);
     // Judged against its own generation, no ordinary 2015-2017 price looks like a salvage one.
     expect(r.filter((x) => x.titleRisk).length).toBe(0);
+  });
+});
+
+describe("a generation with few cars in a search never borrows the others' prices (live audit 2026-12-11)", () => {
+  // 24 2015-2017 cars around $11-14k, and one 2023 Accord-like newer car at $11,858: its real generation asks ~$24k.
+  const build = () => {
+    const list: FoundListing[] = [];
+    let i = 0;
+    const add = (year: number, price: number, miles: number) => {
+      const c = car({ year, price, miles, hybrid: true, url: `https://d.example.com/${++i}`, seller: "dealer", source: "marketcheck" });
+      list.push({ id: i, searchId: 1, url: c.url!, source: "marketcheck", car: c, price, vin: null, prices: [{ p: price, at: "2026-12-01T00:00:00Z" }], firstSeen: "2026-12-01T00:00:00Z", lastSeen: "2026-12-06T00:00:00Z", track: null });
+    };
+    for (let k = 0; k < 24; k++) add(2015 + (k % 3), 11_000 + k * 120, 80_000 + (k % 5) * 4_000);
+    add(2023, 11_858, 75_000);
+    return list;
+  };
+  const newer = (r: ReturnType<typeof reviewFound>) => r.find((x) => x.car.year === 2023)!;
+
+  it("with no market figure for its generation it has no typical price and no deal label: said, not guessed", () => {
+    const r = reviewFound(build(), { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW });
+    expect(newer(r).typical).toBeNull();
+    expect(newer(r).tier).toBeNull();
+    // The older generation is still ranked among its own 24.
+    expect(r.filter((x) => x.car.year! < 2018 && x.tier).length).toBe(24);
+  });
+
+  it("uses its own generation's market price: well under the cheapest quarter is too cheap to trust only on 20+ listings", () => {
+    const sure = { gen: { make: "Toyota", model: "Camry", name: "XV70", from: 2018, to: 2024 }, low: 22_000, mid: 24_000, high: 26_000, n: 34, miles: null, assumption: false } as unknown as GenPrice;
+    const r = reviewFound(build(), { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: (c) => (c.year === 2023 ? sure : null) });
+    expect(newer(r).typical).toBe(24_000);
+    expect(newer(r).flags.map((f) => f.text)).toEqual(expect.arrayContaining([expect.stringMatching(/too cheap to trust/)]));
+    // On a thin market sample (under 20 listings) it's never called bait, but priced half its generation's middle with
+    // no clean title on record it gets no deal label: check the title first.
+    const thin = { ...sure, n: 9, assumption: true } as GenPrice;
+    const r2 = reviewFound(build(), { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: (c) => (c.year === 2023 ? thin : null) });
+    expect(newer(r2).stop).toBe(false);
+    expect(newer(r2).titleRisk).toBe(true);
+    expect(newer(r2).tier).toBeNull();
+    // A little under the cheapest quarter is Good.
+    const near = { ...thin, low: 12_000, mid: 13_000, high: 14_000 } as GenPrice;
+    const r3 = reviewFound(build(), { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: (c) => (c.year === 2023 ? near : null) });
+    expect(newer(r3).tier).toBe("good");
+  });
+
+  it("'too cheap to trust' needs the market table to agree when it has 20+ of the generation at similar miles", () => {
+    // 24 2015-2017 cars whose prices fall with miles, and one at $7,400.
+    const list = build().filter((f) => f.car.year !== 2023);
+    list.forEach((f, k) => {
+      const miles = 60_000 + k * 3_000;
+      const price = k === 0 ? 7_400 : 14_000 - k * 110 + (k % 3) * 150;
+      Object.assign(f, { price, car: { ...f.car, miles, price } });
+    });
+    const low = list[0];
+    const cheap = (r: ReturnType<typeof reviewFound>) => r.find((x) => x.url === low.url)!.flags.some((f) => /too cheap to trust/.test(f.text));
+    expect(cheap(reviewFound(list, { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW }))).toBe(true);
+    const xv50 = (mid: number, n: number) => ({ gen: { make: "Toyota", model: "Camry", name: "XV50", from: 2012, to: 2017 }, low: mid - 1_000, mid, high: mid + 1_000, n, miles: null, assumption: n < 20 }) as unknown as GenPrice;
+    // The market says such cars ask about $9,500: $7,400 is cheap, not bait.
+    expect(cheap(reviewFound(list, { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: () => xv50(9_500, 30) }))).toBe(false);
+    // On fewer than 20 listings the market figure doesn't overrule; nor when it agrees the price is far under.
+    expect(cheap(reviewFound(list, { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: () => xv50(9_500, 9) }))).toBe(true);
+    expect(cheap(reviewFound(list, { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: () => xv50(12_500, 30) }))).toBe(true);
+  });
+
+  it("placed in its generation's quarters, never Great (the table gives quarters, not the top 1%)", () => {
+    const g = { gen: { make: "Toyota", model: "Camry", name: "XV70", from: 2018, to: 2024 }, low: 11_000, mid: 12_000, high: 13_000, n: 40, miles: null, assumption: false } as unknown as GenPrice;
+    const r = reviewFound(build(), { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: (c) => (c.year === 2023 ? g : null) });
+    expect(newer(r).tier).toBe("fair");
+    expect(newer(r).typical).toBe(12_000);
   });
 });

@@ -109,7 +109,16 @@ export async function deleteSearch(id: number): Promise<Result<true>> {
 }
 
 export type FoundRow = { id: number; search_id: number; url: string; source: string; car: MarketCar; price: number; vin: string | null; prices: { p: number; at: string }[]; first_seen: string; last_seen: string; track?: Track | null };
-export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: r.car, price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen, track: r.track ?? null });
+/**
+ * A card saved before 2026-12-11 kept TrueCar's "Dealer - City" as its city (and the site as its dealer): split on
+ * reading, so older rows show the place and the dealer the way new ones are saved (lib/deal/collect `cardToCar`).
+ */
+function placeFixed(car: FoundListing["car"]): FoundListing["car"] {
+  const m = car?.city ? /^(.{2,60}) - ([A-Z][A-Za-z .'-]{1,40})$/.exec(car.city) : null;
+  return m && (!car.dealer || /\./.test(car.dealer)) ? { ...car, dealer: m[1].trim(), city: m[2] } : car;
+}
+
+export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: placeFixed(r.car), price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen, track: r.track ?? null });
 
 /** What a search has found, seen in the last `days` days (older listings have usually sold). */
 export async function listFound(searchId: number, days = 21): Promise<Result<FoundListing[]>> {

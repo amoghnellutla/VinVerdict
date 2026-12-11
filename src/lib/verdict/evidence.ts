@@ -9,6 +9,7 @@ import type { Evidence as FindingEvidence, Severity } from "@/lib/decision";
 import type { Fit } from "@/lib/rules/rules";
 import type { PriceAnswer } from "@/lib/value/answer";
 import type { OutsideFact } from "./outside";
+import { REF } from "@/lib/sources";
 
 /**
  * How far a fact can be trusted, best first: an official record (NHTSA, FuelEconomy.gov), a record the buyer read or
@@ -171,7 +172,7 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
   if (e.distance != null) {
     out.push({ id: "distance", topic: "seller", trust: "ad", weight: e.distance > 200 ? "warn" : "info", source: "The ad", text: `${e.distance.toLocaleString("en-US")} miles from you${e.distance > 200 ? ": a long trip to see it, and harder to walk away once you're there" : ""}.` });
   }
-  if (e.recalls != null) out.push({ id: "recalls", topic: "car", trust: "official", weight: e.recalls > 0 ? "info" : "good", source: "NHTSA", text: `${e.recalls} safety recall${e.recalls === 1 ? "" : "s"} on record for this model (NHTSA); check open ones for this VIN.` });
+  if (e.recalls != null) out.push({ id: "recalls", topic: "car", trust: "official", weight: e.recalls > 0 ? "info" : "good", source: "NHTSA", href: REF.nhtsaRecalls.href, text: `${e.recalls} safety recall${e.recalls === 1 ? "" : "s"} on record for this model (NHTSA); check open ones for this VIN.` });
   for (const o of e.outside.slice(0, 5)) {
     out.push({ id: `outside:${o.key}`, topic: o.confirmed ? "seller" : "outside", trust: o.confirmed ? "web" : "outside", weight: o.weight, source: o.source, href: o.href, text: clip(o.text, 420) });
   }

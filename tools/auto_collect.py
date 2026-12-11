@@ -83,13 +83,15 @@ def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
 
 
 def floor_of(s: dict):
-    """Where a cheapest-first search starts: an explicit price band, else the search's believable-price floor from
-    VinVerdict (below it a car is bait or a down payment shown as the price), else $1,000."""
+    """Where a Facebook or Craigslist search starts: an explicit price band, else the search's believable-price floor
+    from VinVerdict (below it a car is bait or a down payment shown as the price), else $1,000. Those two sort newest
+    first (the live run of 2026-12-11: sorted cheapest first, all 24 Facebook cards sat at the floor itself, "$5,000
+    down" bait and other makes; a new listing priced right is what a run every 6 hours should catch)."""
     return s.get("minPrice") or s.get("floor") or "1000"
 
 
 def fb_url(s: dict, hub: str) -> str:
-    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "sortBy": "price_ascend", "minPrice": floor_of(s), "minYear": s["minYear"], "maxYear": s["maxYear"]}
+    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "sortBy": "creation_time_descend", "minPrice": floor_of(s), "minYear": s["minYear"], "maxYear": s["maxYear"]}
     if s.get("maxPrice"):
         q["maxPrice"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -99,6 +101,14 @@ def fb_url(s: dict, hub: str) -> str:
 
 def slug(x: str) -> str:
     return "-".join(x.lower().split())
+
+
+def card_label(t: str) -> str:
+    """A card's name: its line with a model year ("2013 Toyota Camry Hybrid XLE"), not a badge printed above it
+    (TrueCar's "Discount available", a "Great price" tag)."""
+    lines = [x.strip() for x in t.strip().split("\n") if x.strip()]
+    car = next((x for x in lines if re.search(r"\b(?:19|20)\d\d\b", x) and re.search(r"[A-Za-z]{3}", x)), None)
+    return (car or (lines[0] if lines else ""))[:140]
 
 
 def site_url(s: dict, site: str) -> str:
@@ -139,7 +149,8 @@ def site_url(s: dict, site: str) -> str:
     raise ValueError(site)
 
 
-SITES = ["autotempest", "autotrader", "carmax", "carvana", "truecar", "offerup"]
+# CarMax left out (2026-12-11): its bot check refused every page, every run.
+SITES = ["autotempest", "autotrader", "carvana", "truecar", "offerup"]
 # The market sampler (Amogh, 2026-12-09): every Camry Hybrid (2013+) and Accord Hybrid (2014+) at any price, read
 # in price bands so each page isn't only the cheapest cars, and sent to VinVerdict's market table as comparison data
 # (op "market"; supabase/migrations/20261209b_market_listings.sql). Never candidates, never alerts; free (no quota).
@@ -149,7 +160,7 @@ MARKET = [
 ]
 MARKET_BANDS = [(1000, 10000), (10000, 14000), (14000, 18000), (18000, 23000), (23000, None)]
 MARKET_LOCAL_BANDS = [(6000, 16000), (16000, None)]
-MARKET_SITES = ["autotempest", "autotrader", "truecar", "carmax", "offerup"]
+MARKET_SITES = ["autotempest", "autotrader", "truecar", "offerup"]
 MARKET_PAGES = int(os.environ.get("VV_MARKET_PAGES", "10"))
 
 
@@ -177,7 +188,7 @@ NO_THROTTLE = ["--disable-backgrounding-occluded-windows", "--disable-renderer-b
 
 def cl_url(s: dict, site: str) -> str:
     # Craigslist needs every word in the title: the model (and "hybrid") only, not the make.
-    q = {"query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": floor_of(s), "searchNearby": "2", "sort": "priceasc"}
+    q = {"query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": floor_of(s), "searchNearby": "2", "sort": "date"}
     if s.get("maxPrice"):
         q["max_price"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -191,6 +202,27 @@ def cl_url(s: dict, site: str) -> str:
 
 def pause() -> None:
     time.sleep(random.uniform(5, 11))
+
+
+BOT_WALL = "blocked by the site's bot check"
+# What the sites' bot checks print (seen 2026-12-11: CarMax's Akamai "Access Denied", TrueCar's "Press & Hold",
+# Autotrader's "page unavailable", AutoTempest's Cloudflare "Just a moment").
+BOT_WALL_TEXT = re.compile(r"access denied|access to this page has been denied|press & hold|press and hold|just a moment|performing security verification|verify you are (?:a )?human|are you a robot|page (?:is )?unavailable", re.I)
+
+
+def site_of(kind: str, hub: str) -> str:
+    """The site a page belongs to: Facebook, Craigslist, or the big site's name ("autotempest $10k-$14k")."""
+    return "facebook" if kind == "fb" else "craigslist" if kind == "cl" else hub.split(" ")[0]
+
+
+def bot_wall(page) -> bool:
+    """The page is a bot check instead of listings (only a short page counts: a results page can say 'unavailable')."""
+    try:
+        head = page.evaluate("() => document.title + '\\n' + (document.body ? document.body.innerText.slice(0, 1500) : '')")
+        n = page.evaluate("() => document.body ? document.body.innerText.length : 0")
+    except Exception:
+        return False
+    return n < 3000 and bool(BOT_WALL_TEXT.search(head))
 
 
 def collect_page(page, script: str) -> list[dict]:
@@ -376,12 +408,13 @@ def kept_answers(checked: dict) -> list[dict]:
     return [v["result"] for v in rows[:10]]
 
 
-def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None) -> None:
+def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None) -> set[str]:
     """
     The run's report to VinVerdict, shown on the Auto search page ("Last collector run": every listing checked and
     sorted), and, only when new cars are worth a look (a VIN NHTSA confirms, no accident mentioned, a believable price,
     a clean title on record), a short phone note naming them (Amogh, 2026-12-09 and 2026-12-10). A failure here never
-    stops the run's own results.
+    stops the run's own results. Returns the listings (by listing_key) the whole run's review left out or the deep
+    check said to skip, so the run's "good deal" notices leave them out too.
     """
     report = {
         "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"], **({"error": str(r["error"])[:120]} if r.get("error") else {})} for r in rows],
@@ -390,16 +423,17 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         "deep": deep or [],
     }
     if not report["pages"]:
-        return
+        return set()
     got = api(cfg, {"op": "run", "report": report, "since": since})
     if "error" in got:
         print("Run report not saved on VinVerdict:", got["error"])
-        return
+        return set()
     summary = got.get("summary")
     if summary and cfg.get("phone"):
         link = base.rstrip("/") + "/searches#last-run"
         phone_send(cfg, {"title": "VinVerdict: new cars worth a look", "message": f"{summary}. Tap to see their checks.", "click": link, "tags": ["mag"], "priority": 3,
                          "actions": [{"action": "view", "label": "See the report", "url": link}]})
+    return {listing_key(u) for u in got.get("notDeals") or [] if isinstance(u, str)}
 
 
 def phone_setup(arg: str) -> int:
@@ -457,13 +491,24 @@ def run(show: bool) -> int:
 
     # The daily dealer and private-seller search (MarketCheck) for any search that's due: on VinVerdict's server,
     # inside the free quota, so Auto search stays fresh even when no one opens it.
+    # Its finds go in the run's report like a page's, so the run card shows them and the deep check can pick them.
+    dealer_pages: list[dict] = []
     for s in searches:
         r = api(cfg, {"op": "dealers", "search": s["id"], "since": since})
         for x in r.get("searches", []):
             print(f"{x['name']}: dealers and private sellers: {x['note'] if x['ran'] else 'skipped (' + x['note'] + ')'}")
             keep(x.get("deals"), x.get("drops"))
+            if x.get("ran"):
+                kept = [k for k in x.get("kept") or [] if isinstance(k, dict) and isinstance(k.get("url"), str)]
+                dealer_pages.append({"search": x["name"], "searchId": x["search"], "where": "Dealers MarketCheck", "url": None,
+                                     "read": x.get("checked", 0), "fit": len(kept), "new": 0, "kept": [{"url": k["url"], "label": str(k.get("label") or k["url"])[:140]} for k in kept]})
         if "error" in r:
             print(f"{s['name']}: dealer search: {r['error']}")
+    # Read the searches again: a search's first dealer run gives it its believable-price floor, which its Facebook and
+    # Craigslist pages start at (the live run of 2026-12-11 read new searches before their first dealer run: no floor).
+    again = api(cfg, {"op": "searches"})
+    if again.get("searches"):
+        searches = again["searches"]
 
     state = load(STATE, {"done": {}, "seen": {}})
     queue = (
@@ -485,18 +530,31 @@ def run(show: bool) -> int:
     opened = 0
     # What this run searched and found, for the report (REPORT): every search page with its link and counts, and the
     # listings that fit, with their links.
-    report: list[dict] = []
+    report: list[dict] = list(dealer_pages)
     with sync_playwright() as p:
         # A real browser window (most listing sites refuse a hidden one), placed off-screen unless --show.
         ctx = p.chromium.launch_persistent_context(str(PROFILE), headless=False, viewport={"width": 1280, "height": 900}, locale="en-US", args=NO_THROTTLE + ([] if show else ["--window-position=-32000,-32000"]))
         page = ctx.new_page()
+        walled: set[str] = set()
         for s, kind, hub, url in todo:
+            site = site_of(kind, hub)
+            if site in walled:
+                continue
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=45000)
                 page.wait_for_timeout(9000 if kind == "web" else 5000)
                 if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
                     print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
                     todo = [t for t in todo if t[1] != "fb"]
+                    continue
+                if bot_wall(page):
+                    # Said on the run card, and the site's other pages wait for the next run (each would be refused).
+                    walled.add(site)
+                    where = f"{'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}"
+                    report.append({"search": s["name"], "searchId": None if str(s["id"]).startswith("market-") else s["id"], "where": where, "url": url, "read": 0, "fit": 0, "new": 0, "error": BOT_WALL, "kept": []})
+                    print(f"{s['name']}: {where}: {BOT_WALL}; skipping {site} for this run")
+                    state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
+                    pause()
                     continue
                 for _ in range(10 if kind == "web" else 6):
                     page.mouse.wheel(0, 1400)
@@ -516,7 +574,7 @@ def run(show: bool) -> int:
                 keep(r.get("deals"), r.get("drops"))
                 added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
                 kept = [u for u in (r.get("kept") or []) if isinstance(u, str)]
-                label = {i.get("u"): (i.get("t") or "").strip().split("\n")[0][:140] for i in items if isinstance(i, dict)}
+                label = {i.get("u"): card_label(i.get("t") or "") for i in items if isinstance(i, dict)}
                 report.append({"search": s["name"], "searchId": s["id"], "where": f"{'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}", "url": url,
                                "read": len(items), "fit": r.get("matched", 0), "new": r.get("added", 0), "error": r.get("error"),
                                "kept": [{"url": u, "label": label.get(u) or label.get(u.rstrip("/")) or u} for u in kept]})
@@ -547,17 +605,23 @@ def run(show: bool) -> int:
                 print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
             pause()
         ctx.close()
-    phone_alerts(cfg, list(deals.values()), state)
     save(STATE, state)
     base = cfg.get("base", "https://vinverdict.vercel.app")
-    write_report(report, deals, base)
     try:
         deep = deep_checks(cfg, report, state)
     except Exception as e:  # a slow or unreachable VinVerdict never stops the run's own report
         print("Deep check skipped:", str(e)[:120])
         deep = kept_answers(state.get("deep", {}))
     save(STATE, state)
-    send_run(cfg, report, deals, base, since, deep)
+    # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
+    # deep check said to skip; then the phone alerts and the PC report go out.
+    out = send_run(cfg, report, deals, base, since, deep)
+    for u in [u for u in deals if listing_key(u) in out]:
+        print(f"  Not a deal after the whole run's review: {deals[u].get('title', u)}")
+        del deals[u]
+    phone_alerts(cfg, list(deals.values()), state)
+    save(STATE, state)
+    write_report(report, deals, base)
     print(f"Report of everything this run searched and found: on your Auto search page ({base.rstrip('/')}/searches#last-run), and on this PC with --report")
     print(f"Done: {added_total} new listings, {len(deals)} new good or great deals, {market_total} new cars in the market table.")
     for d in deals.values():

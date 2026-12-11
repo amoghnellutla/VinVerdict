@@ -46,6 +46,19 @@ describe("the deep check's answer, from the recorded 2021 Camry", () => {
     expect(r.money!.low).toBeLessThanOrEqual(r.money!.high);
   });
 
+  it("keeps what would change the answer apart from the to-dos (live audit: an outcome was listed as a task)", async () => {
+    const r = await camryResult();
+    const v = { ...codeVerdict([]), changeMind: ["Full accident report shows minor damage only"] };
+    const d = deepFrom({ ...r, verdict: v, facts: [fact({ id: "hist", source: "Not checked yet", text: "Run a full history report" })], answer: null, fit: r.fit, priced: false, note: null });
+    expect(d.todo).toEqual(["Run a full history report"]);
+    expect(d.changeMind).toEqual(["Full accident report shows minor damage only"]);
+    expect(cleanDeep(JSON.parse(JSON.stringify(d)))!.changeMind).toEqual(d.changeMind);
+    // A report from before the split still reads (no changeMind: none shown).
+    const { changeMind: _old, ...before } = d;
+    void _old;
+    expect(cleanDeep(before)!.changeMind).toEqual([]);
+  });
+
   it("survives the trip through the run report unchanged", async () => {
     const r = await camryResult();
     expect(cleanDeep(JSON.parse(JSON.stringify(r)))).toEqual(r);
@@ -79,7 +92,7 @@ describe("cleaning what the collector sends back", () => {
 
 describe("his saved rules, applied again on the page", () => {
   const fit: FitCar = { year: 2022, make: "Toyota", model: "Camry", hybrid: true, price: 19_500, color: "black", title: { status: "clean", from: "the ad says so" }, accident: { status: "unknown", from: null } };
-  const strong: DeepResult = { key: "k", url: "https://x.com/1", name: "2022 Toyota Camry Hybrid", price: 19_500, at: "2026-12-11T00:00:00.000Z", decision: "strong", headline: "", by: "code", reasons: ["Good price"], confirmed: [], assumptions: [], money: null, todo: [], fit, priced: true, note: null };
+  const strong: DeepResult = { key: "k", url: "https://x.com/1", name: "2022 Toyota Camry Hybrid", price: 19_500, at: "2026-12-11T00:00:00.000Z", decision: "strong", headline: "", by: "code", reasons: ["Good price"], confirmed: [], assumptions: [], money: null, todo: [], changeMind: [], fit, priced: true, note: null };
   const rules: BuyerRules = { ...DEFAULT_RULES, maxAsking: 15_000, models: [{ make: "Toyota", model: "Camry", hybrid: true, minYear: 2013, prefer: [], limits: [{ from: 2021, to: null, max: 20_000 }] }] };
 
   it("a car inside its generation's limit isn't broken, but no accidents isn't confirmed: never Strong", () => {
@@ -99,7 +112,7 @@ describe("his saved rules, applied again on the page", () => {
 });
 
 describe("the phone note", () => {
-  const base = { key: "k", url: "https://x.com/1", at: "", headline: "", by: "code" as const, reasons: [], confirmed: [], assumptions: [], todo: [], fit: {} as FitCar, priced: true, note: null };
+  const base = { key: "k", url: "https://x.com/1", at: "", headline: "", by: "code" as const, reasons: [], confirmed: [], assumptions: [], todo: [], changeMind: [], fit: {} as FitCar, priced: true, note: null };
   it("names the answer, the car, the price and the fair range", () => {
     expect(deepLine({ ...base, name: "2016 Toyota Camry Hybrid XLE", price: 12_900, decision: "closer-look", money: { low: 12_400, high: 13_600, likely: 13_000, label: null, open: null, walkAway: null, basis: "", confidence: "high" } })).toBe(
       "Worth a closer look: 2016 Toyota Camry Hybrid XLE, $12,900 (fair $12.4k–$13.6k)",
