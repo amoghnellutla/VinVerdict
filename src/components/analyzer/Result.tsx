@@ -20,7 +20,6 @@ import { defaultOtdInput, runningFor } from "@/lib/report/costs";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { DEFAULT_MILES_PER_YEAR } from "@/lib/costs/running";
 import { STATES, zipToState } from "@/lib/geo/zip";
-import { makerCertified } from "@/lib/protection";
 import { adOffersHistoryReport } from "@/lib/report/checks";
 import { carFactRows } from "@/lib/report/content";
 import type { CostParts } from "@/lib/report/costs";
@@ -34,16 +33,13 @@ import { priceCheckAction, type PriceState } from "@/app/actions/price";
 import { ExternalLink } from "@/components/ExternalLink";
 import type { Analysis } from "@/lib/analyze";
 import { savedProof, summarizeProof } from "@/lib/evidence/combine";
-import { accidentHistoryConfirmed, DAMAGE_LABEL, EMPTY_REPORT, mergeAnswers, TITLE_LABEL, type ReportAnswers } from "@/lib/history-report";
-import { recentMiles, sameSeller, summarizeHistory, type HistorySummary } from "@/lib/history/summary";
-import type { AccidentStatus, TitleStatus, Usage } from "@/lib/listing/parse";
-import { mergeLive } from "@/lib/live/merge";
+import { DAMAGE_LABEL, EMPTY_REPORT, mergeAnswers, TITLE_LABEL, type ReportAnswers } from "@/lib/history-report";
+import { sameSeller, summarizeHistory, type HistorySummary } from "@/lib/history/summary";
 import { liveSeller, type LiveListing as Live } from "@/lib/live/parse";
 import type { SellerChecklist } from "@/lib/scam/rules";
-import { decide, EVIDENCE_LABEL, SEVERITY_LABEL, type Finding, type Level, type Severity } from "@/lib/decision";
+import { EVIDENCE_LABEL, SEVERITY_LABEL, type Finding, type Level, type Severity } from "@/lib/decision";
 import { ON_PAGE, raw, REF, RULE_SOURCE, verifyLinks } from "@/lib/sources";
-import { ASKING_GAP, fmt, revalue, valueCar, type ValueInput, type Valuation } from "@/lib/value/estimate";
-import { buildVerdict } from "@/lib/verdict";
+import { ASKING_GAP, fmt, type Valuation } from "@/lib/value/estimate";
 import { Bookmarklet } from "./Bookmarklet";
 import { BuyerProtection } from "./BuyerProtection";
 import { BuyingDay } from "./BuyingDay";
@@ -62,13 +58,11 @@ import { PriceCheck, type Details } from "./PriceCheck";
 import { ReportSources } from "./ReportSources";
 import { AutoResearch, type WebAnswer } from "@/components/research/AutoResearch";
 import { dealerResearchAction } from "@/app/actions/research";
-import { dealerFacts, searchableDealer, type DealerResearch } from "@/lib/verdict/outside";
-import { batteryFor, batteryText } from "@/lib/deal/battery";
-import type { RuleHit } from "@/lib/scam/rules";
+import { searchableDealer, type DealerResearch } from "@/lib/verdict/outside";
+import { batteryText } from "@/lib/deal/battery";
 import { DealFinder } from "./DealFinder";
 import type { DealSummary } from "@/lib/deal/summary";
-import { priceAnswer, type Cohort } from "@/lib/value/answer";
-import { TOO_CHEAP_MIN_CARS } from "@/lib/deal/rank";
+import { type Cohort } from "@/lib/value/answer";
 import { SectionNav } from "./SectionNav";
 import { RunningCost } from "./RunningCost";
 import { Safety } from "./Safety";
@@ -80,13 +74,12 @@ import { shareSummary } from "@/lib/share-summary";
 import { PhotoCheck } from "./PhotoCheck";
 import { carId as listCarId, load as loadList, save as saveList, upsert as upsertList, type SavedCar as ListCar } from "@/lib/workspace/local";
 import { saveCheckedCarAction } from "@/app/actions/cars";
-import { draftFields, powertrainOf } from "@/lib/cars/draft";
+import { draftFields } from "@/lib/cars/draft";
 import { myRulesAction } from "@/app/actions/rules";
-import { fitCheck, fitFacts, type BuyerRules } from "@/lib/rules/rules";
+import { type BuyerRules } from "@/lib/rules/rules";
 import { RulesFit } from "./RulesFit";
 import { VerdictSummary } from "./VerdictSummary";
-import { buildEvidence } from "@/lib/verdict/evidence";
-import { milesPerYear } from "@/lib/deal/insights";
+import { answerFor, decisionFrom, evidenceFrom, knownFrom, verdictAndValue } from "@/lib/verdict/full-check";
 import { Assistant } from "./Assistant";
 import { ReadPanel } from "./ReadPanel";
 import { DealSheet } from "./DealSheet";
@@ -238,16 +231,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
 
   // What's known about miles and trim: the listing, then the live listing, then its listing history.
   // A VIN-only check can correct them; the price follows instantly (revalue).
-  const known = useMemo(() => {
-    const merged = mergeLive(a.listing, live);
-    const seen = rawHistory ? recentMiles(rawHistory) : null;
-    const carMiles = done?.car?.miles ?? null;
-    const milesFound = merged.miles ?? seen?.miles ?? carMiles;
-    const milesFrom = a.listing.miles !== null ? null
-      : live?.miles != null ? `from its listing on ${live.source}`
-        : seen ? `from its last listing (${seen.date})` : null;
-    return { merged, miles: milesFound, milesFrom, trim: a.decoded?.trim ?? live?.trim ?? done?.car?.trim ?? null };
-  }, [a, live, rawHistory, done]);
+  const known = useMemo(() => knownFrom(a, done), [a, done]);
   const reportMiles = useMemo(() => {
     const p = [...proofs].reverse().find((x) => x.read.odometer?.miles);
     return p ? { miles: p.read.odometer!.miles, source: SOURCE_NAME[p.read.source] } : null;
@@ -352,46 +336,20 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     return hit ? [hit] : [];
   }, [original, live, auction, proofs, dash]);
 
-  const { result, valuation, sellV } = useMemo(() => {
-    const verdictInput = { ...a, live, phoneMatches, history, report: answers, proofHits: [...proofSum.hits, ...replyHits, ...auctionHits(auction, m.listing.miles), ...milesHit, ...atCarHits] };
-    const first = buildVerdict(verdictInput, checklist);
-    // The Deal finder's middle price of similar cars for sale (free: collected listings or the owner's search), when
-    // there's no price check: enough for the "far below market" scam rules.
-    const dealPct = deal?.belowMiddle != null && deal.n >= TOO_CHEAP_MIN_CARS ? deal.belowMiddle : null;
-    if (!sources && !guide) return { result: dealPct != null ? buildVerdict({ ...verdictInput, valuePct: dealPct }, checklist) : first, valuation: null, sellV: null };
-    const l = m.listing;
-    const year = a.decoded?.year ?? l.year ?? done?.car?.year ?? null;
-    const read = sources ? revalue(sources, { year, miles: milesUsed, trim: trimUsed }) : { predicted: null, sold: null, active: null, zip: readBuyerZip().zip || l.zip || "" };
-    const srcs = guide ? { ...read, guide } : read;
-    // Accidents: the history report first, then the listing; a seller admitting one counts too.
-    const accident: AccidentStatus = checklist.anyAccidents === true ? "reported" : l.accident;
-    const titleStatus: TitleStatus = answers.title === "branded" ? "branded" : answers.title === "clean" && l.titleStatus === "unknown" ? "clean" : l.titleStatus;
-    const usage: Usage = answers.commercial ? "fleet" : l.usage;
-    const base: ValueInput = {
-      price: l.price, miles: milesUsed, sellerType: l.sellerType, accident, titleStatus, usage, damage: answers.damage,
-      daysOnMarket: live?.daysOnMarket ?? history?.daysListed ?? null, highMiles: first.hits.some((h) => h.id === "high-miles"),
-      priceCut: history?.priceCut ?? null, certified: makerCertified(m.text, l.sellerType),
-    };
-    const valuation = valueCar(srcs, base);
-    // Selling your own car: what a private buyer pays, and a dealer's retail for comparison.
-    const sellV = vinOnly
-      ? {
-          privateV: valueCar(srcs, { ...base, price: null, sellerType: "private", daysOnMarket: null, priceCut: null }),
-          dealerV: valueCar(srcs, { ...base, price: null, sellerType: "dealer", daysOnMarket: null, priceCut: null }),
-          active: srcs.active,
-        }
-      : null;
-    // A real market value lets the "far below market" scam rules run: the price check's, or else the Deal finder's.
-    const valuePct = valuation?.pctUnder ?? dealPct;
-    const result = valuePct != null ? buildVerdict({ ...verdictInput, valuePct }, checklist) : first;
-    return { result, valuation, sellV };
-  }, [a, m, live, sources, history, checklist, phoneMatches, answers, proofSum, replyHits, milesUsed, trimUsed, done, vinOnly, auction, milesHit, guide, atCarHits, deal]);
+  const { result, valuation, sellV } = useMemo(
+    () =>
+      verdictAndValue({
+        a, m, done, history, checklist, phoneMatches, answers,
+        proofHits: [...proofSum.hits, ...replyHits, ...auctionHits(auction, m.listing.miles), ...milesHit, ...atCarHits],
+        milesUsed, trimUsed, vinOnly, deal, guide,
+        // Only read when there's a quoted guide and no price check (lib/verdict/full-check.ts).
+        zip: sources || !guide ? null : readBuyerZip().zip,
+      }),
+    [a, m, sources, history, checklist, phoneMatches, answers, proofSum, replyHits, milesUsed, trimUsed, done, vinOnly, auction, milesHit, guide, atCarHits, deal],
+  );
 
   // One price answer for the page: the price check, the Deal finder, the assistant, the report and the saved car.
-  const answer = useMemo(
-    () => (selling ? null : priceAnswer({ price: m.listing.price, privateSeller: m.listing.sellerType === "private", valuation, cohort, checkBasis: sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` })),
-    [selling, m.listing.price, m.listing.sellerType, valuation, cohort, sources, guide],
-  );
+  const answer = useMemo(() => answerFor({ selling, m, valuation, cohort, priced: !!sources, guide }), [selling, m, valuation, cohort, sources, guide]);
 
   // What the cost panels currently show, for the downloadable report (a ref: no re-renders).
   const parts = useRef<CostParts>({});
@@ -404,30 +362,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     return <LinkOnly host={a.listing.sourceHost} />;
   }
 
-  // What the web research found for this VIN (owners with research on), as findings in the verdict itself.
-  const webHits: RuleHit[] =
-    web?.verdict === "problem"
-      ? [{ id: "web-record", action: "hide", title: "An online record shows this VIN was sold at a salvage or insurance auction, or branded", reason: web.headline }]
-      : web?.verdict === "damage"
-        ? [{ id: "web-damage", action: "flag", title: "An online record shows damage on this VIN", reason: web.headline }]
-        : [];
-  const decision = decide({
-    hits: [...result.hits, ...webHits],
-    kind: a.listing.kind,
-    hasVin: !!goodVin,
-    hasPrice: m.listing.price != null,
-    priceNotSure: adSays(m.listing, "price"),
-    decoded: !!a.decoded,
-    recalls: a.recalls?.length ?? null,
-    report: answers,
-    checklist,
-    dealer: m.listing.sellerType === "dealer",
-    adTitle: m.listing.titleStatus,
-    listingStatesHistory: accidentHistoryConfirmed(m.listing, EMPTY_REPORT),
-    priced: !!sources,
-    price: valuation ? { label: valuation.label, low: valuation.low, high: valuation.high, confidence: valuation.confidence, unpriced: valuation.unpriced } : null,
-    dealSheet: dealChecked,
-  });
+  // With what the web research found for this VIN (owners with research on) as findings in the verdict itself.
+  const decision = decisionFrom({ a, m, hits: result.hits, web, answers, checklist, priced: !!sources, valuation, dealChecked });
   const hits: Finding[] = decision.findings;
   const make = a.decoded?.make ?? a.listing.make;
   const recordedAt = recorded?.recordedAt ?? null;
@@ -462,37 +398,9 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       sell: pv ? { private: pv, dealer: sellV?.dealerV ?? null, listAt: Math.round(pv.fair / (1 - ASKING_GAP) / 100) * 100, zip: sources?.zip ?? null } : null,
     });
   };
-  // This car's facts for the rules: the history report read here first, then the seller, the feed (bad news only), the ad.
-  const pt = powertrainOf(a).value;
-  const fitCar = fitFacts({
-    year: a.decoded?.year ?? m.listing.year, make: a.decoded?.make ?? m.listing.make, model: m.listing.model ?? a.decoded?.model ?? null,
-    hybrid: pt === "hybrid" || pt === "plug-in hybrid" ? true : pt ? false : original.listing.adHybrid ? true : null,
-    price: m.listing.price, color: m.listing.exteriorColor,
-    adTitle: original.listing.titleStatus, adAccident: original.listing.accident,
-    report: answers, sellerSaysAccident: checklist.anyAccidents ?? null,
-    feed: live ? { name: live.source, accidentCount: live.accidentCount } : null,
-  });
-  const fit = rules ? fitCheck(rules, fitCar) : null;
-  // The maker's hybrid battery warranty left (published terms only; lib/deal/battery).
-  const battery = pt === "hybrid" ? batteryFor({ make: m.decoded?.make ?? m.listing.make, model: m.decoded?.model ?? m.listing.model, year: m.decoded?.year ?? m.listing.year, hybrid: true, miles: m.listing.miles }) : null;
-  // Everything this check knows, as facts with their trust: the final verdict (VerdictSummary) and the assistant's
-  // analyst reason over it (lib/verdict/).
-  const carYear = a.decoded?.year ?? m.listing.year;
-  // One name per business: the feed spells the same dealer differently ("GMC" / "Gmc").
-  const historySellers = history ? history.stints.map((x) => x.seller).filter((n, i, all) => all.findIndex((o) => o.toLowerCase() === n.toLowerCase() || sameSeller(o, n)) === i) : [];
-  const facts = buildEvidence({
-    findings: decision.findings.map((f) => ({ id: f.id, title: f.title, reason: f.reason, severity: f.severity, evidence: f.evidence })),
-    asking: m.listing.price, fee: dealerFee(m.listing), miles: m.listing.miles,
-    milesPerYear: m.listing.miles != null && carYear != null ? milesPerYear(m.listing.miles, carYear) : null,
-    answer, fit,
-    battery: battery ? { text: batteryText(battery), over: battery.over, href: REF[battery.term.source].href } : null,
-    history: history ? { sellers: historySellers, salePeriods: history.salePeriods.length, daysListed: history.daysListed, firstSeen: history.stints[0]?.firstSeen ?? null } : null,
-    feed: live ? { name: live.source, accidentCount: live.accidentCount, trim: live.trim } : null,
-    ad: { accident: original.listing.accident, trim: original.listing.trim ?? null },
-    distance: m.listing.distanceMiles, recalls: a.recalls?.length ?? null,
-    web: web ? { sites: web.sites, href: web.href } : null,
-    outside: dealerWeb ? dealerFacts(dealerWeb) : [],
-  });
+  // Everything this check knows, as facts with their trust (the final verdict and the assistant's analyst reason over
+  // it), the car's facts for the rules, and the hybrid battery warranty left.
+  const { facts, fitCar, fit, battery, historySellers } = evidenceFrom({ a, original, m, decision, answers, checklist, live, history, answer, rules, web, dealerWeb });
   const pageCtx: PageContext = {
     facts,
     rules,

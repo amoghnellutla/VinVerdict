@@ -73,8 +73,8 @@ describe("searches from My rules", () => {
       saved({ id: 4, name: "Corolla", model: "Corolla" }),
     ], NOW);
     expect(plan.create.map((s) => [s.name, s.minYear, s.maxYear, s.maxPrice, s.cleanTitle, s.zip, s.maxPerYear])).toEqual([
-      ["Camry Hybrid, every year from 2013 (My rules)", 2013, 2027, 15_000, true, "08540", 15_000],
-      ["Accord Hybrid, every year from 2014 (My rules)", 2014, 2027, 15_000, true, "08540", 15_000],
+      ["Camry Hybrid 2013 and newer, up to $15,000 (My rules)", 2013, 2027, 15_000, true, "08540", 15_000],
+      ["Accord Hybrid 2014 and newer, up to $15,000 (My rules)", 2014, 2027, 15_000, true, "08540", 15_000],
     ]);
     expect(plan.pause.map((s) => s.id)).toEqual([1, 3]);
   });
@@ -82,6 +82,20 @@ describe("searches from My rules", () => {
     const plan = searchesFromRules(rules, [saved({ id: 2, name: "Camry up to $21k, any miles", maxPrice: 21_000, maxPerYear: null }), saved({ id: 1, name: "Camry 2020-2024" })], NOW);
     expect(plan.create[0].maxPerYear).toBe(15_000);
     expect(plan.pause.map((s) => s.id)).toEqual([1]);
+  });
+  it("splits a car where its price limit changes: one search per band, not per generation (his Dec 10 limits)", () => {
+    const mine: BuyerRules = { ...rules, models: [{ ...rules.models[0], limits: [{ from: 2015, to: 2017, max: 15_000 }, { from: 2021, to: null, max: 20_000 }] }] };
+    const plan = searchesFromRules(mine, [saved({ id: 1, name: "Camry 2020-2024" }), saved({ id: 5, name: "Camry Hybrid, every year from 2013 (My rules)", minYear: 2013, maxYear: 2027, cleanTitle: true })], NOW);
+    expect(plan.create.map((s) => [s.name, s.minYear, s.maxYear, s.maxPrice])).toEqual([
+      ["Camry Hybrid 2013–2020, up to $15,000 (My rules)", 2013, 2020, 15_000],
+      ["Camry Hybrid 2021 and newer, up to $20,000 (My rules)", 2021, 2027, 20_000],
+    ]);
+    // Both older searches are covered: every year of theirs at or under the new limit for that year.
+    expect(plan.pause.map((s) => s.id)).toEqual([1, 5]);
+    const again = searchesFromRules(mine, plan.create.map((c, i) => saved({ ...c, id: 20 + i })), NOW);
+    expect([again.create.length, again.pause.length, again.keep.length]).toEqual([0, 0, 2]);
+    // A search above the 2013-2020 limit isn't covered: it keeps running.
+    expect(searchesFromRules(mine, [saved({ id: 7, minYear: 2016, maxYear: 2018, maxPrice: 18_000 })], NOW).pause).toEqual([]);
   });
   it("does nothing twice", () => {
     const made = searchesFromRules(rules, [], NOW).create.map((s, i) => saved({ ...s, id: 10 + i }));

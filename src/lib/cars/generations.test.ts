@@ -69,3 +69,21 @@ describe("a hybrid in a year that had none", () => {
     expect(r[0].flags.map((x) => x.text)).toEqual(expect.arrayContaining([expect.stringMatching(/Honda made no Accord Hybrid for 2016 \(FuelEconomy\.gov\)/)]));
   });
 });
+
+describe("deals ranked within each generation (Amogh 2026-12-10: find the top 1% per generation)", () => {
+  it("each generation with 20+ cars gets its own Great; a cheap old car isn't ranked against newer ones", () => {
+    const list: FoundListing[] = [];
+    let i = 0;
+    const add = (year: number, price: number, miles: number) => {
+      const c = car({ year, price, miles, hybrid: true, url: `https://d.example.com/${++i}`, seller: "dealer", source: "marketcheck" });
+      list.push({ id: i, searchId: 1, url: c.url!, source: "marketcheck", car: c, price, vin: null, prices: [{ p: price, at: "2026-12-01T00:00:00Z" }], firstSeen: "2026-12-01T00:00:00Z", lastSeen: "2026-12-06T00:00:00Z", track: null });
+    };
+    for (let k = 0; k < 24; k++) add(2015 + (k % 3), 11_000 + k * 120, 80_000 + (k % 5) * 4_000);
+    for (let k = 0; k < 24; k++) add(2021 + (k % 3), 17_000 + k * 120, 30_000 + (k % 5) * 4_000);
+    const r = reviewFound(list, { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW });
+    const great = r.filter((x) => x.tier === "great").map((x) => generationOf(x.car.make, x.car.model, x.car.year)!.name).sort();
+    expect(great).toEqual(["XV50", "XV70"]);
+    // Judged against its own generation, no ordinary 2015-2017 price looks like a salvage one.
+    expect(r.filter((x) => x.titleRisk).length).toBe(0);
+  });
+});

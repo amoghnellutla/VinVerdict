@@ -2,16 +2,16 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { myRulesAction, saveRulesAction } from "@/app/actions/rules";
-import { parseYearRanges, yearRangesText, type BuyerRules } from "@/lib/rules/rules";
+import { parsePriceLimits, parseYearRanges, priceLimitsText, yearRangesText, type BuyerRules } from "@/lib/rules/rules";
 
-type Row = { make: string; model: string; hybrid: boolean; minYear: string; prefer: string };
+type Row = { make: string; model: string; hybrid: boolean; minYear: string; prefer: string; limits: string };
 type Draft = { maxAsking: string; cleanTitle: boolean; noAccidents: boolean; rows: Row[]; preferColor: string };
 
 const toDraft = (r: BuyerRules): Draft => ({
   maxAsking: r.maxAsking == null ? "" : String(r.maxAsking),
   cleanTitle: r.cleanTitle,
   noAccidents: r.noAccidents,
-  rows: r.models.map((m) => ({ make: m.make, model: m.model, hybrid: m.hybrid, minYear: String(m.minYear), prefer: yearRangesText(m.prefer) })),
+  rows: r.models.map((m) => ({ make: m.make, model: m.model, hybrid: m.hybrid, minYear: String(m.minYear), prefer: yearRangesText(m.prefer), limits: priceLimitsText(m.limits ?? []) })),
   preferColor: r.preferColor ?? "",
 });
 
@@ -26,7 +26,9 @@ function fromDraft(d: Draft): BuyerRules | string {
     if (!r.make.trim() || !r.model.trim() || !Number.isInteger(minYear) || minYear < 1990 || minYear > 2100) return "Each car needs a make, a model and a first model year.";
     const prefer = r.prefer.trim() ? parseYearRanges(r.prefer) : [];
     if (!prefer) return `Preferred years for the ${r.model} should look like "2015–2017, 2021".`;
-    models.push({ make: r.make.trim(), model: r.model.trim(), hybrid: r.hybrid, minYear, prefer });
+    const limits = r.limits.trim() ? parsePriceLimits(r.limits) : [];
+    if (!limits) return `Price limits for the ${r.model} should look like "2015–2017: $15,000; 2021+: $20,000", with no years in two limits.`;
+    models.push({ make: r.make.trim(), model: r.model.trim(), hybrid: r.hybrid, minYear, prefer, ...(limits.length ? { limits } : {}) });
   }
   return { maxAsking: max ? Math.round(Number(max)) : null, cleanTitle: d.cleanTitle, noAccidents: d.noAccidents, models, preferColor: d.preferColor.trim().toLowerCase() || null };
 }
@@ -86,7 +88,7 @@ export function RulesSetting() {
         {saved ? "" : " These start from your car goal; change them any time."}
       </p>
       <label className="block">
-        <span className="block text-sm font-semibold">Most you&apos;ll pay (asking price, before fees)</span>
+        <span className="block text-sm font-semibold">Most you&apos;ll pay (asking price, before fees; a car&apos;s own price limits by year come first)</span>
         <input className="field mt-1 w-44" inputMode="numeric" value={draft.maxAsking} onChange={(e) => set({ maxAsking: e.target.value })} placeholder="No limit" />
       </label>
       <fieldset className="space-y-2">
@@ -123,6 +125,10 @@ export function RulesSetting() {
                 <span className="block text-xs text-muted">Preferred years</span>
                 <input className="field mt-1 w-48" value={r.prefer} onChange={(e) => setRow(i, { prefer: e.target.value })} placeholder="e.g. 2018–2020" />
               </label>
+              <label className="w-full sm:w-auto">
+                <span className="block text-xs text-muted">Price limits by year (instead of the most you&apos;ll pay)</span>
+                <input className="field mt-1 w-full sm:w-80" value={r.limits} onChange={(e) => setRow(i, { limits: e.target.value })} placeholder="e.g. 2015–2017: $15,000; 2021+: $20,000" />
+              </label>
               <button type="button" className="btn btn-secondary" onClick={() => set({ rows: draft.rows.filter((_, j) => j !== i) })} aria-label={`Remove ${r.model || "this car"}`}>
                 Remove
               </button>
@@ -130,7 +136,7 @@ export function RulesSetting() {
           ))}
         </div>
         {draft.rows.length < 8 && (
-          <button type="button" className="btn btn-secondary mt-3" onClick={() => set({ rows: [...draft.rows, { make: "", model: "", hybrid: false, minYear: "", prefer: "" }] })}>
+          <button type="button" className="btn btn-secondary mt-3" onClick={() => set({ rows: [...draft.rows, { make: "", model: "", hybrid: false, minYear: "", prefer: "", limits: "" }] })}>
             Add a car
           </button>
         )}

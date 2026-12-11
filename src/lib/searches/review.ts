@@ -23,7 +23,7 @@ import { dealerWarning, titleRiskScore, type TitleModel } from "./title-model";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
 import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
-import { noHybridThatYear } from "@/lib/cars/generations";
+import { generationOf, noHybridThatYear } from "@/lib/cars/generations";
 import type { FoundListing } from "./store";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
@@ -168,17 +168,39 @@ export function reviewFound(
     });
   }
   const cars = found.map((f) => ({ ...f.car, price: f.price, url: f.url })) as MarketCar[];
-  const withMiles = cars.filter((c) => c.miles != null && c.year != null);
-  const base = {
-    middle: median(cars.map((c) => c.price + (c.fee?.amount ?? 0))),
-    miles: median(withMiles.map((c) => c.miles!)),
-    year: Math.round(median(withMiles.map((c) => c.year!))),
+  // The simple yardstick: the middle price, moved by miles and model year where those were measured.
+  const yardstick = (cs: MarketCar[]) => {
+    const withMiles = cs.filter((c) => c.miles != null && c.year != null);
+    const base = {
+      middle: median(cs.map((c) => c.price + (c.fee?.amount ?? 0))),
+      miles: median(withMiles.map((c) => c.miles!)),
+      year: Math.round(median(withMiles.map((c) => c.year!))),
+    };
+    const measured = withMiles.length >= 6 ? slopesFrom(withMiles, { price: base.middle, miles: base.miles, year: base.year, hybrid: search.hybrid, model: search.model }) : { per10kMiles: null, perYear: null };
+    // No measurable mileage slope (too few cars, or prices that don't fall with miles here): compare with the middle
+    // price, moved by model year when that was measured.
+    const slopes = cs.length >= 3 && measured.per10kMiles == null ? { per10kMiles: 0, perYear: measured.perYear ?? 0 } : measured;
+    return { base, measured, slopes };
   };
-  const measured = withMiles.length >= 6 ? slopesFrom(withMiles, { price: base.middle, miles: base.miles, year: base.year, hybrid: search.hybrid, model: search.model }) : { per10kMiles: null, perYear: null };
-  // No measurable mileage slope (too few cars, or prices that don't fall with miles here): compare with the middle
-  // price, moved by model year when that was measured.
-  const slopes = cars.length >= 3 && measured.per10kMiles == null ? { per10kMiles: 0, perYear: measured.perYear ?? 0 } : measured;
-  const valued = new Map(byValue(cars, base, slopes).map((c) => [c.url, c]));
+  // Worked out per generation when a search spans several and a generation has 6+ cars (Amogh 2026-12-10: judge each
+  // car against its own generation). Otherwise a 2016 was compared with the middle of 2016s and 2022s: older cars
+  // looked priced like salvage ones and newer ones like overpays.
+  const genKey = (c: MarketCar) => {
+    const g = generationOf(c.make, c.model, c.year);
+    return g ? `${g.make} ${g.model} ${g.name}` : "";
+  };
+  const byGen = new Map<string, MarketCar[]>();
+  for (const c of cars) byGen.set(genKey(c), [...(byGen.get(genKey(c)) ?? []), c]);
+  const whole = yardstick(cars);
+  const valued = new Map<string, ReturnType<typeof byValue<MarketCar>>[number]>();
+  const measuredOf = new Map<string, { per10kMiles: number | null }>();
+  for (const [k, cs] of byGen) {
+    const y = k && cs.length >= 6 && byGen.size > 1 ? yardstick(cs) : whole;
+    for (const c of byValue(cs, y.base, y.slopes)) {
+      valued.set(c.url!, c);
+      measuredOf.set(c.url!, y.measured);
+    }
+  }
   // The trained price model (age, miles, trim, region, seller), when it's good enough: its typical price replaces the
   // simpler yardstick, so each car is judged against its own trim and region.
   const model = modelUsable(o.model ?? null) ? o.model! : null;
@@ -259,7 +281,7 @@ export function reviewFound(
       // Under half of what the cheapest tenth of similar cars in the whole US ask: bait, a down payment shown as the
       // price, or a car with a serious problem.
       flags.push({ level: "stop", text: `Under half of what the cheapest similar cars ask (${m.said}): too cheap to trust, often bait or a down payment shown as the price` });
-    } else if ((model || measured.per10kMiles != null) && c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
+    } else if ((model || measuredOf.get(f.url)?.per10kMiles != null) && c.typical != null && c.cost < 0.7 * c.typical) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
 
     // The title. The owner's own history check decides; otherwise a car priced far under typical with no clean title
     // on record is priced like a rebuilt or salvage one (its dealer's page rarely says so).
@@ -351,13 +373,23 @@ export function reviewFound(
 
   // Deal labels: rank by how far under typical (as a share of it) among the cars that can be judged. A car priced like
   // a rebuilt or salvage one gets none ("Check title first"): a deal label would vouch for it.
+  // Ranked within each generation (Amogh 2026-12-10: price limits by generation, "find top 1% deal"): a 2016 is
+  // compared with 2013-2017 cars, a 2022 with 2018-2024 ones. Great (the top 1%) needs 20+ cars of its generation.
   const judged = kept.filter((r) => !r.stop && !r.titleRisk && r.typical != null && r.typical > 0);
   const ratio = (r: Reviewed) => r.cost / r.typical!;
-  const sorted = [...judged].sort((a, b) => ratio(a) - ratio(b));
-  sorted.forEach((r, i) => {
-    const share = sorted.length > 1 ? i / (sorted.length - 1) : 0.5;
-    r.tier = share <= 0.01 && sorted.length >= 20 ? "great" : share <= 0.25 ? "good" : share <= 0.75 ? "fair" : "overpay";
-  });
+  const pools = new Map<string, Reviewed[]>();
+  for (const r of judged) {
+    const g = generationOf(r.car.make, r.car.model, r.car.year);
+    const k = g ? `${g.make} ${g.model} ${g.name}` : "";
+    pools.set(k, [...(pools.get(k) ?? []), r]);
+  }
+  for (const pool of pools.values()) {
+    const sorted = [...pool].sort((a, b) => ratio(a) - ratio(b));
+    sorted.forEach((r, i) => {
+      const share = sorted.length > 1 ? i / (sorted.length - 1) : 0.5;
+      r.tier = share <= 0.01 && sorted.length >= 20 ? "great" : share <= 0.25 ? "good" : share <= 0.75 ? "fair" : "overpay";
+    });
+  }
 
   // Cars that fit first, then those just outside the search or to title-check first, then anything with a serious
   // warning; best value first in each.

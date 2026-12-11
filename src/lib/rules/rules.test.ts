@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RULES, fitCheck, fitFacts, parseRules, parseYearRanges, rulesFromQuestion, type BuyerRules } from "./rules";
+import { DEFAULT_RULES, fitCheck, fitFacts, maxAskingFor, parsePriceLimits, parseRules, parseYearRanges, priceLimitsText, rulesFromQuestion, type BuyerRules } from "./rules";
 
 // The 2015 Camry Hybrid XLE Amogh checked: the ad says no accidents; Auto.dev's listing data reports one.
 const raleigh = fitFacts({
@@ -21,7 +21,7 @@ describe("his rules", () => {
     expect(f.items.find((i) => i.id === "price")!.status).toBe("met");
     expect(f.items.find((i) => i.id === "model")).toMatchObject({ status: "met", detail: "2015 Camry Hybrid" });
     expect(f.items.find((i) => i.id === "title")!.status).toBe("unknown");
-    expect(f.pluses).toEqual(["A preferred year (2015–2017, 2021–2022)"]);
+    expect(f.pluses).toEqual(["A preferred year (2015–2017, 2021–2024)"]);
   });
 
   it("never clears accidents on the ad's word or a feed's zero; only a history report read on the page does", () => {
@@ -63,5 +63,28 @@ describe("his rules", () => {
     expect(parseYearRanges("2015-2017, 2021–2022")).toEqual([[2015, 2017], [2021, 2022]]);
     expect(parseYearRanges("2019")).toEqual([[2019, 2019]]);
     expect(parseYearRanges("soon")).toBeNull();
+  });
+});
+
+describe("price limits by model year (Amogh 2026-12-10)", () => {
+  const car = (year: number, price: number) => fitFacts({ year, make: "Toyota", model: "Camry", hybrid: true, price, color: null, adTitle: "clean", adAccident: "none", report: { damage: "none", title: "clean" }, sellerSaysAccident: null, feed: null });
+  it("a 2022 Camry Hybrid at $19,500 fits; a 2016 at $16,000 or a 2019 at $16,000 doesn't", () => {
+    expect(fitCheck(DEFAULT_RULES, car(2022, 19_500)).items.find((i) => i.id === "price")).toMatchObject({ status: "met", rule: "Asking $20,000 or less for a 2021+ Camry" });
+    expect(fitCheck(DEFAULT_RULES, car(2016, 16_000)).items.find((i) => i.id === "price")).toMatchObject({ status: "unmet", rule: "Asking $15,000 or less for a 2015–2017 Camry" });
+    expect(fitCheck(DEFAULT_RULES, car(2019, 16_000)).items.find((i) => i.id === "price")).toMatchObject({ status: "unmet", rule: "Asking $15,000 or less" });
+    expect(maxAskingFor(DEFAULT_RULES, { make: "Honda", model: "Accord", year: 2022 }).max).toBe(15_000);
+  });
+  it("reads and writes them, refusing overlaps", () => {
+    expect(parsePriceLimits("2021+: $20,000; 2015–2017: $15k")).toEqual([{ from: 2015, to: 2017, max: 15_000 }, { from: 2021, to: null, max: 20_000 }]);
+    expect(parsePriceLimits("2021 and newer up to 20000")).toEqual([{ from: 2021, to: null, max: 20_000 }]);
+    expect(parsePriceLimits("2015-2018: 15000; 2017: 12000")).toBeNull();
+    expect(parsePriceLimits("cheap please")).toBeNull();
+    expect(priceLimitsText(DEFAULT_RULES.models[0].limits!)).toBe("2015–2017: $15,000; 2021+: $20,000");
+    expect(parseRules(JSON.parse(JSON.stringify(DEFAULT_RULES)))).toEqual(DEFAULT_RULES);
+    expect(parseRules({ ...DEFAULT_RULES, models: [{ ...DEFAULT_RULES.models[0], limits: [{ from: 2021, to: 2019, max: 1 }] }] })).toBeNull();
+  });
+  it("a price the question states replaces every limit for that answer", () => {
+    const r = rulesFromQuestion("good deal under $15k?", DEFAULT_RULES);
+    expect(maxAskingFor(r, { make: "Toyota", model: "Camry", year: 2022 }).max).toBe(15_000);
   });
 });

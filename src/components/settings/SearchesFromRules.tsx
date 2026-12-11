@@ -5,8 +5,8 @@ import { useState, useTransition } from "react";
 import { searchesFromRulesAction, type RulesPlanState } from "@/app/actions/searches";
 
 /**
- * Settings → My rules: one click makes a saved search per car in his rules, every year from its first model year to
- * the newest, so each car found is judged against its own generation. Shows what would change first; the searches
+ * Settings → My rules: one click makes saved searches for every car in his rules, every year from its first model year
+ * to the newest, one per price limit, so each car found is judged against its own generation. Shows what would change first; the searches
  * it covers are paused, never deleted.
  */
 export function SearchesFromRules() {
@@ -19,7 +19,7 @@ export function SearchesFromRules() {
     <div className="mt-8 max-w-3xl rounded-md border border-border p-4">
       <h3 className="font-semibold">Searches from My rules</h3>
       <p className="mt-1 text-sm text-muted">
-        One saved search per car in your saved rules, every model year from its first year to the newest, up to your price, so every generation is searched. Once there&apos;s enough market data, each pick also shows what its own generation asks. Searches it covers are paused, not deleted.
+        Saved searches for every car in your saved rules, every model year from its first year to the newest, one search per price limit (a Camry with its own 2021+ limit gets two). Deals are ranked within each generation. Once there&apos;s enough market data, each pick also shows what its own generation asks. Searches it covers are paused, not deleted.
       </p>
       {!plan || !plan.ok ? (
         <div className="mt-3 flex flex-wrap items-center gap-3">

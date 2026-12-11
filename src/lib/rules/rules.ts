@@ -9,7 +9,18 @@
  * the ad saying so (named as the ad's word).
  */
 
-export type ModelRule = { make: string; model: string; hybrid: boolean; minYear: number; prefer: [number, number][] };
+/** A price limit for some model years of one car (to: null = and newer), in place of the main one. */
+export type PriceLimit = { from: number; to: number | null; max: number };
+
+export type ModelRule = {
+  make: string;
+  model: string;
+  hybrid: boolean;
+  minYear: number;
+  prefer: [number, number][];
+  /** Price limits by model year (Amogh 2026-12-10: a 2021+ Camry Hybrid up to $20,000, a 2015-2017 up to $15,000). */
+  limits?: PriceLimit[];
+};
 
 export type BuyerRules = {
   /** Most to pay, as the asking price before fees (null = no limit). */
@@ -28,7 +39,9 @@ export const DEFAULT_RULES: BuyerRules = {
   cleanTitle: true,
   noAccidents: true,
   models: [
-    { make: "Toyota", model: "Camry", hybrid: true, minYear: 2013, prefer: [[2015, 2017], [2021, 2022]] },
+    // Amogh 2026-12-10: 2021+ up to $20,000 (still only the best deals) and 2021-2024 preferred in that generation;
+    // 2015-2017 up to $15,000 (the ones around $10,000 were mostly salvage or hidden accidents).
+    { make: "Toyota", model: "Camry", hybrid: true, minYear: 2013, prefer: [[2015, 2017], [2021, 2024]], limits: [{ from: 2015, to: 2017, max: 15_000 }, { from: 2021, to: null, max: 20_000 }] },
     { make: "Honda", model: "Accord", hybrid: true, minYear: 2014, prefer: [] },
   ],
   preferColor: "black",
@@ -53,7 +66,15 @@ export function parseRules(raw: unknown): BuyerRules | null {
       if (!Array.isArray(p) || !yearOk(p[0]) || !yearOk(p[1]) || p[0] > p[1]) return null;
       prefer.push([p[0], p[1]]);
     }
-    models.push({ make: x.make.trim(), model: x.model.trim(), hybrid: x.hybrid === true, minYear: x.minYear, prefer });
+    const limits: PriceLimit[] = [];
+    for (const l of Array.isArray(x.limits) ? x.limits.slice(0, 6) : []) {
+      if (!l || typeof l !== "object") return null;
+      const y = l as Record<string, unknown>;
+      const max = Number(y.max);
+      if (!yearOk(y.from) || !(y.to == null || (yearOk(y.to) && y.to >= y.from)) || !(Number.isFinite(max) && max >= 500 && max <= 500_000)) return null;
+      limits.push({ from: y.from, to: y.to == null ? null : (y.to as number), max: Math.round(max) });
+    }
+    models.push({ make: x.make.trim(), model: x.model.trim(), hybrid: x.hybrid === true, minYear: x.minYear, prefer, ...(limits.length ? { limits } : {}) });
   }
   const color = typeof r.preferColor === "string" && WORD.test(r.preferColor.trim()) ? r.preferColor.trim().toLowerCase() : null;
   return { maxAsking: max == null ? null : Math.round(max), cleanTitle: r.cleanTitle === true, noAccidents: r.noAccidents === true, models, preferColor: color };
@@ -73,6 +94,35 @@ export function parseYearRanges(text: string): [number, number][] | null {
 }
 
 export const yearRangesText = (r: [number, number][]) => r.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
+
+const yearsOf = (l: Pick<PriceLimit, "from" | "to">) => (l.to == null ? `${l.from}+` : l.from === l.to ? `${l.from}` : `${l.from}–${l.to}`);
+
+/** "2015–2017: $15,000; 2021+: $20,000". */
+export const priceLimitsText = (l: PriceLimit[]) => l.map((x) => `${yearsOf(x)}: ${usd(x.max)}`).join("; ");
+
+/** "2015–2017: $15,000; 2021+: $20k" → limits; null when it can't be read. Overlapping years aren't allowed. */
+export function parsePriceLimits(text: string): PriceLimit[] | null {
+  const out: PriceLimit[] = [];
+  for (const part of text.split(/[;\n]+/).map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(\d{4})\s*(?:(?:-|–|to)\s*(\d{4})|(\+|and (?:newer|up)))?\s*[:=]?\s*(?:up to|under|max)?\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k)?$/i.exec(part);
+    if (!m) return null;
+    const from = Number(m[1]);
+    const to = m[3] ? null : Number(m[2] ?? m[1]);
+    const max = Math.round(Number(m[4].replace(/,/g, "")) * (m[5] ? 1_000 : 1));
+    if (!yearOk(from) || (to != null && (!yearOk(to) || to < from)) || !(max >= 500 && max <= 500_000)) return null;
+    out.push({ from, to, max });
+  }
+  const sorted = [...out].sort((a, b) => a.from - b.from);
+  for (let i = 1; i < sorted.length; i++) if (sorted[i - 1].to == null || sorted[i - 1].to! >= sorted[i].from) return null;
+  return sorted;
+}
+
+/** The car's own price limit: its model's limit for its model year, else the main one. */
+export function maxAskingFor(rules: BuyerRules, car: { make: string | null; model: string | null; year: number | null }): { max: number | null; limit: PriceLimit | null; model: ModelRule | null } {
+  const m = rules.models.find((x) => norm(x.make) === norm(car.make) && norm(x.model) === norm(car.model)) ?? null;
+  const limit = car.year != null ? (m?.limits ?? []).find((l) => car.year! >= l.from && (l.to == null || car.year! <= l.to)) ?? null : null;
+  return { max: limit ? limit.max : rules.maxAsking, limit, model: m };
+}
 
 /** What's known about the car, with where each fact came from. */
 export type FitCar = {
@@ -101,14 +151,15 @@ const norm = (s: string | null) => (s ?? "").toLowerCase().replace(/\bhybrid\b/g
 
 export function fitCheck(rules: BuyerRules, car: FitCar): Fit {
   const items: FitItem[] = [];
-  if (rules.maxAsking != null) {
-    const rule = `Asking ${usd(rules.maxAsking)} or less`;
+  const { max, limit, model } = maxAskingFor(rules, car);
+  if (max != null) {
+    const rule = `Asking ${usd(max)} or less${limit && model ? ` for a ${yearsOf(limit)} ${model.model}` : ""}`;
     items.push(
       car.price == null
         ? { id: "price", rule, status: "unknown", detail: "The ad's price isn't known" }
-        : car.price <= rules.maxAsking
+        : car.price <= max
           ? { id: "price", rule, status: "met", detail: `Asking ${usd(car.price)}` }
-          : { id: "price", rule, status: "unmet", detail: `Asking ${usd(car.price)}, ${usd(car.price - rules.maxAsking)} over` },
+          : { id: "price", rule, status: "unmet", detail: `Asking ${usd(car.price)}, ${usd(car.price - max)} over` },
     );
   }
   if (rules.cleanTitle) {
@@ -162,7 +213,10 @@ export function rulesFromQuestion(q: string, base: BuyerRules): BuyerRules {
   const money = /(?:under|below|less than|at most|max(?:imum)?|no more than|up to|budget(?: of)?|≤)\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|K|thousand)?/.exec(q);
   if (money) {
     const n = Number(money[1].replace(/,/g, "")) * (money[2] ? 1_000 : 1);
-    if (n >= 500 && n <= 500_000) r.maxAsking = Math.round(n);
+    if (n >= 500 && n <= 500_000) {
+      r.maxAsking = Math.round(n);
+      r.models = r.models.map((m) => ({ ...m, limits: [] }));
+    }
   }
   if (/\bclean[- ]title\b/i.test(q)) r.cleanTitle = true;
   if (/\bno[- ]accidents?\b|\baccident[- ]free\b|\bnever (?:been )?(?:in an )?accident/i.test(q)) r.noAccidents = true;
