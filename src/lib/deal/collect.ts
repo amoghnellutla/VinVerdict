@@ -99,23 +99,25 @@ const FB_NOT_THIS_CAR = /\n\s*(?:Today[’']s picks|Related listings|Similar lis
 
 /**
  * The listing's own fuel type, as Facebook's vehicle details ("Fuel type: Gasoline") or Craigslist's attributes
- * ("fuel: gas") state it: it settles hybrid or not. When the listing's own title says hybrid and the details say
- * gasoline, it's not known (never a hybrid match).
+ * ("fuel: gas") state it: it settles hybrid or not when the listing's title doesn't say. A title that says hybrid
+ * wins: the fuel field is a menu pick, often wrong (Dec 11: a Craigslist 2016 Camry Hybrid LE, VIN 4T1BD1FK...,
+ * "fuel: gas"; a 2014 one "fuel: other").
  */
-function fuelHybrid(text: string): boolean | null | undefined {
+function fuelHybrid(text: string): boolean | undefined {
   const fuel = /^\s*(?:Fuel type|fuel):\s*(.+)$/im.exec(text)?.[1] ?? null;
   if (!fuel) return undefined;
-  if (/hybrid|electric/i.test(fuel)) return true;
-  if (!/gas|diesel|flex/i.test(fuel)) return undefined;
   const title = text.split("\n").find((x) => /\b(?:19|20)\d\d\b/.test(x)) ?? "";
-  return /\bhybrid\b/i.test(title) ? null : false;
+  if (/\bhybrid\b/i.test(title) || /hybrid|electric/i.test(fuel)) return true;
+  return /gas|diesel|flex/i.test(fuel) ? false : undefined;
 }
 
 /**
- * A Facebook listing saved before Dec 11 kept Facebook's suggestions in its words (and could read as a hybrid from
- * them): read the saved words up to the suggestions and settle hybrid from them again, the way new ones are saved.
+ * Listings saved before Dec 11, read the way new ones are saved: a Facebook listing kept Facebook's suggestions in
+ * its words (and could read as a hybrid from them): its saved words up to the suggestions, hybrid settled again; a
+ * Craigslist post "for sale by dealer" was saved as a private seller's.
  */
-export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year">>(car: C, url: string): C {
+export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year"> & { seller?: MarketCar["seller"] }>(car: C, url: string): C {
+  if (car?.adText && /craigslist\.org/.test(url) && car.seller === "private" && /^for sale by dealer\b/im.test(car.adText)) return { ...car, seller: "dealer" };
   if (!car?.adText || !/facebook\.com/.test(url)) return car;
   const own = car.adText.split(FB_NOT_THIS_CAR)[0];
   if (own === car.adText) return car;
@@ -148,6 +150,12 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     if (/\bprice (?:drop|cut|reduced)\b|\breduced\b/i.test(text)) l.price = Math.min(...two);
     else if (top[0] != null && top[1] != null && top[0] < top[1]) l.price = top[0];
   }
+  // An opened Craigslist post: its title line ("2014 Toyota Camry Hybrid LE Sedan - $12,950 (mount joy)") is the
+  // price asked now; a dealer's description can carry an older one (Dec 11: "Price: $13,400" below, and the car was
+  // dropped as having no price).
+  const craigslist = /craigslist\.org/.test(card.u);
+  const head = craigslist ? /^.{6,160}? - \$(\d{1,3}(?:,\d{3})+|\d{3,6})(?:\.\d\d)?(?: \([^)]{1,60}\))?$/m.exec(text) : null;
+  if (head) l.price = Number(head[1].replace(/,/g, ""));
   // "$1", "$299": a placeholder or a payment, not a car's price.
   if (l.price != null && l.price < 500) return null;
   if (!l.price || !l.year) return null;
@@ -200,7 +208,9 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     ...(l.titleStatus !== "clean" && l.titleStatus !== "unknown" ? { titleBranded: true as const } : {}),
     accident: l.accident === "reported" ? "reported" : l.accident === "none" ? "none" : null,
     daysListed: null,
-    seller: privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
+    // Craigslist says who posts on the post itself ("for sale by dealer >"): many of its cars are dealers' (Dec 11: all
+    // six Camry Hybrids opened), and a dealer is judged as one (fees, its own warnings).
+    seller: craigslist && /^for sale by dealer\b/im.test(text) ? "dealer" : privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
     seenAt: now.toISOString(),
     // A listing's whole page (not a card): keep its words for the scam checks.
     ...(card.t.length > 600 ? { adText: text.slice(0, 4_000) } : {}),

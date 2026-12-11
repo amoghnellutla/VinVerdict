@@ -44,12 +44,17 @@ describe("an opened Facebook listing (live check 2026-12-11)", () => {
     expect(cardToCar({ u, t: page("Fuel type: Hybrid", "2022 Toyota camry hybrid se") }, "facebook")!.hybrid).toBe(true);
     // No fuel type stated: an "electric scooter" suggestion no longer makes it a hybrid.
     expect(cardToCar({ u, t: page("Exterior color: Grey") }, "facebook")!.hybrid).toBeNull();
-    // The title says hybrid, the details gasoline: not known, so never a hybrid match.
-    expect(cardToCar({ u, t: page("Fuel type: Gasoline", "2016 Toyota camry hybrid") }, "facebook")!.hybrid).toBeNull();
+    // The title says hybrid, the details gasoline: the title wins (the fuel field is a menu pick, often wrong).
+    expect(cardToCar({ u, t: page("Fuel type: Gasoline", "2016 Toyota camry hybrid") }, "facebook")!.hybrid).toBe(true);
   });
 
   it("'Listed a day ago in Riverside, CA' gives the city alone", () => {
     expect(cardToCar({ u, t: page("Fuel type: Gasoline", "2021 Toyota camry", "Listed a day ago in Riverside, CA") }, "facebook")).toMatchObject({ city: "Riverside", state: "CA" });
+  });
+
+  it("Craigslist's 'fuel: gas' on a car titled hybrid is still a hybrid (a real 2016 Camry Hybrid LE, Dec 11)", () => {
+    const c = cardToCar({ u: "https://www.craigslist.org/view/d/hyannis-2016-toyota-camry-hybrid-le-4dr/HDNz", t: "2016 Toyota Camry Hybrid LE 4dr Sedan - $13995.00\nVIN: 4T1BD1FK0GU184088\nfuel: gas\ntitle status: clean\nMileage : 116321 miles\n" + "Great car. ".repeat(60) }, "craigslist");
+    expect(c).toMatchObject({ hybrid: true, year: 2016, price: 13_995, vin: "4T1BD1FK0GU184088" });
   });
 
   it("Craigslist's 'fuel: gas' says not a hybrid", () => {
@@ -67,5 +72,24 @@ describe("a Facebook listing saved before the fix", () => {
     expect(pageWordsFixed(old, "https://sfbay.craigslist.org/x/1.html")).toBe(old);
     const clean = { ...old, adText: "2022 Toyota camry hybrid se\n$17,900\nFuel type: Hybrid" };
     expect(pageWordsFixed(clean, "https://www.facebook.com/marketplace/item/1/")).toBe(clean);
+  });
+});
+
+describe("an opened Craigslist post (live check 2026-12-11: six Camry Hybrids, all by dealers)", () => {
+  const post = (head: string, body: string) => ["CL", "lancaster, PA >", "for sale by dealer >", "cars+trucks", "Posted 4 days ago", head, "2014 toyota camry hybrid le", "fuel: hybrid", "odometer: 102,000", "title status: clean", body, "VIN: 4T1BD1FK4EU141421", "Call or text today. ".repeat(30)].join("\n");
+  const u = "https://www.craigslist.org/view/d/mount-joy-2014-toyota-camry-hybrid-le/ezMS";
+
+  it("the post's title holds the price asked now, over an older one in the description; a dealer's post is a dealer's", () => {
+    const c = cardToCar({ u, t: post("2014 Toyota Camry Hybrid LE Sedan - $12,950 (mount joy)", "Price: $13,400") }, "craigslist");
+    expect(c).toMatchObject({ price: 12_950, seller: "dealer", hybrid: true, miles: 102_000, vin: "4T1BD1FK4EU141421", cleanTitle: true });
+    expect(cardToCar({ u, t: post("2014 Toyota Camry Hybrid LE 4dr Sedan - $13995.00", "") }, "craigslist")!.price).toBe(13_995);
+  });
+
+  it("a post by its owner stays a private seller's; a saved dealer post is read as a dealer's", async () => {
+    const own = post("2014 Toyota Camry Hybrid LE - $11,000 (lititz)", "").replace("for sale by dealer >", "for sale by owner >");
+    expect(cardToCar({ u, t: own }, "craigslist")!.seller).toBe("private");
+    const { pageWordsFixed } = await import("./collect");
+    const saved = { make: "Toyota", model: "Camry", year: 2014, hybrid: true, seller: "private" as const, adText: "CL\nlancaster, PA >\nfor sale by dealer >\ncars+trucks" };
+    expect(pageWordsFixed(saved, u).seller).toBe("dealer");
   });
 });
