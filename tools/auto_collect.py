@@ -41,6 +41,7 @@ from pathlib import Path
 HOME = Path(os.environ["VV_COLLECTOR_HOME"]) if os.environ.get("VV_COLLECTOR_HOME") else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VinVerdict"
 CONFIG = HOME / "collector.json"
 REPORT = HOME / "last-run.html"
+LOG = HOME / "last-run.log"
 STATE = HOME / "collector-state.json"
 PROFILE = HOME / "collector-browser"
 TASK = "VinVerdict collector"
@@ -340,8 +341,54 @@ def write_report(rows: list[dict], deals: dict, base: str) -> None:
         out.append("</table>")
     else:
         out.append("<p class=muted>None this run: the listings read didn't match the search's years, price or miles.</p>")
+    notes = run_notes()
+    if notes:
+        out.append(f"<h2>Run notes</h2><p class=muted>From the run's log ({esc(LOG)}): listings opened, the deep check, alerts and anything that went wrong.</p><ul>")
+        out += [f"<li>{esc(n)}</li>" for n in notes]
+        out.append("</ul>")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text("\n".join(out), encoding="utf-8")
+
+
+class RunLog:
+    """
+    What a run prints, also kept in LOG (overwritten each run) and in memory for the report's "Run notes": a scheduled
+    run has no console, so how many listings it opened, why there was no deep check and which alerts went out were lost
+    (the audit of the run of Dec 11, 7:48 AM couldn't tell). Never given the key or the phone topic: only runs print here.
+    """
+
+    def __init__(self, out, path: Path):
+        self.out, self.lines, self.buf = out, [], ""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.file = path.open("w", encoding="utf-8")
+
+    def write(self, s: str) -> int:
+        if self.out is not None:
+            try:
+                self.out.write(s)
+            except Exception:
+                pass
+        self.file.write(s)
+        self.file.flush()
+        self.buf += s
+        *done, self.buf = self.buf.split("\n")
+        self.lines += done
+        return len(s)
+
+    def flush(self) -> None:
+        if self.out is not None:
+            try:
+                self.out.flush()
+            except Exception:
+                pass
+
+
+# The run's lines worth a second look in the report: opens, the deep check, alerts, and what went wrong.
+NOTE = re.compile(r"^\s*(Opened \d|Deep check|Phone alert|Not a deal|couldn't open)|skipped|blocked|logged out|log in", re.I)
+
+
+def run_notes() -> list[str]:
+    return [l.strip() for l in getattr(sys.stdout, "lines", []) if NOTE.search(l)][:40]
 
 
 def listing_key(url: str) -> str:
@@ -751,6 +798,7 @@ def main() -> int:
         return 0
     if a.schedule or a.unschedule:
         return schedule(a.schedule)
+    sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
     return run(a.show)
 
 
