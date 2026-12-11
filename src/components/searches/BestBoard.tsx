@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
+import { NotInterested } from "@/components/searches/RunControls";
+import type { Track } from "@/lib/searches/match";
 
 /**
  * "Best so far" (Amogh 2026-12-11: "one stop for the best listings so far"; the old list was "clumsy": every check of
@@ -24,6 +27,42 @@ export type BoardRow = {
   url: string;
   report: { url: string; label: string } | null;
 };
+
+/** A car worth asking about: it lacks only a VIN (lib/searches/best `askFirst`). */
+export type AskRow = {
+  key: string;
+  id: number;
+  track: Track | null;
+  name: string;
+  /** The asking price. */
+  money: string;
+  meta: string;
+  /** Priced far enough under a typical price that the title has to be checked before anything else. */
+  titleFirst: boolean;
+  /** The message asking the seller for the VIN and the title. */
+  message: string;
+  url: string;
+};
+
+function Ask({ a }: { a: AskRow }) {
+  return (
+    <li className="border-t border-border py-3 first:border-t-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <p className="min-w-0 font-semibold [text-wrap:balance]">{a.name}</p>
+        <p className="nums font-semibold">
+          {a.money} <span className="text-sm font-normal text-muted">asking</span>
+        </p>
+      </div>
+      <p className="nums mt-0.5 text-sm text-muted">{a.meta}</p>
+      {a.titleFirst && <p className="mt-1 text-sm">Priced like a car with a branded title: ask for a photo of the title before anything else.</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <CopyButton text={a.message} label="Copy a message asking for the VIN and title" className="btn btn-secondary" />
+        <ExternalLink href={a.url} className="btn btn-secondary">Open the listing</ExternalLink>
+        <NotInterested id={a.id} track={a.track} />
+      </div>
+    </li>
+  );
+}
 
 function Row({ r, n }: { r: BoardRow; n: number }) {
   return (
@@ -69,12 +108,13 @@ function Row({ r, n }: { r: BoardRow; n: number }) {
   );
 }
 
-export function BestBoard({ since, considered, rows, near, ruledOut, advice }: {
+export function BestBoard({ since, considered, rows, near, ask, ruledOut, advice }: {
   /** The first time any of these cars was found ("Dec 6"). */
   since: string | null;
   considered: number;
   rows: BoardRow[];
   near: BoardRow[];
+  ask: AskRow[];
   ruledOut: { key: string; name: string; why: string; url: string }[];
   /** The free AI's "which one first" (streamed in; nothing when the AI is busy). */
   advice: ReactNode;
@@ -96,6 +136,17 @@ export function BestBoard({ since, considered, rows, near, ruledOut, advice }: {
             {near.map((r, i) => <Row key={r.key} r={r} n={rows.length + i + 1} />)}
           </ol>
         </>
+      )}
+      {ask.length > 0 && (
+        <details className="mt-4 border-t border-border pt-3">
+          <summary className="cursor-pointer font-semibold">
+            Worth asking the seller about <span className="nums font-normal text-muted">({ask.length})</span>
+          </summary>
+          <p className="mt-1 max-w-[70ch] text-sm text-muted">Priced well for their year and miles, but the listing has no VIN, so nothing can be checked yet. Ask for the VIN and a photo of the title first; once you have the VIN, paste it into VinVerdict.</p>
+          <ul className="mt-1">
+            {ask.map((a) => <Ask key={a.key} a={a} />)}
+          </ul>
+        </details>
       )}
       {ruledOut.length > 0 && (
         <details className="mt-4 border-t border-border pt-3 text-sm">

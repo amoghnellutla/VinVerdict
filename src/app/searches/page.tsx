@@ -9,10 +9,10 @@ import { mi, usd } from "@/lib/format";
 import { researcher } from "@/lib/ai/researchers";
 import { allResearch, getResearch } from "@/lib/ai/research-store";
 import { notesOf } from "@/lib/ai/research-auto";
-import { bestAcross, ruledOut, type BestCar } from "@/lib/searches/best";
+import { askFirst, bestAcross, ruledOut, type BestCar } from "@/lib/searches/best";
 import { BOARD_MAX, type BoardCar } from "@/lib/searches/board";
 import { boardPick } from "@/lib/searches/board-ai";
-import { BestBoard, type BoardRow } from "@/components/searches/BestBoard";
+import { BestBoard, type AskRow, type BoardRow } from "@/components/searches/BestBoard";
 import { DECISION_TEXT } from "@/lib/verdict/analyst";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { REF } from "@/lib/sources";
@@ -213,7 +213,8 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
   const deepOf = (r: Reviewed) => [r.url, ...r.alsoOn.map((a) => a.url)].map((u) => deep.get(listingKey(u))).find(Boolean);
   const best = bestAcross(items, 8, deepOf);
   const out = ruledOut(items, deepOf);
-  if (!best.length && !out.length) return null;
+  const asks = askFirst(items);
+  if (!best.length && !out.length && !asks.length) return null;
   // The best within 400 miles of the search's ZIP that aren't on the board already: a car you can go and see.
   const NEAR = 400;
   const near = bestAcross(
@@ -225,7 +226,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
     deepOf,
   ).filter((n) => !best.some((b) => b.r.url === n.r.url));
   const zipOf = new Map(items.map((i) => [i.search.id, i.zip]));
-  const facts = (x: BestCar) => {
+  const facts = (x: Pick<BestCar, "search" | "r">) => {
     const { search, r } = x;
     const zip = zipOf.get(search.id) ?? null;
     const state = zip ? zipToState(zip) : null;
@@ -258,6 +259,26 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
       report: r.dealerReport ? { url: r.dealerReport.url, label: r.dealerReport.label } : null,
     };
   };
+  // The best-priced cars that only lack a VIN, with the message asking the seller for it and the title.
+  const askRows: AskRow[] = asks.map((x) => {
+    const { search, r } = x;
+    const f = facts(x);
+    const miles = r.car.miles != null ? mi(r.car.miles) : "miles not shown";
+    const where = [f.place, f.away != null ? aboutMiles(f.away) + " away" : null].filter(Boolean).join(", ");
+    const otdAt = (price: number) =>
+      f.state && r.car.year ? Math.round(outTheDoor({ state: f.state, price, docFee: r.car.fee?.amount ?? 0, seller: r.car.seller === "private" ? "private" : "dealer", modelYear: r.car.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total) : null;
+    return {
+      key: `${search.id}:${r.id}`,
+      id: r.id,
+      track: r.track ?? null,
+      name: carName(r.car) || "This car",
+      money: usd(r.price),
+      meta: [miles, where, f.under].filter(Boolean).join("; "),
+      titleFirst: r.titleRisk,
+      message: sellerMessage(r, items.find((i) => i.search.id === search.id)?.reviewed ?? [], otdAt),
+      url: r.url,
+    };
+  });
   // The facts the free AI weighs to say which one first: the same ones the board shows, numbers as written.
   const boardCars: BoardCar[] = [...best, ...near].slice(0, BOARD_MAX).map((x, i) => {
     const f = facts(x);
@@ -287,6 +308,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
       since={since}
       considered={considered}
       rows={best.map(rowOf)}
+      ask={askRows}
       near={near.map(rowOf)}
       ruledOut={out.map((x) => ({ key: x.deep.key, name: `${carName(x.r.car) || "This car"}, ${usd(x.r.price)}`, why: headlineBody(x.deep) || x.deep.reasons[0] || "the deep check said skip", url: x.r.url }))}
       advice={

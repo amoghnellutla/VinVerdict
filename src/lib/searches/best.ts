@@ -32,6 +32,33 @@ export function ruledOut(items: { search: { id: number; name: string }; reviewed
   );
 }
 
+/**
+ * Worth asking the seller about (Amogh 2026-12-11, "one stop for the best listings so far"): the best-priced cars from
+ * every run that only lack a VIN, which Facebook and Craigslist sellers rarely post, so the board can't hold them and
+ * they used to show only on the run that found them. Never picks: a VIN and a clean title on record come first. Only
+ * cars that fit, nothing serious (bait included), no fraud doubt, still listed, not passed on; priced Good or Great for
+ * their generation, or far enough under a typical price that the title has to be checked first. Biggest saving first,
+ * each car once.
+ */
+export function askFirst(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], max = 4): { search: { id: number; name: string }; r: Reviewed }[] {
+  const shown = new Set<string>();
+  return items
+    .flatMap(({ search, reviewed }) =>
+      reviewed
+        .filter((r) => !(r.vin ?? r.car.vin) && r.track?.status !== "passed" && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && (r.below ?? 0) > 0)
+        .filter((r) => r.tier === "great" || r.tier === "good" || r.titleRisk)
+        .map((r) => ({ search, r })),
+    )
+    .sort((a, b) => (b.r.below ?? 0) - (a.r.below ?? 0))
+    .filter(({ r }) => {
+      const keys = [r.url, ...(r.alsoOn ?? []).map((o) => o.url)].map(listingKey);
+      if (keys.some((k) => shown.has(k))) return false;
+      keys.forEach((k) => shown.add(k));
+      return true;
+    })
+    .slice(0, max);
+}
+
 export function bestAcross(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], max = 5, deepOf?: DeepOf): BestCar[] {
   const all: BestCar[] = items.flatMap(({ search, reviewed }) =>
     reviewed

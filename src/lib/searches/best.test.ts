@@ -68,3 +68,24 @@ describe("one car once on the board", () => {
     expect(bestAcross([a, b], 8).length).toBe(1);
   });
 });
+
+describe("worth asking the seller about (no VIN yet)", () => {
+  it("the best-priced cars that only lack a VIN, from every search, each once, biggest saving first; never bait, sold or passed", async () => {
+    const { askFirst } = await import("./best");
+    const noVin = (id: number, o: Partial<Omit<Reviewed, "car">> = {}) => car(id, { vin: null, car: { vin: null }, source: "facebook", alsoOn: [], ...o } as never);
+    const items = [
+      { search: { id: 1, name: "Camry" }, reviewed: [
+        noVin(1, { below: 1_500 }),
+        noVin(2, { below: 4_000, tier: null, titleRisk: true }), // far under: ask for the title first
+        noVin(3, { below: 2_000, stop: true }), // too cheap to trust
+        noVin(4, { below: 2_500, maybeSold: true }),
+        noVin(5, { below: 900, tier: "fair" }),
+        noVin(6, { below: 3_000, track: { status: "passed" } as never }),
+        car(7, { below: 5_000 }), // has a VIN: the board's
+      ] },
+      { search: { id: 2, name: "Camry 2021+" }, reviewed: [noVin(8, { below: 2_200, alsoOn: [{ source: "Craigslist", url: "https://d1.example.com", price: 15_000 }] as never }), noVin(9, { below: 1_800 })] },
+    ];
+    expect(askFirst(items).map((x) => x.r.id)).toEqual([2, 8, 9]);
+    expect(askFirst(items, 1).map((x) => x.r.id)).toEqual([2]);
+  });
+});
