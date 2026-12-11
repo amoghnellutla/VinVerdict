@@ -68,6 +68,28 @@ def load(path: Path, default):
         return default
 
 
+def on_disk(path: Path) -> Path:
+    """
+    Where File Explorer and a web browser find a file of HOME. Python from the Microsoft Store keeps what it creates
+    under %LOCALAPPDATA% in its own copy (%LOCALAPPDATA%\\Packages\\<its name>\\LocalCache\\Local\\...), seen only by
+    itself: the run report named AppData\\Local\\VinVerdict\\last-run.log, a folder holding only the collector's browser,
+    and --report opened a page that wasn't there (audit of the run of Dec 11, 1:48 PM). Other Pythons: the path as is.
+    """
+    try:
+        import ctypes
+        get, n = ctypes.windll.kernel32.GetCurrentPackageFamilyName, ctypes.c_uint32(0)
+        if get(ctypes.byref(n), None) != 122:  # 122: a name that needs room (a Store app); 15700: not one
+            return path
+        name = ctypes.create_unicode_buffer(n.value)
+        if get(ctypes.byref(n), name) != 0:
+            return path
+        local = Path(os.environ["LOCALAPPDATA"])
+        real = local / "Packages" / name.value / "LocalCache" / "Local" / path.relative_to(local)
+        return real if real.exists() else path
+    except (AttributeError, OSError, KeyError, ValueError):
+        return path
+
+
 def save(path: Path, data) -> None:
     HOME.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -351,7 +373,7 @@ def write_report(rows: list[dict], deals: dict, base: str) -> None:
         out.append("<p class=muted>None this run: the listings read didn't match the search's years, price or miles.</p>")
     notes = run_notes()
     if notes:
-        out.append(f"<h2>Run notes</h2><p class=muted>From the run's log ({esc(LOG)}): listings opened, the deep check, alerts and anything that went wrong.</p><ul>")
+        out.append(f"<h2>Run notes</h2><p class=muted>From the run's log ({esc(on_disk(LOG))}; every run's report and log are kept in {esc(on_disk(RUNS))}): listings opened, the deep check, alerts and anything that went wrong.</p><ul>")
         out += [f"<li>{esc(n)}</li>" for n in notes]
         out.append("</ul>")
     REPORT.parent.mkdir(parents=True, exist_ok=True)
@@ -821,8 +843,8 @@ def main() -> int:
             print("No report yet: it's written at the end of each run.")
             return 1
         import webbrowser
-        webbrowser.open(REPORT.as_uri())
-        print(f"Opened {REPORT}")
+        webbrowser.open(on_disk(REPORT).as_uri())
+        print(f"Opened {on_disk(REPORT)} (every run's report and log: {on_disk(RUNS)})")
         return 0
     if a.schedule or a.unschedule:
         return schedule(a.schedule)
