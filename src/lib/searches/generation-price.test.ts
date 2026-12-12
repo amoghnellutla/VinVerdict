@@ -26,6 +26,13 @@ describe("what a car's own generation asks", () => {
     expect(p.assumption).toBe(false);
     expect(genPriceText(p)).toMatch(/middle half of \d+ listings saying clean title, 55,000–105,000 miles/);
   });
+  it("leaves out a plug-in hybrid: its own car, with its own prices (run of Dec 11, 7:48 PM)", () => {
+    const plug = [
+      row(2016, 13_000, 80_000, { url: "https://www.craigslist.org/view/d/alexandria-2016-camry-plug-in/abc/" }),
+      row(2016, 13_000, 80_000, { car: { cleanTitle: true, accident: null, adText: "2016 Toyota Camry PHEV\n$13,000" } }),
+    ];
+    expect(generationPrice([...rows, ...plug], { make: "Toyota", model: "Camry", year: 2016, miles: 80_000 })!.n).toBe(24);
+  });
   it("gives no number under 5 listings, and calls 5-19 an assumption", () => {
     expect(generationPrice(rows.slice(0, 4), { make: "Toyota", model: "Camry", year: 2016, miles: 80_000 })).toBeNull();
     const few = generationPrice(xv70, { make: "Toyota", model: "Camry", year: 2020, miles: 50_000 })!;

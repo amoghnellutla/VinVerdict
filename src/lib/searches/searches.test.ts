@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarketCar } from "@/lib/deal/market";
-import { matches, readSearchForm, sourceOf, toRow, type SearchInput } from "./match";
+import { matches, readSearchForm, sourceOf, toRow, whyNot, type SearchInput } from "./match";
 import { cleanTitleFrom, reviewFound } from "./review";
 import { cardToCar } from "@/lib/deal/collect";
 import type { FoundListing } from "./store";
@@ -40,6 +40,23 @@ describe("does a found car fit the search?", () => {
     // A Facebook card without miles is kept: its page is read for them.
     expect(matches(car({ miles: null }), search, NOW)).toBe(true);
     expect(matches(car({ model: "Camry Hybrid" }), search, NOW)).toBe(true);
+  });
+  it("a plug-in hybrid isn't one of a hybrid search's cars: its own car, with its own prices (run of Dec 11, 7:48 PM)", () => {
+    const accord = { ...search, make: "Honda", model: "Accord", minYear: 2014, maxYear: 2027, maxPerYear: null };
+    // The real post, opened: the title says Plug-in; Craigslist's own fields say only "hybrid".
+    const page = ["CL", "washington, DC >", "northern virginia >", "for sale by dealer >", "cars+trucks", "Posted 15 days ago", "print",
+      "2014 Honda Accord Plug-in Hybrid Sedan 4D - GUARANTEED APPROVAL FOR EVERYONE!!! - $11,450 (+ Prime Motors)", "2014 HONDA ACCORD",
+      "VIN: JHMCR5F70EC000492", "fuel: hybrid", "odometer: 122,855", "title status: clean", "transmission: automatic", "type: sedan",
+      "✅ Prime & Subprime Lending Available! We Finance Everyone!"].join("\n");
+    const url = "https://www.craigslist.org/view/d/alexandria-2014-honda-accord-plug-in/fLdxSuLp8RGjecijNg2M1w";
+    const phev = cardToCar({ u: url, t: page }, "craigslist", NOW)!;
+    expect(phev.hybrid).toBe(true);
+    expect(matches(phev, accord, NOW)).toBe(false);
+    expect(whyNot(phev, accord, NOW)).toBe("plugIn");
+    // Saved before this check, as a plain Accord: the Craigslist address still says plug-in.
+    expect(whyNot(car({ make: "Honda", model: "Accord", year: 2014, url, adText: undefined }), accord, NOW)).toBe("plugIn");
+    // A plain hybrid still fits, also when its ad says it needs no plugging in.
+    expect(whyNot(car({ make: "Honda", model: "Accord", year: 2015, url: "https://www.craigslist.org/view/d/edison-2015-honda-accord-hybrid/skT4hmcmVHPqfMyqZ7L6Na", adText: "2015 Honda Accord Hybrid - $9,000\nNo need to plug in, 47 mpg" }), accord, NOW)).toBeNull();
   });
   it("'clean title only' keeps a card that doesn't state the title, drops one that says branded (live run 2026-12-11)", () => {
     const strict = { ...search, cleanTitle: true };

@@ -11,7 +11,8 @@ function files(dir: string): string[] {
   });
 }
 
-describe("source files", () => {
+// Reads every source file: about a second alone, past Vitest's 5 seconds when the whole suite runs on a busy machine.
+describe("source files", { timeout: 60_000 }, () => {
   it("contain no control characters (backspace, vertical tab, form feed, NUL…)", () => {
     const bad = files("src").filter((f) => /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(readFileSync(f, "utf8")));
     expect(bad).toEqual([]);

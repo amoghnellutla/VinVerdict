@@ -10,6 +10,7 @@
 import type { MarketCar } from "@/lib/deal/market";
 import { generationOf, type Generation } from "@/lib/cars/generations";
 import { cleanLabel, TRAINS_VALUE } from "@/lib/market/labels";
+import { plugIn } from "./match";
 
 export type GenRow = { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; car: Pick<MarketCar, "cleanTitle" | "accident" | "adText"> };
 
@@ -41,6 +42,8 @@ export function cleanOfGeneration(rows: GenRow[], gen: Generation): GenRow[] {
   const seen = new Set<string>();
   const mine = rows.filter((r) => {
     if (generationOf(r.make, r.model, r.year) !== gen || !TRAINS_VALUE(cleanLabel({ car: r.car }))) return false;
+    // A plug-in hybrid is its own car with its own prices (the sampler's "Accord hybrid" pages find the Accord Plug-in).
+    if (plugIn({ model: null, trim: null, url: r.url, adText: r.car.adText })) return false;
     const k = r.vin ?? r.url;
     if (seen.has(k)) return false;
     seen.add(k);

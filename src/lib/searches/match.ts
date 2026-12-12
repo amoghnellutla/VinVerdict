@@ -86,18 +86,32 @@ export function matches(c: MarketCar, s: SearchInput, now = new Date()): boolean
 }
 
 /** Why a found car doesn't fit the search (the first reason), or null when it does: said when few or none fit. */
-export type Miss = "model" | "year" | "price" | "powertrain" | "seller" | "title" | "accident" | "miles" | "perYear";
+export type Miss = "model" | "year" | "price" | "powertrain" | "plugIn" | "seller" | "title" | "accident" | "miles" | "perYear";
 export const MISS_TEXT: Record<Miss, string> = {
   model: "a different model",
   year: "outside your years",
   price: "over your price",
   powertrain: "not stated as a hybrid",
+  plugIn: "a plug-in hybrid (a different car, with its own prices)",
   seller: "a different kind of seller",
   title: "the listing says the title is branded",
   accident: "an accident reported",
   miles: "over your miles",
   perYear: "over your miles a year",
 };
+const PLUG_IN = /\bplug-?in\b|\bphev\b/i;
+
+/**
+ * A plug-in hybrid (the Accord Plug-in, a Prius Prime): its own car, with a battery several times bigger and its own
+ * prices, never priced against the plain hybrid (collector run of Dec 11, 7:48 PM: a 2014 Accord Plug-in Hybrid at
+ * $11,450 was a "Good deal" among Accord Hybrids). Read from the model and trim, a Craigslist address's title words,
+ * and the listing's opening lines (its title), not a dealer's text further down.
+ */
+export function plugIn(c: Pick<MarketCar, "model" | "trim" | "url" | "adText">): boolean {
+  const slug = c.url ? (/craigslist\.org\/(?:view\/)?d\/([^/]+)\//.exec(c.url)?.[1] ?? "") : "";
+  return PLUG_IN.test(`${c.model ?? ""} ${c.trim ?? ""}`) || PLUG_IN.test(slug) || PLUG_IN.test((c.adText ?? "").slice(0, 400));
+}
+
 export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | null {
   if (key(c.model) && key(c.model) !== key(s.model) && !key(c.model).startsWith(key(s.model))) return "model";
   if (c.make && key(c.make) !== key(s.make)) return "model";
@@ -107,6 +121,7 @@ export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | n
   const hybrid = c.hybrid === true || alwaysHybrid(c.make, c.model, c.year);
   if (s.hybrid === true && !hybrid) return "powertrain";
   if (s.hybrid === false && hybrid) return "powertrain";
+  if (plugIn(c) && !PLUG_IN.test(s.model)) return "plugIn";
   if (s.seller !== "all" && c.seller !== s.seller) return "seller";
   // "Clean title only" leaves out a car whose listing says its title is branded. A title not stated isn't a reason:
   // search cards almost never show it (the live run of 2026-12-11 left out every Facebook and Craigslist card that
