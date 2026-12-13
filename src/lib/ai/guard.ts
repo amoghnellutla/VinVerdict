@@ -35,6 +35,28 @@ export function foreignLinks(answer: string, source: string): string[] {
   return links.filter((l) => !l.toLowerCase().startsWith("https://") || !source.includes(l.replace(/[.,;:]+$/, "")));
 }
 
+/**
+ * Claims stronger than a fact can carry, each with the words a source must have to back it. Seen live (Dec 13): with
+ * "1 safety recall on record for this model; check open ones for this VIN", the analyst wrote "There's an unresolved
+ * safety recall": only a recall lookup for the VIN ("2 open recalls on this car") can say one is open.
+ */
+const STRONG_CLAIMS: { what: string; claim: RegExp[]; backedBy: RegExp }[] = [
+  {
+    what: "an open recall on this car",
+    claim: [
+      /\b(?:unresolved|outstanding|unrepaired|unfixed|unremedied)\s+(?:safety\s+)?recalls?\b/i,
+      /\b(?:there(?:'s| is| are)|it has|car has|has|have|with)\s+(?:an?\s+|one\s+|\d+\s+)?open\s+(?:safety\s+)?recalls?\b/i,
+      /\brecalls?\b[^.]{0,40}\b(?:hasn't|has not|haven't|have not|wasn't|was not|weren't|were not)\s+(?:been\s+)?(?:fixed|repaired|done|completed|remedied)\b/i,
+    ],
+    backedBy: /\b[1-9]\d*\s+open\s+recalls?\b/i,
+  },
+];
+
+/** The strong claims in `answer` that `source` doesn't back (see STRONG_CLAIMS). */
+export function overclaims(answer: string, source: string): string[] {
+  return STRONG_CLAIMS.filter((c) => c.claim.some((re) => re.test(answer)) && !c.backedBy.test(source)).map((c) => c.what);
+}
+
 /** Plain text for the page: no markup, no control characters, bounded. */
 export function plain(s: unknown, max: number): string {
   if (typeof s !== "string") return "";

@@ -14,7 +14,7 @@
  */
 
 import type { ChatMessage } from "@/lib/ai/client";
-import { foreignLinks, inventedNumbers, plain } from "@/lib/ai/guard";
+import { foreignLinks, inventedNumbers, overclaims, plain } from "@/lib/ai/guard";
 import { TRUST_RANK, type Fact, type Weight } from "./evidence";
 
 export type Decision = "skip" | "closer-look" | "strong";
@@ -108,7 +108,7 @@ export function checkVerdict(raw: unknown, facts: Fact[], question: string | nul
     const ids = (Array.isArray(o.cites) ? o.cites : []).map((c) => (typeof c === "string" ? c.trim().replace(/^\[(.*)\]$/, "$1").trim() : ""));
     const cites = [...new Set(ids.filter((c) => byId.has(c)))].slice(0, 6);
     const cited = `${cites.map((c) => `${byId.get(c)!.text} ${byId.get(c)!.href ?? ""}`).join("\n")}\n${question ?? ""}`;
-    if (text.length < 8 || !cites.length || inventedNumbers(text, cited).length || foreignLinks(text, cited).length) {
+    if (text.length < 8 || !cites.length || inventedNumbers(text, cited).length || foreignLinks(text, cited).length || overclaims(text, cited).length) {
       dropped++;
       continue;
     }
@@ -118,7 +118,7 @@ export function checkVerdict(raw: unknown, facts: Fact[], question: string | nul
   const clean = (v: unknown, max: number) => {
     const t = noIds(plain(v, max));
     if (!t) return null;
-    if (inventedNumbers(t, all).length || foreignLinks(t, all).length) {
+    if (inventedNumbers(t, all).length || foreignLinks(t, all).length || overclaims(t, all).length) {
       dropped++;
       return null;
     }

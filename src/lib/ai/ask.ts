@@ -5,7 +5,7 @@
  * grounding checks.
  */
 
-import { foreignLinks, inventedNumbers, plain } from "./guard";
+import { foreignLinks, inventedNumbers, overclaims, plain } from "./guard";
 import type { ChatMessage } from "./client";
 
 export type AskTurn = { q: string; a: string };
@@ -83,7 +83,8 @@ export function checkAsk(raw: unknown, report: string, question: string): AskAns
   });
   const said = [answer, next, ...claims.map((c) => c.text)].join("\n");
   const source = `${report}\n${question}`;
-  // An invented number or link sinks the whole answer: the next provider is tried instead.
-  if (inventedNumbers(said, source).length || foreignLinks(said, source).length) return null;
+  // An invented number or link, or a claim stronger than the report backs (an open recall), sinks the whole answer:
+  // the next provider is tried instead.
+  if (inventedNumbers(said, source).length || foreignLinks(said, source).length || overclaims(said, source).length) return null;
   return { answer, claims, unknowns, next, actions, facts };
 }

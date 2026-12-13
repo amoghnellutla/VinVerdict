@@ -73,6 +73,23 @@ describe("the fact-checker", () => {
     expect(v.answer).toBeNull();
   });
 
+  it("drops a claim that a recall is open when only the model's recalls are on record (live, Dec 13)", () => {
+    const recalls = facts.find((f) => f.id === "recalls")!;
+    expect(recalls.text).not.toMatch(/\b[1-9]\d* open recalls?\b/i);
+    const v = checkVerdict({
+      decision: "closer-look", headline: "There's an unresolved safety recall and an accident on record.",
+      reasons: [
+        { text: "There's an unresolved safety recall that needs checking for this specific VIN.", cites: ["recalls"] },
+        { text: "A recall is on record for this model: check whether it's open for this VIN.", cites: ["recalls"] },
+      ],
+      answer: null, changeMind: ["The recall hasn't been fixed: get it done first"],
+    }, facts, null)!;
+    expect(v.reasons.map((r) => r.text)).not.toContain("There's an unresolved safety recall that needs checking for this specific VIN.");
+    expect(v.reasons.map((r) => r.text)).toContain("A recall is on record for this model: check whether it's open for this VIN.");
+    expect(v.headline).not.toMatch(/unresolved/);
+    expect(v.changeMind).toEqual([]);
+  });
+
   it("reads ids written with the prompt's brackets (GLM's live reply), and still corrects its decision", () => {
     const v = checkVerdict({
       decision: "closer-look", headline: "Accident reported and battery warranty expired, needs verification",
