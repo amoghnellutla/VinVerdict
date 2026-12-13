@@ -1,5 +1,6 @@
+import { LISTING_LINK } from "@/lib/deal/listing-link";
 import { findCards, type FoundCard } from "./find-cards";
-import { getSettings, type Answer, type Badge, type Rating, type Settings } from "./shared";
+import { getSettings, type Answer, type Badge, type PageInfo, type Rating, type Settings } from "./shared";
 
 /**
  * Lens on a listing site: finds the cards on the page as it scrolls, asks VinVerdict about the new ones (through the
@@ -31,7 +32,7 @@ const CSS = `
 
 const HOST = "data-vv-lens";
 const VEIL = "data-vv-veil";
-const state = { settings: null as Settings | null, ratings: new Map<string, Rating>(), asked: new Set<string>(), hidden: 0, problem: null as string | null };
+const state = { settings: null as Settings | null, ratings: new Map<string, Rating>(), asked: new Set<string>(), problem: null as string | null };
 
 function chip(b: Pick<Badge, "tone" | "text">): HTMLElement {
   const el = document.createElement("span");
@@ -180,7 +181,6 @@ async function scan() {
     const r = state.ratings.get(c.u);
     if (r) apply(c, r, s);
   }
-  state.hidden = document.querySelectorAll("[data-vv-card][style*='display: none']").length;
 }
 
 function clearAll() {
@@ -190,10 +190,17 @@ function clearAll() {
   }
 }
 
-// The popup asks how this page went.
+// The side panel asks what's on this page: the cars answered, and the listing itself when this is a listing's own
+// page (its whole text, as the collector reads an opened listing).
+const OWN = new RegExp(LISTING_LINK, "i");
 chrome.runtime.onMessage.addListener((msg: { type?: string }, sender, send) => {
   if (sender.id !== chrome.runtime.id || msg?.type !== "page") return false;
-  send({ cards: state.ratings.size, hidden: state.hidden, dimmed: [...state.ratings.values()].filter((r) => r.dim).length, problem: state.problem });
+  const info: PageInfo = {
+    cards: [...state.ratings.values()],
+    problem: state.problem,
+    listing: OWN.test(location.href) ? { u: location.origin + location.pathname, t: (document.body.innerText || "").slice(0, 6_000) } : null,
+  };
+  send(info);
   return false;
 });
 

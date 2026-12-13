@@ -1,5 +1,5 @@
 import { LENS_HEADER } from "@/lib/lens/sites";
-import { getSettings, type Answer, type HelloAsk, type RateAsk, type Rating } from "./shared";
+import { getSettings, type Answer, type HelloAsk, type PanelAsk, type RateAsk, type Rating } from "./shared";
 
 /**
  * Lens's service worker: the only part that talks to VinVerdict. Content scripts hand it the cards on a page; it asks
@@ -41,7 +41,7 @@ async function rate(ask: RateAsk): Promise<Answer<Rating[]>> {
   return { ok: true, value: [...have, ...r.value.cards] };
 }
 
-chrome.runtime.onMessage.addListener((msg: RateAsk | HelloAsk, sender, send) => {
+chrome.runtime.onMessage.addListener((msg: RateAsk | HelloAsk | PanelAsk, sender, send) => {
   if (sender.id !== chrome.runtime.id) return false;
   if (msg?.type === "rate" && typeof msg.from === "string" && Array.isArray(msg.items)) {
     rate(msg).then(send);
@@ -51,8 +51,17 @@ chrome.runtime.onMessage.addListener((msg: RateAsk | HelloAsk, sender, send) => 
     call<{ email: string | null }>({ op: "hello" }).then(send);
     return true;
   }
+  // The side panel's asks (a listing's answer, the full check, the tracker): only from Lens's own pages, never from a
+  // content script running inside a site.
+  if (msg?.type === "panel" && sender.url?.startsWith(chrome.runtime.getURL("")) && ["listing", "check", "track"].includes(msg.op)) {
+    call({ op: msg.op, u: msg.u, t: msg.t, status: msg.status }).then(send);
+    return true;
+  }
   return false;
 });
+
+// The toolbar button opens the side panel (Lens's answers and its settings).
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
 // A new setting (address, mode) starts fresh.
 chrome.storage.onChanged.addListener(() => cache.clear());

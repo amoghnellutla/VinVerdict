@@ -12,7 +12,7 @@ const out = join(ext, "dist");
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
-for (const name of ["background", "content", "popup"]) {
+for (const name of ["background", "content", "sidepanel"]) {
   await build({
     configFile: false,
     logLevel: "warn",
@@ -29,7 +29,7 @@ for (const name of ["background", "content", "popup"]) {
   });
 }
 await copyFile(join(ext, "manifest.json"), join(out, "manifest.json"));
-await copyFile(join(ext, "src", "popup.html"), join(out, "popup.html"));
-await copyFile(join(ext, "src", "popup.css"), join(out, "popup.css"));
+await copyFile(join(ext, "src", "sidepanel.html"), join(out, "sidepanel.html"));
+await copyFile(join(ext, "src", "sidepanel.css"), join(out, "sidepanel.css"));
 await copyFile(join(root, "public", "icons", "icon-192.png"), join(out, "icon.png"));
 console.log(`Lens built: ${out}`);

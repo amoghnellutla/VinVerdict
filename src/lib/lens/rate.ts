@@ -16,7 +16,7 @@ import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
 import { marketFamily } from "@/lib/market/rows";
 import { generationPrice, type GenPrice, type GenRow } from "@/lib/searches/generation-price";
 import { plugIn, TRACK_TEXT, type TrackStatus } from "@/lib/searches/match";
-import { fitCheck, fitFacts, type BuyerRules } from "@/lib/rules/rules";
+import { fitCheck, fitFacts, type BuyerRules, type FitItem } from "@/lib/rules/rules";
 
 export type LensTone = "good" | "warn" | "bad" | "info";
 export type LensBadge = { tone: LensTone; text: string; why: string };
@@ -25,6 +25,10 @@ export type LensRating = {
   u: string;
   /** "2016 Toyota Camry Hybrid XLE", or null when the card didn't say enough to name the car. */
   name: string | null;
+  price: number;
+  miles: number | null;
+  /** Each of his rules for this car: met, broken or not known yet, with the detail (the side panel lists them). */
+  fit: Pick<FitItem, "rule" | "status" | "detail">[];
   badges: LensBadge[];
   /** Why it's dimmed (a broken rule, or he passed on it); null: shown as usual. */
   dim: string | null;
@@ -95,5 +99,8 @@ export function rateCard(c: MarketCar, u: string, rows: GenRow[], rules: BuyerRu
 
   const order: Record<LensTone, number> = { bad: 0, warn: 1, good: 2, info: 3 };
   badges.sort((a, b) => order[a.tone] - order[b.tone]);
-  return { u, name: carName(c), badges: badges.slice(0, 4), dim };
+  return { u, name: carName(c), price: c.price, miles: c.miles, fit: fit.items.map(({ id, rule, status, detail }) =>
+    // The ad's "clean title" is the seller's word, not a record: not known yet, never met.
+    id === "title" && status === "met" ? { rule, status: "unknown" as const, detail: "The ad says clean title; no record confirms it yet (NICB VINCheck or a history report)" } : { rule, status, detail },
+  ), badges: badges.slice(0, 4), dim };
 }

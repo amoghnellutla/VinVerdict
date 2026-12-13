@@ -5,9 +5,10 @@
   "description": "VinVerdict's answer on every used-car listing you scroll past: your rules, the generation's prices, the ad's own red flags.",
   "minimum_chrome_version": "120",
   "icons": { "16": "icon.png", "48": "icon.png", "128": "icon.png" },
-  "action": { "default_popup": "popup.html", "default_title": "VinVerdict Lens", "default_icon": { "16": "icon.png", "32": "icon.png" } },
+  "action": { "default_title": "VinVerdict Lens", "default_icon": { "16": "icon.png", "32": "icon.png" } },
+  "side_panel": { "default_path": "sidepanel.html" },
   "background": { "service_worker": "background.js" },
-  "permissions": ["storage"],
+  "permissions": ["storage", "sidePanel"],
   "host_permissions": [
     "https://vinverdict.vercel.app/*",
     "http://localhost:3000/*"

@@ -10,8 +10,9 @@ Puts VinVerdict's answer on every listing card on Facebook Marketplace, Craigsli
 4. Click **Load unpacked** and pick the folder `extension\dist`.
 5. Click the puzzle-piece icon in Chrome's toolbar, then the pin next to **VinVerdict Lens**, so its icon stays visible.
 6. In the same Chrome, open VinVerdict and log in (with your authenticator code). Lens uses that login; there is no key to copy.
-7. Click the Lens icon: it should say "Logged in to VinVerdict". Pick what happens to cars that break your rules (dim, hide or just badge).
-8. Open a Marketplace or Craigslist search: each car gets a row of badges under it. Point at a badge (or tap it) for the reasons.
+7. Click the Lens icon: the side panel opens on the right and should say "Logged in to VinVerdict". Under **Settings** pick what happens to cars that break your rules (dim, hide or just badge).
+8. Open a Marketplace or Craigslist search: each car gets a row of badges under it. Point at a badge (or tap it) for the reasons. The side panel lists the cars on the page that fit your rules, best first.
+9. Open one listing: the side panel shows the car, each of your rules, and the buttons: **Run the full check** (free: NHTSA and the free AI analyst, about 30 seconds), **Open in VinVerdict** (for the price check), **Not interested**, **Save to Auto search**.
 
 After pulling new code, run step 1 again and click the reload arrow on Lens's card in `chrome://extensions`.
 

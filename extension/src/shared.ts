@@ -18,8 +18,13 @@ export const saveSettings = (s: Settings) => chrome.storage.local.set({ settings
 
 /** What the server answers for a card (lib/lens/rate.ts LensRating). */
 export type Badge = { tone: "good" | "warn" | "bad" | "info"; text: string; why: string };
-export type Rating = { u: string; name: string | null; badges: Badge[]; dim: string | null };
+export type Rating = { u: string; name: string | null; price: number; miles: number | null; badges: Badge[]; dim: string | null };
+export type FitLine = { rule: string; status: "met" | "unmet" | "unknown"; detail: string };
 
 export type RateAsk = { type: "rate"; from: string; items: { u: string; t: string }[] };
 export type HelloAsk = { type: "hello" };
+export type PanelAsk = { type: "panel"; op: "listing" | "check" | "track"; u: string; t: string; status?: string | null };
+
+/** What a content script tells the side panel about its page. */
+export type PageInfo = { cards: Rating[]; problem: string | null; listing: { u: string; t: string } | null };
 export type Answer<T> = { ok: true; value: T } | { ok: false; error: string; login?: boolean };

@@ -62,6 +62,7 @@ describe("Lens badges on a listing card", () => {
     expect(salvage.dim).toContain("Branded title");
     const says = card("$10,400\n2016 Toyota Camry Hybrid XLE clean title\nCary, NC\n90K miles");
     expect(texts(says)[0]).toMatch(/check title first/);
+    expect(says.fit.find((f) => f.rule === "Clean title")).toMatchObject({ status: "unknown", detail: expect.stringContaining("no record confirms it") });
   });
 
   it("says nothing about the price when too few listings back it", () => {
