@@ -54,3 +54,6 @@ __pycache__/
 # on-device OCR files, copied from node_modules by scripts/copy-ocr-assets.mjs
 /public/ocr/
 
+
+# the PC agent's build output (agent/build.ps1)
+/agent/bin/

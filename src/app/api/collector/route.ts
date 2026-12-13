@@ -69,6 +69,14 @@ export async function POST(request: Request) {
 
   if (body.op === "script") return NextResponse.json({ script: collectSource(new URL(request.url).origin) });
 
+  // The PC agent (agent/, Go) talks to Supabase directly for its heartbeat (agent_beat, 20261214_agent.sql), so the
+  // free Vercel plan isn't spent on it: it learns where with this key. Both values are public (they're in every page).
+  if (body.op === "agent_config") {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    return url && key ? NextResponse.json({ url, key }) : bad("Supabase isn't configured on this server.", 503);
+  }
+
   // New good and great deals for a search since the collector's run started.
   const since = typeof body.since === "string" && !Number.isNaN(Date.parse(body.since)) ? body.since : new Date(Date.now() - 3_600_000).toISOString();
   const dealsFor = async (s: SavedSearch) => {

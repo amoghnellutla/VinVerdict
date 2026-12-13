@@ -42,3 +42,23 @@ jobs:
         run: npm run build
       - name: Audit shipped dependencies
         run: npm audit --omit=dev --audit-level=high
+
+  agent:
+    # The PC agent (agent/, Go): a Windows tray program, so it's vetted, tested and built on Windows.
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Format
+        shell: bash
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -trimpath -ldflags "-H windowsgui" -o vinverdict-agent.exe .

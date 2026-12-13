@@ -1,0 +1,166 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os/exec"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Agent is the PC's side of "Your PC": it says how the PC is every 20 seconds and does what the phone asks.
+type Agent struct {
+	paths Paths
+	col   Collector
+	hash  string
+	supa  Supa
+	sched Schedule
+
+	mu      sync.Mutex
+	online  bool   // the last heartbeat got through
+	problem string // shown in the tray and on the phone
+	fast    *Fast
+	changed chan struct{} // the tray redraws when this fires
+}
+
+const beatEvery = 20 * time.Second
+
+func (a *Agent) status() Status {
+	running, since := runGoing(a.paths.Home)
+	next, snoozed := a.sched.Get()
+	r := readRemote(a.paths.Home)
+	now := time.Now()
+	st := Status{Version: version, Running: running, Next: next, LastRun: lastRun(a.paths.Home), Upcoming: upcoming(next, snoozed, r, now)}
+	if running {
+		st.RunSince = since
+	}
+	if r.HoldUntil > now.Unix() {
+		st.HoldUntil = r.HoldUntil
+	}
+	st.Skip = r.SkipBefore > now.Unix()
+	a.mu.Lock()
+	st.Fast, st.Problem = a.fast, a.problem
+	a.mu.Unlock()
+	return st
+}
+
+// loop beats until ctx ends: status up, commands down, each answered.
+func (a *Agent) loop(ctx context.Context) {
+	t := time.NewTimer(0)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		cmds, err := a.supa.beat(ctx, a.hash, a.status())
+		a.setOnline(err == nil, err)
+		for _, c := range cmds {
+			ok, result := a.handle(c)
+			log.Printf("phone asked %s %v: ok=%v %s", c.Kind, deref(c.Arg), ok, result)
+			if err := a.supa.done(ctx, a.hash, c.ID, ok, result); err != nil {
+				log.Printf("answer not sent: %v", err)
+			}
+		}
+		wait := beatEvery
+		if len(cmds) > 0 {
+			wait = 3 * time.Second // the phone sees the new state soon after
+		}
+		t.Reset(wait)
+	}
+}
+
+func (a *Agent) setOnline(ok bool, err error) {
+	a.mu.Lock()
+	was := a.online
+	a.online = ok
+	if !ok {
+		log.Printf("heartbeat failed: %v", err)
+	}
+	a.mu.Unlock()
+	if was != ok {
+		a.poke()
+	}
+}
+
+func (a *Agent) poke() {
+	select {
+	case a.changed <- struct{}{}:
+	default:
+	}
+}
+
+// handle does one command from the phone. Only these kinds exist; anything else is refused.
+func (a *Agent) handle(c Command) (bool, string) {
+	now := time.Now()
+	switch c.Kind {
+	case "run":
+		if err := a.startRun(false); err != nil {
+			return false, err.Error()
+		}
+		return true, "Started on the PC (hidden). Its results come to Auto search in about 15 minutes."
+	case "snooze":
+		m, err := minutesArg(c.Arg)
+		if err != nil {
+			return false, err.Error()
+		}
+		return a.remote(func(r Remote, next int64) (Remote, string, error) { return planSnooze(r, next, m, now) })
+	case "skip":
+		return a.remote(func(r Remote, next int64) (Remote, string, error) { return planSkip(r, next, now) })
+	case "resume":
+		if err := writeRemote(a.paths.Home, Remote{}); err != nil {
+			return false, "Couldn't save it on the PC: " + err.Error()
+		}
+		return true, "The next run is back at its usual time."
+	case "fast-on", "fast-off", "read":
+		return false, "This PC's agent doesn't do that yet: update it (agent\\build.ps1)."
+	}
+	return false, "Unknown request."
+}
+
+func (a *Agent) remote(plan func(Remote, int64) (Remote, string, error)) (bool, string) {
+	a.sched.Forget()
+	next, _ := a.sched.Get()
+	r, said, err := plan(readRemote(a.paths.Home), next)
+	if err != nil {
+		return false, err.Error()
+	}
+	if err := writeRemote(a.paths.Home, r); err != nil {
+		return false, "Couldn't save it on the PC: " + err.Error()
+	}
+	a.poke()
+	return true, said
+}
+
+// startRun starts the collector now: hidden when the phone asks (nobody is at the PC), in the screen's corner when
+// he clicks the tray. Never two at once (its own lock refuses a second one too).
+func (a *Agent) startRun(watch bool) error {
+	if running, since := runGoing(a.paths.Home); running {
+		return fmt.Errorf("a run is already going (since %s)", clock(since))
+	}
+	args := []string{a.paths.Script}
+	if watch {
+		args = append(args, "--watch")
+	}
+	cmd := exec.Command(a.paths.Python, args...)
+	// Its own process, so quitting the agent never stops a run.
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+	if err := cmd.Start(); err != nil {
+		return errors.New("couldn't start the collector: " + err.Error())
+	}
+	_ = cmd.Process.Release()
+	a.sched.Forget()
+	go func() { time.Sleep(3 * time.Second); a.poke() }()
+	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

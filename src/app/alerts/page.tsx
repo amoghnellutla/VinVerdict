@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { AlertsInbox } from "@/components/push/AlertsInbox";
+import { YourPc } from "@/components/agent/YourPc";
 import { listInbox } from "@/lib/push/store";
 
 export const metadata: Metadata = { title: "Alerts" };
@@ -15,6 +16,9 @@ export default function AlertsPage() {
         active="/alerts"
         description="Every car Auto search sent to your phone, and the ones still waiting for 7 AM or 12 PM. A swiped-away notification is never lost: it's here."
       />
+      <div className="mb-8">
+        <YourPc compact />
+      </div>
       <Suspense fallback={<p className="text-muted">Loading your alerts…</p>}>
         <Inbox />
       </Suspense>

@@ -33,6 +33,7 @@ import { cleanDeepList, headlineBody, withRules, type DeepShown } from "@/lib/se
 import { myRulesAction } from "@/app/actions/rules";
 import { checkPicks } from "@/lib/searches/pick-check";
 import { LastRunCard } from "@/components/searches/LastRunCard";
+import { YourPc } from "@/components/agent/YourPc";
 
 export const metadata: Metadata = { title: "Auto search" };
 
@@ -67,6 +68,9 @@ async function Searches() {
       <Suspense fallback={null}>
         <BestForYou searches={r.value} />
       </Suspense>
+      <section aria-label="Your PC">
+        <YourPc />
+      </section>
       <Suspense fallback={null}>
         <LastRuns searches={r.value} />
       </Suspense>

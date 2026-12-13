@@ -21,6 +21,7 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
   python tools/auto_collect.py --schedule             run every 6 hours (Windows Task Scheduler); --unschedule
   python tools/auto_collect.py --phone                phone notifications (free ntfy app): the best cars now, a 12 PM digest; --phone off
                                                       (once VinVerdict is on the phone's Home Screen with notifications on, it gets them instead)
+  python tools/auto_collect.py --watch                run now in the screen's corner, without the pop-up
   python tools/auto_collect.py --flush                send the installed app's due notifications now (the 7 AM / 12 PM task)
   python tools/auto_collect.py --report               open the last run's report: every page searched and listing found
 The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
@@ -381,6 +382,32 @@ def drop_lock() -> None:
             LOCK.unlink()
     except OSError:
         pass
+
+
+REMOTE = HOME / "remote.json"
+
+
+def remote_ask(now: float | None = None) -> tuple[str, int] | None:
+    """
+    What the phone asked for this scheduled run, through the PC agent (agent/, which writes remote.json): ("skip", 0)
+    for "Skip the next run", ("snooze", minutes) for "Snooze the next run" while its hold lasts, else None. A skip is
+    used once: a catch-up run after it still runs.
+    """
+    r = load(REMOTE, None)
+    if not isinstance(r, dict):
+        return None
+    now = time.time() if now is None else now
+    skip, hold = r.get("skip_before"), r.get("hold_until")
+    if isinstance(skip, (int, float)) and now < skip:
+        r.pop("skip_before", None)
+        try:
+            save(REMOTE, r)
+        except OSError:
+            pass
+        return ("skip", 0)
+    if isinstance(hold, (int, float)) and now < hold - 30:
+        return ("snooze", max(1, int((hold - now + 59) // 60)))
+    return None
 
 
 def note_asked(what: str) -> None:
@@ -1698,6 +1725,7 @@ def main() -> int:
     ap.add_argument("--login", action="store_true", help="log in to Facebook once in the collector's browser")
     ap.add_argument("--show", action="store_true", help="show the browser while it runs")
     ap.add_argument("--ask", action="store_true", help="ask first with a pop-up (start now, snooze, skip), then show the browser in the screen's corner: what the scheduled runs do")
+    ap.add_argument("--watch", action="store_true", help="run now in the screen's corner, without the pop-up (the agent's tray menu: Run a search now)")
     ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
     ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
     ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone notifications through the free ntfy app: Strong candidates and verified Great deals right away, a 12 PM digest of the rest (off: stop them)")
@@ -1732,6 +1760,16 @@ def main() -> int:
         return 0
     try:
         if a.ask:
+            asked = remote_ask()
+            if asked and asked[0] == "skip":
+                note_asked("skipped from your phone")
+                print("Skipped from your phone: the next regular run comes at its usual time.")
+                return 0
+            if asked:
+                said = snooze(asked[1])
+                note_asked(f"snoozed from your phone, {asked[1]} min: {said}")
+                print(said)
+                return 0
             cfg = load(CONFIG, None) or {}
             try:  # the pop-up names the searches; offline (the PC just woke up), it asks without them
                 names = [s.get("name", "") for s in api(cfg, {"op": "searches"}, timeout=15).get("searches", [])] if cfg.get("key") else []
@@ -1752,7 +1790,7 @@ def main() -> int:
         started = time.time()
         sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
         try:
-            return run("corner" if a.ask else "full" if a.show else "hidden")
+            return run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
         finally:
             archive_run(started)
     finally:
