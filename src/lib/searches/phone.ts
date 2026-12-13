@@ -17,7 +17,7 @@
 
 import { carName } from "@/lib/deal/market";
 import type { DeepResult } from "./deep-result";
-import { cleanTitleFrom, phoneWorthy, type Reviewed } from "./review";
+import { cleanTitleFrom, phoneWorthy, sellerMessage, type Reviewed } from "./review";
 import type { RunView } from "./run-view";
 
 export type PhoneNote = { title: string; lines: string[]; url: string };
@@ -109,4 +109,18 @@ export function phoneNotes(deep: DeepResult[], view: RunView, since: string): Ph
     }
   }
   return { urgent: urgent.slice(0, 5), digest: digest.slice(0, 20) };
+}
+
+/**
+ * The message to send each noted car's seller, ready to copy from the phone (what's missing first: the VIN, a photo of
+ * the title, accidents), by listing address. The same words the Auto search page offers.
+ */
+export function noteMessages(notes: PhoneNotes, view: RunView): Record<string, string> {
+  const all = [...view.worth, ...view.askTitle].map((c) => c.r).filter((r): r is Reviewed => !!r);
+  const out: Record<string, string> = {};
+  for (const url of [...notes.urgent.map((n) => n.url), ...notes.digest.map((d) => d.url)]) {
+    const r = all.find((x) => x.url === url);
+    if (r) out[url] = sellerMessage(r, all.filter((x) => x.searchId === r.searchId), () => null);
+  }
+  return out;
 }

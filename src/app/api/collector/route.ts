@@ -12,6 +12,8 @@ import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
 import { deepCheck } from "@/lib/searches/deep-check";
 import { deepSummary } from "@/lib/searches/deep-result";
 import { phoneNotes } from "@/lib/searches/phone";
+import { pushRun, rpcOf } from "@/lib/push/run";
+import { flushDue } from "@/lib/push/send";
 import { deepCandidates, listingKey, runView, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { marketRow } from "@/lib/market/rows";
@@ -196,7 +198,15 @@ export async function POST(request: Request) {
     // The phone notifications (lib/searches/phone): Strong candidates and verified Great deals right away, the rest for
     // the 12 PM digest. `summary` stays for a collector from before 2026-12-12.
     const phone = phoneNotes(run.deep ?? [], view, since);
-    return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, phone, notDeals });
+    // To the installed VinVerdict app on his phone (Web Push), when he has turned it on: the notes go in his inbox, due
+    // now or at 7 AM / 12 PM (lib/push/policy), and what's due is sent. Then the collector sends no ntfy note.
+    const pushed = await pushRun(db, hash, phone, view);
+    return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, phone, notDeals, pushed });
+  }
+
+  // The 7 AM and 12 PM deliveries (night notes, the digest): the PC asks at those times (`--flush`).
+  if (body.op === "flush") {
+    return NextResponse.json(await flushDue(rpcOf(db), hash));
   }
 
   // The cards a collector page sent, read into cars (the same reader for its searches and the market table).

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { vinCheckDigit } from "@/lib/vin";
 import type { DeepResult } from "./deep-result";
 import { cleanDeep } from "./deep-result";
-import { deepNote, digestLine, milesShort, phoneNotes, shortName, titleWords } from "./phone";
+import { deepNote, digestLine, milesShort, noteMessages, phoneNotes, shortName, titleWords } from "./phone";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 import { runView } from "./run-view";
 import type { RunFit } from "./collector-run";
@@ -75,5 +75,16 @@ describe("phone notifications: the car, then only the facts that decide it (Amog
     expect(d.miles).toBeNull();
     expect(deepNote(d).lines.some((l) => l.startsWith("Miles"))).toBe(false);
     expect(cleanDeep(JSON.parse(JSON.stringify(deep())))!.miles).toBe(100_400);
+  });
+});
+
+describe("the seller message that travels with each phone note", () => {
+  it("each noted car gets the same message the Auto search page offers; a car not in the run gets none", () => {
+    const view = runView([fit(1), fit(2)], [car(1, { tier: "great" }), car(2)]);
+    const notes = phoneNotes([deep()], view, SINCE);
+    const msgs = noteMessages(notes, view);
+    expect(Object.keys(msgs).sort()).toEqual([car(1).url, car(2).url].sort());
+    expect(msgs[car(1).url]).toMatch(/^Hi, I'm interested in the 2016 Toyota Camry Hybrid XLE with 88,000 miles listed at \$12,900\. Is it still available\?/);
+    expect(msgs[deep().url]).toBeUndefined();
   });
 });

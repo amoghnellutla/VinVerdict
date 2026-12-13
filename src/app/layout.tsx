@@ -23,6 +23,9 @@ export const metadata: Metadata = {
   description: DESCRIPTION,
   openGraph: { type: "website", siteName: "VinVerdict", title: "VinVerdict: check a used-car listing before you pay", description: DESCRIPTION, url: "/" },
   twitter: { card: "summary_large_image", title: "VinVerdict: check a used-car listing before you pay", description: DESCRIPTION },
+  // On an iPhone's Home Screen: opens full screen as "VinVerdict" (what lets it get notifications), with the status
+  // bar kept above the page.
+  appleWebApp: { capable: true, title: "VinVerdict", statusBarStyle: "black" },
 };
 
 // Browser chrome matches the black page.

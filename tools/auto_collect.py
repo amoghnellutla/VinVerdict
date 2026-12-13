@@ -20,6 +20,8 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
                                                       bottom-right corner with a strip saying what it's searching
   python tools/auto_collect.py --schedule             run every 6 hours (Windows Task Scheduler); --unschedule
   python tools/auto_collect.py --phone                phone notifications (free ntfy app): the best cars now, a 12 PM digest; --phone off
+                                                      (once VinVerdict is on the phone's Home Screen with notifications on, it gets them instead)
+  python tools/auto_collect.py --flush                send the installed app's due notifications now (the 7 AM / 12 PM task)
   python tools/auto_collect.py --report               open the last run's report: every page searched and listing found
 The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
 """
@@ -1324,6 +1326,13 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         print("Run report not saved on VinVerdict:", got["error"])
         return set()
     phone = got.get("phone")
+    pushed = got.get("pushed")
+    if isinstance(pushed, dict):
+        # The installed VinVerdict app on his phone has them (Web Push, step 1 of "VinVerdict everywhere"): kept in its
+        # inbox, sent now or at 7 AM / 12 PM by VinVerdict itself. No ntfy note, or he'd get each car twice.
+        print(f"  Phone app: {pushed.get('added', 0)} new in Alerts, {pushed.get('sent', 0)} notification(s) sent now"
+              f" to {pushed.get('devices', 0)} device(s)")
+        return {listing_key(u) for u in got.get("notDeals") or [] if isinstance(u, str)}
     if isinstance(phone, dict) and state is not None:
         phone_now(cfg, phone.get("urgent") or [], state, base)
         digest_add(state, phone.get("digest") or [])
@@ -1609,12 +1618,54 @@ def login() -> int:
     return 0
 
 
+FLUSH_TASK = "VinVerdict notifications"
+
+
+def flush() -> int:
+    """
+    The 7 AM and 12 PM deliveries to the installed VinVerdict app: the notes held overnight and the day's digest.
+    VinVerdict keeps them and works out what's due; this only asks it to send them (op "flush"). The PC may have just
+    woken, so it waits up to a minute for the internet.
+    """
+    cfg = load(CONFIG, None)
+    if not cfg or not cfg.get("key"):
+        print("Set up the collector first (--setup with your collector key).")
+        return 2
+    end = time.time() + 60
+    while True:
+        try:
+            got = api(cfg, {"op": "flush"}, timeout=40)
+            break
+        except OSError:
+            if time.time() > end:
+                print("No internet: the notes wait for the next run or delivery.")
+                return 1
+            time.sleep(10)
+    if "error" in got:
+        print("VinVerdict said:", got["error"])
+        return 1
+    print(f"Sent {got.get('sent', 0)} notification(s) ({got.get('notes', 0)} car(s)) to {got.get('devices', 0)} device(s).")
+    return 0
+
+
+def schedule_flush() -> str:
+    """The daily 7 AM and 12 PM deliveries (StartWhenAvailable: a PC asleep at noon sends when it wakes)."""
+    arg = f'"{Path(__file__).resolve()}" --flush'
+    ps = (f"$a = New-ScheduledTaskAction -Execute '{windowless_python()}' -Argument '{arg}'; "
+          "$t = @((New-ScheduledTaskTrigger -Daily -At 7am), (New-ScheduledTaskTrigger -Daily -At 12pm)); "
+          "$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5); "
+          f"Register-ScheduledTask -TaskName '{FLUSH_TASK}' -Action $a -Trigger $t -Settings $s -Force | Out-Null")
+    f = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+    return "Phone app deliveries at 7 AM and 12 PM are scheduled too." if f.returncode == 0 else "Couldn't schedule the 7 AM / 12 PM deliveries: " + f.stderr.strip()[:160]
+
+
 def schedule(on: bool) -> int:
     if os.name != "nt":
         print("Scheduling is for Windows; on another system use cron to run this script every 6 hours.")
         return 1
     if not on:
         r = subprocess.run(["schtasks", "/Delete", "/TN", TASK, "/F"], capture_output=True, text=True)
+        subprocess.run(["schtasks", "/Delete", "/TN", FLUSH_TASK, "/F"], capture_output=True, text=True)
         print("Removed." if r.returncode == 0 else r.stderr.strip())
         return r.returncode
     # --ask: each scheduled run starts with the pop-up (start now, snooze, skip) and shows its browser in the corner.
@@ -1631,6 +1682,7 @@ def schedule(on: bool) -> int:
     f = subprocess.run(["powershell", "-NoProfile", "-Command", fix], capture_output=True, text=True)
     print("Scheduled every 6 hours while this PC is on; a run missed while it slept runs when it wakes, on battery too."
           if f.returncode == 0 else "Scheduled every 6 hours while this PC is on and plugged in (couldn't set catch-up runs: " + f.stderr.strip()[:120] + ")")
+    print(schedule_flush())
     return 0
 
 
@@ -1649,6 +1701,7 @@ def main() -> int:
     ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
     ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
     ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone notifications through the free ntfy app: Strong candidates and verified Great deals right away, a 12 PM digest of the rest (off: stop them)")
+    ap.add_argument("--flush", action="store_true", help="send the installed VinVerdict app's due notifications now (what the 7 AM and 12 PM task does)")
     ap.add_argument("--report", action="store_true", help="open the last run's report (every page searched and listing found) in your browser")
     a = ap.parse_args()
     if a.setup:
@@ -1662,6 +1715,8 @@ def main() -> int:
         return login()
     if a.phone:
         return phone_setup(a.phone)
+    if a.flush:
+        return flush()
     if a.report:
         if not REPORT.exists():
             print("No report yet: it's written at the end of each run.")

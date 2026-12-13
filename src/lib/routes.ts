@@ -11,13 +11,14 @@ export type Route = { href: string; label: string; /** Other paths that belong t
 export const NAV_ROUTES: readonly Route[] = [
   { href: "/", label: "Check a car" },
   { href: "/deal", label: "Deal check" },
-  { href: "/checked", label: "My cars", match: ["/checked", "/searches", "/shortlist", "/compare", "/settings", "/car/"] },
+  { href: "/checked", label: "My cars", match: ["/checked", "/alerts", "/searches", "/shortlist", "/compare", "/settings", "/car/"] },
 ];
 
 /** The tabs of the owner's "My cars" hub. */
 export const OWNER_TABS = [
   { href: "/checked", label: "Cars" },
   { href: "/searches", label: "Auto search" },
+  { href: "/alerts", label: "Alerts" },
   { href: "/shortlist", label: "Shortlist" },
   { href: "/compare", label: "Compare" },
   { href: "/settings", label: "Settings" },

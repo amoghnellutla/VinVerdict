@@ -119,5 +119,5 @@ export const config = {
   // the app before login, and shared links show a preview, plus Google Search
   // Console's ownership file (public/google<hex>.html). None of these contain
   // user data.
-  matcher: ["/((?!_next/static|_next/image|ocr/|favicon.ico|manifest.webmanifest|robots.txt|sitemap.xml|opengraph-image|google[0-9a-f]+\\.html$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|ocr/|favicon.ico|manifest.webmanifest|sw\\.js$|robots.txt|sitemap.xml|opengraph-image|google[0-9a-f]+\\.html$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
