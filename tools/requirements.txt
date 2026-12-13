@@ -1,2 +1,4 @@
 requests>=2.34.2
 python-dotenv>=1.2.4
+lightgbm>=4.6  # tools/train_price.py (the weekly price model)
+numpy>=2.1

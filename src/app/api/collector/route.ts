@@ -26,6 +26,8 @@ import { shareLink, shareText } from "@/lib/share/link";
 import { DECISION_TEXT } from "@/lib/verdict/analyst";
 import { printPhotos } from "@/lib/photos/read";
 import { signedPrint } from "@/lib/photos/print";
+import { readModel } from "@/lib/value/gbm/model";
+import { trainRows, type MarketIn } from "@/lib/value/gbm/train-rows";
 
 /**
  * The owner's PC collector (tools/auto_collect.py), which has no browser login: every request carries the private
@@ -52,7 +54,7 @@ const bad = (message: string, status = 400) => NextResponse.json({ error: messag
 export async function POST(request: Request) {
   const raw = await request.text();
   if (raw.length > MAX_BODY) return bad("Too large.", 413);
-  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown };
+  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown; model?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -261,6 +263,34 @@ export async function POST(request: Request) {
     const r = await db.rpc("collector_add_photos", { p_key_hash: hash, p_rows: rows });
     if (r.error) return bad("The photo memory isn't set up (run supabase/migrations/20261216_photos.sql once).", 503);
     return NextResponse.json({ kept: r.data, skipped, failed });
+  }
+
+  // The price model (plan step 5, tools/train_price.py, 20261217_price_model.sql): the training rows (the owner's
+  // market table, cleaned and encoded here with the site's own features), the current model, and a new one to keep
+  // (checked strictly first: a model the site can't read is refused).
+  if (body.op === "train_rows") {
+    const all: MarketIn[] = [];
+    for (let after = 0, page = 0; page < 60; page++) {
+      const r = await db.rpc("collector_market_rows", { p_key_hash: hash, p_after: after });
+      if (r.error || r.data == null) return bad("The price model isn't set up (run supabase/migrations/20261217_price_model.sql once).", 503);
+      const rows = r.data as MarketIn[];
+      all.push(...rows);
+      if (rows.length < 1_000) break;
+      after = rows[rows.length - 1].id;
+    }
+    return NextResponse.json(trainRows(all));
+  }
+  if (body.op === "model") {
+    const r = await db.rpc("collector_model", { p_key_hash: hash });
+    if (r.error) return bad("The price model isn't set up (run supabase/migrations/20261217_price_model.sql once).", 503);
+    return NextResponse.json({ model: readModel(r.data) });
+  }
+  if (body.op === "model_put") {
+    const model = readModel(body.model);
+    if (!model) return bad("That model isn't one the site can read (features, trees or numbers).");
+    const r = await db.rpc("collector_put_model", { p_key_hash: hash, p_model: model });
+    if (r.error || typeof r.data !== "number" || r.data < 0) return bad("The price model isn't set up (run supabase/migrations/20261217_price_model.sql once).", 503);
+    return NextResponse.json({ kept: r.data });
   }
 
   if (body.op === "market") {

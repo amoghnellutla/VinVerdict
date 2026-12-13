@@ -17,6 +17,7 @@ Puts VinVerdict's answer on every listing card on Facebook Marketplace, Craigsli
 
 11. On a listing, the side panel's **Photos** section says whether the same photos are on another listing VinVerdict has seen (another price or place, the same car posted again, mirrored copies) or are stock photos. The memory grows as you scroll results pages (each car's thumbnail fingerprint; never the photo). It needs `supabase/migrations/20261216_photos.sql` run once.
 12. Press **Look for damage in the photos** (free AI, about 20 s): it looks at up to 6 of the listing's photos for repaint, uneven gaps, a newer headlight, damage, water inside, a lit warning light, the odometer against the ad and a VIN against the ad's. Each is a reason to look at the car in person, never proof.
+13. On a Camry or Accord Hybrid listing, **Price model** shows what cars like it ask (a range that held 9 in 10 of the cars the model never saw), where this one's asking price sits, and what moved its price (model year, miles, trim, seller, region). It appears once the weekly trainer has kept a model (`tools/train_price.py`, needs `supabase/migrations/20261217_price_model.sql`).
 
 After pulling new code, run step 1 again and click the reload arrow on Lens's card in `chrome://extensions`.
 

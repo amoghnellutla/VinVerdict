@@ -497,6 +497,32 @@ def windowless_python() -> str:
     return str(w if p.name.lower() == "python.exe" and w.exists() else p)
 
 
+TRAIN_DAYS = 7
+
+
+def train_weekly(state: dict, now: float | None = None, start=None) -> str | None:
+    """
+    The price model (plan step 5): once a week, at the end of a run, tools/train_price.py trains it again from the
+    market table, in the background (the run never waits; it takes under a minute) with no window. Its output goes to
+    train.log; it keeps a new model only when it beats the current one on cars neither saw.
+    """
+    now = time.time() if now is None else now
+    if now - float(state.get("trained", 0)) < TRAIN_DAYS * 86_400:
+        return None
+    state["trained"] = now
+    if start is None:
+        def start():
+            HOME.mkdir(parents=True, exist_ok=True)
+            log = open(HOME / "train.log", "w", encoding="utf-8")
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+            subprocess.Popen([windowless_python(), "-I", str(Path(__file__).with_name("train_price.py"))], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+    try:
+        start()
+    except OSError as e:
+        return f"Price model: couldn't start the weekly training ({str(e)[:80]})."
+    return f"Price model: training again in the background (weekly; see {on_disk(HOME / 'train.log')})."
+
+
 def _ps(cmd: str) -> subprocess.CompletedProcess:
     return subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
@@ -1871,6 +1897,9 @@ def run(view: str = "hidden") -> int:
     said = digest_send(cfg, state, base)
     if said:
         print(f"Phone: {said}.")
+    trained = train_weekly(state)
+    if trained:
+        print(trained)
     save(STATE, state)
     write_report(report, deals, base)
     print(f"Report of everything this run searched and found: on your Auto search page ({base.rstrip('/')}/searches#last-run), and on this PC with --report")

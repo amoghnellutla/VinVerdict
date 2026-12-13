@@ -67,6 +67,9 @@ let page: PageInfo | null = null;
 let listing: Listing | null = null;
 let tracked: string | null = null;
 let inSearch = false;
+type ModelPart = { group: string; words: string; usd: number };
+type ModelAnswer = { price: number; low: number; high: number; base: number; parts: ModelPart[]; asIfMiles: number | null; metrics: { test: number; errorPct: number; hit: number; train: number }; trainedAt: string };
+let priced: { answer: ModelAnswer | null; why: string | null } | null = null;
 let check: Check | null = null;
 let busy: string | null = null;
 let note: { bad: boolean; text: string } | null = null;
@@ -120,6 +123,7 @@ function listingView(): HTMLElement {
     box.append(h("ul", { class: "rules" }, ...l.fit.map((f) => h("li", {}, h("span", { class: `mark ${f.status}`, role: "img" }, mark[f.status]), h("span", {}, `${f.rule}: ${f.detail}`, h("span", { class: "muted" }, ` (${said[f.status]})`))))));
   }
 
+  if (priced) box.append(modelView(priced));
   box.append(photosView());
 
   const actions = h("div", { class: "actions" });
@@ -136,6 +140,31 @@ function listingView(): HTMLElement {
   box.append(actions);
   if (note) box.append(h("p", { class: note.bad ? "bad small" : "muted small", role: "status" }, note.text));
   if (check) box.append(checkView(check));
+  return box;
+}
+
+/** The price model (lib/value/gbm): what cars like this ask, its tested range, and what moved the price. */
+function modelView(p: { answer: ModelAnswer | null; why: string | null }): HTMLElement {
+  const box = h("div");
+  box.append(h("h3", {}, "Price model"));
+  const a = p.answer;
+  if (!a) {
+    box.append(h("p", { class: "muted small" }, `No price from the model: ${p.why ?? "it can't price this car"}.`));
+    return box;
+  }
+  const asking = listing?.price ?? null;
+  const where = asking == null ? null : asking < a.low ? "under its range" : asking > a.high ? "over its range" : "inside its range";
+  box.append(
+    h("p", {}, h("b", { class: "nums" }, `${usd(a.low)}–${usd(a.high)}`), ` is what cars like this ask (middle ${usd(a.price)})${where ? `; this one asks ${usd(asking!)}, ${where}` : ""}.`),
+  );
+  if (a.parts.length) {
+    box.append(h("ul", { class: "parts nums" }, ...a.parts.map((x) => h("li", {}, h("span", {}, `${x.group}: ${x.words}`), h("span", {}, `${x.usd >= 0 ? "+" : "−"}${usd(Math.abs(x.usd))}`)))));
+    box.append(h("p", { class: "muted small" }, `Each line is what that fact moved the price from a typical listing (${usd(a.base)}).`));
+  }
+  if (a.asIfMiles != null && asking != null && listing?.miles != null && Math.abs(a.asIfMiles - listing.miles) >= 15_000) {
+    box.append(h("p", { class: "small" }, `Its price fits a car like this with about ${a.asIfMiles.toLocaleString("en-US")} miles.`));
+  }
+  box.append(h("p", { class: "muted small" }, `Asking prices of clean-title listings, not sales. Learned from ${a.metrics.train.toLocaleString("en-US")} listings; on ${a.metrics.test} it never saw, it was off by ${a.metrics.errorPct.toFixed(1)}% in the middle case and ${Math.round(a.metrics.hit * 10)} in 10 asked inside their range. Trained ${a.trainedAt.slice(0, 10)}.`));
   return box;
 }
 
@@ -388,6 +417,7 @@ async function load() {
     chatKey = "";
     photos = null;
     look = null;
+    priced = null;
   }
   // A chat is read again when its messages change (a new reply), never more.
   const key = page?.chat ? `${page.chat.u}|${page.chat.seller}|${page.chat.mine}` : "";
@@ -400,9 +430,10 @@ async function load() {
   }
   render();
   if (page?.listing && !same) {
-    const r = await ask<{ rating: Listing; tracked: string | null; inSearch: boolean }>("listing");
+    const r = await ask<{ rating: Listing; tracked: string | null; inSearch: boolean; model: { answer: ModelAnswer | null; why: string | null } | null }>("listing");
     if (r?.ok) {
       listing = r.value.rating;
+      priced = r.value.model;
       tracked = r.value.tracked;
       inSearch = r.value.inSearch;
     } else note = { bad: true, text: r?.error ?? "VinVerdict didn't answer." };

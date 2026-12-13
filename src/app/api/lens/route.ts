@@ -17,7 +17,7 @@ import { maxAskingFor } from "@/lib/rules/rules";
 import { deepCheck } from "@/lib/searches/deep-check";
 import { headlineBody, withRules } from "@/lib/searches/deep-result";
 import type { GenRow } from "@/lib/searches/generation-price";
-import { matches, readTrack, sourceOf, toRow, TRACK_STATUS, type Track, type TrackStatus } from "@/lib/searches/match";
+import { matches, plugIn, readTrack, sourceOf, toRow, TRACK_STATUS, type Track, type TrackStatus } from "@/lib/searches/match";
 import { listSearches, setFoundVin, setTrack, upsertFound } from "@/lib/searches/store";
 import { createSupabase } from "@/lib/supabase/server";
 import { photosForAi, printPhotos } from "@/lib/photos/read";
@@ -27,6 +27,9 @@ import { DECISION_TEXT } from "@/lib/verdict/analyst";
 import { aiJson } from "@/lib/ai/client";
 import { PROVIDER_NAME } from "@/lib/ai/providers";
 import { checkPhotos, photoFindings, photoMessages } from "@/lib/ai/photo-read";
+import { marketFamily } from "@/lib/market/rows";
+import { loadGbm } from "@/lib/value/gbm/store";
+import { outsideGbm, priceCar } from "@/lib/value/gbm/model";
 
 /**
  * Lens, the Chrome extension (plan step 3). Answers about listings on the page the owner is looking at, in his own
@@ -140,8 +143,11 @@ export async function POST(request: Request) {
   const mine = known.get(card.u);
 
   if (body.op === "listing") {
-    const rows = await genRows();
-    return json({ ok: true, rating: rateCard(car, card.u, rows ?? [], rules.rules, mine?.track), tracked: mine?.track?.status ?? null, inSearch: !!mine });
+    const [rows, gbm] = await Promise.all([genRows(), loadGbm()]);
+    // The price model (plan step 5): only for the cars it learned from (Camry and Accord Hybrids, never a plug-in).
+    const priceable = gbm && marketFamily(car) && !plugIn({ model: car.model, trim: car.trim, url: car.url, adText: car.adText });
+    const model = priceable ? { answer: priceCar(gbm, car, car.price), why: outsideGbm(gbm, car) } : null;
+    return json({ ok: true, rating: rateCard(car, card.u, rows ?? [], rules.rules, mine?.track), tracked: mine?.track?.status ?? null, inSearch: !!mine, model });
   }
 
   if (body.op === "photos") {
