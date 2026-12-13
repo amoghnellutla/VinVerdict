@@ -112,6 +112,27 @@ def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
             return {"error": f"HTTP {e.code}"}
 
 
+OFFLINE_WAIT = 180
+
+
+def reach(cfg: dict, wait: int = OFFLINE_WAIT) -> dict:
+    """
+    The run's searches, waiting up to `wait` seconds for the internet. A run missed while the PC slept starts as soon
+    as it wakes (2b61a75), often before Wi-Fi is back, and its first call crashed the run with nothing in the log.
+    """
+    end, said = time.time() + wait, False
+    while True:
+        try:
+            return api(cfg, {"op": "searches"})
+        except OSError as e:  # no connection, name lookup failed, timed out
+            if time.time() >= end:
+                return {"error": f"no internet after {wait // 60} minutes ({str(e)[:60]}); the next run comes at its usual time"}
+            if not said:
+                print(f"No internet yet (the PC may have just woken up): waiting up to {wait // 60} minutes.")
+                said = True
+            time.sleep(15)
+
+
 def floor_of(s: dict):
     """Where a Facebook or Craigslist search starts: an explicit price band, else the search's believable-price floor
     from VinVerdict (below it a car is bait or a down payment shown as the price), else $1,000. Those two sort newest
@@ -278,6 +299,17 @@ def snooze_minutes(text: str, now: float | None = None) -> int | None:
     return mins if 1 <= mins <= 1440 else None
 
 
+def windowless_python() -> str:
+    """
+    The Python a scheduled run uses: pythonw.exe, which opens no console window. With python.exe each run also opened
+    a black window of log text next to the pop-up and the corner browser, and closing it killed the run mid-search.
+    The pop-up, the strip and the report show the run; its log is still kept (last-run.log, runs\\).
+    """
+    p = Path(sys.executable)
+    w = p.with_name("pythonw.exe")
+    return str(w if p.name.lower() == "python.exe" and w.exists() else p)
+
+
 def _ps(cmd: str) -> subprocess.CompletedProcess:
     return subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
@@ -294,12 +326,43 @@ def next_regular_run() -> float | None:
 LOCK = HOME / "run.lock"
 
 
+def running(pid: int) -> bool:
+    """Whether process `pid` is still going (a lock left by a run the PC restarted under is cleared at once)."""
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = ctypes.c_ulong()
+    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+    k.CloseHandle(h)
+    return not ok or code.value == 259  # STILL_ACTIVE
+
+
 def take_lock() -> bool:
-    """One run at a time (two would fight over the browser profile). A lock older than 3 hours is a crashed run's."""
+    """
+    One run at a time (two would fight over the browser profile). A lock is a stopped run's when its process is gone
+    (the PC restarted mid-run: the next run would otherwise wait 3 hours), or when it's older than 3 hours.
+    """
     try:
         HOME.mkdir(parents=True, exist_ok=True)
-        if LOCK.exists() and time.time() - LOCK.stat().st_mtime > 3 * 3600:
-            LOCK.unlink()
+        if LOCK.exists():
+            age = time.time() - LOCK.stat().st_mtime
+            try:
+                pid = int(LOCK.read_text().strip() or 0)
+            except (OSError, ValueError):
+                pid = 0
+            # No number yet: a run that's writing it this second, unless the file is old.
+            if age > 3 * 3600 or (pid and not running(pid)) or (not pid and age > 60):
+                LOCK.unlink()
         fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         os.write(fd, str(os.getpid()).encode())
         os.close(fd)
@@ -335,7 +398,7 @@ def snooze(minutes: int) -> str:
     nxt = next_regular_run()
     if nxt is not None and at >= nxt - 3600:
         return f"No snoozed run: the regular run at {time.strftime('%I:%M %p', time.localtime(nxt)).lstrip('0')} is within an hour of it and does the search."
-    py, me = sys.executable.replace("'", "''"), str(Path(__file__).resolve()).replace("'", "''")
+    py, me = windowless_python().replace("'", "''"), str(Path(__file__).resolve()).replace("'", "''")
     r = _ps(
         f"$a = New-ScheduledTaskAction -Execute '{py}' -Argument '\"{me}\" --ask'; "
         f"$t = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes({minutes}); "
@@ -394,6 +457,16 @@ def ask_first(searches: list[str] | None = None, seconds: int = ASK_SECONDS) -> 
     nobody answered: a ring drains over the countdown and the run starts when it's empty. Closing the pop-up is the
     same as not answering. No pop-up possible (no screen): start.
     """
+    got = _ask_first(searches, seconds)
+    # Free the pop-up's Tk here, on the thread that made it. Left as garbage, it was freed later by the status strip's
+    # thread and the run crashed at its end ("Tcl_AsyncDelete: async handler deleted by the wrong thread", exit code 3):
+    # each worked alone, a scheduled run uses both.
+    import gc
+    gc.collect()
+    return got
+
+
+def _ask_first(searches: list[str] | None, seconds: int) -> tuple[str, int | None]:
     try:
         import tkinter as tk
         root = tk.Tk()
@@ -523,18 +596,111 @@ def work_area() -> tuple[int, int, int, int]:
     return (0, 0, 1920, 1080)
 
 
-# The browser lays pages out 1304 x 1000 CSS px (about the 1280 x 900 viewport the runs always used) and is drawn at
-# the scale that makes it a third of the screen's width, in the bottom-right corner. STRIP_H: the status strip above.
+# Pages are laid out PAGE_W CSS px wide (about the 1280 x 900 viewport the runs always used: the sites show their
+# desktop pages, which the reader expects) and drawn at whatever scale fits the window, however the owner sizes it.
+# STRIP_H: the status strip that sits on the window's top edge. PLACE: where he left the window.
 PAGE_W, PAGE_H, STRIP_H = 1304, 1000, 46
+PLACE = HOME / "window.json"
 
 
-def corner() -> tuple[list[str], tuple[int, int, int, int]]:
-    """Chromium's args for the corner window, and the status strip's place (x, y, width, height) in real pixels."""
-    left, top, right, bottom = work_area()
-    f = round((right - left) / 3 / PAGE_W, 4)
-    w, h = round(PAGE_W * f), round(PAGE_H * f)
-    args = [f"--force-device-scale-factor={f}", f"--window-size={PAGE_W},{PAGE_H}", f"--window-position={round((right - w) / f)},{round((bottom - h) / f)}"]
-    return args, (right - w, max(top, bottom - h - STRIP_H), w, STRIP_H)
+def dpi_scale() -> float:
+    """Real pixels per Chromium unit (1.25 at Windows' 125% scaling)."""
+    try:
+        import ctypes
+        return ctypes.windll.user32.GetDpiForSystem() / 96
+    except Exception:
+        return 1.0
+
+
+def corner() -> tuple[dict, tuple[int, int, int, int]]:
+    """
+    Where the shown browser opens, in Chromium's units: where the owner left it at the end of the last run, if it's
+    still on this screen (Amogh 2026-12-12: move it anywhere, snap it to a side, make it bigger or smaller), else the
+    bottom-right corner, a third of the screen wide. Also the status strip's first place, in real pixels.
+    """
+    area = work_area()
+    left, top, right, bottom = area
+    k = dpi_scale()
+    saved = load(PLACE, None)
+    nums = isinstance(saved, dict) and all(isinstance(saved.get(x), (int, float)) for x in ("left", "top", "width", "height"))
+    if nums and saved["width"] >= 300 and saved["height"] >= 200 and on_screen((saved["left"] * k, saved["top"] * k, (saved["left"] + saved["width"]) * k, (saved["top"] + saved["height"]) * k), area):
+        b = {x: round(saved[x]) for x in ("left", "top", "width", "height")}
+    else:
+        w = (right - left) / 3
+        h = w * PAGE_H / PAGE_W + 95 * k  # the page, and the browser's own tab and address bars
+        b = {"left": round((right - w) / k), "top": round((bottom - h) / k), "width": round(w / k), "height": round(h / k)}
+    if isinstance(saved, dict) and saved.get("maximized"):
+        b["maximized"] = True
+    px = (b["left"] * k, b["top"] * k, (b["left"] + b["width"]) * k, (b["top"] + b["height"]) * k)
+    return b, strip_for(tuple(round(v) for v in px), area)
+
+
+def on_screen(r: tuple, area: tuple) -> bool:
+    """A window (left, top, right, bottom) that can still be grabbed: its title bar is on the screen, mostly."""
+    left, top, right, bottom = area
+    return r[1] >= top - 8 and r[1] <= bottom - 60 and r[2] >= left + 150 and r[0] <= right - 150
+
+
+def strip_for(r: tuple, area: tuple) -> tuple[int, int, int, int]:
+    """
+    The strip's place (x, y, width, height) for a browser at r (left, top, right, bottom, real px): on its top edge,
+    else under it when the top is at the screen's top, else inside its bottom (a maximized window).
+    """
+    left, top, right, bottom = area
+    w = max(360, r[2] - r[0])
+    x = min(max(left, r[0]), right - w)
+    y = r[1] - STRIP_H if r[1] - STRIP_H >= top else r[3] if r[3] + STRIP_H <= bottom else r[3] - STRIP_H - 8
+    return (round(x), round(y), round(w), STRIP_H)
+
+
+def frame_of(hwnd: int) -> tuple[int, int, int, int] | None:
+    """A window's visible edges in real px (without Windows 11's invisible resize border); None if it's gone."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        if not u.IsWindow(hwnd):
+            return None
+        r = wintypes.RECT()
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:  # extended frame bounds
+            u.GetWindowRect(hwnd, ctypes.byref(r))
+        return (r.left, r.top, r.right, r.bottom)
+    except Exception:
+        return None
+
+
+def browser_hwnd(near: tuple[float, float, float, float]) -> int | None:
+    """The run's browser window: Playwright's Chromium (never the owner's own Chrome), the one nearest to `near`."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u, k32 = ctypes.windll.user32, ctypes.windll.kernel32
+        found: list[tuple[float, int]] = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+        def each(h, _l):
+            cls = ctypes.create_unicode_buffer(64)
+            u.GetClassNameW(h, cls, 64)
+            if cls.value != "Chrome_WidgetWin_1" or not u.IsWindowVisible(h):
+                return True
+            pid = wintypes.DWORD()
+            u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            ph = k32.OpenProcess(0x1000, False, pid.value)
+            if not ph:
+                return True
+            name = ctypes.create_unicode_buffer(1024)
+            size = wintypes.DWORD(1024)
+            k32.QueryFullProcessImageNameW(ph, 0, name, ctypes.byref(size))
+            k32.CloseHandle(ph)
+            r = frame_of(h)
+            if "ms-playwright" in name.value.lower() and r and r[2] - r[0] >= 200 and r[3] - r[1] >= 150:
+                found.append((sum(abs(a - b) for a, b in zip(r, near)), h))
+            return True
+
+        u.EnumWindows(each, 0)
+        return min(found)[1] if found else None
+    except Exception:
+        return None
 
 
 class Status:
@@ -562,7 +728,9 @@ class Status:
 
     def _show(self, place: tuple[int, int, int, int]) -> None:
         try:
+            import ctypes
             import tkinter as tk
+            u = ctypes.windll.user32 if os.name == "nt" else None
             root = tk.Tk()
             root.overrideredirect(True)
             x, y, w, h = place
@@ -572,9 +740,10 @@ class Status:
             c.create_rectangle(0, 0, 4, h, fill=UI["accent"], width=0)
             head = c.create_text(14, h // 2 - 8, text="VinVerdict: starting the search", anchor="w", fill=UI["fg"], font=(FONT, 10, "bold"))
             sub = c.create_text(14, h // 2 + 9, text="", anchor="w", fill=UI["muted"], font=(FONT, 9))
-            c.create_rectangle(0, h - 3, w, h, fill=UI["line"], width=0)
+            track = c.create_rectangle(0, h - 3, w, h, fill=UI["line"], width=0)
             bar = c.create_rectangle(0, h - 3, 0, h, fill=UI["accent"], width=0)
-            state = {"link": None}
+            state = {"link": None, "frac": 0.0, "w": w, "at": place, "hwnd": None, "hidden": False}
+            area = work_area()
 
             def click(_e) -> None:
                 if state["link"]:
@@ -583,25 +752,80 @@ class Status:
 
             c.bind("<Button-1>", click)
 
+            def draw_bar() -> None:
+                c.coords(bar, 0, h - 3, round(state["w"] * max(0.0, min(1.0, state["frac"]))), h)
+
+            def follow() -> None:
+                # The strip stays on the browser's top edge wherever the owner drags, snaps or sizes it; it hides while
+                # the browser is minimized, and comes forward with it when he clicks the browser.
+                hw = state["hwnd"]
+                if not hw or u is None:
+                    return
+                r = frame_of(hw)
+                if r is None:  # the browser was closed: the strip stays where it is (Window.alive says so)
+                    state["hwnd"] = None
+                    return
+                if u.IsIconic(hw):
+                    if not state["hidden"]:
+                        root.withdraw()
+                        state["hidden"] = True
+                    return
+                if state["hidden"]:
+                    root.deiconify()
+                    state["hidden"] = False
+                at = strip_for(r, area)
+                if at != state["at"]:
+                    state["at"], state["w"] = at, at[2]
+                    c.config(width=at[2])
+                    c.coords(track, 0, h - 3, at[2], h)
+                    draw_bar()
+                    # Sized first, then placed: the other way round, Tk applied each move one step late (the strip
+                    # stayed where the window had been when it was maximized).
+                    root.update_idletasks()
+                    root.geometry(f"{at[2]}x{at[3]}+{at[0]}+{at[1]}")
+                    root.update_idletasks()
+                # Just above the browser in the stack of windows: it comes forward with the browser, goes behind
+                # another app with it, and is never hidden under it (inside a maximized window's bottom edge). Never
+                # takes the keyboard.
+                me = u.GetParent(root.winfo_id()) or root.winfo_id()
+                prev = u.GetWindow(hw, 3)  # GW_HWNDPREV: the window just above the browser
+                if prev != me:
+                    if prev and u.GetWindowLongW(prev, -20) & 0x8:  # above it is an always-on-top window: go under those
+                        prev = 0
+                    u.SetWindowPos(me, prev or 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # no move, size, activate
+
             def poll() -> None:
                 while not self.q.empty():
                     msg = self.q.get_nowait()
                     if msg is None:
                         root.destroy()
                         return
+                    if msg[0] == "follow":
+                        state["hwnd"] = msg[1]
+                        continue
                     h1, h2, frac, link = msg
                     c.itemconfig(head, text=h1[:110])
                     c.itemconfig(sub, text=h2[:130])
                     if frac is not None:
-                        c.coords(bar, 0, h - 3, round(w * max(0.0, min(1.0, frac))), h)
+                        state["frac"] = frac
+                        draw_bar()
                     state["link"] = link
                     c.config(cursor="hand2" if link else "arrow")
-                root.after(150, poll)
+                try:
+                    follow()
+                except Exception:
+                    pass
+                root.after(120, poll)
 
             poll()
             root.mainloop()
         except Exception:
             self.on = False
+
+    def follow(self, hwnd: int) -> None:
+        """Keep the strip on this browser window's top edge."""
+        if self.on:
+            self.q.put(("follow", hwnd))
 
     def say(self, head: str, sub: str = "", frac: float | None = None, link: str | None = None) -> None:
         if self.on:
@@ -646,15 +870,72 @@ class Window:
 
     def __init__(self, p, view: str, status: Status):
         self.p, self.view, self.status = p, view, status
-        self.ctx = self.page = None
+        self.ctx = self.page = self.cdp = None
         self._open(view)
 
     def _open(self, view: str) -> None:
-        extra = corner()[0] if view == "corner" else [] if view == "full" else ["--window-position=-32000,-32000"]
+        self.cdp, self.bounds = None, None
+        place = corner()[0] if view == "corner" else None
+        extra = ([f"--window-position={place['left']},{place['top']}", f"--window-size={place['width']},{place['height']}"] if place
+                 else [] if view == "full" else ["--window-position=-32000,-32000"])
         size = {"no_viewport": True} if view == "corner" else {"viewport": {"width": 1280, "height": 900}}
         self.ctx = self.p.chromium.launch_persistent_context(str(PROFILE), headless=False, locale="en-US", args=NO_THROTTLE + extra, **size)
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
         self.view = view
+        if place:
+            # A window the owner can move and size: the page keeps its desktop layout, scaled to the window (fit).
+            try:
+                self.cdp = self.ctx.new_cdp_session(self.page)
+                self.win_id = self.cdp.send("Browser.getWindowForTarget")["windowId"]
+                self.ui = self.page.evaluate("() => [outerWidth - innerWidth, outerHeight - innerHeight]")
+                if place.get("maximized"):
+                    self.cdp.send("Browser.setWindowBounds", {"windowId": self.win_id, "bounds": {"windowState": "maximized"}})
+                self.fit(force=True)
+                k = dpi_scale()
+                hwnd = browser_hwnd((place["left"] * k, place["top"] * k, (place["left"] + place["width"]) * k, (place["top"] + place["height"]) * k))
+                if hwnd:
+                    self.status.follow(hwnd)
+            except Exception as e:
+                print("The browser's window couldn't be fitted:", str(e)[:80])
+                self.cdp = None
+
+    def fit(self, force: bool = False) -> None:
+        """
+        After the owner moves or sizes the window: the page is laid out PAGE_W CSS px wide as always and drawn at the
+        scale that fills the window (Chromium's own device-size setting, nothing put in the page), and the window's
+        place is kept for the next run. A minimized window is left alone.
+        """
+        if self.cdp is None or self.page.is_closed():
+            return
+        try:
+            b = self.cdp.send("Browser.getWindowBounds", {"windowId": self.win_id})["bounds"]
+            if b.get("windowState") == "minimized":
+                return
+            now = (b["left"], b["top"], b["width"], b["height"], b.get("windowState"))
+            if not force and now == self.bounds:
+                return
+            if force or self.bounds is None or now[2:] != self.bounds[2:]:
+                s = max(200, b["width"] - self.ui[0]) / PAGE_W
+                if s >= 1:  # as wide as the page or wider: the page as it is, filling the window (Chromium clips a scale above 1)
+                    self.cdp.send("Emulation.clearDeviceMetricsOverride")
+                else:
+                    tall = max(300, round(max(150, b["height"] - self.ui[1]) / s))
+                    self.cdp.send("Emulation.setDeviceMetricsOverride", {"width": PAGE_W, "height": tall, "deviceScaleFactor": 0, "mobile": False, "scale": round(s, 4)})
+            if self.bounds is not None and now != self.bounds:  # moved or sized by the owner: the next run opens there
+                if b.get("windowState") == "normal":
+                    save(PLACE, {"left": b["left"], "top": b["top"], "width": b["width"], "height": b["height"]})
+                elif b.get("windowState") in ("maximized", "fullscreen"):
+                    save(PLACE, {**(load(PLACE, None) or {}), "maximized": True})
+            self.bounds = now
+        except Exception:
+            pass
+
+    def wait(self, ms: int) -> None:
+        """page.wait_for_timeout, refitting the page now and then if the owner sizes the window meanwhile."""
+        end = time.monotonic() + ms / 1000
+        while (left := end - time.monotonic()) > 0:
+            self.page.wait_for_timeout(min(400, left * 1000))
+            self.fit()
 
     def alive(self):
         """The page, reopened off-screen if the owner closed the window."""
@@ -1084,15 +1365,20 @@ def run(view: str = "hidden") -> int:
     if not cfg or not cfg.get("key"):
         print("No collector key yet: make one on VinVerdict's Auto search page, then run --setup <key>.")
         return 2
-    got = api(cfg, {"op": "searches"})
+    got = reach(cfg)
     if "error" in got:
         print("VinVerdict said:", got["error"])
+        if got["error"].startswith("no internet"):
+            notify("No internet, so this car search stopped. The next one runs at its usual time.")
         return 1
     searches = got.get("searches", [])
     if not searches:
         print(got.get("note", "No active searches."))
         return 0
-    script = api(cfg, {"op": "script"}).get("script")
+    try:
+        script = api(cfg, {"op": "script"}).get("script")
+    except OSError:
+        script = None
     if not script:
         print("Couldn't get the collector's reader from VinVerdict.")
         return 1
@@ -1118,7 +1404,10 @@ def run(view: str = "hidden") -> int:
     # Its finds go in the run's report like a page's, so the run card shows them and the deep check can pick them.
     dealer_pages: list[dict] = []
     for s in searches:
-        r = api(cfg, {"op": "dealers", "search": s["id"], "since": since})
+        try:
+            r = api(cfg, {"op": "dealers", "search": s["id"], "since": since})
+        except OSError as e:  # one slow answer never stops the run's own pages
+            r = {"error": f"VinVerdict didn't answer ({str(e)[:60]})"}
         for x in r.get("searches", []):
             print(f"{x['name']}: dealers and private sellers: {x['note'] if x['ran'] else 'skipped (' + x['note'] + ')'}")
             keep(x.get("deals"), x.get("drops"))
@@ -1130,7 +1419,10 @@ def run(view: str = "hidden") -> int:
             print(f"{s['name']}: dealer search: {r['error']}")
     # Read the searches again: a search's first dealer run gives it its believable-price floor, which its Facebook and
     # Craigslist pages start at (the live run of 2026-12-11 read new searches before their first dealer run: no floor).
-    again = api(cfg, {"op": "searches"})
+    try:
+        again = api(cfg, {"op": "searches"})
+    except OSError:
+        again = {}
     if again.get("searches"):
         searches = again["searches"]
 
@@ -1173,7 +1465,8 @@ def run(view: str = "hidden") -> int:
             try:
                 page = win.alive()
                 page.goto(url, wait_until="domcontentloaded", timeout=45000)
-                page.wait_for_timeout(9000 if kind == "web" else 5000)
+                win.fit(force=True)
+                win.wait(9000 if kind == "web" else 5000)
                 if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
                     print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
                     # Facebook's other pages wait for the next run. (Reassigning the list being looped over didn't stop
@@ -1191,7 +1484,7 @@ def run(view: str = "hidden") -> int:
                     continue
                 for _ in range(10 if kind == "web" else 6):
                     page.mouse.wheel(0, 1400)
-                    page.wait_for_timeout(700)
+                    win.wait(700)
                 items = collect_page(page, script)
                 if str(s["id"]).startswith("market-"):
                     r = api(cfg, {"op": "market", "items": items}) if items else {"kept": 0, "added": 0}
@@ -1236,7 +1529,8 @@ def run(view: str = "hidden") -> int:
             try:
                 page = win.alive()
                 page.goto(u, wait_until="domcontentloaded", timeout=45000)
-                page.wait_for_timeout(4000)
+                win.fit(force=True)
+                win.wait(4000)
                 text = page.evaluate("() => document.body.innerText")[:6000]
                 item = {"u": u, "t": text, "p": 1}
                 # A Craigslist post's map point (its text has no state, so no distance otherwise).
@@ -1265,7 +1559,11 @@ def run(view: str = "hidden") -> int:
     save(STATE, state)
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
-    out = send_run(cfg, report, deals, base, since, deep, state)
+    try:
+        out = send_run(cfg, report, deals, base, since, deep, state)
+    except Exception as e:  # a network blip at the end: the PC report, the digest and the strip still finish
+        print("Run report not sent to VinVerdict:", str(e)[:120])
+        out = set()
     for k in [k for k, d in deals.items() if listing_key(d["url"]) in out]:
         print(f"  Not a deal after the whole run's review: {deals[k].get('title', deals[k]['url'])}")
         del deals[k]
@@ -1320,7 +1618,7 @@ def schedule(on: bool) -> int:
         print("Removed." if r.returncode == 0 else r.stderr.strip())
         return r.returncode
     # --ask: each scheduled run starts with the pop-up (start now, snooze, skip) and shows its browser in the corner.
-    cmd = f'"{sys.executable}" "{Path(__file__).resolve()}" --ask'
+    cmd = f'"{windowless_python()}" "{Path(__file__).resolve()}" --ask'
     r = subprocess.run(["schtasks", "/Create", "/SC", "HOURLY", "/MO", "6", "/TN", TASK, "/TR", cmd, "/F"], capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stderr.strip())
@@ -1380,7 +1678,10 @@ def main() -> int:
     try:
         if a.ask:
             cfg = load(CONFIG, None) or {}
-            names = [s.get("name", "") for s in api(cfg, {"op": "searches"}, timeout=15).get("searches", [])] if cfg.get("key") else []
+            try:  # the pop-up names the searches; offline (the PC just woke up), it asks without them
+                names = [s.get("name", "") for s in api(cfg, {"op": "searches"}, timeout=15).get("searches", [])] if cfg.get("key") else []
+            except Exception:
+                names = []
             choice, minutes = ask_first([re.sub(r"\s*\(My rules\)$", "", n) for n in names])
             if choice == "skip":
                 note_asked("skipped by you")
