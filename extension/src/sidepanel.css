@@ -230,3 +230,11 @@ details summary {
   overflow-wrap: anywhere;
   user-select: text;
 }
+
+.look {
+  margin-top: 10px;
+}
+
+.look b {
+  font-weight: 600;
+}

@@ -73,9 +73,11 @@ let note: { bad: boolean; text: string } | null = null;
 let chat: ChatAnswer | null = null;
 type PhotoAnswer = { needsSql: boolean; read: number; skipped: number; failed: number; memory: number | null; compared: boolean; lines: { tone: Badge["tone"]; text: string; href: string | null }[] };
 let photos: PhotoAnswer | "reading" | { error: string } | null = null;
+type LookAnswer = { read: number; of: number; by: string; findings: { tone: Badge["tone"]; photo: number; title: string; text: string }[] };
+let look: LookAnswer | "reading" | { error: string } | null = null;
 let chatKey = "";
 
-function ask<T>(op: "listing" | "check" | "track" | "photos", extra: { status?: string | null; photos?: string[] } = {}): Promise<Answer<T>> {
+function ask<T>(op: "listing" | "check" | "track" | "photos" | "look", extra: { status?: string | null; photos?: string[] } = {}): Promise<Answer<T>> {
   return chrome.runtime.sendMessage({ type: "panel", op, u: page!.listing!.u, t: page!.listing!.t, ...extra });
 }
 
@@ -151,7 +153,7 @@ function photosView(): HTMLElement {
     return box;
   }
   if ("error" in photos) {
-    box.append(h("p", { class: "bad small" }, photos.error));
+    box.append(h("p", { class: "bad small" }, photos.error), lookView());
     return box;
   }
   const r = photos;
@@ -167,7 +169,44 @@ function photosView(): HTMLElement {
   if (r.needsSql) box.append(h("p", { class: "muted small" }, "The photo memory starts once supabase/migrations/20261216_photos.sql is run in Supabase (one time). Until then photos are read but not compared."));
   const notRead = r.skipped + r.failed;
   box.append(h("p", { class: "muted small" }, `${r.read} photo${r.read === 1 ? "" : "s"} fingerprinted${notRead ? `; ${notRead} not read (${r.skipped ? `${r.skipped} from a host Lens doesn't read` : ""}${r.skipped && r.failed ? ", " : ""}${r.failed ? `${r.failed} didn't load` : ""})` : ""}. Only fingerprints are kept, never the photos.`));
+  box.append(lookView());
   return box;
+}
+
+/** "Look for damage in the photos": the free vision AI's read, limited to a fixed list of signs (lib/ai/photo-read). */
+function lookView(): HTMLElement {
+  const box = h("div", { class: "look" });
+  if (look == null || (typeof look === "object" && "error" in look)) {
+    const b = h("button", { type: "button" }, "Look for damage in the photos (free AI, about 20 s)");
+    b.disabled = busy != null;
+    b.addEventListener("click", runLook);
+    box.append(b);
+    if (look) box.append(h("p", { class: "bad small", role: "status" }, look.error));
+    return box;
+  }
+  if (look === "reading") {
+    box.append(h("p", { class: "muted small", role: "status" }, "The free AI is looking at the photos…"));
+    return box;
+  }
+  const r = look;
+  const label = { bad: "Stop", warn: "Look closer", good: "Good", info: "Note" } as const;
+  if (r.findings.length) {
+    box.append(h("ul", { class: "reasons" }, ...r.findings.map((f) => h("li", {}, chip({ tone: f.tone, text: label[f.tone] }), h("b", {}, f.title), " ", f.text))));
+  } else {
+    box.append(h("p", { class: "small" }, `No signs of repair, damage or water seen in ${r.read} photo${r.read === 1 ? "" : "s"}. Photos hide a lot: still look the car over in daylight and have a mechanic inspect it.`));
+  }
+  box.append(h("p", { class: "muted small" }, `Read by ${r.by} from ${r.read} of the listing's ${r.of} photo${r.of === 1 ? "" : "s"}; the photos weren't kept. What it sees is a reason to look, never proof.`));
+  return box;
+}
+
+async function runLook() {
+  const list = page?.listing?.photos ?? [];
+  if (!list.length || busy) return;
+  look = "reading";
+  render();
+  const r = await ask<LookAnswer>("look", { photos: list });
+  look = r?.ok ? r.value : { error: r?.error ?? "The photos weren't read. Try again." };
+  render();
 }
 
 async function readPhotos() {
@@ -348,6 +387,7 @@ async function load() {
     chat = null;
     chatKey = "";
     photos = null;
+    look = null;
   }
   // A chat is read again when its messages change (a new reply), never more.
   const key = page?.chat ? `${page.chat.u}|${page.chat.seller}|${page.chat.mine}` : "";

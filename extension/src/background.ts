@@ -68,7 +68,7 @@ chrome.runtime.onMessage.addListener((msg: RateAsk | HelloAsk | PanelAsk | Remem
       call({ op: "chat", u: msg.u, t: msg.t, seller: msg.seller, mine: msg.mine, save: msg.save === true }).then(send);
       return true;
     }
-    if (["listing", "check", "track", "photos"].includes(msg.op)) {
+    if (["listing", "check", "track", "photos", "look"].includes(msg.op)) {
       call({ op: msg.op, u: msg.u, t: msg.t, status: msg.status, photos: msg.photos }).then(send);
       return true;
     }

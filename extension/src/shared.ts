@@ -24,7 +24,7 @@ export type FitLine = { rule: string; status: "met" | "unmet" | "unknown"; detai
 export type RateAsk = { type: "rate"; from: string; items: { u: string; t: string }[] };
 export type HelloAsk = { type: "hello" };
 export type PanelAsk =
-  | { type: "panel"; op: "listing" | "check" | "track" | "photos"; u: string; t: string; status?: string | null; photos?: string[] }
+  | { type: "panel"; op: "listing" | "check" | "track" | "photos" | "look"; u: string; t: string; status?: string | null; photos?: string[] }
   | { type: "panel"; op: "chat"; u: string | null; t: string; seller: string; mine: string; save: boolean };
 
 /** A chat thread on screen (read-chat.ts): the listing it's about, the header's words, each side's messages. */

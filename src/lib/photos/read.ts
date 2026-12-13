@@ -81,6 +81,27 @@ export async function printImage(bytes: Buffer): Promise<PhotoPrint | null> {
   }
 }
 
+/** A photo as a small JPEG data URL for the free vision AI (768 px across): held in memory for one request, never kept. */
+export async function aiJpeg(bytes: Buffer): Promise<string | null> {
+  try {
+    const out = await sharp(bytes, { limitInputPixels: 40_000_000, failOn: "error" })
+      .rotate()
+      .resize(768, 768, { fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "#ffffff" })
+      .jpeg({ quality: 72, mozjpeg: true })
+      .toBuffer();
+    return `data:image/jpeg;base64,${out.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Up to `max` photos as JPEGs for the AI, 4 at a time, the same hosts and limits as the prints. */
+export async function photosForAi(urls: string[], { max = 6, untilMs = Date.now() + 12_000 } = {}): Promise<{ photos: { i: number; url: string; jpeg: string }[]; skipped: number; failed: number }> {
+  const r = await eachPhoto(urls, max, untilMs, aiJpeg);
+  return { photos: r.done.map(({ i, url, value }) => ({ i, url, jpeg: value })), skipped: r.skipped, failed: r.failed };
+}
+
 export type Printed = { i: number; url: string; print: PhotoPrint };
 
 /**
@@ -88,8 +109,13 @@ export type Printed = { i: number; url: string; print: PhotoPrint };
  * `failed` the ones that didn't load or decode in time.
  */
 export async function printPhotos(urls: string[], { max = 12, untilMs = Date.now() + 15_000 } = {}): Promise<{ printed: Printed[]; skipped: number; failed: number }> {
+  const r = await eachPhoto(urls, max, untilMs, printImage);
+  return { printed: r.done.map(({ i, url, value }) => ({ i, url, print: value })), skipped: r.skipped, failed: r.failed };
+}
+
+async function eachPhoto<T>(urls: string[], max: number, untilMs: number, make: (bytes: Buffer) => Promise<T | null>) {
   const list = [...new Set(urls)].slice(0, max);
-  const printed: Printed[] = [];
+  const done: { i: number; url: string; value: T }[] = [];
   let skipped = 0;
   let failed = 0;
   let next = 0;
@@ -108,8 +134,8 @@ export async function printPhotos(urls: string[], { max = 12, untilMs = Date.now
       }
       try {
         const bytes = await photoBytes(url, AbortSignal.timeout(Math.min(6_000, left)));
-        const print = bytes ? await printImage(bytes) : null;
-        if (print) printed.push({ i, url, print });
+        const value = bytes ? await make(bytes) : null;
+        if (value) done.push({ i, url, value });
         else failed++;
       } catch {
         failed++;
@@ -117,5 +143,5 @@ export async function printPhotos(urls: string[], { max = 12, untilMs = Date.now
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
-  return { printed: printed.sort((a, b) => a.i - b.i), skipped, failed };
+  return { done: done.sort((a, b) => a.i - b.i), skipped, failed };
 }

@@ -20,10 +20,13 @@ import type { GenRow } from "@/lib/searches/generation-price";
 import { matches, readTrack, sourceOf, toRow, TRACK_STATUS, type Track, type TrackStatus } from "@/lib/searches/match";
 import { listSearches, setFoundVin, setTrack, upsertFound } from "@/lib/searches/store";
 import { createSupabase } from "@/lib/supabase/server";
-import { printPhotos } from "@/lib/photos/read";
+import { photosForAi, printPhotos } from "@/lib/photos/read";
 import { memorySize, savePrints, twinRows } from "@/lib/photos/store";
 import { findTwins, twinLines } from "@/lib/photos/twins";
 import { DECISION_TEXT } from "@/lib/verdict/analyst";
+import { aiJson } from "@/lib/ai/client";
+import { PROVIDER_NAME } from "@/lib/ai/providers";
+import { checkPhotos, photoFindings, photoMessages } from "@/lib/ai/photo-read";
 
 /**
  * Lens, the Chrome extension (plan step 3). Answers about listings on the page the owner is looking at, in his own
@@ -126,7 +129,7 @@ export async function POST(request: Request) {
   if (body.op === "remember") return remember(body.items, user.id);
 
   // One listing's own page (the side panel): its whole text, as the collector reads an opened listing.
-  if (body.op !== "listing" && body.op !== "check" && body.op !== "track" && body.op !== "photos") return json({ error: "Unknown request." }, 400);
+  if (body.op !== "listing" && body.op !== "check" && body.op !== "track" && body.op !== "photos" && body.op !== "look") return json({ error: "Unknown request." }, 400);
   const card = sentCards([{ u: body.u, t: body.t, p: 1 }], 1)[0];
   if (!card || !onSite(card.u)) return json({ error: "Lens checks listings on the listing sites only." }, 400);
   const car = carOfCard(card);
@@ -150,6 +153,23 @@ export async function POST(request: Request) {
     const needsSql = (!rows.ok && rows.reason === "no-table") || (!saved.ok && saved.reason === "no-table");
     const found = rows.ok ? findTwins(printed.map(({ i, print }) => ({ i, print })), rows.value) : { twins: [], stock: [] };
     return json({ ok: true, needsSql, read: printed.length, skipped, failed, memory: needsSql ? null : memory, lines: twinLines({ price: facts.price, place: facts.place, printed: printed.length }, found), compared: rows.ok });
+  }
+
+  // "Look for damage in the photos": up to 6 of the listing's photos read by a free vision model, its answer limited to
+  // a fixed list of signs and checked in code (the VIN's check digit, the odometer against the ad). Photos are read in
+  // memory for this one call and never kept.
+  if (body.op === "look") {
+    if (!rateLimit(`lens-look:${user.id}`, 6, 10 * 60_000)) return json({ error: "That's 6 photo reads in 10 minutes: wait a few minutes." }, 429);
+    const urls = (Array.isArray(body.photos) ? body.photos : []).filter((x): x is string => typeof x === "string" && x.length <= 2_000).slice(0, 12);
+    const started = Date.now();
+    const { photos, skipped, failed } = await photosForAi(urls, { max: 6, untilMs: started + 12_000 });
+    if (!photos.length) return json({ error: skipped && !failed ? "These photos aren't on the listing site's own image host, so VinVerdict doesn't read them." : "Couldn't load the listing's photos just now. Try again." }, 422);
+    const r = await aiJson({ messages: photoMessages(photos.map((x) => x.jpeg)), vision: true, validate: checkPhotos(photos.length), maxTokens: 900, deadlineMs: Math.max(10_000, 50_000 - (Date.now() - started)) });
+    if (!r.ok) return json({ error: r.reason === "unconfigured" ? "The free AI isn't set up on this server." : "The free AI is busy right now. Try again in a minute." }, 503);
+    // The model numbers the photos it was sent; the page names them by their place in the listing.
+    const reads = r.data.map((x) => ({ ...x, n: photos[x.n - 1].i + 1 }));
+    const findings = photoFindings(reads, { miles: car.miles ?? null, vin: car.vin ?? null });
+    return json({ ok: true, read: photos.length, of: urls.length, by: PROVIDER_NAME[r.provider], findings, shows: reads.map((x) => ({ n: x.n, shows: x.shows })) });
   }
 
   if (body.op === "check") {

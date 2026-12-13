@@ -16,6 +16,7 @@ Puts VinVerdict's answer on every listing card on Facebook Marketplace, Craigsli
 10. Open a chat with a seller (Facebook Messages or the Marketplace inbox): the side panel reads his messages on screen and shows what he's told you (the VIN, decoded by NHTSA, and his word on the title, accidents, owners and price), what doesn't add up (a VIN that decodes as another car, a price that went up, a deposit request) and your next message, ready to **Copy**. **Save to tracker** puts his price, a note line and "Replied" on the car in Auto search, and his VIN on it when it matches the ad.
 
 11. On a listing, the side panel's **Photos** section says whether the same photos are on another listing VinVerdict has seen (another price or place, the same car posted again, mirrored copies) or are stock photos. The memory grows as you scroll results pages (each car's thumbnail fingerprint; never the photo). It needs `supabase/migrations/20261216_photos.sql` run once.
+12. Press **Look for damage in the photos** (free AI, about 20 s): it looks at up to 6 of the listing's photos for repaint, uneven gaps, a newer headlight, damage, water inside, a lit warning light, the odometer against the ad and a VIN against the ad's. Each is a reason to look at the car in person, never proof.
 
 After pulling new code, run step 1 again and click the reload arrow on Lens's card in `chrome://extensions`.
 
@@ -25,4 +26,4 @@ After pulling new code, run step 1 again and click the reload arrow on Lens's ca
 - It talks only to VinVerdict (vinverdict.vercel.app, or localhost:3000 when picked for testing), never to anywhere else.
 - It reads only pages you open yourself: listing cards, and a chat's messages only when the side panel is open on it.
 - It never sends, types or clicks anything in a chat: you copy the message and send it yourself.
-- Photos are read once by VinVerdict's server from the listing sites' own image hosts and turned into fingerprints; the photos themselves are never kept.
+- Photos are read once by VinVerdict's server from the listing sites' own image hosts and turned into fingerprints (and, only when you press Look for damage, shown to a free AI model for that one read); the photos themselves are never kept.
