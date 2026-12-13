@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { markReadAction } from "@/app/actions/push";
 import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
@@ -14,7 +14,7 @@ import type { InboxRow } from "@/lib/push/store";
  */
 
 const noop = () => () => {};
-const TAG: Record<string, string> = { "Strong candidate": "bg-good-soft text-good", "Great deal": "bg-good-soft text-good" };
+const TAG: Record<string, string> = { "Strong candidate": "bg-good-soft text-good", "Great deal": "bg-good-soft text-good", "Worth a closer look": "bg-warn-soft text-warn", "Skip it": "bg-bad-soft text-bad" };
 
 function split(title: string): { head: string | null; rest: string } {
   const i = title.indexOf(": ");
@@ -31,7 +31,8 @@ function dayLabel(iso: string, now: Date): string {
   return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
 }
 
-export function AlertsInbox({ items, now }: { items: InboxRow[]; now: string }) {
+/** `answers`: the full answer under a listing he shared from his phone (VinVerdict's deep check, drawn on the server). */
+export function AlertsInbox({ items, now, answers = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode> }) {
   const live = useSyncExternalStore(noop, () => true, () => false);
   // Which were unread when the page opened: they keep their "New" mark while he's here.
   const [fresh] = useState(() => new Set(items.filter((i) => i.sent_at && !i.read_at).map((i) => i.id)));
@@ -62,7 +63,7 @@ export function AlertsInbox({ items, now }: { items: InboxRow[]; now: string }) 
           <h2 className="text-sm font-semibold text-muted" suppressHydrationWarning>{g.label}</h2>
           <ul className="mt-2 divide-y divide-border border-y border-border">
             {g.rows.map((r) => (
-              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} />
+              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} />
             ))}
           </ul>
         </section>
@@ -71,7 +72,7 @@ export function AlertsInbox({ items, now }: { items: InboxRow[]; now: string }) 
   );
 }
 
-function Note({ r, isNew, now }: { r: InboxRow; isNew: boolean; now: string }) {
+function Note({ r, isNew, now, answer }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode }) {
   const { head, rest } = split(r.title);
   const waiting = !r.sent_at && Date.parse(r.due_at) > Date.parse(now);
   return (
@@ -88,8 +89,9 @@ function Note({ r, isNew, now }: { r: InboxRow; isNew: boolean; now: string }) {
           ))}
         </ul>
       )}
+      {answer}
       <p className="mt-1.5 text-sm text-muted">
-        Found <LocalTime iso={r.created_at} options={{ hour: "numeric", minute: "2-digit" }} />
+        {r.kind === "shared" ? "You shared it; checked" : "Found"} <LocalTime iso={r.created_at} options={{ hour: "numeric", minute: "2-digit" }} />
         {waiting ? (
           <>, comes to your phone at <LocalTime iso={r.due_at} options={{ hour: "numeric", minute: "2-digit" }} /></>
         ) : r.sent_at ? (
@@ -105,7 +107,7 @@ function Note({ r, isNew, now }: { r: InboxRow; isNew: boolean; now: string }) {
           </ExternalLink>
         )}
         {r.message && <CopyButton text={r.message} label="Copy a message for the seller" />}
-        {r.url && (
+        {r.url && r.kind !== "shared" && (
           <a href={`/#listing=${encodeURIComponent(r.url)}`} className="btn btn-secondary">
             Check it again
           </a>

@@ -1834,6 +1834,125 @@ def login() -> int:
     return 0
 
 
+# ---- A listing shared from the iPhone (plan step 2c) -------------------------------------------------------------
+# The PC agent runs --read <link> --out <file> for a link that needs the browser (Facebook needs the login): the page
+# is opened off-screen in the collector's own browser, its text sent to VinVerdict (op "shared"), and the answer's one
+# line written to <file> for the agent. Never while a search run has the browser (exit 75: the agent tries later).
+# SHARE_HOSTS is src/lib/share/link.ts SHARE_HOSTS (a test keeps them the same).
+SHARE_HOSTS = ["facebook.com", "craigslist.org", "offerup.com", "autotrader.com", "cars.com", "cargurus.com", "carmax.com", "carvana.com", "truecar.com"]
+BUSY = 75
+
+
+def share_host_ok(url: str) -> bool:
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    if u.scheme != "https" or u.username or u.password or u.port:
+        return False
+    host = (u.hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in SHARE_HOSTS)
+
+
+def shared_url(final: str) -> str:
+    """The listing's own address after any redirect (a Facebook share link opens the item)."""
+    m = re.search(r"facebook\.com/marketplace/item/(\d+)", final)
+    if m:
+        return f"https://www.facebook.com/marketplace/item/{m.group(1)}/"
+    return final.split("?")[0].split("#")[0]
+
+
+def read_shared(url: str, out: Path) -> int:
+    def answer(ok: bool, say: str) -> None:
+        out.write_text(json.dumps({"ok": ok, "say": say[:300]}), encoding="utf-8")
+
+    if not share_host_ok(url):
+        answer(False, "Not a listing site VinVerdict reads.")
+        return 2
+    cfg = load(CONFIG, None)
+    if not cfg or not cfg.get("key"):
+        answer(False, "The PC's collector isn't set up (no collector key).")
+        return 2
+    if not take_lock():
+        answer(False, "A search run is using the PC's browser.")
+        return BUSY
+    try:
+        READING.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        pass
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            win = Window(p, "hidden", Status(None))
+            page = win.alive()
+            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            win.wait(5000)
+            final = page.url
+            if "facebook.com" in final and ("/login" in final or "checkpoint" in final):
+                win.close()
+                answer(False, "Facebook asked the PC's browser to log in: on the PC, run auto_collect.py --login once, then share it again.")
+                return 1
+            if bot_wall(page) and not wait_wall(page, win, Status(None), urllib.parse.urlsplit(final).hostname or "", False):
+                win.close()
+                answer(False, f"The site's bot check refused the PC's browser. {UNBLOCK_HINT} Or share a screenshot instead.")
+                return 1
+            if not share_host_ok(final):
+                win.close()
+                answer(False, "That link opened a page that isn't a listing site VinVerdict reads.")
+                return 1
+            # A Facebook description is cut at "See more": open it, so the check reads all of the seller's words.
+            try:
+                more = page.get_by_text(re.compile(r"^\s*See more\s*$"))
+                if more.count() and more.first.is_visible():
+                    more.first.click(timeout=3000)
+                    win.wait(800)
+            except Exception:
+                pass
+            text = page.evaluate("() => document.body.innerText")[:8000]
+            g = None
+            if "craigslist.org" in final:
+                g = page.evaluate("() => { const m = document.querySelector('#map[data-latitude]'); return m ? [Number(m.dataset.latitude), Number(m.dataset.longitude)] : null }")
+            win.close()
+        payload = {"op": "shared", "url": shared_url(final), "t": text}
+        if isinstance(g, list) and len(g) == 2:
+            payload["g"] = g
+        got = api(cfg, payload, timeout=85)
+        if "error" in got and "say" not in got:
+            answer(False, f"VinVerdict said: {got['error']}")
+            return 1
+        answer(bool(got.get("ok")), got.get("say") or "Checked.")
+        return 0
+    except Exception as e:
+        answer(False, f"The PC couldn't read the listing ({str(e)[:100]}).")
+        return 1
+    finally:
+        try:
+            READING.unlink()
+        except OSError:
+            pass
+        drop_lock()
+
+
+READING = HOME / "reading"
+
+
+def lock_after_read(wait: int = 300) -> bool:
+    """take_lock, waiting up to `wait` seconds while the lock is a shared listing's read (it takes a minute or so):
+    a scheduled run that starts meanwhile then runs instead of stopping."""
+    end = time.time() + wait
+    while True:
+        if take_lock():
+            return True
+        try:
+            reader = int(READING.read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            reader = 0
+        if not reader or not running(reader) or time.time() > end:
+            return False
+        time.sleep(5)
+
+
 def unblock() -> int:
     """
     Opens the sites whose bot check refused a run (the last week's; all the big sites when none did) in the
@@ -1954,6 +2073,8 @@ def main() -> int:
     ap.add_argument("--setup", metavar="KEY", help="save the collector key from VinVerdict's Auto search page")
     ap.add_argument("--base", default="https://vinverdict.vercel.app", help="VinVerdict's address (default: the live site)")
     ap.add_argument("--login", action="store_true", help="log in to Facebook once in the collector's browser")
+    ap.add_argument("--read", metavar="URL", help="read one listing shared from the iPhone in the collector's browser and send it to VinVerdict (the PC agent runs this)")
+    ap.add_argument("--out", metavar="FILE", help="with --read: where to write the answer for the agent")
     ap.add_argument("--unblock", action="store_true", help="open the sites whose bot check refused a run in the collector's browser, to pass their check by hand once")
     ap.add_argument("--show", action="store_true", help="show the browser while it runs")
     ap.add_argument("--ask", action="store_true", help="ask first with a pop-up (start now, snooze, skip), then show the browser in the screen's corner: what the scheduled runs do")
@@ -1975,6 +2096,8 @@ def main() -> int:
         return login()
     if a.unblock:
         return unblock()
+    if a.read:
+        return read_shared(a.read, Path(a.out) if a.out else HOME / "read-answer.json")
     if a.phone:
         return phone_setup(a.phone)
     if a.flush:
@@ -1989,7 +2112,7 @@ def main() -> int:
         return 0
     if a.schedule or a.unschedule:
         return schedule(a.schedule)
-    if not take_lock():
+    if not lock_after_read():
         print("Another collector run is going (a snoozed and a catch-up run can meet): this one stops.")
         return 0
     try:

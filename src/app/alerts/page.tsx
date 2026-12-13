@@ -6,6 +6,10 @@ import { OwnerHub } from "@/components/cars/OwnerHub";
 import { AlertsInbox } from "@/components/push/AlertsInbox";
 import { YourPc } from "@/components/agent/YourPc";
 import { listInbox } from "@/lib/push/store";
+import type { ReactNode } from "react";
+import { myRulesAction } from "@/app/actions/rules";
+import { DeepAnswer } from "@/components/searches/DeepAnswer";
+import { cleanDeep, withRules } from "@/lib/searches/deep-result";
 
 export const metadata: Metadata = { title: "Alerts" };
 
@@ -45,5 +49,13 @@ async function Inbox() {
       </p>
     );
   }
-  return <AlertsInbox items={r.value} now={new Date().toISOString()} />;
+  // A listing he shared from his phone carries VinVerdict's whole answer; his saved rules are applied again (they win).
+  const shared = r.value.flatMap((n) => {
+    const d = n.kind === "shared" ? cleanDeep(n.detail) : null;
+    return d ? [{ id: n.id, d }] : [];
+  });
+  const rules = shared.length ? ((await myRulesAction())?.rules ?? null) : null;
+  const answers: Record<number, ReactNode> = {};
+  for (const { id, d } of shared) answers[id] = <DeepAnswer d={withRules(d, rules)} asking={d.price} />;
+  return <AlertsInbox items={r.value} now={new Date().toISOString()} answers={answers} />;
 }

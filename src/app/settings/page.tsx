@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { PushSetup } from "@/components/push/PushSetup";
+import { ShareSetup } from "@/components/share/ShareSetup";
 import { RulesSetting } from "@/components/settings/RulesSetting";
 import { SearchesFromRules } from "@/components/settings/SearchesFromRules";
 import { ZipSetting } from "@/components/settings/ZipSetting";
@@ -22,6 +23,10 @@ export default function SettingsPage() {
       <section className="mt-10 border-t border-border pt-8" id="notifications">
         <h2 className="section-title">Phone notifications</h2>
         <PushSetup />
+      </section>
+      <section className="mt-10 border-t border-border pt-8" id="share">
+        <h2 className="section-title">Share from your iPhone</h2>
+        <ShareSetup />
       </section>
       <section className="mt-10 border-t border-border pt-8" id="rules">
         <h2 className="section-title">My rules</h2>

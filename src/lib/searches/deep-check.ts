@@ -34,15 +34,25 @@ export const searchRules = (s: Pick<SavedSearch, "maxPrice">): BuyerRules => ({ 
 const AI_MIN_MS = 8_000;
 
 export async function deepCheck(
-  r: Reviewed,
-  o: { search: Pick<SavedSearch, "maxPrice">; zip: string | null; record: (counts: Partial<Record<Provider, number>>) => Promise<void>; untilMs: number; now?: Date },
+  r: Pick<Reviewed, "url" | "price" | "vin" | "car">,
+  o: {
+    search: Pick<SavedSearch, "maxPrice">;
+    zip: string | null;
+    record: (counts: Partial<Record<Provider, number>>) => Promise<void>;
+    untilMs: number;
+    now?: Date;
+    /** Why the paid price check isn't run this time (a listing he shared when the month's quota is kept for searches). */
+    noPrice?: string;
+  },
 ): Promise<DeepResult> {
   const c = r.car;
   const text = checkText(r);
   const vin = r.vin ?? c.vin ?? null;
   const [first, p] = await Promise.all([
     analyzeListing(text),
-    serverPriceCheck({ vin, year: c.year ?? null, make: c.make ?? null, model: c.model ?? null, trim: c.trim ?? null, miles: c.miles ?? null, zip: o.zip }, { record: o.record, strict: true }),
+    o.noPrice
+      ? Promise.resolve({ status: "error" as const, message: o.noPrice })
+      : serverPriceCheck({ vin, year: c.year ?? null, make: c.make ?? null, model: c.model ?? null, trim: c.trim ?? null, miles: c.miles ?? null, zip: o.zip }, { record: o.record, strict: true }),
   ]);
   // NHTSA sometimes doesn't answer in time: one more try before the VIN is called unconfirmed.
   const a = first.listing.vin && first.vinCheck?.ok && !first.decoded ? await analyzeListing(text).catch(() => first) : first;

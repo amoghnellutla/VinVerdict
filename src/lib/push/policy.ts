@@ -12,10 +12,11 @@
 
 import type { DigestItem, PhoneNote, PhoneNotes } from "@/lib/searches/phone";
 
-export type InboxKind = "urgent" | "digest" | "fresh";
+/** "shared": the answer to a listing he shared from his phone (step 2c), sent at once, day or night: he asked. */
+export type InboxKind = "urgent" | "digest" | "fresh" | "shared";
 
 /** A note as the inbox keeps it (push_inbox), before it has an id. */
-export type InboxItem = { kind: InboxKind; title: string; lines: string[]; url: string | null; message: string | null; car_key: string | null; due_at: string };
+export type InboxItem = { kind: InboxKind; title: string; lines: string[]; url: string | null; message: string | null; car_key: string | null; due_at: string; detail?: Record<string, unknown> | null };
 
 /** A note waiting in the inbox, as collector_push_due returns it. */
 export type DueRow = { id: number; kind: InboxKind; title: string; lines: unknown; url: string | null; created_at: string };
@@ -111,7 +112,7 @@ const linesOf = (x: unknown): string[] => (Array.isArray(x) ? x.filter((l): l is
  */
 export function bundle(rows: DueRow[]): Payload[] {
   const out: Payload[] = [];
-  const urgent = rows.filter((r) => r.kind === "urgent" || r.kind === "fresh");
+  const urgent = rows.filter((r) => r.kind === "urgent" || r.kind === "fresh" || r.kind === "shared");
   for (const r of urgent.slice(0, URGENT_EACH)) {
     out.push({ title: r.title, body: linesOf(r.lines).join("\n") || "Tap to see it.", url: `/alerts#n${r.id}`, tag: `vv-${r.id}`, ids: [r.id], urgent: true });
   }

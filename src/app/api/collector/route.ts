@@ -10,10 +10,10 @@ import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
 import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
 import { deepCheck } from "@/lib/searches/deep-check";
-import { deepSummary } from "@/lib/searches/deep-result";
+import { deepSummary, headlineBody } from "@/lib/searches/deep-result";
 import { fastNotes, messagesFor, phoneNotes } from "@/lib/searches/phone";
 import { fastPlan, isClListing } from "@/lib/searches/fast-lane";
-import { pushNotes, pushRun, rpcOf } from "@/lib/push/run";
+import { pushItems, pushNotes, pushRun, rpcOf } from "@/lib/push/run";
 import { DEFAULT_TZ } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
 import { deepCandidates, listingKey, runView, worthSummary } from "@/lib/searches/run-view";
@@ -21,6 +21,9 @@ import { vinInfo } from "@/lib/searches/vin-info";
 import { marketRow } from "@/lib/market/rows";
 import { deepBudget, quotaBlock, type Provider } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
+import { mi, usd } from "@/lib/format";
+import { shareLink, shareText } from "@/lib/share/link";
+import { DECISION_TEXT } from "@/lib/verdict/analyst";
 
 /**
  * The owner's PC collector (tools/auto_collect.py), which has no browser login: every request carries the private
@@ -285,6 +288,50 @@ export async function POST(request: Request) {
     if (added.error || (added.data as number) < 0) return null;
     return { read: items.length, rows, fits: rows.filter((r) => !corrected.has(r.url)), added: added.data as number };
   };
+
+  // A listing he shared from his iPhone (plan step 2c), read by his PC (the link opened in its browser, or the
+  // screenshot's text the phone read): VinVerdict's whole check, the same as the run's deep check, answered on his
+  // phone at once and kept in Alerts with the full answer. The paid price check runs when the month's free quota has
+  // room after what the searches need (deepBudget, refused when the meter can't be read); else the free checks only.
+  if (body.op === "shared") {
+    const started = Date.now();
+    const b = body as { url?: unknown; t?: unknown; g?: unknown };
+    const link = typeof b.url === "string" ? shareLink(b.url) : null;
+    const text = shareText(b.t);
+    if (!text) return bad("Nothing to check.");
+    const origin = new URL(request.url).origin;
+    const where = link?.url ?? `${origin}/alerts`;
+    const c = carsOf([{ u: where, t: text, p: 1, g: b.g }])[0];
+    const now = new Date();
+    const note = (title: string, lines: string[], detail: Record<string, unknown> | null) => ({
+      kind: "shared" as const, title: title.slice(0, 120), lines: lines.filter(Boolean).slice(0, 6).map((l) => l.slice(0, 160)), url: link?.url ?? null, message: null,
+      car_key: `shared:${link ? listingKey(link.url) : "screenshot"}:${started}`, due_at: now.toISOString(), detail,
+    });
+    if (!c || !c.year || !c.make || !c.model || !(c.price > 0)) {
+      const what = !c || !c.year || !c.make || !c.model ? "its year, make and model" : "its price";
+      const pushed = await pushItems(db, hash, [note("Couldn't check that listing", [`VinVerdict couldn't find ${what} in it.`, link ? "Open it, then share a screenshot of the listing instead." : "Share a screenshot that shows the listing's title and price."], null)]);
+      return NextResponse.json({ ok: false, say: `Couldn't find ${what} in that listing.`, pushed });
+    }
+    const name = (x: string | null | undefined) => (x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const s = searches.find((x) => name(x.make) === name(c.make) && name(c.model).startsWith(name(x.model)));
+    const zip = s?.zip ?? searches.find((x) => x.zip)?.zip ?? null;
+    const budget = await deepBudget({ marketcheck: searches.reduce((n, x) => n + dealerCalls(x), 0) }, 0);
+    const noPrice = budget.left < 1 ? `The price check wasn't run: ${budget.why ?? "this month's free price checks are kept for your searches"}. Open it in VinVerdict to run it yourself.` : undefined;
+    const record = async (counts: Partial<Record<Provider, number>>) => {
+      for (const [p, n] of Object.entries(counts) as [Provider, number][]) if (n > 0) await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: p, p_calls: n });
+    };
+    const d = await deepCheck({ url: where, price: c.price, vin: c.vin ?? null, car: c }, { search: { maxPrice: s?.maxPrice ?? null }, zip, record, untilMs: started + 46_000, noPrice });
+    const m = d.money;
+    const title = `${DECISION_TEXT[d.decision]}: ${d.name}`;
+    const lines = [
+      [usd(d.price), d.miles != null ? `${mi(d.miles)}` : "", [c.city, c.state].filter(Boolean).join(", ")].filter(Boolean).join(" · "),
+      m ? `Fair ${usd(m.low)} to ${usd(m.high)}${m.open != null ? `; open at ${usd(m.open)}` : ""}${m.walkAway != null ? `, walk away above ${usd(m.walkAway)}` : ""}` : "",
+      headlineBody(d) || d.reasons[0] || "",
+    ];
+    const pushed = await pushItems(db, hash, [note(title, lines, d as unknown as Record<string, unknown>)]);
+    const where2 = pushed?.sent ? "On your phone now." : pushed ? "In Alerts (phone notifications aren't on)." : "It couldn't be saved to Alerts (has supabase/migrations/20261215_share.sql been run?).";
+    return NextResponse.json({ ok: true, say: `${title}, ${usd(d.price)}. ${where2}`, decision: d.decision, priced: d.priced, pushed });
+  }
 
   if (body.op === "add") {
     const s = searches.find((x) => x.id === body.search);

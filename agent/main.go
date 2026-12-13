@@ -35,6 +35,7 @@ func main() {
 	uninstall := flag.Bool("uninstall", false, "stop starting it with Windows")
 	once := flag.Bool("once", false, "send one heartbeat, print what the PC says, and exit (a check)")
 	fastOnce := flag.Bool("fast-once", false, "read one round of the Craigslist fast lane, print what it did, and exit (a check)")
+	readTest := flag.String("read-test", "", "read one Craigslist post the way a shared listing is read, print its text, and exit (a check: nothing is sent)")
 	flag.Parse()
 
 	exe, _ := os.Executable()
@@ -53,7 +54,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	if *fastOnce {
+	if *fastOnce || *readTest != "" {
 		log.SetOutput(os.Stdout)
 	} else {
 		logTo(h)
@@ -66,10 +67,18 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	a := &Agent{paths: Paths{Home: h, Python: py, Script: script}, col: col, hash: keyHash(col.Key), changed: make(chan struct{}, 1)}
+	a := &Agent{paths: Paths{Home: h, Python: py, Script: script}, col: col, hash: keyHash(col.Key), changed: make(chan struct{}, 1), reads: make(chan Command, 20)}
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
+	if *readTest != "" {
+		a.lane = newLane(a)
+		if err := a.readTest(ctx, *readTest); err != nil {
+			fmt.Println("couldn't read it:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	for {
 		s, err := supaConfig(ctx, h, col)
 		if err == nil {
@@ -106,6 +115,7 @@ func main() {
 	a.lane = newLane(a)
 	go a.loop(ctx)
 	go a.lane.loop(ctx)
+	go a.reader(ctx)
 	runTray(a, stop)
 }
 

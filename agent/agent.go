@@ -29,6 +29,7 @@ type Agent struct {
 	problem string // shown in the tray and on the phone
 	lane    *Lane
 	changed chan struct{} // the tray redraws when this fires
+	reads   chan Command  // shared listings waiting for the reader (share.go)
 }
 
 const beatEvery = 20 * time.Second
@@ -88,6 +89,15 @@ func (a *Agent) loop(ctx context.Context) {
 		cmds, err := a.supa.beat(ctx, a.hash, a.status())
 		a.setOnline(err == nil, err)
 		for _, c := range cmds {
+			if c.Kind == "read" {
+				// Checked by the reader, which answers when VinVerdict's check is done (a minute or so).
+				if ok, why := a.queueRead(c); !ok {
+					if err := a.supa.done(ctx, a.hash, c.ID, false, why); err != nil {
+						log.Printf("answer not sent: %v", err)
+					}
+				}
+				continue
+			}
 			ok, result := a.handle(c)
 			log.Printf("phone asked %s %v: ok=%v %s", c.Kind, deref(c.Arg), ok, result)
 			if err := a.supa.done(ctx, a.hash, c.ID, ok, result); err != nil {
@@ -127,6 +137,10 @@ func (a *Agent) setProblem(p string) {
 
 // api calls VinVerdict's collector API with the collector key (never logged).
 func (a *Agent) api(ctx context.Context, payload map[string]any, out any) error {
+	return a.apiWith(ctx, payload, out, &http.Client{Timeout: 60 * time.Second})
+}
+
+func (a *Agent) apiWith(ctx context.Context, payload map[string]any, out any, client *http.Client) error {
 	payload["key"] = a.col.Key
 	body, err := json.Marshal(payload)
 	delete(payload, "key")
@@ -139,7 +153,7 @@ func (a *Agent) api(ctx context.Context, payload map[string]any, out any) error 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "VinVerdict-agent/"+version)
-	res, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -192,8 +206,6 @@ func (a *Agent) handle(c Command) (bool, string) {
 			return false, "The fast lane isn't running on this PC."
 		}
 		return true, a.lane.Set(c.Kind == "fast-on")
-	case "read":
-		return false, "This PC's agent doesn't do that yet: update it (agent\\build.ps1)."
 	}
 	return false, "Unknown request."
 }

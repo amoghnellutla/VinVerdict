@@ -21,6 +21,8 @@ export type InboxRow = {
   due_at: string;
   sent_at: string | null;
   read_at: string | null;
+  /** The full answer to a listing he shared (a DeepResult, checked with cleanDeep before it's shown). */
+  detail?: unknown;
 };
 export type Got<T> = { ok: true; value: T } | { ok: false; error: "not-set-up" | "failed" };
 
@@ -92,11 +94,16 @@ export async function markDeviceOk(id: string): Promise<void> {
 export async function listInbox(limit = 120): Promise<Got<InboxRow[]>> {
   try {
     const db = await createSupabase();
-    const { data, error } = await db
-      .from("push_inbox")
-      .select("id, kind, title, lines, url, message, created_at, due_at, sent_at, read_at")
-      .order("created_at", { ascending: false })
-      .limit(limit);
+    const read = (withDetail: boolean) =>
+      db
+        .from("push_inbox")
+        .select(withDetail ? "id, kind, title, lines, url, message, created_at, due_at, sent_at, read_at, detail" : "id, kind, title, lines, url, message, created_at, due_at, sent_at, read_at")
+        .order("created_at", { ascending: false })
+        .limit(limit)
+        .returns<Record<string, unknown>[]>();
+    let { data, error } = await read(true);
+    // Before supabase/migrations/20261215_share.sql there's no detail column: the inbox still shows.
+    if (error && (error.code === "42703" || /column .*detail/i.test(error.message ?? ""))) ({ data, error } = await read(false));
     if (error) return fail(error);
     return { ok: true, value: (data ?? []).map((r) => ({ ...r, lines: strings(r.lines) }) as InboxRow) };
   } catch {

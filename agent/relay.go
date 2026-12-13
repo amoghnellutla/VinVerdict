@@ -102,6 +102,8 @@ type Command struct {
 	ID   int64   `json:"id"`
 	Kind string  `json:"kind"`
 	Arg  *string `json:"arg"`
+	// Body: a shared screenshot's text ("read"; supabase/migrations/20261215_share.sql).
+	Body *string `json:"body"`
 }
 
 func (s Supa) beat(ctx context.Context, hash string, status Status) ([]Command, error) {

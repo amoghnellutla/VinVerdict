@@ -304,6 +304,13 @@ func (l *Lane) round(ctx context.Context) time.Duration {
 
 var errLimited = errors.New("Craigslist is limiting requests")
 
+// paused: Craigslist limited this PC within the hour.
+func (l *Lane) paused() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return time.Now().Before(l.pause)
+}
+
 func (l *Lane) limit(err error) {
 	l.mu.Lock()
 	l.pause = time.Now().Add(time.Hour)
