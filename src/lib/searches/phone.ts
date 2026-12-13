@@ -1,0 +1,112 @@
+/**
+ * The phone notifications a collector run sends (Amogh, 2026-12-12). Pure.
+ *
+ * - Urgent, right away: a deep check that says Strong candidate, and a Great deal with everything verified (a VIN NHTSA
+ *   confirms, a clean title, no accident mentioned). Silent at night (the collector picks the sound).
+ * - The rest goes in a 12 PM digest: deep checks worth a closer look, and new cars worth a look. A Skip is never sent.
+ *
+ * His layout: the car on top, then only the facts that decide it, one per line, "Label: value":
+ *   Strong candidate: 2019 Camry Hybrid LE
+ *   Title: Clean (verified)
+ *   Price: $15,000 (fair $14.2k–15.8k)
+ *   Color: Black
+ *   Miles: 100k
+ * A line whose fact isn't known is left out; "verified" only for a record (a history report, Carfax via a dealer feed),
+ * never for the ad's own word.
+ */
+
+import { carName } from "@/lib/deal/market";
+import type { DeepResult } from "./deep-result";
+import { cleanTitleFrom, phoneWorthy, type Reviewed } from "./review";
+import type { RunView } from "./run-view";
+
+export type PhoneNote = { title: string; lines: string[]; url: string };
+export type DigestItem = { line: string; url: string };
+export type PhoneNotes = { urgent: PhoneNote[]; digest: DigestItem[] };
+
+const k = (n: number) => `$${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+const dollars = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+/** "2016 Toyota Camry Hybrid XLE" → "2016 Camry Hybrid XLE": the make is known from the model. */
+export const shortName = (name: string) => name.replace(/^(\d{4}) (?:Toyota|Honda) /, "$1 ").trim();
+/** 100,000 → "100k"; 97,400 → "97k"; under 1,000 as it is. */
+export const milesShort = (m: number | null | undefined) => (m == null || !(m >= 0) ? null : m >= 1000 ? `${Math.round(m / 1000)}k` : String(Math.round(m)));
+const colorWord = (c: string | null | undefined) => {
+  const t = (c ?? "").trim();
+  return t && t.length <= 30 && !/^(n\/?a|unknown|other|-)$/i.test(t) ? t[0].toUpperCase() + t.slice(1).toLowerCase() : null;
+};
+
+/** The title line: "Clean (verified)" only for a record; the ad's word is the seller's. */
+export function titleWords(status: "clean" | "branded" | "unknown", verified: boolean): string {
+  return status === "clean" ? (verified ? "Clean (verified)" : "Clean (seller says, not verified)") : status === "branded" ? "Branded" : "Not on record yet";
+}
+
+function note(head: string, name: string, f: { title: string; price: number; fair: [number, number] | null; color: string | null; miles: number | null }, url: string): PhoneNote {
+  const lines = [
+    `Title: ${f.title}`,
+    `Price: ${dollars(f.price)}${f.fair ? ` (fair ${k(f.fair[0])}–${k(f.fair[1]).slice(1)})` : ""}`,
+    colorWord(f.color) ? `Color: ${colorWord(f.color)}` : null,
+    milesShort(f.miles) ? `Miles: ${milesShort(f.miles)}` : null,
+  ].filter((x): x is string => !!x);
+  return { title: `${head}: ${shortName(name)}`, lines, url };
+}
+
+/** A deep check's answer as a note (Strong candidate, urgent). */
+export function deepNote(d: DeepResult): PhoneNote {
+  return note("Strong candidate", d.name, {
+    title: titleWords(d.fit.title.status, d.fit.title.from === "your history report"),
+    price: d.price,
+    fair: d.money ? [d.money.low, d.money.high] : null,
+    color: d.fit.color,
+    miles: d.miles ?? null,
+  }, d.url);
+}
+
+/** A new Great deal with everything verified, as a note (urgent). */
+export function dealNote(r: Reviewed): PhoneNote {
+  const from = cleanTitleFrom(r);
+  return note("Great deal", carName(r.car), {
+    title: from ? titleWords("clean", from !== "listing") : titleWords("unknown", false),
+    price: r.price,
+    fair: null,
+    color: r.car.color,
+    miles: r.car.miles,
+  }, r.url);
+}
+
+const DIGEST_HEAD: Record<string, string> = { "closer-look": "Closer look", great: "Great deal", good: "Good deal", fair: "Worth a look" };
+
+/** One digest line: "Closer look: 2017 Accord Hybrid EX-L, $13,300 (fair $12.1k–13.9k), 118k mi, clean title (seller says)". */
+export function digestLine(head: string, name: string, price: number, fair: [number, number] | null, miles: number | null, title: string | null): string {
+  return [
+    `${head}: ${shortName(name)}`,
+    `${dollars(price)}${fair ? ` (fair ${k(fair[0])}–${k(fair[1]).slice(1)})` : ""}`,
+    milesShort(miles) ? `${milesShort(miles)} mi` : null,
+    title ? `${title[0].toLowerCase()}${title.slice(1)}` : null,
+  ].filter(Boolean).join(", ");
+}
+
+/**
+ * What a run sends to the phone: its own deep checks (`deep`, made during the run) and the new cars worth a look
+ * (`view.worth` first found since `since`). A car with a deep check isn't also listed as worth a look.
+ */
+export function phoneNotes(deep: DeepResult[], view: RunView, since: string): PhoneNotes {
+  const t = Date.parse(since);
+  const mine = deep.filter((d) => Date.parse(d.at) >= t && d.decision !== "skip");
+  const checked = new Set(mine.map((d) => d.url));
+  const urgent: PhoneNote[] = mine.filter((d) => d.decision === "strong").map(deepNote);
+  const digest: DigestItem[] = mine.filter((d) => d.decision === "closer-look").map((d) => ({
+    line: digestLine(DIGEST_HEAD["closer-look"], d.name, d.price, d.money ? [d.money.low, d.money.high] : null, d.miles ?? null,
+      d.fit.title.status === "clean" ? `clean title (${d.fit.title.from === "your history report" ? "verified" : "seller says"})` : null),
+    url: d.url,
+  }));
+  for (const c of view.worth) {
+    const r = c.r!;
+    if (!Number.isFinite(t) || Date.parse(r.firstSeen) < t || checked.has(r.url)) continue;
+    if (r.tier === "great" && phoneWorthy(r)) urgent.push(dealNote(r));
+    else {
+      const from = cleanTitleFrom(r);
+      digest.push({ line: digestLine(DIGEST_HEAD[r.tier ?? "fair"] ?? "Worth a look", carName(r.car), r.price, null, r.car.miles, from ? `clean title (${from === "listing" ? "seller says" : "verified"})` : null), url: r.url });
+    }
+  }
+  return { urgent: urgent.slice(0, 5), digest: digest.slice(0, 20) };
+}

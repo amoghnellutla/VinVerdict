@@ -29,6 +29,8 @@ export type DeepResult = {
   /** The car in words ("2016 Toyota Camry Hybrid XLE") and its asking price when it was checked. */
   name: string;
   price: number;
+  /** Its miles when it was checked (for the phone note); absent on answers made before 2026-12-12. */
+  miles?: number | null;
   at: string;
   decision: Decision;
   headline: string;
@@ -79,7 +81,7 @@ const httpsOrNull = (h: string | null | undefined) => {
 
 /** The answer for one car from what the full check found and the verdict on it. */
 export function deepFrom(i: {
-  key: string; url: string; name: string; price: number; at: string;
+  key: string; url: string; name: string; price: number; at: string; miles?: number | null;
   verdict: Verdict; facts: Fact[]; answer: PriceAnswer | null; fit: FitCar; priced: boolean; note: string | null;
 }): DeepResult {
   const item = (f: Fact): DeepItem => ({ text: f.text, source: f.source, href: httpsOrNull(f.href) });
@@ -91,7 +93,7 @@ export function deepFrom(i: {
   const open = facts.filter((f) => placeOf(f) === "todo").map((f) => f.text);
   const reasons = i.verdict.reasons.map((r) => r.text);
   return {
-    key: i.key, url: i.url, name: i.name, price: i.price, at: i.at,
+    key: i.key, url: i.url, name: i.name, price: i.price, at: i.at, miles: i.miles ?? null,
     decision: i.verdict.decision, headline: i.verdict.headline, by: i.verdict.by,
     reasons,
     confirmed, assumptions,
@@ -156,6 +158,7 @@ export function cleanDeep(raw: unknown): DeepResult | null {
   const url = web(d.url) ?? (typeof d.url === "string" && /^http:\/\//.test(d.url) && d.url.length <= 1_000 ? d.url : null);
   const decision = oneOf(d.decision, DECISIONS);
   const price = whole(d.price);
+  const miles = whole(d.miles);
   const fit = cleanFit(d.fit);
   const key = text(d.key, 300);
   if (!url || !decision || price == null || !fit || !key) return null;
@@ -171,7 +174,7 @@ export function cleanDeep(raw: unknown): DeepResult | null {
     return it ? [{ ...it, why: text((x as Record<string, unknown>).why, 120) || "not confirmed" }] : [];
   });
   return {
-    key, url, name: text(d.name, 120) || "This car", price, at, decision,
+    key, url, name: text(d.name, 120) || "This car", price, at, miles: miles != null && miles <= 1_000_000 ? miles : null, decision,
     headline: text(d.headline, 400), by: d.by === "ai" ? "ai" : "code",
     reasons: texts(d.reasons, 7, 400),
     confirmed: cleanItems(d.confirmed, 12),

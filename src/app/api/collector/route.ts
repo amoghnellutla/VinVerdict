@@ -11,6 +11,7 @@ import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches
 import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
 import { deepCheck } from "@/lib/searches/deep-check";
 import { deepSummary } from "@/lib/searches/deep-result";
+import { phoneNotes } from "@/lib/searches/phone";
 import { deepCandidates, listingKey, runView, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { marketRow } from "@/lib/market/rows";
@@ -192,7 +193,10 @@ export async function POST(request: Request) {
     // notices were worked out mid-run on part of the data and drop these (the live run of 2026-12-11 announced a $7,500
     // Camry the final review called too cheap to trust).
     const notDeals = [...view.left.flatMap((g) => g.cars.map((c) => c.fit.url)), ...(run.deep ?? []).filter((d) => d.decision === "skip").map((d) => d.url)].slice(0, 300);
-    return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, notDeals });
+    // The phone notifications (lib/searches/phone): Strong candidates and verified Great deals right away, the rest for
+    // the 12 PM digest. `summary` stays for a collector from before 2026-12-12.
+    const phone = phoneNotes(run.deep ?? [], view, since);
+    return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, phone, notDeals });
   }
 
   // The cards a collector page sent, read into cars (the same reader for its searches and the market table).

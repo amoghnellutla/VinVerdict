@@ -19,7 +19,7 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
                                                       starts by itself after 3 minutes), then the browser in the screen's
                                                       bottom-right corner with a strip saying what it's searching
   python tools/auto_collect.py --schedule             run every 6 hours (Windows Task Scheduler); --unschedule
-  python tools/auto_collect.py --phone                phone alerts for verified Great or Good deals (free ntfy app); --phone off
+  python tools/auto_collect.py --phone                phone notifications (free ntfy app): the best cars now, a 12 PM digest; --phone off
   python tools/auto_collect.py --report               open the last run's report: every page searched and listing found
 The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
 """
@@ -736,44 +736,87 @@ def phone_send(cfg: dict, msg: dict) -> bool:
         return False
 
 
-def phone_alerts(cfg: dict, deals: list[dict], state: dict) -> None:
+def quiet_hours(hour: int) -> bool:
+    """11 PM to 7 AM: notifications come in silently (Amogh's choice), seen in the morning."""
+    return hour >= 23 or hour < 7
+
+
+def phone_now(cfg: dict, notes: list, state: dict, base: str, now: float | None = None) -> int:
     """
-    A phone alert for each new deal that meets the rule (VinVerdict marks it `phone`): a Great or Good deal, a real VIN
-    that NHTSA confirms, a clean title (a record, or the ad's word, said as such), no accident mentioned and no title question. Each alert opens the listing when tapped, and has its link
-    and VIN in the text. A listing is alerted once; at most 5 a run (the rest are on the Auto search page).
+    The urgent notes VinVerdict worked out for this run (lib/searches/phone): a Strong candidate, a verified Great
+    deal. Each car once, at most 5 a run, with sound by day and silently at night. Returns how many went.
     """
     if not cfg.get("phone"):
-        return
+        return 0
     sent = state.setdefault("alerted", [])
-    # Once per car: a reposted listing has a new address but the same VIN (every alert has one).
-    vin_of = lambda d: f"vin:{d['vin'].upper()}" if isinstance(d.get("vin"), str) and d["vin"] else None
-    fresh = [d for d in deals if d.get("phone") and d["url"] not in sent and vin_of(d) not in sent]
-    for d in sorted(fresh, key=lambda d: d["price"])[:5]:
-        miles = f"{d['miles']:,} mi" if d.get("miles") else "miles not shown"
-        under = f" About ${d['under']:,} under a typical price for cars like it." if d.get("under") else ""
-        # Only a record is "on record": the ad's own "clean title" is the seller's word (Dec 11: every alert said "on
-        # record", whatever the source).
-        title = {"you": "Clean title on record (your history check)", "carfax": "Clean title on record (Carfax, via the dealer feed)",
-                 "listing": "The ad says clean title, not on record yet"}.get(d.get("titleFrom"), "Title not confirmed")
-        text = (
-            f"${d['price']:,}, {miles}{', ' + d['place'] if d.get('place') else ''}.{under}\n"
-            f"VIN {d['vin']} (matches NHTSA). {title}; no accident mentioned: confirm both with the history report before paying.\n"
-            f"{d['url']}"
-        )
+    quiet = quiet_hours(time.localtime(time.time() if now is None else now).tm_hour)
+    n = 0
+    for x in notes[:5]:
+        if not isinstance(x, dict) or not isinstance(x.get("url"), str) or not x["url"].startswith("https://") or x["url"] in sent:
+            continue
+        lines = [str(l)[:120] for l in x.get("lines") or [] if isinstance(l, str)][:6]
         ok = phone_send(cfg, {
-            "title": f"{'Great' if d.get('tier') == 'great' else 'Good'} deal: {d['title']}",
-            "message": text,
-            "click": d["url"],
+            "title": str(x.get("title", "VinVerdict"))[:100],
+            "message": "\n".join(lines) or "Tap to open the listing.",
+            "click": x["url"],
             "tags": ["car"],
-            "priority": 4,
-            "actions": [{"action": "view", "label": "Open the listing", "url": d["url"]}],
+            "priority": 2 if quiet else 4,
+            "actions": [{"action": "view", "label": "Open listing", "url": x["url"]},
+                        {"action": "view", "label": "VinVerdict check", "url": base.rstrip("/") + "/searches#last-run"}],
         })
         if ok:
-            sent.append(d["url"])
-            if vin_of(d):
-                sent.append(vin_of(d))
-            print(f"  Phone alert sent: {d['title']} ${d['price']:,}")
+            sent.append(x["url"])
+            n += 1
+            print(f"  Phone: {x.get('title')}" + (" (silent, night)" if quiet else ""))
     state["alerted"] = sent[-1000:]
+    return n
+
+
+def digest_add(state: dict, items: list) -> None:
+    """This run's cars for the 12 PM digest (each car once), kept until a digest takes them."""
+    pend = state.setdefault("digest", [])
+    have = {p["url"] for p in pend}
+    for x in items[:20]:
+        if isinstance(x, dict) and isinstance(x.get("line"), str) and isinstance(x.get("url"), str) and x["url"].startswith("https://") and x["url"] not in have:
+            pend.append({"line": x["line"][:160], "url": x["url"], "at": time.time()})
+            have.add(x["url"])
+    state["digest"] = pend[-40:]
+
+
+DIGEST_HOUR = 12
+
+
+def digest_send(cfg: dict, state: dict, base: str, now: float | None = None) -> str | None:
+    """
+    The day's digest (Amogh: one note at 12 PM). The first run from 6 AM on sends what's waiting, held by ntfy until
+    12 PM (its free scheduled delivery); if the PC slept all morning, the first run after noon sends what was found
+    before noon right away. Cars found later wait for tomorrow's. Nothing waiting: no note. Returns what happened.
+    """
+    if not cfg.get("phone"):
+        return None
+    now = time.time() if now is None else now
+    lt = time.localtime(now)
+    today = time.strftime("%Y-%m-%d", lt)
+    if state.get("digest_day") == today or lt.tm_hour < 6:
+        return None
+    noon = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, DIGEST_HOUR, 0, 0, 0, 0, -1))
+    pend = state.get("digest") or []
+    take = pend if now < noon else [p for p in pend if p.get("at", 0) < noon]
+    state["digest_day"] = today
+    if not take:
+        return "no digest today: nothing waiting"
+    lines = [p["line"] for p in take[:8]] + ([f"and {len(take) - 8} more on your Auto search page"] if len(take) > 8 else [])
+    link = base.rstrip("/") + "/searches#last-run"
+    msg = {"title": f"Today's cars: {len(take)} to look at", "message": "\n".join(lines), "click": link, "tags": ["spiral_notepad"], "priority": 3,
+           "actions": [{"action": "view", "label": "See them all", "url": link}]}
+    if now < noon:
+        msg["delay"] = str(int(noon))
+    if not phone_send(cfg, msg):
+        state["digest_day"] = None  # try again on the next run
+        return "digest not sent (ntfy unreachable)"
+    gone = {p["url"] for p in take}
+    state["digest"] = [p for p in pend if p["url"] not in gone]
+    return f"digest of {len(take)} car{'s' if len(take) != 1 else ''} " + ("set for 12 PM" if now < noon else "sent")
 
 
 def new_topic() -> str:
@@ -979,13 +1022,13 @@ def kept_answers(checked: dict) -> list[dict]:
     return [v["result"] for v in rows[:10]]
 
 
-def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None) -> set[str]:
+def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None, state: dict | None = None) -> set[str]:
     """
     The run's report to VinVerdict, shown on the Auto search page ("Last collector run": every listing checked and
-    sorted), and, only when new cars are worth a look (a VIN NHTSA confirms, no accident mentioned, a believable price,
-    a clean title on record), a short phone note naming them (Amogh, 2026-12-09 and 2026-12-10). A failure here never
-    stops the run's own results. Returns the listings (by listing_key) the whole run's review left out or the deep
-    check said to skip, so the run's "good deal" notices leave them out too.
+    sorted). VinVerdict answers with the run's phone notes, worked out from the whole run's review: a Strong candidate
+    or a verified Great deal goes to the phone now, the rest waits for the 12 PM digest (Amogh, 2026-12-12). A failure
+    here never stops the run's own results. Returns the listings (by listing_key) the whole run's review left out or
+    the deep check said to skip, so the run's "good deal" notices leave them out too.
     """
     report = {
         "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"], **({"error": str(r["error"])[:120]} if r.get("error") else {})} for r in rows],
@@ -999,6 +1042,12 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
     if "error" in got:
         print("Run report not saved on VinVerdict:", got["error"])
         return set()
+    phone = got.get("phone")
+    if isinstance(phone, dict) and state is not None:
+        phone_now(cfg, phone.get("urgent") or [], state, base)
+        digest_add(state, phone.get("digest") or [])
+        return {listing_key(u) for u in got.get("notDeals") or [] if isinstance(u, str)}
+    # A VinVerdict from before the phone notes: its one summary note, as before.
     summary = got.get("summary")
     if summary and cfg.get("phone"):
         link = base.rstrip("/") + "/searches#last-run"
@@ -1020,12 +1069,12 @@ def phone_setup(arg: str) -> int:
     if not cfg.get("phone"):
         cfg["phone"] = new_topic()
         save(CONFIG, cfg)
-    print("Phone alerts for Great deals (free, no account):")
+    print("Phone notifications from VinVerdict (free, no account):")
     print("  1. Install the free ntfy app on your phone (App Store or Google Play: 'ntfy').")
     print("  2. Open it, tap +, and subscribe to this topic (type it exactly; keep it private):")
     print(f"       {cfg['phone']}")
     print("  3. Leave 'Use another server' off (ntfy.sh). A test alert is on its way now.")
-    ok = phone_send(cfg, {"title": "VinVerdict alerts are on", "message": "You'll get a Great or Good deal here when its VIN matches NHTSA's record, a clean title is on record and no accident or title question shows. Tap an alert to open the listing.", "tags": ["car"]})
+    ok = phone_send(cfg, {"title": "VinVerdict notifications are on", "message": "Right away: a Strong candidate from the deep check, or a Great deal with its VIN, clean title and no accident verified (silent 11 PM to 7 AM).\nAt 12 PM: one digest of the other cars worth a look.", "tags": ["car"]})
     print("Test alert sent." if ok else "Couldn't reach ntfy just now; alerts will still be tried on each run.")
     return 0
 
@@ -1216,11 +1265,13 @@ def run(view: str = "hidden") -> int:
     save(STATE, state)
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
-    out = send_run(cfg, report, deals, base, since, deep)
+    out = send_run(cfg, report, deals, base, since, deep, state)
     for k in [k for k, d in deals.items() if listing_key(d["url"]) in out]:
         print(f"  Not a deal after the whole run's review: {deals[k].get('title', deals[k]['url'])}")
         del deals[k]
-    phone_alerts(cfg, list(deals.values()), state)
+    said = digest_send(cfg, state, base)
+    if said:
+        print(f"Phone: {said}.")
     save(STATE, state)
     write_report(report, deals, base)
     print(f"Report of everything this run searched and found: on your Auto search page ({base.rstrip('/')}/searches#last-run), and on this PC with --report")
@@ -1299,7 +1350,7 @@ def main() -> int:
     ap.add_argument("--ask", action="store_true", help="ask first with a pop-up (start now, snooze, skip), then show the browser in the screen's corner: what the scheduled runs do")
     ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
     ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
-    ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone alerts for Great or Good verified deals through the free ntfy app (off: stop them)")
+    ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone notifications through the free ntfy app: Strong candidates and verified Great deals right away, a 12 PM digest of the rest (off: stop them)")
     ap.add_argument("--report", action="store_true", help="open the last run's report (every page searched and listing found) in your browser")
     a = ap.parse_args()
     if a.setup:

@@ -59,7 +59,7 @@ export async function deepCheck(
   }
   const note = p.status === "error" ? p.message : done?.sources ? null : "The price check couldn't price it (no ZIP or the car wasn't recognized).";
   return deepFrom({
-    key: listingKey(r.url), url: r.url, name: carName(c) || "This car", price: r.price, at: (o.now ?? new Date()).toISOString(),
+    key: listingKey(r.url), url: r.url, name: carName(c) || "This car", price: r.price, at: (o.now ?? new Date()).toISOString(), miles: c.miles ?? null,
     verdict, facts: fc.facts, answer: fc.answer, fit: fc.fitCar, priced: !!done?.sources, note,
   });
 }
