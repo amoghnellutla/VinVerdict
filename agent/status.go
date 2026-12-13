@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,4 +122,41 @@ func (s *Schedule) Forget() {
 	s.mu.Lock()
 	s.at = time.Time{}
 	s.mu.Unlock()
+}
+
+// siteNames are the collector's site keys as people know them.
+var siteNames = map[string]string{"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp", "carmax": "CarMax", "facebook": "Facebook"}
+
+// walledSites are the sites whose bot check refused a run in the last 3 days (collector-state.json "walls"; the
+// collector clears a site when it gets in again, and --unblock clears them all).
+func walledSites(home string, now time.Time) []string {
+	b, err := os.ReadFile(filepath.Join(home, "collector-state.json"))
+	if err != nil {
+		return nil
+	}
+	var st struct {
+		Walls map[string]float64 `json:"walls"`
+	}
+	if json.Unmarshal(b, &st) != nil {
+		return nil
+	}
+	var out []string
+	for k, at := range st.Walls {
+		if name, ok := siteNames[k]; ok && now.Sub(time.Unix(int64(at), 0)) < 72*time.Hour {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// joinNames: "Autotrader", "Autotrader and TrueCar", "AutoTempest, Autotrader and TrueCar".
+func joinNames(n []string) string {
+	switch len(n) {
+	case 0:
+		return ""
+	case 1:
+		return n[0]
+	}
+	return strings.Join(n[:len(n)-1], ", ") + " and " + n[len(n)-1]
 }

@@ -36,6 +36,7 @@ func trayReady(a *Agent) {
 	alerts := systray.AddMenuItem("Open Alerts", "")
 	search := systray.AddMenuItem("Open Auto search", "")
 	report := systray.AddMenuItem("Open the last run's report", "")
+	unblock := systray.AddMenuItem("Unblock sites…", "Opens the sites whose bot check refused a run, in the search browser, to pass the check by hand once")
 	systray.AddSeparator()
 	quit := systray.AddMenuItem("Quit the agent", "Scheduled runs still happen; the phone just can't reach the PC")
 
@@ -108,6 +109,10 @@ func trayReady(a *Agent) {
 				open(strings.TrimRight(a.col.Base, "/") + "/searches")
 			case <-report.ClickedCh:
 				open(a.paths.Home + `\last-run.html`)
+			case <-unblock.ClickedCh:
+				if err := a.startUnblock(); err != nil {
+					say(false, err.Error())
+				}
 			case <-quit.ClickedCh:
 				systray.Quit()
 				return

@@ -649,3 +649,44 @@ describe("closest to verified: what's done and what's left", () => {
     expect(freeChecks({ ...base, vin: null, car: { vin: null } as never }).left[0]).toBe("Ask for the VIN");
   });
 });
+
+describe("a dealer whose cars are all priced far under typical (the Dec 13 run: one lot, 13 of 57 good deals)", () => {
+  // 20 cars near $15,000 from 20 dealers, and one lot with 4 cars about 25% under, each "clean" in the feed.
+  const lot = (n: number, price: number, o: Partial<MarketCar> = {}) =>
+    Array.from({ length: n }, (_, i) => found(950 + i, { price: price + i * 150, miles: 38_000 + i * 4_000, year: 2022, dealer: "Allstate Auto Deals", cleanTitle: true, ...o }));
+  const market = Array.from({ length: 20 }, (_, i) => found(900 + i, { price: 15_000 + (i % 5) * 200, miles: 40_013 + i * 397, year: 2022, dealer: `Dealer ${i}` }));
+  const run = (list: FoundListing[]) => reviewFound(list, { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });
+  const ofLot = (r: ReturnType<typeof reviewFound>) => r.filter((x) => x.car.dealer === "Allstate Auto Deals");
+
+  it("warns on each of its cars and gives none a deal label, even with a clean title in the feed", async () => {
+    const { DEALER_PATTERN_FLAG, newGoodDeals, phoneWorthy } = await import("./review");
+    const r = ofLot(run([...market, ...lot(4, 11_300)]));
+    expect(r).toHaveLength(4);
+    for (const c of r) {
+      expect(c.titleRisk).toBe(true);
+      expect(c.tier).toBeNull();
+      expect(c.stop).toBe(false);
+      expect(c.flags.find((f) => f.text.startsWith(DEALER_PATTERN_FLAG))?.text).toMatch(/\(4 cars, typically \d+% under\).*NICB VINCheck/);
+      expect(phoneWorthy({ ...c, tier: "great" })).toBe(false);
+    }
+    expect(newGoodDeals(run([...market, ...lot(4, 11_300)]), "2026-11-01T00:00:00Z").some((d) => d.url.startsWith("https://d95"))).toBe(false);
+  });
+
+  it("isn't a pattern with 3 cars, with normal prices, or after the owner's own clean history check", async () => {
+    const { DEALER_PATTERN_FLAG } = await import("./review");
+    const has = (r: ReturnType<typeof reviewFound>) => ofLot(r).some((c) => c.flags.some((f) => f.text.startsWith(DEALER_PATTERN_FLAG)));
+    expect(has(run([...market, ...lot(3, 11_300)]))).toBe(false);
+    expect(has(run([...market, ...lot(4, 15_100)]))).toBe(false);
+    const checked = lot(4, 11_300).map((f) => ({ ...f, track: { status: null, quote: null, note: "", at: NOW.toISOString(), history: "clean" as const } }));
+    expect(ofLot(run([...market, ...checked])).every((c) => !c.flags.some((f) => f.text.startsWith(DEALER_PATTERN_FLAG)))).toBe(true);
+  });
+
+  it("knows a dealer by name, else by its own website; never a private seller or a marketplace", async () => {
+    const { dealerOf } = await import("./review");
+    expect(dealerOf({ url: "https://x.example.com/1", car: car({ dealer: " Allstate  Auto-Deals " }) })).toBe("allstate auto deals");
+    expect(dealerOf({ url: "https://www.allstateautodeals.com/inventory/1", car: car({ dealer: null }) })).toBe("allstateautodeals.com");
+    expect(dealerOf({ url: "https://www.cars.com/vehicledetail/abc/", car: car({ dealer: null }) })).toBeNull();
+    expect(dealerOf({ url: "https://www.facebook.com/marketplace/item/1/", car: car({ dealer: null }) })).toBeNull();
+    expect(dealerOf({ url: "https://x.example.com/1", car: car({ seller: "private" }) })).toBeNull();
+  });
+});

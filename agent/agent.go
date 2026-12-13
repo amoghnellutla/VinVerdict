@@ -52,7 +52,27 @@ func (a *Agent) status() Status {
 	a.mu.Lock()
 	st.Problem = a.problem
 	a.mu.Unlock()
+	if st.Problem == "" {
+		if names := walledSites(a.paths.Home, now); len(names) > 0 {
+			st.Problem = joinNames(names) + " blocked the last search run with a bot check: on the PC, the tray's Unblock sites."
+		}
+	}
 	return st
+}
+
+// startUnblock opens the blocked sites in the search browser (auto_collect.py --unblock), shown, for him to pass
+// their check by hand. Never while a run is going (they share the browser).
+func (a *Agent) startUnblock() error {
+	if running, since := runGoing(a.paths.Home); running {
+		return fmt.Errorf("a run is going (since %s): try when it's done", clock(since))
+	}
+	cmd := exec.Command(a.paths.Python, a.paths.Script, "--unblock")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+	if err := cmd.Start(); err != nil {
+		return errors.New("couldn't start the collector: " + err.Error())
+	}
+	_ = cmd.Process.Release()
+	return nil
 }
 
 // loop beats until ctx ends: status up, commands down, each answered.

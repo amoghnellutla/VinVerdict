@@ -18,7 +18,7 @@ import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import type { DecodedVin } from "@/lib/nhtsa/parse";
 import { modelUsable, outsideModel, predictPrice, type PriceModel } from "./price-model";
 import { slopesFrom } from "@/lib/deal/rank";
-import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
+import { pricedLikeBranded, shareUnder, TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 import { dealerWarning, titleRiskScore, type TitleModel } from "./title-model";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
@@ -48,6 +48,26 @@ export const DEALER_TOO_FLAG = "A dealer lists this same VIN";
 export { TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 export const PAGE_WORDS_FLAG = "The dealer's own page says";
 export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
+export const DEALER_PATTERN_FLAG = "Every car this dealer lists here is priced well under typical";
+/** A dealer's cars in one search, with a typical price, before its pattern counts (DEALER_PATTERN_FLAG). */
+export const DEALER_PATTERN_MIN = 4;
+
+/**
+ * Who sells it, to see a dealer's pattern across a search: the dealer's name, else its own website's address (the
+ * daily dealer search links each car to the dealer's site). Null for a private seller or an unnamed seller on a
+ * marketplace.
+ */
+export function dealerOf(f: Pick<FoundListing, "url" | "car">): string | null {
+  if (f.car.seller === "private") return null;
+  const name = f.car.dealer?.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (name) return name;
+  try {
+    const host = new URL(f.url).hostname.replace(/^www\./, "");
+    return /(?:^|\.)(?:facebook|craigslist|offerup|autotrader|cars|cargurus|carmax|carvana|truecar|autotempest|ebay|edmunds)\.(?:com|org)$/.test(host) ? null : host;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The clean title in words, by where it comes from: only a record (the owner's history check, Carfax via the feed) is
@@ -288,6 +308,27 @@ export function reviewFound(
     const g = fromMarket.get(c.url!) ?? o.gen?.(c) ?? null;
     return !!g && !g.assumption && c.price >= 0.7 * g.mid;
   };
+  // A dealer whose cars in this search are all (3 in 4 or more) priced 15%+ under a typical price for their year and
+  // miles: the live run of 2026-12-13 had one dealer supply 13 of 57 "good deals", every one far under the market,
+  // its pages saying "Fees Not Disclosed". That's the pattern of a lot selling rebuilt, auction or flood cars; a clean
+  // title in a listing feed doesn't clear it (feeds only add bad news), his own history check does.
+  const pattern = new Map<string, { n: number; under: number }>();
+  {
+    const byDealer = new Map<string, number[]>();
+    for (const f of found) {
+      const d = dealerOf(f);
+      const c = valued.get(f.url);
+      if (!d || !c || !c.typical || c.typical <= 0) continue;
+      byDealer.set(d, [...(byDealer.get(d) ?? []), shareUnder(c.cost, c.typical)]);
+    }
+    for (const [d, shares] of byDealer) {
+      const under = shares.filter((x) => x >= TITLE_RISK_SHARE).length;
+      if (shares.length >= DEALER_PATTERN_MIN && under / shares.length >= 0.75) {
+        const sorted = [...shares].sort((a, b) => a - b);
+        pattern.set(d, { n: shares.length, under: sorted[Math.floor(sorted.length / 2)] });
+      }
+    }
+  }
   const out = found.map((f): Reviewed => {
     const c = valued.get(f.url)!;
     const flags: Flag[] = [];
@@ -399,7 +440,9 @@ export function reviewFound(
       if (score != null && score >= 0.5) flags.push({ level: "check", text: `Title-risk model: about ${Math.round(score * 100)}% of researched cars like this had a salvage, total-loss or damage record online (learned from ${o.title.model!.n} researched VINs). Research this VIN before anything else` });
       learned = !!dw || (score != null && score >= 0.5);
     }
-    const titleRisk = priced || learned || pageWords?.level === "check";
+    const lot = noStop && f.track?.history !== "clean" ? pattern.get(dealerOf(f) ?? "") : undefined;
+    if (lot) flags.push({ level: "check", text: `${DEALER_PATTERN_FLAG} (${lot.n} cars, typically ${Math.round(lot.under * 100)}% under): a pattern seen with rebuilt, auction or flood cars. Get the title status in writing and check the VIN free with NICB VINCheck before going further` });
+    const titleRisk = priced || learned || !!lot || pageWords?.level === "check";
     const first = f.prices[0]?.p;
     const drop = first != null && first > f.price ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });

@@ -174,3 +174,25 @@ func TestTrayIconIsAnIco(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWalledSites(t *testing.T) {
+	home := t.TempDir()
+	now := time.Unix(1_800_000_000, 0)
+	state := `{"done": {}, "walls": {"truecar": 1799990000, "autotrader": 1799999000, "carmax": 1700000000, "nowhere": 1799999000}}`
+	if err := os.WriteFile(filepath.Join(home, "collector-state.json"), []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := walledSites(home, now)
+	if len(got) != 2 || got[0] != "Autotrader" || got[1] != "TrueCar" {
+		t.Fatalf("walled sites: %v (the old CarMax one and an unknown key are left out)", got)
+	}
+	if s := joinNames(got); s != "Autotrader and TrueCar" {
+		t.Fatalf("joinNames: %q", s)
+	}
+	if s := joinNames([]string{"A", "B", "C"}); s != "A, B and C" {
+		t.Fatalf("joinNames: %q", s)
+	}
+	if walledSites(t.TempDir(), now) != nil {
+		t.Fatal("no state file: none")
+	}
+}

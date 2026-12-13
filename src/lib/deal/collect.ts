@@ -23,13 +23,15 @@ export const COLLECTED_KEY = "vv-collected-v1";
 // A listing's own page on each site (a card links to it). Craigslist moved to "/view/d/<slug>/<id>" in 2026.
 export const LISTING_LINK = String.raw`facebook\.com\/marketplace\/item\/\d+|craigslist\.org\/(?:view\/)?d\/|craigslist\.org\/.+\/\d{6,}\.html|cargurus\.com\/.*(?:listing|details|inventorylisting)|cars\.com\/vehicledetail\/|autotrader\.com\/cars-for-sale\/(?:vehicle|vehicledetails)|carmax\.com\/car\/|carvana\.com\/vehicle\/|truecar\.com\/used-cars-for-sale\/listing\/|edmunds\.com\/.+\/vin\/|offerup\.com\/item\/|ebay\.com\/itm\/\d+`;
 
+// The PC collector sets window.__vvMax to read up to 400 cards a page (it sends them 80 a call); the bookmark keeps
+// COLLECT_MAX, which its link can carry.
 // Plain ES5, one statement per line (the lines are joined when it's turned into a javascript: URL). A listing is
 // kept by its address without the query (tracking codes like "?sid=…" dropped, and the same car linked twice
 // counted once). Its card is the nearest box around the link that has a price and holds no other listing.
 // On a listing's own page (a Facebook item, a Craigslist post), the page itself is collected too, with its whole
 // text (marked p: 1): search cards on some sites leave out the miles, the listing page has them.
 const SOURCE = String.raw`(function(){
-  var O = __ORIGIN__, MAX = __MAX__, RE = new RegExp(__RE__, "i"), seen = {}, out = [];
+  var O = __ORIGIN__, MAX = Math.min(Number(window.__vvMax) || __MAX__, 400), RE = new RegExp(__RE__, "i"), seen = {}, out = [];
   function key(a){ return a.origin + a.pathname; }
   function many(el){ var n = {}, c = 0, as = el.querySelectorAll("a[href]"); for (var j = 0; j < as.length; j++) { var k = key(as[j]); if (RE.test(as[j].href) && !n[k]) { n[k] = 1; c++; if (c > 1) return true; } } return false; }
   if (RE.test(location.href)) { seen[key(location)] = 1; out.push({ u: key(location), t: (document.body.innerText || "").slice(0, __PAGE__), p: 1 }); }

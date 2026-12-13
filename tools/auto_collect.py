@@ -7,13 +7,16 @@ messages or posts. Facebook's rules don't allow automated searching, so there is
 
 Nationwide: the big listing sites' own nationwide searches (AutoTempest, which shows CarGurus, Cars.com, Carvana and
 TrueCar on one page; Autotrader with no distance limit; CarMax; Carvana; TrueCar; OfferUp near the PC), Facebook from 12 hub cities at 500 miles each (radius=805 km, checked on the live site Dec 2026; that
-covers the lower 48), Craigslist from 35 regional sites with nearby areas included. Each run does the stalest 24
-(search, site, hub) pages, cheapest first, with a pause of 5-11 seconds between pages, and opens up to 20 new
-listings to read their miles, VIN and description. Every 6 hours (--schedule) that covers every hub about daily.
+covers the lower 48), Craigslist from 35 regional sites. Every run reads every Craigslist page (its plain HTML lists every result, so no
+browser), and the stalest 30 browser pages (the big sites and Facebook hubs) with a pause of 5-11 seconds between
+pages, each scrolled until no more listings load; then it opens up to 20 new listings to read their miles, VIN and
+description. A site whose bot check refuses the browser is waited for, then tried again at the end of the run; still
+refused, the run card says so (--unblock opens it to pass its check by hand once).
 
 Usage (from the VinVerdict folder; needs: python -m pip install playwright && python -m playwright install chromium):
   python tools/auto_collect.py --setup vvc_...        save the collector key from Auto search (and --base URL)
   python tools/auto_collect.py --login                log in to Facebook once in the collector's browser
+  python tools/auto_collect.py --unblock              open the sites a bot check refused, to pass the check by hand once
   python tools/auto_collect.py                        one run now (add --show to watch it)
   python tools/auto_collect.py --ask                  what the scheduled runs do: a pop-up first (start now, snooze, skip;
                                                       starts by itself after 3 minutes), then the browser in the screen's
@@ -40,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -242,7 +246,9 @@ NO_THROTTLE = ["--disable-backgrounding-occluded-windows", "--disable-renderer-b
 
 def cl_url(s: dict, site: str) -> str:
     # Craigslist needs every word in the title: the model (and "hybrid") only, not the make.
-    q = {"query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": floor_of(s), "searchNearby": "2", "sort": "date"}
+    # The address Craigslist itself sends every site's search to now (each <site>.craigslist.org/search/cta answered
+    # 301 to it, Dec 13): its plain page lists every result (up to about 360), read without the browser (cl_static).
+    q = {"cat": "cta", "query": f"{s['model']}{' hybrid' if s.get('hybrid') else ''}", "min_auto_year": s["minYear"], "max_auto_year": s["maxYear"], "min_price": floor_of(s), "sort": "date"}
     if s.get("maxPrice"):
         q["max_price"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -251,7 +257,112 @@ def cl_url(s: dict, site: str) -> str:
         q["purveyor"] = "owner"
     elif s.get("seller") == "dealer":
         q["purveyor"] = "dealer"
-    return f"https://{site}.craigslist.org/search/cta?" + urllib.parse.urlencode(q)
+    return f"https://www.craigslist.org/search/area/{site}?" + urllib.parse.urlencode(q)
+
+
+# ---- Craigslist without the browser (2026-12-13) ----------------------------------------------------------------
+# A Craigslist search page's plain HTML lists every result (the San Francisco page for "toyota": 358), where the
+# browser's reader stopped at 80 cards. Read with a plain request, a few seconds apart: every Craigslist page every
+# run, in about 5 minutes, and none of the run's browser pages spent on it. A refusal (403, 429, Craigslist's "This
+# IP has been automatically blocked") stops the plain reads for the run; the rest go through the browser as before.
+BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+CL_CARD = re.compile(r'<li class="cl-static-search-result"[^>]*>\s*<a href="(https://[^"]+)"[^>]*>(.*?)</a>', re.S)
+CL_PART = re.compile(r'<div class="(title|price|location)">(.*?)</div>', re.S)
+
+
+class ClLimited(Exception):
+    pass
+
+
+def _unhtml(x: str) -> str:
+    import html as _html
+    return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", x))).strip()
+
+
+def cl_cards(page_html: str) -> list[dict]:
+    """The results on a Craigslist search page's plain HTML, as the reader's cards ({u, t}): title, price, place."""
+    out, seen = [], set()
+    for href, inner in CL_CARD.findall(page_html):
+        u = href.split("?")[0].split("#")[0]
+        if not re.match(r"^https://(?:[a-z0-9-]+\.)?craigslist\.org/", u) or u in seen:
+            continue
+        parts = {k: _unhtml(v) for k, v in CL_PART.findall(inner)}
+        if not parts.get("title") or not parts.get("price"):
+            continue
+        seen.add(u)
+        out.append({"u": u, "t": "\n".join(x for x in (parts["title"], parts["price"], parts.get("location", "")) if x)})
+    return out
+
+
+def cl_static(url: str) -> list[dict]:
+    if not url.startswith("https://www.craigslist.org/search/area/"):
+        raise ValueError("not a Craigslist search page")
+    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "text/html", "Accept-Language": "en-US,en;q=0.9"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            body = r.read(6_000_000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429):
+            raise ClLimited(f"HTTP {e.code}") from e
+        raise
+    if "This IP has been automatically blocked" in body:
+        raise ClLimited("blocked")
+    return cl_cards(body)
+
+
+# ---- When a site checks for a robot (2026-12-13) -----------------------------------------------------------------
+# Autotrader and TrueCar showed their bot checks on some pages of the Dec 13 run, and the run then skipped the site
+# for every search. Now: wait for the check to let the browser in (many clear by themselves within seconds; a shown
+# run waits longer, so whoever is at the PC can do a "Press & Hold"); still blocked, the site's pages are tried once
+# more at the end of the run, after its home page; still blocked, the run card says so and how to unblock it once:
+# --unblock opens the sites in the collector's own browser to pass their check by hand (its cookies are kept).
+SITE_HOME = {"autotempest": "https://www.autotempest.com/", "autotrader": "https://www.autotrader.com/", "carvana": "https://www.carvana.com/",
+             "truecar": "https://www.truecar.com/", "offerup": "https://offerup.com/", "carmax": "https://www.carmax.com/", "facebook": "https://www.facebook.com/marketplace/"}
+SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp", "carmax": "CarMax", "facebook": "Facebook", "craigslist": "Craigslist"}
+UNBLOCK_HINT = "On the PC: the tray's Unblock sites (or auto_collect.py --unblock), then pass its check once."
+
+
+def wait_wall(page, win, status, site: str, shown: bool) -> bool:
+    """True once the bot check lets the browser in (it's polled, nothing is clicked)."""
+    name = SITE_NAME.get(site, site)
+    status.say(f"{name} is checking for a robot", "Waiting for it to let the browser in" + (" (if it shows Press & Hold, you can do it in this window)" if shown else ""), None)
+    end = time.time() + (45 if shown else 20)
+    while time.time() < end:
+        win.wait(2500)
+        if not bot_wall(page):
+            return True
+    return False
+
+
+# "More results", "Load more", AutoTempest's "More Other Results" (never "Read More" on a card's description).
+MORE_BUTTON = re.compile(r"^\s*(?:(?:show |view |see |load )?more(?: [\w.]+)? results|load more|show more)\s*$", re.I)
+
+
+def load_all(page, win, kind: str) -> None:
+    """Scrolls (and presses a "More results" button) until no more listings load: every card on the page, not the
+    first screenfuls (Facebook's pages read 24 cards, AutoTempest's stopped at 80 on Dec 13)."""
+    count = "() => document.querySelectorAll('a[href]').length"
+    rounds = 30 if kind == "fb" else 25
+    last, still = -1, 0
+    for _ in range(rounds):
+        page.mouse.wheel(0, 2200)
+        win.wait(900 if kind == "fb" else 700)
+        try:
+            more = page.get_by_text(MORE_BUTTON)
+            for k in range(min(more.count(), 4)):
+                if more.nth(k).is_visible():
+                    more.nth(k).click(timeout=3000)
+                    win.wait(1800)
+        except Exception:
+            pass
+        try:
+            n = page.evaluate(count)
+        except Exception:
+            break
+        still = still + 1 if n == last else 0
+        if still >= 3:
+            break
+        last = n
 
 
 def pause() -> None:
@@ -1011,7 +1122,8 @@ def bot_wall(page) -> bool:
 
 def collect_page(page, script: str) -> list[dict]:
     """Run the Collect bookmark's own code on the open page and take what it would have sent."""
-    page.evaluate("() => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; }")
+    # Up to 400 cards a page here (the bookmark's link can carry 80); they go to VinVerdict 80 a call.
+    page.evaluate("() => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; window.__vvMax = 400; }")
     page.evaluate(script)
     sent = page.evaluate("() => window.__vv || null")
     if not sent:
@@ -1463,13 +1575,15 @@ def run(view: str = "hidden") -> int:
         searches = again["searches"]
 
     state = load(STATE, {"done": {}, "seen": {}})
+    # The browser's pages (the big sites and Facebook), stalest first, PAGES_PER_RUN of them. Craigslist's pages are
+    # all read every run, without the browser (cl_static), so none of the browser's pages go to them.
     queue = (
         [(s, "web", site, site_url(s, site)) for s in searches for site in SITES]
         + [(s, "fb", hub, fb_url(s, hub)) for s in searches for hub in FB_HUBS]
-        + [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
     )
     queue.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
-    todo = queue[:PAGES_PER_RUN]
+    cl_pages = [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
+    todo = cl_pages + queue[:PAGES_PER_RUN]
     # The market sampler's pages that waited longest (stale first), after the searches' own pages.
     market = market_queue(next((s.get("zip") for s in searches if s.get("zip")), None) or "08540")
     market.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
@@ -1488,73 +1602,148 @@ def run(view: str = "hidden") -> int:
     # The strip above the corner browser saying what the run is doing (a shown run only).
     status = Status(corner()[1] if view == "corner" else None)
     fit_total = 0
+    shown = view in ("corner", "full")
+    where_of = lambda kind, hub: f"{'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}"  # noqa: E731
     with sync_playwright() as p:
         # A real browser window (most listing sites refuse a hidden one): off-screen, or shown in the corner (--ask).
         win = Window(p, view, status)
         walled: set[str] = set()
+        cl_plain = True
+        # Pages a site's bot check refused, tried once more at the end of the run (retry_wall).
+        again: list[tuple[dict, str, str, str]] = []
+
+        def take(s: dict, kind: str, hub: str, url: str, items: list[dict]) -> None:
+            """Sends one page's cards to VinVerdict (80 a call) and notes what fit, for the report and the opens."""
+            nonlocal added_total, fit_total, market_total
+            site = site_of(kind, hub)
+            if str(s["id"]).startswith("market-"):
+                kept_n = added_n = 0
+                err = None
+                for i in range(0, len(items), 80):
+                    r = api(cfg, {"op": "market", "items": items[i:i + 80]})
+                    kept_n += r.get("kept", 0) if isinstance(r.get("kept"), int) else 0
+                    added_n += r.get("added", 0) if isinstance(r.get("added"), int) else 0
+                    err = err or r.get("error")
+                where = f"Market sampler: {where_of(kind, hub)} ({kept_n} kept, {added_n} new)"
+                report.append({"search": s["name"], "searchId": None, "where": where, "url": url, "read": len(items), "fit": 0, "new": 0, "error": err, "kept": []})
+                market_total += added_n
+                state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
+                save(STATE, state)
+                print(f"{s['name']}: {where}: {len(items)} read" + (f" ({err})" if err else ""))
+                return
+            added = matched = 0
+            kept: list[str] = []
+            opens: list[dict] = []
+            err = None
+            for i in range(0, len(items), 80):
+                r = api(cfg, {"op": "add", "search": s["id"], "items": items[i:i + 80], "since": since})
+                keep(r.get("deals"), r.get("drops"))
+                added += r.get("added", 0) if isinstance(r.get("added"), int) else 0
+                matched += r.get("matched", 0) if isinstance(r.get("matched"), int) else 0
+                kept += [u for u in (r.get("kept") or []) if isinstance(u, str)]
+                ranked = [o for o in r.get("opens") or [] if isinstance(o, dict) and isinstance(o.get("u"), str)]
+                opens += ranked or [{"u": u, "score": 1} for u in r.get("open", []) if isinstance(u, str)]
+                err = err or r.get("error")
+            added_total += added
+            fit_total += matched
+            label = {i.get("u"): card_label(i.get("t") or "") for i in items if isinstance(i, dict)}
+            report.append({"search": s["name"], "searchId": s["id"], "where": where_of(kind, hub), "url": url,
+                           "read": len(items), "fit": matched, "new": added, "error": err,
+                           "kept": [{"url": u, "label": label.get(u) or label.get(u.rstrip("/")) or u} for u in kept]})
+            state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
+            print(f"{s['name']}: {where_of(kind, hub)}: {len(items)} read, {matched} fit, {added} new" + (f" ({err})" if err else ""))
+            # Cards to open later (their miles, VIN and words aren't on a Facebook, Craigslist or OfferUp card; the
+            # big sites' cards have them): the ones that fit, ranked by the server, gathered from every page first.
+            # An OfferUp card hides a rebuilt title and a dealer seller (Dec 11: a $8,999 2016 Camry Hybrid fit
+            # from its card; its page says "Rebuilt title", sold by a verified dealer).
+            if kind in ("fb", "cl") or site == "offerup":
+                for o in opens:
+                    to_open.append((s, o["u"], o.get("score") if isinstance(o.get("score"), (int, float)) else 1))
+            save(STATE, state)
+
+        def walled_page(s: dict, kind: str, hub: str, url: str, final: bool) -> None:
+            site = site_of(kind, hub)
+            if final:
+                report.append({"search": s["name"], "searchId": None if str(s["id"]).startswith("market-") else s["id"], "where": where_of(kind, hub), "url": url,
+                               "read": 0, "fit": 0, "new": 0, "error": f"{BOT_WALL}, also when tried again at the end of the run. {UNBLOCK_HINT}", "kept": []})
+                state.setdefault("walls", {})[site] = time.time()
+            print(f"{s['name']}: {where_of(kind, hub)}: {BOT_WALL}" + ("; still blocked when tried again" if final else "; trying it again at the end of the run"))
+
+        def browse(s: dict, kind: str, hub: str, url: str, final: bool) -> None:
+            site = site_of(kind, hub)
+            page = win.alive()
+            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            win.fit(force=True)
+            win.wait(9000 if kind == "web" else 5000)
+            if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
+                print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
+                # Facebook's other pages wait for the next run. (Reassigning the list being looped over didn't stop
+                # them: every Facebook page still loaded to the log-in wall, about 25 seconds each.)
+                walled.add("facebook")
+                return
+            if bot_wall(page) and not wait_wall(page, win, status, site, shown):
+                # The site's other pages this run wait for the end too (each would be refused now).
+                walled.add(site)
+                if not final:
+                    again.append((s, kind, hub, url))
+                walled_page(s, kind, hub, url, final)
+                return
+            state.get("walls", {}).pop(site, None)
+            load_all(page, win, kind)
+            take(s, kind, hub, url, collect_page(page, script))
+
         for n, (s, kind, hub, url) in enumerate(todo, 1):
             site = site_of(kind, hub)
             if site in walled:
+                if site != "facebook":
+                    again.append((s, kind, hub, url))
                 continue
             head, sub = watch_words(s, kind, hub)
             status.say(head, f"{sub}   page {n} of {len(todo)}   {fit_total} fit so far", 0.8 * (n - 1) / max(1, len(todo)))
             try:
-                page = win.alive()
-                page.goto(url, wait_until="domcontentloaded", timeout=45000)
-                win.fit(force=True)
-                win.wait(9000 if kind == "web" else 5000)
-                if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
-                    print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
-                    # Facebook's other pages wait for the next run. (Reassigning the list being looped over didn't stop
-                    # them: every Facebook page still loaded to the log-in wall, about 25 seconds each.)
-                    walled.add("facebook")
+                if kind == "cl" and cl_plain:
+                    try:
+                        items = cl_static(url)
+                    except ClLimited as e:
+                        cl_plain = False
+                        print(f"Craigslist refused the plain page reads ({e}): the rest of its pages go through the browser.")
+                        browse(s, kind, hub, url, False)
+                        pause()
+                        continue
+                    # Craigslist's search also returns other cars (an Audi A4 and a Prius Prime for "Camry hybrid"):
+                    # only cards whose title names the model go to VinVerdict.
+                    word = str(s.get("model", "")).lower()
+                    named = [c for c in items if word and word in c["t"].split("\n")[0].lower()]
+                    if len(named) < len(items):
+                        print(f"  {where_of(kind, hub)}: {len(items)} on the page, {len(named)} name the {s.get('model')}")
+                    take(s, kind, hub, url, named)
+                    time.sleep(random.uniform(1.5, 3.5))
                     continue
-                if bot_wall(page):
-                    # Said on the run card, and the site's other pages wait for the next run (each would be refused).
-                    walled.add(site)
-                    where = f"{'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}"
-                    report.append({"search": s["name"], "searchId": None if str(s["id"]).startswith("market-") else s["id"], "where": where, "url": url, "read": 0, "fit": 0, "new": 0, "error": BOT_WALL, "kept": []})
-                    print(f"{s['name']}: {where}: {BOT_WALL}; skipping {site} for this run")
-                    state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
-                    pause()
-                    continue
-                for _ in range(10 if kind == "web" else 6):
-                    page.mouse.wheel(0, 1400)
-                    win.wait(700)
-                items = collect_page(page, script)
-                if str(s["id"]).startswith("market-"):
-                    r = api(cfg, {"op": "market", "items": items}) if items else {"kept": 0, "added": 0}
-                    where = f"Market sampler: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub} ({r.get('kept', 0)} kept, {r.get('added', 0)} new)"
-                    report.append({"search": s["name"], "searchId": None, "where": where, "url": url, "read": len(items), "fit": 0, "new": 0, "error": r.get("error"), "kept": []})
-                    market_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
-                    state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
-                    save(STATE, state)
-                    print(f"{s['name']}: {where}: {len(items)} read" + (f" ({r['error']})" if "error" in r else ""))
-                    pause()
-                    continue
-                r = api(cfg, {"op": "add", "search": s["id"], "items": items, "since": since}) if items else {"added": 0, "matched": 0}
-                keep(r.get("deals"), r.get("drops"))
-                added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
-                fit_total += r.get("matched", 0) if isinstance(r.get("matched"), int) else 0
-                kept = [u for u in (r.get("kept") or []) if isinstance(u, str)]
-                label = {i.get("u"): card_label(i.get("t") or "") for i in items if isinstance(i, dict)}
-                report.append({"search": s["name"], "searchId": s["id"], "where": f"{'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}", "url": url,
-                               "read": len(items), "fit": r.get("matched", 0), "new": r.get("added", 0), "error": r.get("error"),
-                               "kept": [{"url": u, "label": label.get(u) or label.get(u.rstrip("/")) or u} for u in kept]})
-                state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
-                print(f"{s['name']}: {'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}: {len(items)} read, {r.get('matched', 0)} fit, {r.get('added', 0)} new" + (f" ({r['error']})" if "error" in r else ""))
-                # Cards to open later (their miles, VIN and words aren't on a Facebook, Craigslist or OfferUp card; the
-                # big sites' cards have them): the ones that fit, ranked by the server, gathered from every page first.
-                # An OfferUp card hides a rebuilt title and a dealer seller (Dec 11: a $8,999 2016 Camry Hybrid fit
-                # from its card; its page says "Rebuilt title", sold by a verified dealer).
-                if kind in ("fb", "cl") or site == "offerup":
-                    ranked = [o for o in r.get("opens") or [] if isinstance(o, dict) and isinstance(o.get("u"), str)]
-                    for o in ranked or [{"u": u, "score": 1} for u in r.get("open", []) if isinstance(u, str)]:
-                        to_open.append((s, o["u"], o.get("score") if isinstance(o.get("score"), (int, float)) else 1))
-                save(STATE, state)
+                browse(s, kind, hub, url, False)
             except Exception as e:
                 print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
             pause()
+        # The pages a bot check refused, once more: the site's home page first (as a person arrives), then its pages.
+        tried: set[str] = set()
+        for s, kind, hub, url in again:
+            site = site_of(kind, hub)
+            status.say(f"Trying {SITE_NAME.get(site, site)} again", "Its bot check refused it earlier in the run", 0.8)
+            try:
+                if site not in tried:
+                    tried.add(site)
+                    walled.discard(site)
+                    page = win.alive()
+                    page.goto(SITE_HOME.get(site, url), wait_until="domcontentloaded", timeout=45000)
+                    win.wait(6000)
+                    pause()
+                if site in walled:
+                    walled_page(s, kind, hub, url, True)
+                    continue
+                browse(s, kind, hub, url, True)
+            except Exception as e:
+                print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
+            pause()
+        save(STATE, state)
         # Open the run's most promising new listings, cheapest against the most you'll pay first, from every page
         # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).
         picks = best_opens(to_open, state, LISTINGS_PER_RUN)
@@ -1645,6 +1834,48 @@ def login() -> int:
     return 0
 
 
+def unblock() -> int:
+    """
+    Opens the sites whose bot check refused a run (the last week's; all the big sites when none did) in the
+    collector's own browser, one tab each, so the owner can pass each check by hand once. The browser profile keeps
+    what the sites set, as it keeps the Facebook login. Nothing is clicked or solved by the program.
+    """
+    if not take_lock():
+        print("A collector run is going: try again when it's done.")
+        return 1
+    try:
+        state = load(STATE, {})
+        week = time.time() - 7 * 86400
+        sites = [s for s, at in (state.get("walls") or {}).items() if isinstance(at, (int, float)) and at > week and s in SITE_HOME]
+        sites = sites or [s for s in SITES if s in SITE_HOME]
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            ctx = p.chromium.launch_persistent_context(str(PROFILE), headless=False, no_viewport=True, locale="en-US", args=["--start-maximized"])
+            first = ctx.pages[0] if ctx.pages else ctx.new_page()
+            for i, s in enumerate(sites):
+                page = first if i == 0 else ctx.new_page()
+                try:
+                    page.goto(SITE_HOME[s], wait_until="domcontentloaded", timeout=45000)
+                except Exception:
+                    pass
+            names = ", ".join(SITE_NAME.get(s, s) for s in sites)
+            print(f"Opened {names}. In each tab, do the site's check if it shows one (Press & Hold, a tick box), until its"
+                  " normal page shows; then close the window.")
+            try:
+                first.wait_for_event("close", timeout=0)
+            except Exception:
+                pass
+            ctx.close()
+        state = load(STATE, {"done": {}, "seen": {}})
+        state["walls"] = {}
+        save(STATE, state)
+        print("Saved. The next run tries those sites again.")
+        return 0
+    finally:
+        drop_lock()
+
+
 FLUSH_TASK = "VinVerdict notifications"
 
 
@@ -1723,6 +1954,7 @@ def main() -> int:
     ap.add_argument("--setup", metavar="KEY", help="save the collector key from VinVerdict's Auto search page")
     ap.add_argument("--base", default="https://vinverdict.vercel.app", help="VinVerdict's address (default: the live site)")
     ap.add_argument("--login", action="store_true", help="log in to Facebook once in the collector's browser")
+    ap.add_argument("--unblock", action="store_true", help="open the sites whose bot check refused a run in the collector's browser, to pass their check by hand once")
     ap.add_argument("--show", action="store_true", help="show the browser while it runs")
     ap.add_argument("--ask", action="store_true", help="ask first with a pop-up (start now, snooze, skip), then show the browser in the screen's corner: what the scheduled runs do")
     ap.add_argument("--watch", action="store_true", help="run now in the screen's corner, without the pop-up (the agent's tray menu: Run a search now)")
@@ -1741,6 +1973,8 @@ def main() -> int:
         return 0
     if a.login:
         return login()
+    if a.unblock:
+        return unblock()
     if a.phone:
         return phone_setup(a.phone)
     if a.flush:
