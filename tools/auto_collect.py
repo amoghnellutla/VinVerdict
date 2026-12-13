@@ -807,8 +807,18 @@ def schedule(on: bool) -> int:
         return r.returncode
     cmd = f'"{sys.executable}" "{Path(__file__).resolve()}"'
     r = subprocess.run(["schtasks", "/Create", "/SC", "HOURLY", "/MO", "6", "/TN", TASK, "/TR", cmd, "/F"], capture_output=True, text=True)
-    print("Scheduled every 6 hours (while this PC is on)." if r.returncode == 0 else r.stderr.strip())
-    return r.returncode
+    if r.returncode != 0:
+        print(r.stderr.strip())
+        return r.returncode
+    # A run missed while the PC slept runs once when it wakes, and a laptop on battery runs too (Amogh 2026-12-12: the
+    # PC slept from 12:52 AM to 9:13 PM and all four of the day's runs were skipped). It never wakes the PC.
+    fix = (f"$s = (Get-ScheduledTask -TaskName '{TASK}').Settings; $s.StartWhenAvailable = $true; "
+           f"$s.DisallowStartIfOnBatteries = $false; $s.StopIfGoingOnBatteries = $false; "
+           f"Set-ScheduledTask -TaskName '{TASK}' -Settings $s | Out-Null")
+    f = subprocess.run(["powershell", "-NoProfile", "-Command", fix], capture_output=True, text=True)
+    print("Scheduled every 6 hours while this PC is on; a run missed while it slept runs when it wakes, on battery too."
+          if f.returncode == 0 else "Scheduled every 6 hours while this PC is on and plugged in (couldn't set catch-up runs: " + f.stderr.strip()[:120] + ")")
+    return 0
 
 
 def main() -> int:
