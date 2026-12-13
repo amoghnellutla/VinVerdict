@@ -1,0 +1,4 @@
+# Go files keep LF line endings on every checkout (gofmt, and CI on Windows, expect it).
+agent/**/*.go text eol=lf
+agent/go.mod text eol=lf
+agent/go.sum text eol=lf
