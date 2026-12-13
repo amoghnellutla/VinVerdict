@@ -20,8 +20,9 @@ export const COLLECT_MAX = 80;
 export const COLLECT_PAGE_CHARS = 6_000;
 export const COLLECTED_KEY = "vv-collected-v1";
 
-// A listing's own page on each site (a card links to it). Craigslist moved to "/view/d/<slug>/<id>" in 2026.
-export const LISTING_LINK = String.raw`facebook\.com\/marketplace\/item\/\d+|craigslist\.org\/(?:view\/)?d\/|craigslist\.org\/.+\/\d{6,}\.html|cargurus\.com\/.*(?:listing|details|inventorylisting)|cars\.com\/vehicledetail\/|autotrader\.com\/cars-for-sale\/(?:vehicle|vehicledetails)|carmax\.com\/car\/|carvana\.com\/vehicle\/|truecar\.com\/used-cars-for-sale\/listing\/|edmunds\.com\/.+\/vin\/|offerup\.com\/item\/|ebay\.com\/itm\/\d+`;
+// A listing's own page on each site: lib/deal/listing-link (Lens bundles it without the rest of this file).
+import { LISTING_LINK } from "./listing-link";
+export { LISTING_LINK };
 
 // The PC collector sets window.__vvMax to read up to 400 cards a page (it sends them 80 a call); the bookmark keeps
 // COLLECT_MAX, which its link can carry.

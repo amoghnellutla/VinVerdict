@@ -57,3 +57,6 @@ __pycache__/
 
 # the PC agent's build output (agent/build.ps1)
 /agent/bin/
+
+# Lens, the Chrome extension's build output (npm run build:extension)
+/extension/dist/

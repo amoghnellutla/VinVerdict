@@ -23,6 +23,8 @@ export type GenPrice = {
   n: number;
   /** The miles the listings were picked from (null: every mileage). */
   miles: [number, number] | null;
+  /** The model years they were picked from, when narrower than the generation (null: the whole generation). */
+  years?: [number, number] | null;
   /** Under 20 listings: a rough guide, not a measurement. */
   assumption: boolean;
 };
@@ -54,26 +56,40 @@ export function cleanOfGeneration(rows: GenRow[], gen: Generation): GenRow[] {
   return mine.filter((r) => r.price >= 0.5 * mid && r.price <= 2 * mid);
 }
 
-function priceOf(rows: GenRow[], gen: Generation, miles: [number, number] | null): GenPrice | null {
+function priceOf(rows: GenRow[], gen: Generation, miles: [number, number] | null, years: [number, number] | null = null): GenPrice | null {
   if (rows.length < MIN_GEN_N) return null;
   const s = rows.map((r) => r.price).sort((a, b) => a - b);
-  return { gen, low: round100(q(s, 0.25)), mid: round100(q(s, 0.5)), high: round100(q(s, 0.75)), n: rows.length, miles, assumption: rows.length < SURE_GEN_N };
+  return { gen, low: round100(q(s, 0.25)), mid: round100(q(s, 0.5)), high: round100(q(s, 0.75)), n: rows.length, miles, years, assumption: rows.length < SURE_GEN_N };
 }
 
 /**
- * What cars of this one's generation with similar miles ask: within 25,000 miles, widened to 40,000 when that's too
- * few; every mileage when the car's miles aren't known.
+ * What cars like this one ask: its generation's clean-title listings of the nearest model years (its own year ±1,
+ * then ±2, then the whole generation: a 2016 asks more than a 2012 of the same generation, Dec 13) with similar miles
+ * (within 25,000, widened to 40,000 when that's too few; every mileage when the car's miles aren't known). The
+ * narrowest group with enough listings is used.
  */
 export function generationPrice(rows: GenRow[], car: { make: string | null; model: string | null; year: number | null; miles: number | null; url?: string | null; vin?: string | null }): GenPrice | null {
   const gen = generationOf(car.make, car.model, car.year);
-  if (!gen) return null;
+  if (!gen || car.year == null) return null;
   // Never the car itself (its own listing, or the same VIN on another site).
   const clean = cleanOfGeneration(rows.filter((r) => r.url !== car.url && !(car.vin && r.vin === car.vin)), gen);
-  if (car.miles == null) return priceOf(clean, gen, null);
-  for (const w of [25_000, 40_000]) {
-    const band: [number, number] = [Math.max(0, car.miles - w), car.miles + w];
-    const near = clean.filter((r) => r.miles != null && r.miles >= band[0] && r.miles <= band[1]);
-    if (near.length >= MIN_GEN_N) return priceOf(near, gen, band);
+  const last = gen.to ?? Math.max(car.year, ...clean.map((r) => r.year));
+  for (const span of [1, 2, null]) {
+    const years: [number, number] | null = span == null ? null : [Math.max(gen.from, car.year - span), Math.min(last, car.year + span)];
+    // A window that already covers the whole generation is the whole generation.
+    const narrow = years && (years[0] > gen.from || years[1] < last) ? years : null;
+    if (span != null && !narrow) continue;
+    const mine = narrow ? clean.filter((r) => r.year >= narrow[0] && r.year <= narrow[1]) : clean;
+    if (car.miles == null) {
+      const p = priceOf(mine, gen, null, narrow);
+      if (p) return p;
+      continue;
+    }
+    for (const w of [25_000, 40_000]) {
+      const band: [number, number] = [Math.max(0, car.miles - w), car.miles + w];
+      const near = mine.filter((r) => r.miles != null && r.miles >= band[0] && r.miles <= band[1]);
+      if (near.length >= MIN_GEN_N) return priceOf(near, gen, band, narrow);
+    }
   }
   return null;
 }
@@ -88,10 +104,11 @@ export function generationPrices(rows: GenRow[], gens: Generation[]): { gen: Gen
 
 const k = (n: number) => `$${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
 
-/** "$12.4k–$13.6k (middle half of 34 clean-title listings, 65,000–115,000 miles)". */
+/** "$12.4k–$13.6k (middle half of 34 listings saying clean title, 2015–2017 models, 65,000–115,000 miles)". */
 export function genPriceText(p: GenPrice): string {
   const miles = p.miles ? `, ${p.miles[0].toLocaleString("en-US")}–${p.miles[1].toLocaleString("en-US")} miles` : "";
-  return `${k(p.low)}–${k(p.high)} (middle half of ${p.n} listings saying clean title${miles})`;
+  const years = p.years ? `, ${p.years[0]}–${p.years[1]} models` : "";
+  return `${k(p.low)}–${k(p.high)} (middle half of ${p.n} listings saying clean title${years}${miles})`;
 }
 
 /** Where a price sits against its generation's range. */

@@ -1,0 +1,22 @@
+# VinVerdict Lens (Chrome extension)
+
+Puts VinVerdict's answer on every listing card on Facebook Marketplace, Craigslist, Autotrader, CarGurus, Cars.com, AutoTempest, TrueCar, OfferUp, CarMax and Carvana: your rules, the price against cars like it, the ad's own red flags. Cars that break your rules are dimmed or hidden.
+
+## Install (once, about 2 minutes)
+
+1. In a terminal in the VinVerdict folder, run `npm run build:extension`. It makes the folder `extension\dist`.
+2. In Chrome, open `chrome://extensions`.
+3. Turn on **Developer mode** (top right).
+4. Click **Load unpacked** and pick the folder `extension\dist`.
+5. Click the puzzle-piece icon in Chrome's toolbar, then the pin next to **VinVerdict Lens**, so its icon stays visible.
+6. In the same Chrome, open VinVerdict and log in (with your authenticator code). Lens uses that login; there is no key to copy.
+7. Click the Lens icon: it should say "Logged in to VinVerdict". Pick what happens to cars that break your rules (dim, hide or just badge).
+8. Open a Marketplace or Craigslist search: each car gets a row of badges under it. Point at a badge (or tap it) for the reasons.
+
+After pulling new code, run step 1 again and click the reload arrow on Lens's card in `chrome://extensions`.
+
+## What it never does
+
+- It never spends a paid lookup (MarketCheck, Auto.dev): prices come from listings VinVerdict already collected.
+- It talks only to VinVerdict (vinverdict.vercel.app, or localhost:3000 when picked for testing), never to anywhere else.
+- It reads only pages you open yourself, and only listing cards on them.

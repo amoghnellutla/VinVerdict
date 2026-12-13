@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>VinVerdict Lens</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icon.png" alt="" width="28" height="28" />
+      <h1>VinVerdict Lens</h1>
+    </header>
+    <p id="who" class="muted">Checking your VinVerdict login…</p>
+    <p id="page" class="muted"></p>
+    <label class="row"><input type="checkbox" id="on" /> Show VinVerdict on listing sites</label>
+    <fieldset>
+      <legend>Cars that break My rules</legend>
+      <label class="row"><input type="radio" name="mode" value="dim" /> Dim them</label>
+      <label class="row"><input type="radio" name="mode" value="hide" /> Hide them</label>
+      <label class="row"><input type="radio" name="mode" value="badges" /> Show them as usual, with the badge</label>
+    </fieldset>
+    <label class="field">VinVerdict address
+      <select id="base"></select>
+    </label>
+    <p class="muted small">Your rules are in VinVerdict: Settings → My rules. Prices come from the listings VinVerdict has collected; Lens never spends a paid lookup.</p>
+    <script src="popup.js"></script>
+  </body>
+</html>

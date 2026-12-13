@@ -1,0 +1,74 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#0b0f12, #eef1ee);
+  --mut: light-dark(#4b5560, #a2acb3);
+  --bg: light-dark(#ffffff, #0e1114);
+  --line: light-dark(#d5dbe0, #2a3137);
+  --acc: light-dark(#1d4fa8, #8fb3f5);
+  --bad: light-dark(#b3261e, #ff8f80);
+}
+body {
+  margin: 0;
+  padding: 14px 16px 16px;
+  width: 320px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+h1 {
+  font-size: 16px;
+  margin: 0;
+}
+p {
+  margin: 0 0 10px;
+}
+.muted {
+  color: var(--mut);
+}
+.small {
+  font-size: 12.5px;
+  margin-top: 10px;
+}
+.bad {
+  color: var(--bad);
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+}
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 10px 0;
+  padding: 6px 10px 8px;
+}
+legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.field {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+select {
+  font: inherit;
+  padding: 4px;
+}
+a {
+  color: var(--acc);
+}
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}

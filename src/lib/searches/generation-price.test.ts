@@ -24,7 +24,19 @@ describe("what a car's own generation asks", () => {
     expect(p.low).toBeGreaterThanOrEqual(11_000);
     expect(p.high).toBeLessThanOrEqual(15_000);
     expect(p.assumption).toBe(false);
-    expect(genPriceText(p)).toMatch(/middle half of \d+ listings saying clean title, 55,000–105,000 miles/);
+    expect(genPriceText(p)).toMatch(/middle half of \d+ listings saying clean title, 2015–2017 models, 55,000–105,000 miles/);
+  });
+  it("compares a car with the nearest model years of its generation first (a 2016 asks more than a 2012)", () => {
+    const old = Array.from({ length: 12 }, (_, i) => row(2012 + (i % 2), 8_000 + i * 100, 70_000 + i * 2_000));
+    const mid = Array.from({ length: 8 }, (_, i) => row(2015 + (i % 3), 13_000 + i * 150, 70_000 + i * 2_000));
+    const p = generationPrice([...old, ...mid], { make: "Toyota", model: "Camry", year: 2016, miles: 80_000 })!;
+    expect(p.years).toEqual([2015, 2017]);
+    expect(p.n).toBe(8);
+    expect(p.low).toBeGreaterThanOrEqual(13_000);
+    // Too few nearby years: the whole generation, said as such.
+    const thin = generationPrice([...old, ...mid.slice(0, 3)], { make: "Toyota", model: "Camry", year: 2016, miles: 80_000 })!;
+    expect(thin.years).toBeNull();
+    expect(genPriceText(thin)).not.toMatch(/models/);
   });
   it("leaves out a plug-in hybrid: its own car, with its own prices (run of Dec 11, 7:48 PM)", () => {
     const plug = [
