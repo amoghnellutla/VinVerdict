@@ -15,6 +15,9 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
   python tools/auto_collect.py --setup vvc_...        save the collector key from Auto search (and --base URL)
   python tools/auto_collect.py --login                log in to Facebook once in the collector's browser
   python tools/auto_collect.py                        one run now (add --show to watch it)
+  python tools/auto_collect.py --ask                  what the scheduled runs do: a pop-up first (start now, snooze, skip;
+                                                      starts by itself after 3 minutes), then the browser in the screen's
+                                                      bottom-right corner with a strip saying what it's searching
   python tools/auto_collect.py --schedule             run every 6 hours (Windows Task Scheduler); --unschedule
   python tools/auto_collect.py --phone                phone alerts for verified Great or Good deals (free ntfy app); --phone off
   python tools/auto_collect.py --report               open the last run's report: every page searched and listing found
@@ -229,6 +232,450 @@ def cl_url(s: dict, site: str) -> str:
 
 def pause() -> None:
     time.sleep(random.uniform(5, 11))
+
+
+# ---- Watching a run (Amogh 2026-12-12: "make the run more interactive for me to see what is searching") ----------
+# A scheduled run (--ask) first asks with a pop-up: start now, snooze, or skip (he may be on a call and need the PC's
+# memory), starting by itself after ASK_SECONDS. Then the search browser shows in the screen's bottom-right corner
+# (a third of its width, pages still laid out desktop-wide), with a status strip above it saying what it's searching.
+
+ASK_SECONDS = 180
+SNOOZE_TASK = TASK + " (snoozed)"
+ASKED = HOME / "runs" / "asked.log"
+_CLOCK = re.compile(r"^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m?\.?$|^(\d{1,2}):(\d{2})$", re.I)
+_SPAN = re.compile(r"^(?:(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?$|^(\d+)$", re.I)
+
+
+def snooze_minutes(text: str, now: float | None = None) -> int | None:
+    """
+    How long a typed snooze is, in minutes: a length ("45 min", "2 h", "1.5 hours", "1h 30m", "90" = minutes) or a
+    clock time ("4:30 PM", "4pm", "16:30", the next time it comes round). None when it isn't one, or is under a minute
+    or over a day.
+    """
+    t = re.sub(r"\s+", " ", (text or "").strip().lower())
+    if not t:
+        return None
+    c = _CLOCK.match(t)
+    if c:
+        if c.group(4) is not None:  # "16:30", or "4:30" with no AM/PM: whichever 4:30 comes first
+            h, m = int(c.group(4)), int(c.group(5))
+            if h > 23 or m > 59:
+                return None
+            hours = [h, h + 12] if 1 <= h <= 11 else [h]
+        else:  # "4pm", "4:30 PM", "9 a.m."
+            h, m = int(c.group(1)), int(c.group(2) or 0)
+            if not 1 <= h <= 12 or m > 59:
+                return None
+            hours = [h % 12 + (12 if c.group(3) == "p" else 0)]
+        lt = time.localtime(time.time() if now is None else now)
+        here = lt.tm_hour * 60 + lt.tm_min
+        mins = min(((x * 60 + m) - here) % 1440 for x in hours) or 1440
+    else:
+        s = _SPAN.match(t)
+        if not s or not any(s.groups()):
+            return None
+        mins = int(s.group(3)) if s.group(3) else round(float(s.group(1) or 0) * 60) + int(s.group(2) or 0)
+    return mins if 1 <= mins <= 1440 else None
+
+
+def _ps(cmd: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def next_regular_run() -> float | None:
+    """When the scheduled task runs next (seconds since 1970), or None."""
+    r = _ps(f"$i = Get-ScheduledTask -TaskName '{TASK}' | Get-ScheduledTaskInfo; ([DateTimeOffset]$i.NextRunTime).ToUnixTimeSeconds()")
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return None
+
+
+LOCK = HOME / "run.lock"
+
+
+def take_lock() -> bool:
+    """One run at a time (two would fight over the browser profile). A lock older than 3 hours is a crashed run's."""
+    try:
+        HOME.mkdir(parents=True, exist_ok=True)
+        if LOCK.exists() and time.time() - LOCK.stat().st_mtime > 3 * 3600:
+            LOCK.unlink()
+        fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return True
+    except FileExistsError:
+        return False
+    except OSError:
+        return True  # can't tell: run as before
+
+
+def drop_lock() -> None:
+    try:
+        if LOCK.exists() and LOCK.read_text().strip() == str(os.getpid()):
+            LOCK.unlink()
+    except OSError:
+        pass
+
+
+def note_asked(what: str) -> None:
+    """One line per pop-up answer in runs\\asked.log, so a run that was snoozed or skipped is known at the audit."""
+    try:
+        ASKED.parent.mkdir(parents=True, exist_ok=True)
+        with ASKED.open("a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M')} {what}\n")
+    except OSError:
+        pass
+
+
+def snooze(minutes: int) -> str:
+    """A one-time run `minutes` from now that asks again, unless it would land within an hour of the next regular run,
+    which does the work instead (Amogh's choice). Returns what was done, in words."""
+    at = time.time() + minutes * 60
+    nxt = next_regular_run()
+    if nxt is not None and at >= nxt - 3600:
+        return f"No snoozed run: the regular run at {time.strftime('%I:%M %p', time.localtime(nxt)).lstrip('0')} is within an hour of it and does the search."
+    py, me = sys.executable.replace("'", "''"), str(Path(__file__).resolve()).replace("'", "''")
+    r = _ps(
+        f"$a = New-ScheduledTaskAction -Execute '{py}' -Argument '\"{me}\" --ask'; "
+        f"$t = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes({minutes}); "
+        "$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; "
+        f"Register-ScheduledTask -TaskName '{SNOOZE_TASK}' -Action $a -Trigger $t -Settings $s -Force | Out-Null"
+    )
+    if r.returncode != 0:
+        return "Couldn't set the snoozed run (" + r.stderr.strip()[:100] + "); the next regular run does the search."
+    return f"Snoozed: the search runs at {time.strftime('%I:%M %p', time.localtime(at)).lstrip('0')}."
+
+
+# VinVerdict's own look (src/app/globals.css): solid black, road-sign blue, Bahnschrift (Windows' highway-sign face,
+# the nearest to the site's Overpass). No sound: the pop-up must never interrupt a call.
+UI = {"bg": "#000000", "surface": "#0e1114", "raised": "#171b1f", "fg": "#eef1ee", "muted": "#a2acb3", "line": "#23292e",
+      "line2": "#3a434b", "accent": "#8fb3f5", "accent_hover": "#b3cbf8", "accent_fg": "#0b1730", "bad": "#ff8f80"}
+FONT = "Bahnschrift"
+
+
+def _dark_title(root) -> None:
+    """Windows 11's dark title bar on a Tk window (ignored where it isn't offered)."""
+    try:
+        import ctypes
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        on = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), ctypes.sizeof(on))
+    except Exception:
+        pass
+
+
+def _mark(tk):
+    """The window's icon: a road-sign blue square with a black V, drawn pixel by pixel (no image file)."""
+    img = tk.PhotoImage(width=32, height=32)
+    img.put(UI["accent"], to=(0, 0, 32, 32))
+    for y in range(8, 25):
+        dx = (y - 8) * 7 // 16
+        for x in (7 + dx, 8 + dx, 9 + dx, 22 - dx, 23 - dx, 24 - dx):
+            img.put("#000000", (x, y))
+    return img
+
+
+def _button(tk, parent, text: str, command, primary: bool = False, **kw):
+    """A flat button in VinVerdict's colours with hover and keyboard focus (Tab, then Enter or Space)."""
+    bg, fg, hover = (UI["accent"], UI["accent_fg"], UI["accent_hover"]) if primary else (UI["raised"], UI["fg"], UI["line2"])
+    b = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=hover, activeforeground=fg, relief="flat", bd=0,
+                  cursor="hand2", font=(FONT, 11 if primary else 10, "bold" if primary else "normal"), highlightthickness=2,
+                  highlightbackground=UI["surface"], highlightcolor=UI["accent"], padx=14, pady=8 if primary else 5, **kw)
+    b.bind("<Enter>", lambda _e: b.config(bg=hover))
+    b.bind("<Leave>", lambda _e: b.config(bg=bg))
+    b.bind("<Return>", lambda _e: command())
+    return b
+
+
+def ask_first(searches: list[str] | None = None, seconds: int = ASK_SECONDS) -> tuple[str, int | None]:
+    """
+    The pop-up before a scheduled run: ("start", None), ("snooze", minutes), ("skip", None), or ("auto", None) when
+    nobody answered: a ring drains over the countdown and the run starts when it's empty. Closing the pop-up is the
+    same as not answering. No pop-up possible (no screen): start.
+    """
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception:
+        return ("start", None)
+    out: dict = {"choice": ("start", None)}
+    root.title("VinVerdict")
+    root.configure(bg=UI["surface"])
+    root.attributes("-topmost", True)
+    root.resizable(False, False)
+    try:
+        root._icon = _mark(tk)  # kept on the window, or Tk drops the image
+        root.iconphoto(True, root._icon)
+    except Exception:
+        pass
+
+    def done(choice: tuple[str, int | None]) -> None:
+        out["choice"] = choice
+        root.destroy()
+
+    top = tk.Frame(root, bg=UI["surface"])
+    top.pack(fill="x", padx=22, pady=(20, 14))
+    ring = tk.Canvas(top, width=84, height=84, bg=UI["surface"], highlightthickness=0)
+    ring.pack(side="left")
+    ring.create_oval(6, 6, 78, 78, outline=UI["line"], width=5)
+    arc = ring.create_arc(6, 6, 78, 78, start=90, extent=-359.9, style="arc", outline=UI["accent"], width=5)
+    clock = ring.create_text(42, 38, text="3:00", fill=UI["fg"], font=(FONT, 15, "bold"))
+    ring.create_text(42, 56, text="to start", fill=UI["muted"], font=(FONT, 8))
+    words = tk.Frame(top, bg=UI["surface"])
+    words.pack(side="left", padx=(16, 0), fill="x")
+    tk.Label(words, text="Your car search is ready", bg=UI["surface"], fg=UI["fg"], font=(FONT, 15, "bold"), anchor="w").pack(anchor="w")
+    names = [s for s in (searches or []) if s][:4]
+    what = ("For " + ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1] + "." if names else "For your saved searches.")
+    tk.Label(words, text=what, bg=UI["surface"], fg=UI["muted"], font=(FONT, 10), anchor="w", justify="left", wraplength=330).pack(anchor="w", pady=(4, 0))
+    tk.Label(words, text="About 15-20 minutes, its browser in the bottom-right corner.", bg=UI["surface"], fg=UI["muted"], font=(FONT, 10), anchor="w", justify="left", wraplength=330).pack(anchor="w")
+
+    tk.Frame(root, bg=UI["line"], height=1).pack(fill="x")
+    body = tk.Frame(root, bg=UI["surface"])
+    body.pack(fill="x", padx=22, pady=(16, 18))
+    start = _button(tk, body, "Start now", lambda: done(("start", None)), primary=True)
+    start.pack(fill="x")
+    tk.Label(body, text="Not a good time? Snooze it", bg=UI["surface"], fg=UI["muted"], font=(FONT, 10), anchor="w").pack(anchor="w", pady=(16, 6))
+    row = tk.Frame(body, bg=UI["surface"])
+    row.pack(fill="x")
+    _button(tk, row, "1 hour", lambda: done(("snooze", 60))).pack(side="left")
+    _button(tk, row, "2 hours", lambda: done(("snooze", 120))).pack(side="left", padx=8)
+    hint = "45 min, 3 h, 4:30 PM"
+    typed = tk.Entry(row, width=17, bg=UI["raised"], fg=UI["muted"], insertbackground=UI["fg"], relief="flat", font=(FONT, 10),
+                     highlightthickness=2, highlightbackground=UI["raised"], highlightcolor=UI["accent"])
+    typed.insert(0, hint)
+    typed.pack(side="left", ipady=6, padx=(0, 6))
+
+    def focus_in(_e) -> None:
+        if typed.get() == hint:
+            typed.delete(0, "end")
+            typed.config(fg=UI["fg"])
+
+    def focus_out(_e) -> None:
+        if not typed.get().strip():
+            typed.delete(0, "end")
+            typed.insert(0, hint)
+            typed.config(fg=UI["muted"])
+
+    err = tk.Label(body, text="", bg=UI["surface"], fg=UI["bad"], font=(FONT, 9), anchor="w")
+
+    def custom(_e=None) -> None:
+        m = snooze_minutes("" if typed.get() == hint else typed.get())
+        if m is None:
+            err.config(text="Type how long, like 45 min or 2 h, or a time, like 4:30 PM.")
+            typed.focus_set()
+            return
+        done(("snooze", m))
+
+    typed.bind("<FocusIn>", focus_in)
+    typed.bind("<FocusOut>", focus_out)
+    typed.bind("<Return>", custom)
+    _button(tk, row, "Snooze", custom).pack(side="left")
+    err.pack(anchor="w", pady=(6, 0))
+    skip = tk.Label(body, text="Skip this run", bg=UI["surface"], fg=UI["muted"], font=(FONT, 10, "underline"), cursor="hand2", takefocus=1)
+    skip.pack(anchor="w", pady=(10, 0))
+    skip.bind("<Button-1>", lambda _e: done(("skip", None)))
+    skip.bind("<Return>", lambda _e: done(("skip", None)))
+    skip.bind("<Enter>", lambda _e: skip.config(fg=UI["fg"]))
+    skip.bind("<Leave>", lambda _e: skip.config(fg=UI["muted"]))
+    tk.Label(body, text="The next regular run comes at its usual time.", bg=UI["surface"], fg=UI["line2"], font=(FONT, 8), anchor="w").pack(anchor="w")
+
+    ends = time.monotonic() + seconds
+
+    def tick() -> None:
+        left = ends - time.monotonic()
+        if left <= 0:
+            done(("auto", None))
+            return
+        s = int(left + 0.999)
+        ring.itemconfig(clock, text=f"{s // 60}:{s % 60:02d}")
+        ring.itemconfig(arc, extent=-max(0.1, 359.9 * left / seconds))
+        root.after(250, tick)
+
+    # Closing the pop-up = not answering: it goes away and the run starts when the countdown ends.
+    root.protocol("WM_DELETE_WINDOW", root.withdraw)
+    root.bind("<Escape>", lambda _e: root.withdraw())
+    root.update_idletasks()
+    w, h = root.winfo_reqwidth(), root.winfo_reqheight()
+    root.geometry(f"+{(root.winfo_screenwidth() - w) // 2}+{(root.winfo_screenheight() - h) // 3}")
+    _dark_title(root)
+    tick()
+    root.after(50, start.focus_set)
+    root.mainloop()
+    return out["choice"]
+
+
+
+def work_area() -> tuple[int, int, int, int]:
+    """The screen's work area (left, top, right, bottom) in real pixels, without the taskbar; 1920x1080 if unknown."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
+        r = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):
+            return (r.left, r.top, r.right, r.bottom)
+    except Exception:
+        pass
+    return (0, 0, 1920, 1080)
+
+
+# The browser lays pages out 1304 x 1000 CSS px (about the 1280 x 900 viewport the runs always used) and is drawn at
+# the scale that makes it a third of the screen's width, in the bottom-right corner. STRIP_H: the status strip above.
+PAGE_W, PAGE_H, STRIP_H = 1304, 1000, 46
+
+
+def corner() -> tuple[list[str], tuple[int, int, int, int]]:
+    """Chromium's args for the corner window, and the status strip's place (x, y, width, height) in real pixels."""
+    left, top, right, bottom = work_area()
+    f = round((right - left) / 3 / PAGE_W, 4)
+    w, h = round(PAGE_W * f), round(PAGE_H * f)
+    args = [f"--force-device-scale-factor={f}", f"--window-size={PAGE_W},{PAGE_H}", f"--window-position={round((right - w) / f)},{round((bottom - h) / f)}"]
+    return args, (right - w, max(top, bottom - h - STRIP_H), w, STRIP_H)
+
+
+class Status:
+    """
+    The strip above the search browser: what the run is searching now, how far it is (a line that fills), and at the
+    end what it found, with a click to the report. Its own window (a thread with its own Tk), never text put into the
+    listing sites' pages, so the sites see nothing added. Silent where it can't show.
+    """
+
+    def __init__(self, place: tuple[int, int, int, int] | None, link: str | None = None):
+        import queue
+        import threading
+        self.q: "queue.Queue[tuple | None]" = queue.Queue()
+        self.on, self.link, self.thread = place is not None, link, None
+        if self.on:
+            self.thread = threading.Thread(target=self._loop, args=(place,), daemon=True)
+            self.thread.start()
+
+    def _loop(self, place: tuple[int, int, int, int]) -> None:
+        self._show(place)
+        # Tk must be freed on the thread that made it: left to Python's exit, it crashed the run ("Tcl_AsyncDelete:
+        # async handler deleted by the wrong thread", exit code 3). _show's window and callbacks are a cycle: free it here.
+        import gc
+        gc.collect()
+
+    def _show(self, place: tuple[int, int, int, int]) -> None:
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+            root.overrideredirect(True)
+            x, y, w, h = place
+            root.geometry(f"{w}x{h}+{x}+{y}")
+            c = tk.Canvas(root, width=w, height=h, bg=UI["bg"], highlightthickness=0, cursor="arrow")
+            c.pack(fill="both", expand=True)
+            c.create_rectangle(0, 0, 4, h, fill=UI["accent"], width=0)
+            head = c.create_text(14, h // 2 - 8, text="VinVerdict: starting the search", anchor="w", fill=UI["fg"], font=(FONT, 10, "bold"))
+            sub = c.create_text(14, h // 2 + 9, text="", anchor="w", fill=UI["muted"], font=(FONT, 9))
+            c.create_rectangle(0, h - 3, w, h, fill=UI["line"], width=0)
+            bar = c.create_rectangle(0, h - 3, 0, h, fill=UI["accent"], width=0)
+            state = {"link": None}
+
+            def click(_e) -> None:
+                if state["link"]:
+                    import webbrowser
+                    webbrowser.open(state["link"])
+
+            c.bind("<Button-1>", click)
+
+            def poll() -> None:
+                while not self.q.empty():
+                    msg = self.q.get_nowait()
+                    if msg is None:
+                        root.destroy()
+                        return
+                    h1, h2, frac, link = msg
+                    c.itemconfig(head, text=h1[:110])
+                    c.itemconfig(sub, text=h2[:130])
+                    if frac is not None:
+                        c.coords(bar, 0, h - 3, round(w * max(0.0, min(1.0, frac))), h)
+                    state["link"] = link
+                    c.config(cursor="hand2" if link else "arrow")
+                root.after(150, poll)
+
+            poll()
+            root.mainloop()
+        except Exception:
+            self.on = False
+
+    def say(self, head: str, sub: str = "", frac: float | None = None, link: str | None = None) -> None:
+        if self.on:
+            self.q.put((head, sub, frac, link))
+
+    def close(self, after: float = 0) -> None:
+        """Takes the strip away, after `after` seconds (the end of a run stays up a moment to be read); the program
+        waits for it to go before it ends."""
+        if not self.on or self.thread is None:
+            return
+        import threading
+
+        def later() -> None:
+            time.sleep(after)
+            self.q.put(None)
+            self.thread.join(5)
+
+        threading.Thread(target=later).start() if after else later()
+
+
+
+CITY = {"newyork": "New York", "nyc": "New York", "washingtondc": "Washington, DC", "stlouis": "St. Louis", "kansascity": "Kansas City",
+        "sanantonio": "San Antonio", "saltlakecity": "Salt Lake City", "lasvegas": "Las Vegas", "losangeles": "Los Angeles", "la": "Los Angeles",
+        "sandiego": "San Diego", "sfbay": "the SF Bay Area", "sanfrancisco": "San Francisco"}
+SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp"}
+
+
+def watch_words(s: dict, kind: str, hub: str) -> tuple[str, str]:
+    """What the status strip says for a page: where ("Craigslist in San Antonio") and for which search."""
+    place, _, band = hub.partition(" ")
+    city = CITY.get(place, place.title())
+    where = (f"Facebook Marketplace around {city}" if kind == "fb" else f"Craigslist in {city}" if kind == "cl"
+             else SITE_NAME.get(place, place.title()) + (", whole US" if place != "offerup" else ", near you"))
+    if str(s.get("id", "")).startswith("market-"):
+        return f"Price data: {where}", f"{s['name'].removeprefix('Market: ')} listings{' ' + band if band else ''}, for typical prices"
+    return f"Searching {where}", s["name"]
+
+
+class Window:
+    """The run's browser (its own profile). Shown ("corner" or "full") or off-screen ("hidden"); if the owner closes
+    a shown one mid-run, the run carries on with it reopened off-screen (Amogh's choice)."""
+
+    def __init__(self, p, view: str, status: Status):
+        self.p, self.view, self.status = p, view, status
+        self.ctx = self.page = None
+        self._open(view)
+
+    def _open(self, view: str) -> None:
+        extra = corner()[0] if view == "corner" else [] if view == "full" else ["--window-position=-32000,-32000"]
+        size = {"no_viewport": True} if view == "corner" else {"viewport": {"width": 1280, "height": 900}}
+        self.ctx = self.p.chromium.launch_persistent_context(str(PROFILE), headless=False, locale="en-US", args=NO_THROTTLE + extra, **size)
+        self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+        self.view = view
+
+    def alive(self):
+        """The page, reopened off-screen if the owner closed the window."""
+        if self.page.is_closed():
+            print("You closed the search browser: the run carries on in the background.")
+            self.status.say("You closed the search browser", "The search carries on in the background. Results on your Auto search page.")
+            self.status.close(after=8)
+            self.status.on = False  # nothing more on screen: he closed it
+            try:
+                self.ctx.close()
+            except Exception:
+                pass
+            time.sleep(2)  # the profile's lock is let go as the old browser exits
+            self._open("hidden")
+        return self.page
+
+    def close(self) -> None:
+        try:
+            self.ctx.close()
+        except Exception:
+            pass
 
 
 BOT_WALL = "blocked by the site's bot check"
@@ -583,7 +1030,7 @@ def phone_setup(arg: str) -> int:
     return 0
 
 
-def run(show: bool) -> int:
+def run(view: str = "hidden") -> int:
     cfg = load(CONFIG, None)
     if not cfg or not cfg.get("key"):
         print("No collector key yet: make one on VinVerdict's Auto search page, then run --setup <key>.")
@@ -660,21 +1107,29 @@ def run(show: bool) -> int:
     # What this run searched and found, for the report (REPORT): every search page with its link and counts, and the
     # listings that fit, with their links.
     report: list[dict] = list(dealer_pages)
+    base = cfg.get("base", "https://vinverdict.vercel.app")
+    # The strip above the corner browser saying what the run is doing (a shown run only).
+    status = Status(corner()[1] if view == "corner" else None)
+    fit_total = 0
     with sync_playwright() as p:
-        # A real browser window (most listing sites refuse a hidden one), placed off-screen unless --show.
-        ctx = p.chromium.launch_persistent_context(str(PROFILE), headless=False, viewport={"width": 1280, "height": 900}, locale="en-US", args=NO_THROTTLE + ([] if show else ["--window-position=-32000,-32000"]))
-        page = ctx.new_page()
+        # A real browser window (most listing sites refuse a hidden one): off-screen, or shown in the corner (--ask).
+        win = Window(p, view, status)
         walled: set[str] = set()
-        for s, kind, hub, url in todo:
+        for n, (s, kind, hub, url) in enumerate(todo, 1):
             site = site_of(kind, hub)
             if site in walled:
                 continue
+            head, sub = watch_words(s, kind, hub)
+            status.say(head, f"{sub}   page {n} of {len(todo)}   {fit_total} fit so far", 0.8 * (n - 1) / max(1, len(todo)))
             try:
+                page = win.alive()
                 page.goto(url, wait_until="domcontentloaded", timeout=45000)
                 page.wait_for_timeout(9000 if kind == "web" else 5000)
                 if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
                     print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
-                    todo = [t for t in todo if t[1] != "fb"]
+                    # Facebook's other pages wait for the next run. (Reassigning the list being looped over didn't stop
+                    # them: every Facebook page still loaded to the log-in wall, about 25 seconds each.)
+                    walled.add("facebook")
                     continue
                 if bot_wall(page):
                     # Said on the run card, and the site's other pages wait for the next run (each would be refused).
@@ -702,6 +1157,7 @@ def run(show: bool) -> int:
                 r = api(cfg, {"op": "add", "search": s["id"], "items": items, "since": since}) if items else {"added": 0, "matched": 0}
                 keep(r.get("deals"), r.get("drops"))
                 added_total += r.get("added", 0) if isinstance(r.get("added"), int) else 0
+                fit_total += r.get("matched", 0) if isinstance(r.get("matched"), int) else 0
                 kept = [u for u in (r.get("kept") or []) if isinstance(u, str)]
                 label = {i.get("u"): card_label(i.get("t") or "") for i in items if isinstance(i, dict)}
                 report.append({"search": s["name"], "searchId": s["id"], "where": f"{'Facebook' if kind == 'fb' else 'Craigslist' if kind == 'cl' else 'Web'} {hub}", "url": url,
@@ -723,9 +1179,13 @@ def run(show: bool) -> int:
             pause()
         # Open the run's most promising new listings, cheapest against the most you'll pay first, from every page
         # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).
-        for s, u in best_opens(to_open, state, LISTINGS_PER_RUN):
+        picks = best_opens(to_open, state, LISTINGS_PER_RUN)
+        names = {k["url"]: k["label"] for r in report for k in r.get("kept") or [] if isinstance(k, dict)}
+        for k, (s, u) in enumerate(picks, 1):
+            status.say(f"Reading listing {k} of {len(picks)}", f"{names.get(u) or 'A listing that fit'}: its miles, VIN, title and words", 0.8 + 0.15 * (k - 1) / max(1, len(picks)))
             pause()
             try:
+                page = win.alive()
                 page.goto(u, wait_until="domcontentloaded", timeout=45000)
                 page.wait_for_timeout(4000)
                 text = page.evaluate("() => document.body.innerText")[:6000]
@@ -745,9 +1205,9 @@ def run(show: bool) -> int:
             opened += 1
             save(STATE, state)
         print(f"Opened {opened} listing{'s' if opened != 1 else ''} of {len({listing_key(u) for _, u, _ in to_open})} that fit.")
-        ctx.close()
+        win.close()
     save(STATE, state)
-    base = cfg.get("base", "https://vinverdict.vercel.app")
+    status.say("Checking the run's best car", "The day's deep check: VinVerdict's full check of a Great or Good deal, if there is one", 0.96)
     try:
         deep = deep_checks(cfg, report, state)
     except Exception as e:  # a slow or unreachable VinVerdict never stops the run's own report
@@ -765,6 +1225,9 @@ def run(show: bool) -> int:
     write_report(report, deals, base)
     print(f"Report of everything this run searched and found: on your Auto search page ({base.rstrip('/')}/searches#last-run), and on this PC with --report")
     print(f"Done: {added_total} new listings, {len(deals)} new good or great deals, {market_total} new cars in the market table.")
+    status.say(f"Done: {added_total} new listing{'s' if added_total != 1 else ''}, {len(deals)} good deal{'s' if len(deals) != 1 else ''}",
+               "Click to see every car checked on your Auto search page", 1.0, link=base.rstrip("/") + "/searches#last-run")
+    status.close(after=90)
     for d in deals.values():
         print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {d['title']} ${d['price']:,}  {d['url']}")
     for d in drops.values():
@@ -805,7 +1268,8 @@ def schedule(on: bool) -> int:
         r = subprocess.run(["schtasks", "/Delete", "/TN", TASK, "/F"], capture_output=True, text=True)
         print("Removed." if r.returncode == 0 else r.stderr.strip())
         return r.returncode
-    cmd = f'"{sys.executable}" "{Path(__file__).resolve()}"'
+    # --ask: each scheduled run starts with the pop-up (start now, snooze, skip) and shows its browser in the corner.
+    cmd = f'"{sys.executable}" "{Path(__file__).resolve()}" --ask'
     r = subprocess.run(["schtasks", "/Create", "/SC", "HOURLY", "/MO", "6", "/TN", TASK, "/TR", cmd, "/F"], capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stderr.strip())
@@ -832,6 +1296,7 @@ def main() -> int:
     ap.add_argument("--base", default="https://vinverdict.vercel.app", help="VinVerdict's address (default: the live site)")
     ap.add_argument("--login", action="store_true", help="log in to Facebook once in the collector's browser")
     ap.add_argument("--show", action="store_true", help="show the browser while it runs")
+    ap.add_argument("--ask", action="store_true", help="ask first with a pop-up (start now, snooze, skip), then show the browser in the screen's corner: what the scheduled runs do")
     ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
     ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
     ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone alerts for Great or Good verified deals through the free ntfy app (off: stop them)")
@@ -858,12 +1323,33 @@ def main() -> int:
         return 0
     if a.schedule or a.unschedule:
         return schedule(a.schedule)
-    started = time.time()
-    sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
+    if not take_lock():
+        print("Another collector run is going (a snoozed and a catch-up run can meet): this one stops.")
+        return 0
     try:
-        return run(a.show)
+        if a.ask:
+            cfg = load(CONFIG, None) or {}
+            names = [s.get("name", "") for s in api(cfg, {"op": "searches"}, timeout=15).get("searches", [])] if cfg.get("key") else []
+            choice, minutes = ask_first([re.sub(r"\s*\(My rules\)$", "", n) for n in names])
+            if choice == "skip":
+                note_asked("skipped by you")
+                print("Skipped: the next regular run comes at its usual time.")
+                return 0
+            if choice == "snooze":
+                said = snooze(minutes or 60)
+                note_asked(f"snoozed {minutes} min: {said}")
+                notify(said)
+                print(said)
+                return 0
+            note_asked("started" if choice == "start" else "started by itself (no answer)")
+        started = time.time()
+        sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
+        try:
+            return run("corner" if a.ask else "full" if a.show else "hidden")
+        finally:
+            archive_run(started)
     finally:
-        archive_run(started)
+        drop_lock()
 
 
 if __name__ == "__main__":
