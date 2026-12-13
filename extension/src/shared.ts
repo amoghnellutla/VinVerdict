@@ -23,8 +23,13 @@ export type FitLine = { rule: string; status: "met" | "unmet" | "unknown"; detai
 
 export type RateAsk = { type: "rate"; from: string; items: { u: string; t: string }[] };
 export type HelloAsk = { type: "hello" };
-export type PanelAsk = { type: "panel"; op: "listing" | "check" | "track"; u: string; t: string; status?: string | null };
+export type PanelAsk =
+  | { type: "panel"; op: "listing" | "check" | "track"; u: string; t: string; status?: string | null }
+  | { type: "panel"; op: "chat"; u: string | null; t: string; seller: string; mine: string; save: boolean };
+
+/** A chat thread on screen (read-chat.ts): the listing it's about, the header's words, each side's messages. */
+export type ChatInfo = { u: string | null; t: string; seller: string; mine: string };
 
 /** What a content script tells the side panel about its page. */
-export type PageInfo = { cards: Rating[]; problem: string | null; listing: { u: string; t: string } | null };
+export type PageInfo = { cards: Rating[]; problem: string | null; listing: { u: string; t: string } | null; chat: ChatInfo | null };
 export type Answer<T> = { ok: true; value: T } | { ok: false; error: string; login?: boolean };

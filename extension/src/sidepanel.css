@@ -212,3 +212,21 @@ details summary {
     transition: background-color 0.12s;
   }
 }
+.quote {
+  display: block;
+  margin-top: 3px;
+  color: var(--mut);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+/* The drafted message reads like a chat bubble of his own: copied as-is. */
+.draft {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--surf);
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

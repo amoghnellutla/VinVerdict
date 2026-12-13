@@ -53,9 +53,15 @@ chrome.runtime.onMessage.addListener((msg: RateAsk | HelloAsk | PanelAsk, sender
   }
   // The side panel's asks (a listing's answer, the full check, the tracker): only from Lens's own pages, never from a
   // content script running inside a site.
-  if (msg?.type === "panel" && sender.url?.startsWith(chrome.runtime.getURL("")) && ["listing", "check", "track"].includes(msg.op)) {
-    call({ op: msg.op, u: msg.u, t: msg.t, status: msg.status }).then(send);
-    return true;
+  if (msg?.type === "panel" && sender.url?.startsWith(chrome.runtime.getURL(""))) {
+    if (msg.op === "chat") {
+      call({ op: "chat", u: msg.u, t: msg.t, seller: msg.seller, mine: msg.mine, save: msg.save === true }).then(send);
+      return true;
+    }
+    if (["listing", "check", "track"].includes(msg.op)) {
+      call({ op: msg.op, u: msg.u, t: msg.t, status: msg.status }).then(send);
+      return true;
+    }
   }
   return false;
 });

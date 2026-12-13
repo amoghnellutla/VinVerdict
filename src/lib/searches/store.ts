@@ -206,6 +206,17 @@ export async function upsertFound(searchId: number, rows: { url: string; source:
   return { ok: true, value: fresh.length };
 }
 
+/**
+ * The VIN a seller sent in chat, on found cars that have none (checked first: it passes its check digit and NHTSA
+ * decodes it as the listing's car). With a VIN the car can get Auto search's checks and deep check.
+ */
+export async function setFoundVin(ids: number[], vin: string): Promise<Result<true>> {
+  if (!ids.length) return { ok: true, value: true };
+  const db = await createSupabase();
+  const { error } = await db.from("found_listings").update({ vin }).in("id", ids).is("vin", null);
+  return error ? fail(error) : { ok: true, value: true };
+}
+
 /** Saves the negotiation tracker for one found car (the owner's own row only: row-level security). */
 export async function setTrack(id: number, track: Track): Promise<Result<true>> {
   const db = await createSupabase();

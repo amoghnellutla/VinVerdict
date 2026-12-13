@@ -1,10 +1,11 @@
 import { LENS_ORIGINS } from "@/lib/lens/sites";
-import { getSettings, saveSettings, type Answer, type Badge, type FitLine, type Mode, type PageInfo, type Rating, type Settings } from "./shared";
+import { getSettings, saveSettings, type Answer, type Badge, type ChatInfo, type FitLine, type Mode, type PageInfo, type Rating, type Settings } from "./shared";
 
 /**
  * Lens's side panel (the toolbar button opens it). On a listing's own page: the car, its badges with their reasons,
  * each of his rules, and the buttons (VinVerdict's full free check, Open in VinVerdict, Not interested, Save to Auto
- * search). On a results page: the cars there that fit his rules, best first. Below: the settings.
+ * search). In a chat with a seller: what he's said, what doesn't add up and the next message (the chat copilot). On a
+ * results page: the cars there that fit his rules, best first. Below: the settings.
  * Every word from a listing or the server is set as text, never as HTML.
  */
 
@@ -22,6 +23,17 @@ type Check = {
   changeMind: string[];
   corrected: string | null;
   note: string | null;
+};
+
+type ChatAnswer = {
+  ad: { name: string | null; price: number | null; inSearch: boolean } | null;
+  review: {
+    facts: { label: string; value: string; from: "nhtsa" | "seller" | "missing" }[];
+    flags: { tone: Badge["tone"]; text: string; quote: string | null }[];
+    draft: string;
+  };
+  canSave: boolean;
+  saved?: { status: string | null; quote: number | null; vin: boolean };
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -58,6 +70,8 @@ let inSearch = false;
 let check: Check | null = null;
 let busy: string | null = null;
 let note: { bad: boolean; text: string } | null = null;
+let chat: ChatAnswer | null = null;
+let chatKey = "";
 
 function ask<T>(op: "listing" | "check" | "track", extra: { status?: string | null } = {}): Promise<Answer<T>> {
   return chrome.runtime.sendMessage({ type: "panel", op, u: page!.listing!.u, t: page!.listing!.t, ...extra });
@@ -68,6 +82,10 @@ function render() {
   main.replaceChildren();
   if (!page) {
     main.append(h("p", { class: "muted" }, "Open a listing or a search on Facebook Marketplace, Craigslist, Autotrader, CarGurus, Cars.com, AutoTempest, TrueCar, OfferUp, CarMax or Carvana."));
+    return;
+  }
+  if (page.chat) {
+    main.append(chatView(page.chat));
     return;
   }
   if (page.problem && !page.listing) main.append(h("p", { class: "bad" }, page.problem));
@@ -131,6 +149,77 @@ function checkView(c: Check): HTMLElement {
   box.append(h("p", { class: "muted small" }, c.by === "ai" ? "Written by a free AI model from these facts; VinVerdict's code checked every claim and holds the decision to fixed limits." : "Built by VinVerdict's code from these facts (the free AI analyst didn't answer in time)."));
   if (c.note) box.append(h("p", { class: "muted small" }, c.note));
   return box;
+}
+
+/** The seller chat copilot: what he's said, what doesn't add up, the next message, Save to tracker. */
+function chatView(info: ChatInfo): HTMLElement {
+  const box = h("section");
+  if (!info.seller.trim() && !info.mine.trim()) {
+    box.append(h("p", { class: "muted" }, "Open a chat with a seller: Lens reads the messages on screen and drafts your next one."));
+    return box;
+  }
+  if (!chat) {
+    box.append(h("p", { class: note?.bad ? "bad" : "muted" }, note?.text ?? "Reading this chat…"));
+    return box;
+  }
+  const c = chat;
+  box.append(h("h2", {}, c.ad?.name ?? "Chat with a seller"));
+  if (c.ad?.price != null) box.append(h("p", { class: "muted nums" }, `The ad asks ${usd(c.ad.price)}`));
+  if (!c.ad) box.append(h("p", { class: "muted small" }, "VinVerdict can't tell which car this chat is about (no link to the listing on screen), so nothing is compared with the ad."));
+
+  box.append(h("h3", {}, "What he's told you"));
+  const from = { nhtsa: "NHTSA record", seller: "his word", missing: "" } as const;
+  box.append(h("ul", { class: "list" }, ...c.review.facts.map((f) => h("li", { class: f.from === "missing" ? "muted" : "" }, h("b", {}, `${f.label}: `), f.value, f.from === "nhtsa" ? h("span", { class: "muted small" }, ` (${from.nhtsa})`) : null))));
+
+  if (c.review.flags.length) {
+    box.append(h("h3", {}, "What VinVerdict sees"));
+    const label = { bad: "Stop", warn: "Careful", good: "Good", info: "Note" } as const;
+    box.append(h("ul", { class: "reasons" }, ...c.review.flags.map((f) => h("li", {}, chip({ tone: f.tone, text: label[f.tone] }), f.text, f.quote ? h("span", { class: "quote" }, `“${f.quote}”`) : null))));
+  }
+
+  box.append(h("h3", {}, "Your next message"));
+  const draft = h("p", { class: "draft" }, c.review.draft);
+  box.append(draft);
+  const actions = h("div", { class: "actions" });
+  const copy = h("button", { type: "button", class: "primary" }, "Copy message");
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(c.review.draft);
+      note = { bad: false, text: "Copied. Paste it into the chat and send it yourself." };
+    } catch {
+      note = { bad: true, text: "Couldn't copy: select the message and copy it." };
+    }
+    render();
+  });
+  actions.append(copy);
+  if (c.canSave) {
+    const save = h("button", { type: "button" }, busy === "chat-save" ? "Saving…" : "Save to tracker");
+    save.disabled = busy != null;
+    save.addEventListener("click", saveChat);
+    actions.append(save);
+  }
+  box.append(actions);
+  if (note) box.append(h("p", { class: note.bad ? "bad small" : "muted small", role: "status" }, note.text));
+  box.append(h("p", { class: "muted small" }, "Read from the messages on screen. What he says stays his word until the title in your hands and a history report confirm it. Lens never sends a message for you."));
+  return box;
+}
+
+async function askChat(save: boolean): Promise<Answer<ChatAnswer>> {
+  const c = page!.chat!;
+  return chrome.runtime.sendMessage({ type: "panel", op: "chat", u: c.u, t: c.t, seller: c.seller, mine: c.mine, save });
+}
+
+async function saveChat() {
+  busy = "chat-save";
+  render();
+  const r = await askChat(true);
+  busy = null;
+  if (r?.ok) {
+    chat = r.value;
+    const s = r.value.saved;
+    note = { bad: false, text: `Saved to the car's tracker${s?.status ? ` (${s.status === "replied" ? "Replied" : s.status})` : ""}${s?.quote ? `, his price ${usd(s.quote)}` : ""}${s?.vin ? ", and the VIN he sent is now on the car in Auto search" : ""}.` };
+  } else note = { bad: true, text: r?.error ?? "Couldn't save it. Try again." };
+  render();
 }
 
 function resultsView(): HTMLElement {
@@ -200,7 +289,7 @@ async function load() {
       info = null;
     }
   }
-  const same = id === tabId && info?.listing?.u === page?.listing?.u;
+  const same = id === tabId && info?.listing?.u === page?.listing?.u && info?.chat?.u === page?.chat?.u;
   tabId = id;
   page = info;
   if (!same) {
@@ -209,6 +298,17 @@ async function load() {
     note = null;
     tracked = null;
     inSearch = false;
+    chat = null;
+    chatKey = "";
+  }
+  // A chat is read again when its messages change (a new reply), never more.
+  const key = page?.chat ? `${page.chat.u}|${page.chat.seller}|${page.chat.mine}` : "";
+  if (page?.chat && key !== chatKey && (page.chat.seller.trim() || page.chat.mine.trim())) {
+    chatKey = key;
+    render();
+    const r = await askChat(false);
+    if (r?.ok) chat = r.value;
+    else note = { bad: true, text: r?.error ?? "VinVerdict didn't answer." };
   }
   render();
   if (page?.listing && !same) {
@@ -260,8 +360,8 @@ async function main() {
   load();
   chrome.tabs.onActivated.addListener(() => load());
   chrome.tabs.onUpdated.addListener((id, change) => id === tabId && change.status === "complete" && setTimeout(load, 1_500));
-  // A results page keeps finding cars as it scrolls: its list is refreshed while the panel is open.
-  setInterval(() => page && !page.listing && load(), 4_000);
+  // A results page keeps finding cars as it scrolls, and a chat gets new messages: refreshed while the panel is open.
+  setInterval(() => page && !page.listing && busy == null && load(), 4_000);
 }
 
 main();

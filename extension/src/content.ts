@@ -1,5 +1,6 @@
 import { LISTING_LINK } from "@/lib/deal/listing-link";
 import { findCards, type FoundCard } from "./find-cards";
+import { readChat } from "./read-chat";
 import { getSettings, type Answer, type Badge, type PageInfo, type Rating, type Settings } from "./shared";
 
 /**
@@ -190,8 +191,8 @@ function clearAll() {
   }
 }
 
-// The side panel asks what's on this page: the cars answered, and the listing itself when this is a listing's own
-// page (its whole text, as the collector reads an opened listing).
+// The side panel asks what's on this page: the cars answered, the listing itself when this is a listing's own page
+// (its whole text, as the collector reads an opened listing), and the messages when it's a chat with a seller.
 const OWN = new RegExp(LISTING_LINK, "i");
 chrome.runtime.onMessage.addListener((msg: { type?: string }, sender, send) => {
   if (sender.id !== chrome.runtime.id || msg?.type !== "page") return false;
@@ -199,6 +200,7 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, sender, send) => {
     cards: [...state.ratings.values()],
     problem: state.problem,
     listing: OWN.test(location.href) ? { u: location.origin + location.pathname, t: (document.body.innerText || "").slice(0, 6_000) } : null,
+    chat: readChat(),
   };
   send(info);
   return false;

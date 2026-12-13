@@ -13,6 +13,7 @@ Puts VinVerdict's answer on every listing card on Facebook Marketplace, Craigsli
 7. Click the Lens icon: the side panel opens on the right and should say "Logged in to VinVerdict". Under **Settings** pick what happens to cars that break your rules (dim, hide or just badge).
 8. Open a Marketplace or Craigslist search: each car gets a row of badges under it. Point at a badge (or tap it) for the reasons. The side panel lists the cars on the page that fit your rules, best first.
 9. Open one listing: the side panel shows the car, each of your rules, and the buttons: **Run the full check** (free: NHTSA and the free AI analyst, about 30 seconds), **Open in VinVerdict** (for the price check), **Not interested**, **Save to Auto search**.
+10. Open a chat with a seller (Facebook Messages or the Marketplace inbox): the side panel reads his messages on screen and shows what he's told you (the VIN, decoded by NHTSA, and his word on the title, accidents, owners and price), what doesn't add up (a VIN that decodes as another car, a price that went up, a deposit request) and your next message, ready to **Copy**. **Save to tracker** puts his price, a note line and "Replied" on the car in Auto search, and his VIN on it when it matches the ad.
 
 After pulling new code, run step 1 again and click the reload arrow on Lens's card in `chrome://extensions`.
 
@@ -20,4 +21,5 @@ After pulling new code, run step 1 again and click the reload arrow on Lens's ca
 
 - It never spends a paid lookup (MarketCheck, Auto.dev): prices come from listings VinVerdict already collected.
 - It talks only to VinVerdict (vinverdict.vercel.app, or localhost:3000 when picked for testing), never to anywhere else.
-- It reads only pages you open yourself, and only listing cards on them.
+- It reads only pages you open yourself: listing cards, and a chat's messages only when the side panel is open on it.
+- It never sends, types or clicks anything in a chat: you copy the message and send it yourself.

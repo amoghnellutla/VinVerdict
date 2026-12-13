@@ -57,7 +57,8 @@ const TOO_GOOD_PCT = 0.3;
 const HIGH_MILES_PER_YEAR = 20_000;
 const FAR_AWAY_MILES = 300;
 
-const sameName = (a: string, b: string) => {
+/** Two make or model names for the same thing ("Camry" and "Camry Hybrid", "Mercedes-Benz" and "mercedes benz"). */
+export const sameName = (a: string, b: string) => {
   const x = a.toLowerCase().replace(/[^a-z0-9]/g, "");
   const y = b.toLowerCase().replace(/[^a-z0-9]/g, "");
   return x === y || x.includes(y) || y.includes(x);

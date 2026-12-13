@@ -3,6 +3,12 @@ import { myRulesAction } from "@/app/actions/rules";
 import { currentUser } from "@/lib/auth/session";
 import { COLLECT_MAX } from "@/lib/deal/collect";
 import { carOfCard, sentCards } from "@/lib/deal/cards";
+import { LISTING_LINK } from "@/lib/deal/listing-link";
+import { carName, type MarketCar } from "@/lib/deal/market";
+import { adAsListing, noteWithChat, readChat, reviewChat, type ChatAd, type ChatDecode } from "@/lib/lens/chat";
+import { parseListing } from "@/lib/listing/parse";
+import { decodeVin } from "@/lib/nhtsa/client";
+import { checkReplies } from "@/lib/seller-replies";
 import { LENS_HEADER, LENS_SITES } from "@/lib/lens/sites";
 import { rateCard, type LensRating } from "@/lib/lens/rate";
 import { listGenRows } from "@/lib/market/store";
@@ -12,7 +18,7 @@ import { deepCheck } from "@/lib/searches/deep-check";
 import { headlineBody, withRules } from "@/lib/searches/deep-result";
 import type { GenRow } from "@/lib/searches/generation-price";
 import { matches, readTrack, sourceOf, toRow, TRACK_STATUS, type Track, type TrackStatus } from "@/lib/searches/match";
-import { listSearches, setTrack, upsertFound } from "@/lib/searches/store";
+import { listSearches, setFoundVin, setTrack, upsertFound } from "@/lib/searches/store";
 import { createSupabase } from "@/lib/supabase/server";
 import { DECISION_TEXT } from "@/lib/verdict/analyst";
 
@@ -23,7 +29,10 @@ import { DECISION_TEXT } from "@/lib/verdict/analyst";
  * - `listing`: the same for one listing's own page, with each of his rules (the side panel);
  * - `check`: VinVerdict's full check of that listing, the same as Auto search's deep check, without the paid price
  *   check (NHTSA and the free AI analyst only; his rules applied again after);
- * - `track`: Not interested / Save to Auto search, into the tracker of the Auto search that covers the car.
+ * - `track`: Not interested / Save to Auto search, into the tracker of the Auto search that covers the car;
+ * - `chat`: the seller chat copilot (lib/lens/chat): what the seller wrote in a Messenger thread about a listing, read
+ *   into facts (the VIN decoded by NHTSA, free), what doesn't add up, and the next message; with `save`, into the
+ *   car's tracker (his lowest price, a note line, "Replied") and the VIN onto Auto search's row when it fits the ad.
  * Nothing paid runs here: prices come from the market table already collected, and his rules from his account.
  *
  * His own VinVerdict login (the session cookie, sent by Chrome for the extension) is the only way in: no key lives in
@@ -84,7 +93,7 @@ export async function POST(request: Request) {
 
   const raw = await request.text();
   if (raw.length > MAX_BODY) return json({ error: "Too much at once." }, 413);
-  let body: { op?: unknown; from?: unknown; items?: unknown; u?: unknown; t?: unknown; status?: unknown };
+  let body: { op?: unknown; from?: unknown; items?: unknown; u?: unknown; t?: unknown; status?: unknown; seller?: unknown; mine?: unknown; save?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -109,6 +118,8 @@ export async function POST(request: Request) {
     }
     return json({ ok: true, priced: rows != null, cards: out });
   }
+
+  if (body.op === "chat") return chat(body);
 
   // One listing's own page (the side panel): its whole text, as the collector reads an opened listing.
   if (body.op !== "listing" && body.op !== "check" && body.op !== "track") return json({ error: "Unknown request." }, 400);
@@ -149,15 +160,9 @@ export async function POST(request: Request) {
   // the first active search the car fits (a car none of his searches looks for has nothing to be hidden from).
   const status = body.status === null ? null : TRACK_STATUS.find((x) => x === body.status);
   if (status === undefined) return json({ error: "Unknown tracker status." }, 400);
-  let ids = mine?.ids ?? [];
-  if (!ids.length) {
-    const searches = await listSearches();
-    const s = searches.ok ? searches.value.find((x) => x.active && matches(car, x)) : undefined;
-    if (!s) return json({ error: status === "passed" ? "None of your Auto searches looks for this car, so there's nothing to hide it from." : "None of your Auto searches looks for this car: add one in Auto search (or change My rules) first." }, 409);
-    const row = toRow(car, sourceOf(card.u));
-    if (!row || !(await upsertFound(s.id, [row])).ok) return json({ error: "Couldn't save it just now. Try again." }, 503);
-    ids = (await knownOf([card.u])).get(card.u)?.ids ?? [];
-  }
+  const ids = await rowsFor(card.u, car, mine?.ids ?? []);
+  if (ids === "none") return json({ error: status === "passed" ? "None of your Auto searches looks for this car, so there's nothing to hide it from." : "None of your Auto searches looks for this car: add one in Auto search (or change My rules) first." }, 409);
+  if (ids === "failed") return json({ error: "Couldn't save it just now. Try again." }, 503);
   const was = mine?.track;
   const track: Track = readTrack({ status, quote: was?.quote ?? null, note: was?.note ?? "", history: was?.history ?? null, nicb: was?.nicb ?? null });
   for (const id of ids) {
@@ -167,3 +172,87 @@ export async function POST(request: Request) {
   return json({ ok: true, tracked: track.status as TrackStatus | null, inSearch: ids.length > 0 });
 }
 
+
+/** Auto search's rows for a listing: the ones it has, else a new row in the first active search the car fits. */
+async function rowsFor(u: string, car: MarketCar, have: number[]): Promise<number[] | "none" | "failed"> {
+  if (have.length) return have;
+  const searches = await listSearches();
+  const s = searches.ok ? searches.value.find((x) => x.active && matches(car, x)) : undefined;
+  if (!s) return "none";
+  const row = toRow(car, sourceOf(u));
+  if (!row || !(await upsertFound(s.id, [row])).ok) return "failed";
+  const ids = (await knownOf([u])).get(u)?.ids ?? [];
+  return ids.length ? ids : "failed";
+}
+
+const OWN = new RegExp(LISTING_LINK, "i");
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").slice(0, max) : "");
+
+/** The seller chat copilot: one Messenger thread about a listing (see the file's comment). */
+async function chat(body: { u?: unknown; t?: unknown; seller?: unknown; mine?: unknown; save?: unknown }) {
+  const seller = text(body.seller, 8_000);
+  const mine = text(body.mine, 4_000);
+  const title = text(body.t, 400);
+  if (!seller.trim() && !mine.trim()) return json({ error: "Lens didn't find any messages in this chat yet." }, 422);
+  let u: string | null = null;
+  if (typeof body.u === "string" && body.u) {
+    try {
+      const url = new URL(body.u);
+      u = url.protocol === "https:" && onSite(url.toString()) && OWN.test(url.toString()) ? `${url.origin}${url.pathname}` : null;
+    } catch {
+      u = null;
+    }
+    if (!u) return json({ error: "Lens links a chat to a listing on the listing sites only." }, 400);
+  }
+
+  // The ad: Auto search's row for the listing when it has one, else what the chat's own title says.
+  let row: { id: number; car: MarketCar; price: number; track: Track | null } | null = null;
+  if (u) {
+    try {
+      const db = await createSupabase();
+      const { data } = await db.from("found_listings").select("id, car, price, track").eq("url", u).limit(1);
+      const r = (data ?? [])[0] as { id: number; car: MarketCar; price: number; track: unknown } | undefined;
+      if (r?.car) row = { id: r.id, car: r.car, price: r.price, track: r.track && typeof r.track === "object" ? readTrack(r.track as Parameters<typeof readTrack>[0]) : null };
+    } catch {
+      row = null;
+    }
+  }
+  const fromTitle = title ? parseListing(title) : null;
+  const ad: ChatAd | null = row
+    ? { ...row.car, price: row.price }
+    : fromTitle?.year && fromTitle.make && fromTitle.model
+      ? { year: fromTitle.year, make: fromTitle.make, model: fromTitle.model, hybrid: fromTitle.adHybrid ?? null, price: fromTitle.price, miles: fromTitle.miles, cleanTitle: null, accident: null, seller: null }
+      : null;
+
+  const facts = readChat(seller, ad?.price ?? null);
+  let decoded: ChatDecode | null = null;
+  if (facts.vin) {
+    try {
+      decoded = await decodeVin(facts.vin);
+    } catch {
+      decoded = null; // NHTSA down: the VIN shows as "passes the check digit", nothing claimed about it
+    }
+  }
+  const review = reviewChat(ad, facts, decoded, checkReplies(seller, adAsListing(ad)), seller, mine);
+  const name = ad?.year && ad.make && ad.model ? carName({ ...(row?.car ?? {}), year: ad.year, make: ad.make, model: ad.model, hybrid: ad.hybrid } as MarketCar) : null;
+  const out = { ok: true, ad: ad ? { name, price: ad.price, inSearch: !!row } : null, review, canSave: !!u };
+  if (body.save !== true) return json(out);
+
+  // Saved into the car's tracker: his lowest price (when it's under the ad's), the chat line, and "Replied".
+  if (!u) return json({ error: "Open the listing from this chat once, so Lens knows which car it is." }, 409);
+  const car = row?.car ?? (title ? carOfCard({ u, t: title, g: null }) : null);
+  if (!car) return json({ error: "VinVerdict couldn't tell which car this chat is about. Open the listing and use Save to Auto search there first." }, 409);
+  const known = await knownOf([u]);
+  const ids = await rowsFor(u, { ...car, url: u }, known.get(u)?.ids ?? []);
+  if (ids === "none") return json({ error: "None of your Auto searches looks for this car: add one in Auto search (or change My rules) first." }, 409);
+  if (ids === "failed") return json({ error: "Couldn't save it just now. Try again." }, 503);
+  const was = known.get(u)?.track ?? row?.track ?? null;
+  const quote = facts.lowest != null && (ad?.price == null || facts.lowest <= ad.price) ? facts.lowest : (was?.quote ?? null);
+  const status: TrackStatus | null = !was?.status || was.status === "contacted" ? "replied" : was.status;
+  const track = readTrack({ status, quote, note: noteWithChat(was?.note ?? "", review.note), history: was?.history ?? null, nicb: was?.nicb ?? null });
+  for (const id of ids) {
+    if (!(await setTrack(id, track)).ok) return json({ error: "Couldn't save it just now. Try again." }, 503);
+  }
+  const vinSaved = review.vinFits && facts.vin ? (await setFoundVin(ids, facts.vin)).ok : false;
+  return json({ ...out, saved: { status: track.status, quote: track.quote, vin: vinSaved } });
+}
