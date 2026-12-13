@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { vinCheckDigit } from "@/lib/vin";
 import type { DeepResult } from "./deep-result";
 import { cleanDeep } from "./deep-result";
-import { deepNote, digestLine, milesShort, noteMessages, phoneNotes, shortName, titleWords } from "./phone";
+import { deepNote, digestLine, fastNotes, milesShort, noteMessages, phoneNotes, shortName, titleWords } from "./phone";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 import { runView } from "./run-view";
 import type { RunFit } from "./collector-run";
@@ -86,5 +86,22 @@ describe("the seller message that travels with each phone note", () => {
     expect(Object.keys(msgs).sort()).toEqual([car(1).url, car(2).url].sort());
     expect(msgs[car(1).url]).toMatch(/^Hi, I'm interested in the 2016 Toyota Camry Hybrid XLE with 88,000 miles listed at \$12,900\. Is it still available\?/);
     expect(msgs[deep().url]).toBeUndefined();
+  });
+});
+
+describe("the fast lane's notes: 'Just listed' for a verified Great deal, the rest at 12 PM", () => {
+  it("a Great deal just found goes now with when and where it was posted; a Good one waits; a car not just found isn't noted", () => {
+    const reviewed = [car(1, { tier: "great" }), car(2), car(3, { tier: "great" })];
+    const urls = new Set([car(1).url, car(2).url]);
+    const posted = { [car(1).url]: Date.parse("2026-12-13T19:12:00Z") / 1000 };
+    const out = fastNotes(reviewed, urls, posted, "America/New_York");
+    expect(out.urgent).toEqual([{ title: "Just listed: 2016 Camry Hybrid XLE", lines: ["Title: Clean (seller says, not verified)", "Price: $12,900", "Color: Silver", "Miles: 88k", "Posted 2:12 PM in Raleigh, NC"], url: car(1).url }]);
+    expect(out.digest.map((d) => d.line)).toEqual(["Good deal: 2016 Camry Hybrid XLE, $12,900, 88k mi, clean title (seller says)"]);
+  });
+  it("nothing that only looks cheap: a stop warning, a car he passed on, or one not verified never goes now", () => {
+    const reviewed = [car(1, { tier: "great", stop: true }), car(2, { tier: "great", track: { status: "passed" } as Reviewed["track"] }), car(3, { tier: "great", flags: [] })];
+    const out = fastNotes(reviewed, new Set(reviewed.map((r) => r.url)), {}, "America/New_York");
+    expect(out.urgent).toEqual([]);
+    expect(out.digest.map((d) => d.url)).toEqual([car(3).url]);
   });
 });

@@ -31,6 +31,7 @@ func trayReady(a *Agent) {
 	s2 := snooze.AddSubMenuItem("2 hours", "")
 	skip := systray.AddMenuItem("Skip the next run", "")
 	resume := systray.AddMenuItem("Put the next run back on time", "")
+	fast := systray.AddMenuItemCheckbox("Fast lane: Craigslist every 5 min", "New Craigslist listings within minutes; a verified Great deal goes to your phone as Just listed", true)
 	systray.AddSeparator()
 	alerts := systray.AddMenuItem("Open Alerts", "")
 	search := systray.AddMenuItem("Open Auto search", "")
@@ -50,6 +51,17 @@ func trayReady(a *Agent) {
 			runNow.Disable()
 		} else {
 			runNow.Enable()
+		}
+		if st.Fast != nil && st.Fast.On {
+			fast.Check()
+			title := "Fast lane: Craigslist every 5 min"
+			if st.Fast.LastAt > 0 {
+				title += fmt.Sprintf(" (last %s, %d new)", clock(st.Fast.LastAt), st.Fast.LastNew)
+			}
+			fast.SetTitle(title)
+		} else {
+			fast.Uncheck()
+			fast.SetTitle("Fast lane: off")
 		}
 		if st.HoldUntil > 0 || st.Skip {
 			resume.Show()
@@ -84,6 +96,10 @@ func trayReady(a *Agent) {
 				say(a.handle(Command{Kind: "snooze", Arg: ptr("120")}))
 			case <-skip.ClickedCh:
 				say(a.handle(Command{Kind: "skip"}))
+			case <-fast.ClickedCh:
+				if a.lane != nil {
+					say(true, a.lane.Set(!fast.Checked()))
+				}
 			case <-resume.ClickedCh:
 				say(a.handle(Command{Kind: "resume"}))
 			case <-alerts.ClickedCh:

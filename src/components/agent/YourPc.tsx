@@ -51,6 +51,8 @@ function lines(pc: PcStatus): { head: string; tone: "good" | "muted" | "warn"; r
   if (pc.upcoming) rest.push(`Next search ${day(pc.upcoming)} (in ${inWords(pc.upcoming - now)}).`);
   else if (!pc.running) rest.push("No search is scheduled on the PC (run tools/auto_collect.py --schedule).");
   if (pc.lastRun) rest.push(`Last one ended ${day(pc.lastRun)}.`);
+  if (pc.fast?.on) rest.push(`Fast lane on: new Craigslist listings every ${pc.fast.every} min (15 at night)${pc.fast.lastAt ? `, last checked ${clock(pc.fast.lastAt)}${pc.fast.lastNew ? `, ${pc.fast.lastNew} new` : ""}` : ""}.`);
+  else if (pc.fast) rest.push("Fast lane off.");
   if (pc.problem) rest.push(pc.problem);
   return { head: "On", tone: pc.problem ? "warn" : "good", rest };
 }
@@ -151,6 +153,11 @@ export function YourPc({ compact = false }: { compact?: boolean }) {
               {busy === "skip" ? "Asking…" : "Skip the next run"}
             </button>
           </>
+        )}
+        {pc.fast && (
+          <button type="button" className="btn btn-secondary" disabled={!!busy || off} onClick={() => ask({ kind: pc.fast!.on ? "fast-off" : "fast-on" }, "fast")}>
+            {busy === "fast" ? "Asking…" : pc.fast.on ? "Turn the fast lane off" : "Turn the fast lane on"}
+          </button>
         )}
       </div>
       <p role="status" className={`mt-2 min-h-[1.25rem] text-sm ${note ? (note.ok ? "text-good" : "text-bad") : ""}`}>

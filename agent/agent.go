@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -22,7 +27,7 @@ type Agent struct {
 	mu      sync.Mutex
 	online  bool   // the last heartbeat got through
 	problem string // shown in the tray and on the phone
-	fast    *Fast
+	lane    *Lane
 	changed chan struct{} // the tray redraws when this fires
 }
 
@@ -41,8 +46,11 @@ func (a *Agent) status() Status {
 		st.HoldUntil = r.HoldUntil
 	}
 	st.Skip = r.SkipBefore > now.Unix()
+	if a.lane != nil {
+		st.Fast = a.lane.Status()
+	}
 	a.mu.Lock()
-	st.Fast, st.Problem = a.fast, a.problem
+	st.Problem = a.problem
 	a.mu.Unlock()
 	return st
 }
@@ -87,6 +95,49 @@ func (a *Agent) setOnline(ok bool, err error) {
 	}
 }
 
+func (a *Agent) setProblem(p string) {
+	a.mu.Lock()
+	changed := a.problem != p
+	a.problem = p
+	a.mu.Unlock()
+	if changed {
+		a.poke()
+	}
+}
+
+// api calls VinVerdict's collector API with the collector key (never logged).
+func (a *Agent) api(ctx context.Context, payload map[string]any, out any) error {
+	payload["key"] = a.col.Key
+	body, err := json.Marshal(payload)
+	delete(payload, "key")
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(a.col.Base, "/")+"/api/collector", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "VinVerdict-agent/"+version)
+	res, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode != http.StatusOK {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(b, &e)
+		if e.Error == "" {
+			e.Error = http.StatusText(res.StatusCode)
+		}
+		return fmt.Errorf("VinVerdict: %s", e.Error)
+	}
+	return json.Unmarshal(b, out)
+}
+
 func (a *Agent) poke() {
 	select {
 	case a.changed <- struct{}{}:
@@ -116,7 +167,12 @@ func (a *Agent) handle(c Command) (bool, string) {
 			return false, "Couldn't save it on the PC: " + err.Error()
 		}
 		return true, "The next run is back at its usual time."
-	case "fast-on", "fast-off", "read":
+	case "fast-on", "fast-off":
+		if a.lane == nil {
+			return false, "The fast lane isn't running on this PC."
+		}
+		return true, a.lane.Set(c.Kind == "fast-on")
+	case "read":
 		return false, "This PC's agent doesn't do that yet: update it (agent\\build.ps1)."
 	}
 	return false, "Unknown request."

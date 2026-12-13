@@ -34,6 +34,7 @@ func main() {
 	install := flag.Bool("install", false, "start the agent when you sign in to Windows")
 	uninstall := flag.Bool("uninstall", false, "stop starting it with Windows")
 	once := flag.Bool("once", false, "send one heartbeat, print what the PC says, and exit (a check)")
+	fastOnce := flag.Bool("fast-once", false, "read one round of the Craigslist fast lane, print what it did, and exit (a check)")
 	flag.Parse()
 
 	exe, _ := os.Executable()
@@ -52,7 +53,11 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	logTo(h)
+	if *fastOnce {
+		log.SetOutput(os.Stdout)
+	} else {
+		logTo(h)
+	}
 	py, script, err := findRepo(*repo, exe)
 	if err != nil {
 		fail(err)
@@ -71,14 +76,22 @@ func main() {
 			a.supa = s
 			break
 		}
-		if *once {
+		if *once || *fastOnce {
 			fail(err)
 		}
 		log.Printf("waiting for VinVerdict: %v", err)
 		time.Sleep(30 * time.Second)
 	}
 
+	if *fastOnce {
+		a.lane = newLane(a)
+		wait := a.lane.round(ctx)
+		st := a.lane.Status()
+		fmt.Printf("round done: %d new listings; next round in %s; problem: %q\n", st.LastNew, wait.Round(time.Second), a.problem)
+		return
+	}
 	if *once {
+		a.lane = newLane(a)
 		st := a.status()
 		cmds, err := a.supa.beat(ctx, a.hash, st)
 		fmt.Printf("collector folder: %s\nstatus sent: %+v\nheartbeat: %v, commands waiting: %d\n", h, st, errText(err), len(cmds))
@@ -90,7 +103,9 @@ func main() {
 		return
 	}
 	log.Printf("agent %s started (collector folder %s)", version, h)
+	a.lane = newLane(a)
 	go a.loop(ctx)
+	go a.lane.loop(ctx)
 	runTray(a, stop)
 }
 

@@ -17,7 +17,7 @@
 
 import { carName } from "@/lib/deal/market";
 import type { DeepResult } from "./deep-result";
-import { cleanTitleFrom, phoneWorthy, sellerMessage, type Reviewed } from "./review";
+import { cleanTitleFrom, newGoodDeals, phoneWorthy, sellerMessage, type Reviewed } from "./review";
 import type { RunView } from "./run-view";
 
 export type PhoneNote = { title: string; lines: string[]; url: string };
@@ -62,9 +62,9 @@ export function deepNote(d: DeepResult): PhoneNote {
 }
 
 /** A new Great deal with everything verified, as a note (urgent). */
-export function dealNote(r: Reviewed): PhoneNote {
+export function dealNote(r: Reviewed, head = "Great deal"): PhoneNote {
   const from = cleanTitleFrom(r);
-  return note("Great deal", carName(r.car), {
+  return note(head, carName(r.car), {
     title: from ? titleWords("clean", from !== "listing") : titleWords("unknown", false),
     price: r.price,
     fair: null,
@@ -112,15 +112,47 @@ export function phoneNotes(deep: DeepResult[], view: RunView, since: string): Ph
 }
 
 /**
+ * The Craigslist fast lane's notes (lib/searches/fast-lane): of the cars the PC just found minutes after they were
+ * posted (`urls`), a Great deal with everything verified goes now as "Just listed", with when it was posted (the PC
+ * reads the post's own time) and where; the other new good deals wait for the 12 PM digest like any run's. The same
+ * bar as a run's notes (`newGoodDeals`, `phoneWorthy`): nothing that only looks cheap.
+ */
+export function fastNotes(reviewed: Reviewed[], urls: Set<string>, posted: Record<string, number>, tz: string): PhoneNotes {
+  const fresh = new Set(newGoodDeals(reviewed.filter((r) => urls.has(r.url)), "1970-01-01T00:00:00Z").map((d) => d.url));
+  const urgent: PhoneNote[] = [];
+  const digest: DigestItem[] = [];
+  for (const r of reviewed) {
+    if (!fresh.has(r.url)) continue;
+    if (r.tier === "great" && phoneWorthy(r)) {
+      const n = dealNote(r, "Just listed");
+      const at = posted[r.url];
+      const where = [r.car.city, r.car.state].filter(Boolean).join(", ");
+      const when = at ? new Date(at * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz }) : null;
+      if (when || where) n.lines.push(`Posted${when ? ` ${when}` : ""}${where ? ` in ${where}` : ""}`);
+      urgent.push(n);
+    } else {
+      const from = cleanTitleFrom(r);
+      digest.push({ line: digestLine(DIGEST_HEAD[r.tier ?? "fair"] ?? "Worth a look", carName(r.car), r.price, null, r.car.miles, from ? `clean title (${from === "listing" ? "seller says" : "verified"})` : null), url: r.url });
+    }
+  }
+  return { urgent: urgent.slice(0, 5), digest: digest.slice(0, 20) };
+}
+
+/** The seller message for each of these cars, from the search's own reviewed cars (the same words as the page's). */
+export function messagesFor(urls: string[], all: Reviewed[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const url of urls) {
+    const r = all.find((x) => x.url === url);
+    if (r) out[url] = sellerMessage(r, all.filter((x) => x.searchId === r.searchId), () => null);
+  }
+  return out;
+}
+
+/**
  * The message to send each noted car's seller, ready to copy from the phone (what's missing first: the VIN, a photo of
  * the title, accidents), by listing address. The same words the Auto search page offers.
  */
 export function noteMessages(notes: PhoneNotes, view: RunView): Record<string, string> {
   const all = [...view.worth, ...view.askTitle].map((c) => c.r).filter((r): r is Reviewed => !!r);
-  const out: Record<string, string> = {};
-  for (const url of [...notes.urgent.map((n) => n.url), ...notes.digest.map((d) => d.url)]) {
-    const r = all.find((x) => x.url === url);
-    if (r) out[url] = sellerMessage(r, all.filter((x) => x.searchId === r.searchId), () => null);
-  }
-  return out;
+  return messagesFor([...notes.urgent.map((n) => n.url), ...notes.digest.map((d) => d.url)], all);
 }

@@ -89,14 +89,15 @@ export function carKey(url: string): string {
 }
 
 /** A run's phone notes as inbox items, each with when it's due. */
-export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> }, now: Date, tzIn: unknown): InboxItem[] {
+export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> }, now: Date, tzIn: unknown, urgentKind: "urgent" | "fresh" = "urgent"): InboxItem[] {
   const tz = validTz(tzIn);
   const urgentAt = (quietHours(now, tz) ? nextAt(now, tz, QUIET_UNTIL) : now).toISOString();
   const digestAt = nextAt(now, tz, DIGEST_HOUR).toISOString();
   const msg = (url: string) => notes.messages?.[url]?.slice(0, 1500) ?? null;
   const https = (url: string) => (/^https:\/\//.test(url) ? url : null);
   return [
-    ...notes.urgent.map((n: PhoneNote) => ({ kind: "urgent" as const, title: n.title.slice(0, 120), lines: n.lines.slice(0, 6).map((l) => l.slice(0, 160)), url: https(n.url), message: msg(n.url), car_key: carKey(n.url), due_at: urgentAt })),
+    // The fast lane's are "fresh": a car noted as just listed can still come again as a Strong candidate.
+    ...notes.urgent.map((n: PhoneNote) => ({ kind: urgentKind, title: n.title.slice(0, 120), lines: n.lines.slice(0, 6).map((l) => l.slice(0, 160)), url: https(n.url), message: msg(n.url), car_key: carKey(n.url), due_at: urgentAt })),
     ...notes.digest.map((d: DigestItem) => ({ kind: "digest" as const, title: d.line.slice(0, 120), lines: [], url: https(d.url), message: msg(d.url), car_key: carKey(d.url), due_at: digestAt })),
   ];
 }

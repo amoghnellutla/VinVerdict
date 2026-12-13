@@ -11,8 +11,10 @@ import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches
 import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
 import { deepCheck } from "@/lib/searches/deep-check";
 import { deepSummary } from "@/lib/searches/deep-result";
-import { phoneNotes } from "@/lib/searches/phone";
-import { pushRun, rpcOf } from "@/lib/push/run";
+import { fastNotes, messagesFor, phoneNotes } from "@/lib/searches/phone";
+import { fastPlan, isClListing } from "@/lib/searches/fast-lane";
+import { pushNotes, pushRun, rpcOf } from "@/lib/push/run";
+import { DEFAULT_TZ } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
 import { deepCandidates, listingKey, runView, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
@@ -261,15 +263,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ read: Array.isArray(body.items) ? body.items.length : 0, kept: cars.filter((c) => marketRow(c, "x")).length, added });
   }
 
-  if (body.op === "add") {
-    const s = searches.find((x) => x.id === body.search);
-    if (!s) return bad("That search isn't one of this key's active searches.", 404);
-    const items = Array.isArray(body.items) ? body.items.slice(0, COLLECT_MAX + 20) : [];
+  // A page's cards for one search, saved: those that fit, near misses, and an opened listing that turned out not to fit
+  // (it corrects the card read earlier, which looked like a fit, and the review leaves it out: Dec 11).
+  const saveCards = async (s: SavedSearch, raw: unknown, run: "collector" | "fast") => {
+    const items = Array.isArray(raw) ? raw.slice(0, COLLECT_MAX + 20) : [];
     const cars = carsOf(items);
     await toMarket(cars);
-    // An opened listing's page (it carries the ad's words) that shows the car doesn't fit after all (a branded title,
-    // an accident, gasoline, too many miles) is saved anyway: it corrects the card read earlier, which looked like a
-    // fit, and the review leaves it out (Dec 11: before, the page was dropped and the card's guess stayed).
     const corrected = new Set<string>();
     const rows = cars
       .flatMap((c) => {
@@ -282,13 +281,60 @@ export async function POST(request: Request) {
       .map((c) => toRow(c, sourceOf(c.url!)))
       .filter((r): r is NonNullable<typeof r> => r !== null)
       .slice(0, 200);
-    const added = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: rows, p_run: "collector" });
-    if (added.error || (added.data as number) < 0) return bad("Couldn't save the listings.", 503);
+    const added = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: rows, p_run: run });
+    if (added.error || (added.data as number) < 0) return null;
+    return { read: items.length, rows, fits: rows.filter((r) => !corrected.has(r.url)), added: added.data as number };
+  };
+
+  if (body.op === "add") {
+    const s = searches.find((x) => x.id === body.search);
+    if (!s) return bad("That search isn't one of this key's active searches.", 404);
+    const saved = await saveCards(s, body.items, "collector");
+    if (!saved) return bad("Couldn't save the listings.", 503);
     // Which cards the collector opens for their miles, VIN and words: those that fit, not bait, cheapest against the
     // most he'll pay first, with a score so it can rank the whole run's cards together. And the new good deals.
-    const fits = rows.filter((r) => !corrected.has(r.url));
-    const opens = openOrder(fits, s);
-    return NextResponse.json({ read: items.length, matched: fits.length, added: added.data as number, kept: fits.map((r) => r.url), open: opens.map((o) => o.u), opens, deals: (added.data as number) > 0 ? await dealsFor(s) : [], drops: rows.length > 0 ? await dropsFor(s) : [] });
+    const opens = openOrder(saved.fits, s);
+    return NextResponse.json({ read: saved.read, matched: saved.fits.length, added: saved.added, kept: saved.fits.map((r) => r.url), open: opens.map((o) => o.u), opens, deals: saved.added > 0 ? await dealsFor(s) : [], drops: saved.rows.length > 0 ? await dropsFor(s) : [] });
+  }
+
+  // The Craigslist fast lane (lib/searches/fast-lane): which pages the PC agent reads, every few minutes.
+  if (body.op === "fast_plan") return NextResponse.json(fastPlan(searches));
+
+  // Listings the fast lane just found (opened, minutes after they were posted): saved like a run's, reviewed with the
+  // whole search, and a verified Great deal goes to the phone now as "Just listed" (lib/searches/phone fastNotes).
+  if (body.op === "fresh") {
+    const s = searches.find((x) => x.id === body.search);
+    if (!s) return bad("That search isn't one of this key's active searches.", 404);
+    const items = (Array.isArray(body.items) ? body.items : []).filter((x) => isClListing(String((x as { u?: unknown })?.u ?? ""))).slice(0, 20);
+    const saved = await saveCards(s, items, "fast");
+    if (!saved) return bad("Couldn't save the listings.", 503);
+    const posted: Record<string, number> = {};
+    for (const x of items as { u?: unknown; at?: unknown }[]) {
+      if (typeof x.u === "string" && typeof x.at === "number" && Number.isSafeInteger(x.at) && Math.abs(x.at * 1000 - Date.now()) < 30 * 86_400_000) {
+        try {
+          posted[new URL(x.u).toString()] = x.at;
+        } catch {
+          // carsOf dropped it too
+        }
+      }
+    }
+    const urls = new Set(saved.fits.map((r) => r.url));
+    if (!urls.size) return NextResponse.json({ read: saved.read, matched: 0, added: saved.added, now: 0, later: 0, pushed: null });
+    const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+    const rows = f.error || !Array.isArray(f.data) ? [] : (f.data as FoundRow[]).map(foundFrom);
+    const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
+    const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
+    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model });
+    // "Just listed" needs NHTSA to confirm the VIN is the car in the ad, as any phone alert does (free, cached).
+    const toDecode = [...new Set(first.filter((r) => urls.has(r.url) && r.tier === "great" && r.vin).map((r) => r.vin!))].slice(0, 10);
+    const reviewed = toDecode.length ? reviewFound(rows, s, { vins: await vinInfo(toDecode, 10), sightings, lastDealerRun: s.lastDealerRun, model }) : first;
+    // What it would send (said even when the phone isn't set up yet), then the notes in his own time zone.
+    const plain = fastNotes(reviewed, urls, posted, DEFAULT_TZ);
+    const pushed = await pushNotes(db, hash, (tz) => {
+      const notes = fastNotes(reviewed, urls, posted, tz);
+      return { notes, messages: messagesFor([...notes.urgent.map((n) => n.url), ...notes.digest.map((d) => d.url)], reviewed), kind: "fresh" };
+    });
+    return NextResponse.json({ read: saved.read, matched: urls.size, added: saved.added, now: plain.urgent.length, later: plain.digest.length, pushed });
   }
   return bad("Unknown request.");
 }
