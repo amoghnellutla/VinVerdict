@@ -26,6 +26,15 @@ describe("what the dealer's own page says about the title", async () => {
     expect(pageTitleWords("Specifications\nTitle Status: Salvage\nEngine 2.5L")).toMatchObject({ level: "stop" });
     expect(pageTitleWords("This one was a theft recovery, fully repaired and inspected.")).toMatchObject({ level: "check" });
   });
+  it("reads a state's title brand on a line of its own (audit, Dec 13: a 2024 Camry Hybrid's description was \"NY rebuilt\")", () => {
+    const page = "2024 Toyota Camry Hybrid SE Nightshade\nPrice\n$18,000\nDescription\nPlease call for any additional information 516-708-4870\nNY rebuilt\nFeatures\nDoor Handle Color - Body-Color";
+    expect(pageTitleWords(page)).toEqual({ quote: "NY rebuilt", level: "stop" });
+    expect(pageTitleWords("Description\nCA Salvage Title\nFeatures")).toMatchObject({ level: "stop" });
+    expect(pageTitleWords("Description\nTX REBUILT\nFeatures")).toMatchObject({ level: "stop" });
+    // Not a state code: a menu word or a two-word fragment stays ignored.
+    expect(pageTitleWords("Filter\nis rebuilt\nnot rebuilt")).toBeNull();
+    expect(pageTitleWords("Filter\nRebuilt\nSalvage")).toBeNull();
+  });
   it("ignores negations, boilerplate, menus and other cars on the page", () => {
     expect(pageTitleWords("Clean title, no accidents, one owner. Never in a flood.")).toBeNull();
     expect(pageTitleWords("We buy salvage cars for cash! Sell us your car today.")).toBeNull();

@@ -51,6 +51,14 @@ export function pageTitleWords(text: string): PageTitleWords {
     // A short fragment ("Salvage Title") may be a site menu or filter; it states this car's title only as a spec field
     // ("Title: Rebuilt", "Title Status - Salvage") or inside a real sentence.
     const field = /\btitle(?:\s*(?:status|type|brand))?\s*[:\-–]\s*(rebuilt|reconstructed|salvage|branded)\b/i.test(sen);
+    // A state's title brand on a line of its own ("NY rebuilt", "CA salvage title"): a dealer's description, not a
+    // menu (audit of the Dec 13 run: a 2024 Camry Hybrid's whole description was "NY rebuilt").
+    const said = /^([A-Za-z]{2}|state)\s+(rebuilt|reconstructed|salvage|branded)(?:\s+title)?\.?$/i.exec(sen);
+    const stateBrand = said != null && (/^[A-Z]{2}$/.test(said[1]) || /^state$/i.test(said[1]));
+    if (stateBrand) {
+      best = { quote: sen.slice(0, 240), level: "stop" };
+      break;
+    }
     if (!field && sen.split(/\s+/).length < 4) continue;
     const level = STATES_TITLE.test(sen) ? "stop" : "check";
     if (!best || (level === "stop" && best.level !== "stop")) best = { quote: sen.slice(0, 240), level };

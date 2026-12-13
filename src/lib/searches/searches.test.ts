@@ -104,6 +104,17 @@ const found = (i: number, o: Partial<MarketCar> = {}, extra: Partial<FoundListin
 };
 
 describe("genuine? and best value first", () => {
+  it("gives no deal label to a car far past the miles of the cars it's compared with (audit, Dec 13: a 231,149-mile Accord was a Good deal)", () => {
+    const pool = Array.from({ length: 12 }, (_, i) => found(i, { price: 14_000 + ((i * 7) % 5) * 150, miles: 30_000 + i * 6_000 }));
+    const r = reviewFound([...pool, found(50, { miles: 200_000, price: 13_200 })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW });
+    const far = r.find((x) => x.id === 50)!;
+    expect(far.typical).toBeNull();
+    expect(far.tier).toBeNull();
+    // A car within reach of the others is still judged.
+    const near = reviewFound([...pool, found(51, { miles: 110_000, price: 13_200 })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW }).find((x) => x.id === 51)!;
+    expect(near.typical).not.toBeNull();
+  });
+
   it("flags a bad VIN, a VIN for another car, scam words, and a bait price; puts them last", () => {
     const list = [
       ...Array.from({ length: 10 }, (_, i) => found(i)),

@@ -237,6 +237,11 @@ export function reviewFound(
     const slopes = cs.length >= 3 && measured.per10kMiles == null ? { per10kMiles: 0, perYear: measured.perYear ?? 0 } : measured;
     return { base, measured, slopes };
   };
+  // A car far outside the miles of the cars it's compared with can't be judged against them: the yardstick would be
+  // stretched past them (audit of the Dec 13 run: a 231,149-mile 2019 Accord Hybrid at $9,975 was a "Good deal" against
+  // cars with far fewer miles). Like the trained model (`outsideModel`), no typical price: said, not guessed.
+  const MILES_REACH = 25_000;
+  const beyond = (c: MarketCar, span: [number, number] | null) => c.miles != null && span != null && (c.miles > span[1] + MILES_REACH || c.miles < span[0] - MILES_REACH);
   // Worked out per generation when a search spans several and a generation has 6+ cars (Amogh 2026-12-10: judge each
   // car against its own generation). Otherwise a 2016 was compared with the middle of 2016s and 2022s: older cars
   // looked priced like salvage ones and newer ones like overpays.
@@ -272,6 +277,12 @@ export function reviewFound(
     }
     const y = k && cs.length >= 6 && byGen.size > 1 ? yardstick(cs) : whole;
     for (const c of byValue(cs, y.base, y.slopes)) {
+      // Its own miles are part of the span, so a car only counts as beyond when the others are far from it.
+      const others = cs.filter((x) => x.url !== c.url && x.miles != null && x.year != null).map((x) => x.miles!);
+      if (others.length && beyond(c, [Math.min(...others), Math.max(...others)])) {
+        c.typical = null;
+        c.below = null;
+      }
       valued.set(c.url!, c);
       measuredOf.set(c.url!, y.measured);
     }
