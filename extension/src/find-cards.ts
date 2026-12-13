@@ -8,6 +8,38 @@ import { LISTING_LINK } from "@/lib/deal/listing-link";
 
 export type FoundCard = { u: string; t: string; el: HTMLElement };
 
+/** A card's first photo (its thumbnail): an https picture at least 48 px across, or null. */
+export function cardPhoto(el: HTMLElement): string | null {
+  for (const img of el.querySelectorAll<HTMLImageElement>("img")) {
+    const src = img.currentSrc || img.src;
+    const r = img.getBoundingClientRect();
+    if (src.startsWith("https://") && r.width >= 48 && r.height >= 48) return src;
+  }
+  return null;
+}
+
+/**
+ * A listing page's own photos, in page order (the main photo first): https pictures at least 48 px across, not round
+ * (a seller's avatar), not inside a link to another listing ("similar listings" further down) and not in the site's
+ * header. At most 12.
+ */
+export function listingPhotos(doc: Document, own: string): string[] {
+  const out: string[] = [];
+  for (const img of doc.querySelectorAll<HTMLImageElement>("img")) {
+    if (out.length >= 12) break;
+    const src = img.currentSrc || img.src;
+    if (!src.startsWith("https://") || out.includes(src)) continue;
+    const r = img.getBoundingClientRect();
+    if (r.width < 48 || r.height < 48) continue;
+    if (img.closest('header, nav, [role="banner"], [role="navigation"]')) continue;
+    if (parseFloat(getComputedStyle(img).borderRadius) >= Math.min(r.width, r.height) / 2 - 1) continue;
+    const a = img.closest<HTMLAnchorElement>("a[href]");
+    if (a && RE.test(a.href) && key(a) !== own) continue;
+    out.push(src);
+  }
+  return out;
+}
+
 const RE = new RegExp(LISTING_LINK, "i");
 const key = (a: { origin: string; pathname: string }) => a.origin + a.pathname;
 

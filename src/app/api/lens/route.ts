@@ -20,6 +20,9 @@ import type { GenRow } from "@/lib/searches/generation-price";
 import { matches, readTrack, sourceOf, toRow, TRACK_STATUS, type Track, type TrackStatus } from "@/lib/searches/match";
 import { listSearches, setFoundVin, setTrack, upsertFound } from "@/lib/searches/store";
 import { createSupabase } from "@/lib/supabase/server";
+import { printPhotos } from "@/lib/photos/read";
+import { memorySize, savePrints, twinRows } from "@/lib/photos/store";
+import { findTwins, twinLines } from "@/lib/photos/twins";
 import { DECISION_TEXT } from "@/lib/verdict/analyst";
 
 /**
@@ -93,7 +96,7 @@ export async function POST(request: Request) {
 
   const raw = await request.text();
   if (raw.length > MAX_BODY) return json({ error: "Too much at once." }, 413);
-  let body: { op?: unknown; from?: unknown; items?: unknown; u?: unknown; t?: unknown; status?: unknown; seller?: unknown; mine?: unknown; save?: unknown };
+  let body: { op?: unknown; from?: unknown; items?: unknown; u?: unknown; t?: unknown; status?: unknown; seller?: unknown; mine?: unknown; save?: unknown; photos?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -120,9 +123,10 @@ export async function POST(request: Request) {
   }
 
   if (body.op === "chat") return chat(body);
+  if (body.op === "remember") return remember(body.items, user.id);
 
   // One listing's own page (the side panel): its whole text, as the collector reads an opened listing.
-  if (body.op !== "listing" && body.op !== "check" && body.op !== "track") return json({ error: "Unknown request." }, 400);
+  if (body.op !== "listing" && body.op !== "check" && body.op !== "track" && body.op !== "photos") return json({ error: "Unknown request." }, 400);
   const card = sentCards([{ u: body.u, t: body.t, p: 1 }], 1)[0];
   if (!card || !onSite(card.u)) return json({ error: "Lens checks listings on the listing sites only." }, 400);
   const car = carOfCard(card);
@@ -135,6 +139,17 @@ export async function POST(request: Request) {
   if (body.op === "listing") {
     const rows = await genRows();
     return json({ ok: true, rating: rateCard(car, card.u, rows ?? [], rules.rules, mine?.track), tracked: mine?.track?.status ?? null, inSearch: !!mine });
+  }
+
+  if (body.op === "photos") {
+    if (!rateLimit(`lens-photos:${user.id}`, 20, 10 * 60_000)) return json({ error: "That's 20 listings' photos in 10 minutes: wait a few minutes." }, 429);
+    const urls = (Array.isArray(body.photos) ? body.photos : []).filter((x): x is string => typeof x === "string" && x.length <= 2_000).slice(0, 12);
+    const { printed, skipped, failed } = await printPhotos(urls, { max: 12, untilMs: Date.now() + 20_000 });
+    const facts = { listing: card.u, host: new URL(card.u).hostname, price: car.price, place: car.city ? [car.city, car.state].filter(Boolean).join(", ") : null, car: rateCard(car, card.u, [], rules.rules, null).name };
+    const [rows, saved, memory] = await Promise.all([twinRows(card.u, printed), savePrints(facts, printed), memorySize()]);
+    const needsSql = (!rows.ok && rows.reason === "no-table") || (!saved.ok && saved.reason === "no-table");
+    const found = rows.ok ? findTwins(printed.map(({ i, print }) => ({ i, print })), rows.value) : { twins: [], stock: [] };
+    return json({ ok: true, needsSql, read: printed.length, skipped, failed, memory: needsSql ? null : memory, lines: twinLines({ price: facts.price, place: facts.place, printed: printed.length }, found), compared: rows.ok });
   }
 
   if (body.op === "check") {
@@ -255,4 +270,27 @@ async function chat(body: { u?: unknown; t?: unknown; seller?: unknown; mine?: u
   }
   const vinSaved = review.vinFits && facts.vin ? (await setFoundVin(ids, facts.vin)).ok : false;
   return json({ ...out, saved: { status: track.status, quote: track.quote, vin: vinSaved } });
+}
+
+/**
+ * The photo memory grows as he browses: each result card's first photo (a thumbnail), printed and kept for its
+ * listing. Up to 40 cards a call, 15 seconds at most; cards on another site's address or with a photo on a host not
+ * on the list are skipped. Answers how many were kept (nothing else: the badges already came from `rate`).
+ */
+async function remember(items: unknown, userId: string) {
+  if (!rateLimit(`lens-remember:${userId}`, 30, 10 * 60_000)) return json({ ok: true, kept: 0, wait: true });
+  const list = (Array.isArray(items) ? items : []).slice(0, 40).flatMap((x) => {
+    const it = (x ?? {}) as { u?: unknown; t?: unknown; i?: unknown };
+    if (typeof it.u !== "string" || typeof it.t !== "string" || typeof it.i !== "string" || !onSite(it.u)) return [];
+    const card = sentCards([{ u: it.u, t: it.t }], 1)[0];
+    const car = card ? carOfCard(card) : null;
+    return card && car ? [{ card, car, photo: it.i }] : [];
+  }).filter((x, k, all) => all.findIndex((y) => y.photo === x.photo) === k);
+  const { printed } = await printPhotos(list.map((x) => x.photo), { max: 40, untilMs: Date.now() + 15_000 });
+  const saved = await Promise.all(printed.map((x) => {
+    const { card, car } = list[x.i];
+    const name = car.year && car.make && car.model ? carName(car) : null;
+    return savePrints({ listing: card.u, host: new URL(card.u).hostname, price: car.price, place: car.city ? [car.city, car.state].filter(Boolean).join(", ") : null, car: name }, [{ ...x, i: 0 }]);
+  }));
+  return json({ ok: true, kept: saved.filter((r) => r.ok).length, needsSql: saved.some((r) => !r.ok && r.reason === "no-table") });
 }

@@ -1,5 +1,5 @@
 import { LENS_HEADER } from "@/lib/lens/sites";
-import { getSettings, type Answer, type HelloAsk, type PanelAsk, type RateAsk, type Rating } from "./shared";
+import { getSettings, type Answer, type HelloAsk, type PanelAsk, type RateAsk, type Rating, type RememberAsk } from "./shared";
 
 /**
  * Lens's service worker: the only part that talks to VinVerdict. Content scripts hand it the cards on a page; it asks
@@ -41,10 +41,20 @@ async function rate(ask: RateAsk): Promise<Answer<Rating[]>> {
   return { ok: true, value: [...have, ...r.value.cards] };
 }
 
-chrome.runtime.onMessage.addListener((msg: RateAsk | HelloAsk | PanelAsk, sender, send) => {
+// Thumbnails already sent to the photo memory (this browser session): each listing's photo is sent once.
+const remembered = new Set<string>();
+
+chrome.runtime.onMessage.addListener((msg: RateAsk | HelloAsk | PanelAsk | RememberAsk, sender, send) => {
   if (sender.id !== chrome.runtime.id) return false;
   if (msg?.type === "rate" && typeof msg.from === "string" && Array.isArray(msg.items)) {
     rate(msg).then(send);
+    return true;
+  }
+  if (msg?.type === "remember" && Array.isArray(msg.items)) {
+    const items = msg.items.filter((x) => typeof x?.u === "string" && typeof x?.i === "string" && !remembered.has(x.u)).slice(0, 40);
+    for (const x of items) remembered.add(x.u);
+    if (items.length) call({ op: "remember", items }).then(send);
+    else send({ ok: true });
     return true;
   }
   if (msg?.type === "hello") {
@@ -58,8 +68,8 @@ chrome.runtime.onMessage.addListener((msg: RateAsk | HelloAsk | PanelAsk, sender
       call({ op: "chat", u: msg.u, t: msg.t, seller: msg.seller, mine: msg.mine, save: msg.save === true }).then(send);
       return true;
     }
-    if (["listing", "check", "track"].includes(msg.op)) {
-      call({ op: msg.op, u: msg.u, t: msg.t, status: msg.status }).then(send);
+    if (["listing", "check", "track", "photos"].includes(msg.op)) {
+      call({ op: msg.op, u: msg.u, t: msg.t, status: msg.status, photos: msg.photos }).then(send);
       return true;
     }
   }

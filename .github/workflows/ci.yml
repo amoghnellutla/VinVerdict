@@ -64,3 +64,19 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build -trimpath -ldflags "-H windowsgui" -o vinverdict-agent.exe .
+
+  photo-engine:
+    # The photo fingerprint engine (engines/photo-print, Rust → WebAssembly): its tests, and the WebAssembly committed
+    # in src/lib/photos/print-wasm.ts must be what this source builds (rust-toolchain.toml pins the compiler).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Tests
+        working-directory: engines/photo-print
+        run: cargo test --release
+      - name: The committed WebAssembly matches the source
+        run: node scripts/build-photo-print.mjs --check

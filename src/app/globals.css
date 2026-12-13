@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The Rust engines and their build output hold no class names (and Cargo locks files there while it builds). */
+@source not "../../engines";
 
 
 /*

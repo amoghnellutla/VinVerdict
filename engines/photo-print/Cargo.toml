@@ -1,0 +1,21 @@
+[package]
+name = "photo-print"
+version = "0.1.0"
+edition = "2021"
+description = "VinVerdict's photo fingerprints: perceptual hashes that survive resizing, recompression, borders, small crops and mirroring."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# No dependencies: the WebAssembly file is small, builds offline and has nothing to audit but this crate.
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false

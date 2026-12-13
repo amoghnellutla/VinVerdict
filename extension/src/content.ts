@@ -1,7 +1,7 @@
 import { LISTING_LINK } from "@/lib/deal/listing-link";
-import { findCards, type FoundCard } from "./find-cards";
+import { cardPhoto, findCards, listingPhotos, type FoundCard } from "./find-cards";
 import { readChat } from "./read-chat";
-import { getSettings, type Answer, type Badge, type PageInfo, type Rating, type Settings } from "./shared";
+import { getSettings, type Answer, type Badge, type PageInfo, type Rating, type RememberAsk, type Settings } from "./shared";
 
 /**
  * Lens on a listing site: finds the cards on the page as it scrolls, asks VinVerdict about the new ones (through the
@@ -178,6 +178,12 @@ async function scan() {
   }
   state.problem = null;
   for (const r of answer.value) state.ratings.set(r.u, r);
+  // The photo memory grows as he browses: the thumbnails of the cars VinVerdict could read (no answer needed).
+  const items = fresh.flatMap((c) => {
+    const i = state.ratings.get(c.u)?.name ? cardPhoto(c.el) : null;
+    return i ? [{ u: c.u, t: c.t, i }] : [];
+  });
+  if (items.length) chrome.runtime.sendMessage({ type: "remember", from: location.hostname, items } satisfies RememberAsk).catch(() => {});
   for (const c of fresh) {
     const r = state.ratings.get(c.u);
     if (r) apply(c, r, s);
@@ -199,7 +205,7 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, sender, send) => {
   const info: PageInfo = {
     cards: [...state.ratings.values()],
     problem: state.problem,
-    listing: OWN.test(location.href) ? { u: location.origin + location.pathname, t: (document.body.innerText || "").slice(0, 6_000) } : null,
+    listing: OWN.test(location.href) ? { u: location.origin + location.pathname, t: (document.body.innerText || "").slice(0, 6_000), photos: listingPhotos(document, location.origin + location.pathname) } : null,
     chat: readChat(),
   };
   send(info);

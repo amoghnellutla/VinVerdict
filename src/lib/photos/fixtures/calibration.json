@@ -1,0 +1,1197 @@
+{
+ "note": "Real Craigslist listing photos (Charlotte, Raleigh, NJ; 2026-12-13): prints only. same = one photo at two sizes or as the site's thumbnail, or one car's photo double-posted; different = the closest pairs of different photos from different posts (dealer photo-booth shots of different cars).",
+ "same": [
+  {
+   "a": {
+    "p": "b4e1d35ef0e2e309",
+    "d": "696b5ed9a9632f13",
+    "c": "47c78b1ae8e3ab0b",
+    "m": "1e4b79f47a4869a3",
+    "s": "f4c58bbac0c38bab"
+   },
+   "b": {
+    "p": "b4e1d35ef0e2e309",
+    "d": "696b5ed9a9632f13",
+    "c": "c7c78b1ac8e3ab0b",
+    "m": "1e4b79f47a4869a3",
+    "s": "f4c58bbac0c38bab"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "5e85d05c57a9543f",
+    "d": "3f0020a0d4e9f8f8",
+    "c": "9e0fd168a78154bf",
+    "m": "002f1af6dd03fe95",
+    "s": "9e01917c77a9543f"
+   },
+   "b": {
+    "p": "5e85d05c57a9543f",
+    "d": "3f0020a0d4e9f8f8",
+    "c": "9e0fd168a78154bf",
+    "m": "002f1af6dd03fe95",
+    "s": "9e01917c77a9543f"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "b8a62207399df95d",
+    "d": "e05cfda6d1d6dc9c",
+    "c": "e126257d2959c9dd",
+    "m": "524c98ad93375377",
+    "s": "b086b22fb91d19dd"
+   },
+   "b": {
+    "p": "b8a62207399df95d",
+    "d": "e05cfda6d1d6dc9c",
+    "c": "e126257d2959c9dd",
+    "m": "524c98ad93375377",
+    "s": "b086b22fb91d19dd"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "326e6c89bd4e0779",
+    "d": "37ee4eae13270332",
+    "c": "3c640d8db966cfb1",
+    "m": "9cd4c62317e4add3",
+    "s": "32666c8db1eec7a1"
+   },
+   "b": {
+    "p": "326e6c89bd4e0779",
+    "d": "37ee4eae13270332",
+    "c": "3c640d8db966cfb1",
+    "m": "9cd4c62317e4add3",
+    "s": "32666c8db1eec7a1"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "b3a3768ca12d8b1f",
+    "d": "f4a487cb98889858",
+    "c": "761e6c5c01751dbb",
+    "m": "1909dc765b8725f5",
+    "s": "d317664c01fd1d3b"
+   },
+   "b": {
+    "p": "b3a3768ca12d8b1f",
+    "d": "f4a487cb98889858",
+    "c": "761e6c5c01751dbb",
+    "m": "1909dc765b8725f5",
+    "s": "d317664c01fd1d3b"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "7ec65269ae034b57",
+    "d": "83c3c0788a8021a1",
+    "c": "7e0e0329ad536b97",
+    "m": "86ecf8c386a9a1bd",
+    "s": "b48e0a2d946b2bbf"
+   },
+   "b": {
+    "p": "7ec65269ae034b57",
+    "d": "83c3c0788a8021a1",
+    "c": "7e0e0329ad536b97",
+    "m": "86ecf8c386a9a1bd",
+    "s": "b48e0a2d946b2bbf"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "d98279d3d5a981b5",
+    "d": "78b4f0c2842ffd5d",
+    "c": "211f75db06fd9215",
+    "m": "7128d3397f032b1f",
+    "s": "899ae11bcfd1117d"
+   },
+   "b": {
+    "p": "d98279d3d5a981b5",
+    "d": "78b4f0c2842ffd5d",
+    "c": "211f75db06fd9215",
+    "m": "7328d3396f032b1f",
+    "s": "899ae11bcfd1117d"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "4c7ce561676c3971",
+    "d": "bc76e6870f1d2d25",
+    "c": "b96cb7a163bc3921",
+    "m": "e2440fcbcd8693db",
+    "s": "ac6ce563677c3921"
+   },
+   "b": {
+    "p": "4c7ce561676c3971",
+    "d": "bc76e6870f1d2d25",
+    "c": "b96cb7a163bc3921",
+    "m": "e2440fcbcd8693db",
+    "s": "ac6ce563677c3921"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "4f0fe6b81e032977",
+    "d": "e0f090acc4e637f1",
+    "c": "2cfc34d0d8cf2177",
+    "m": "eda58c92b4a983dd",
+    "s": "0e2f76709e872177"
+   },
+   "b": {
+    "p": "4f0fe6b81e032977",
+    "d": "e0f090acc4e637f1",
+    "c": "2cfc34d0d8cf2177",
+    "m": "eda58c92b4a983dd",
+    "s": "0e2f76709e872177"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "8f35756784b83297",
+    "d": "3c78e9e3e6cc0e24",
+    "c": "ce1f60c68c98f397",
+    "m": "259ddfcd0e12983d",
+    "s": "1f33606704f9b397"
+   },
+   "b": {
+    "p": "8f35756784b83297",
+    "d": "3c78e9e3e6cc0e24",
+    "c": "ce1f60c68c98f397",
+    "m": "259ddfcd0e12983d",
+    "s": "1f33606704f9b397"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "f2aca1c7766ac8c9",
+    "d": "22617d82793eb832",
+    "c": "c1a49553f6eac89d",
+    "m": "78062b7ddcd4e263",
+    "s": "eaa4c547e6eac88d"
+   },
+   "b": {
+    "p": "f2aca1c7766ac8c9",
+    "d": "22617d82793eb832",
+    "c": "c1a49553f6eac89d",
+    "m": "78062b7ddcd4e263",
+    "s": "eaa4c547e6eac88d"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "eb2f2fa3a42c8ab1",
+    "d": "67f8edcece2c5a7d",
+    "c": "26e7ffc3106c5a91",
+    "m": "ebada519aea6301b",
+    "s": "0bbfff13147c5811"
+   },
+   "b": {
+    "p": "eb0f2fa3a42c9ab1",
+    "d": "67f8edcece2c5a7d",
+    "c": "26e7ffc3106c5a91",
+    "m": "ebada519aea6301b",
+    "s": "0bbfff13147c5811"
+   },
+   "why": "600 vs 1200 px"
+  },
+  {
+   "a": {
+    "p": "b4e1d35ef0e2e309",
+    "d": "696b5ed9a9632f13",
+    "c": "47c78b1ae8e3ab0b",
+    "m": "1e4b79f47a4869a3",
+    "s": "f4c58bbac0c38bab"
+   },
+   "b": {
+    "p": "b4e1d35ef0e2e309",
+    "d": "696b5ed9a9632f13",
+    "c": "47c78b1ae8e3ab0b",
+    "m": "1e4b79f47a4869a3",
+    "s": "f4c58bbac0c38bab"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "fc8c4b21a65e4e37",
+    "d": "c4c0c0e63f1884c1",
+    "c": "64ec4b21b6da4ab7",
+    "m": "7626e18b0cf4f49d",
+    "s": "1c5c492516daeeb7"
+   },
+   "b": {
+    "p": "fc8c4b21a65e4e37",
+    "d": "c4c0c0e63f1884c1",
+    "c": "64ec4b21b6da4ab7",
+    "m": "7626e18b0cf4f49d",
+    "s": "1c5c492516daeeb7"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "5e85d05c57a9543f",
+    "d": "3f0020a0d4e9f8f8",
+    "c": "9e0fd168a78154bf",
+    "m": "002f1af6dd03fe95",
+    "s": "9e01917c77a9543f"
+   },
+   "b": {
+    "p": "5e85d05c5789547f",
+    "d": "3f0220a0d4e9f8f8",
+    "c": "9e0fd1e8278154bf",
+    "m": "002f1af6dd03fe95",
+    "s": "9e01917c77a9543f"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "555c825ee9b67623",
+    "d": "7907171747a34706",
+    "c": "0b7285be69b2f623",
+    "m": "fbf628f4031cdc89",
+    "s": "435ca37e29b67623"
+   },
+   "b": {
+    "p": "555c825ee9b67623",
+    "d": "7907171747a34707",
+    "c": "0b7281fe69b2f623",
+    "m": "fbf628f4031cdc89",
+    "s": "435ca37e29b67623"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "b8a62207399df95d",
+    "d": "e05cfda6d1d6dc9c",
+    "c": "e126257d2959c9dd",
+    "m": "524c98ad93375377",
+    "s": "b086b22fb91d19dd"
+   },
+   "b": {
+    "p": "b8a62207399df95d",
+    "d": "e05cfda6d1d6dc9c",
+    "c": "e126257d2959c9dd",
+    "m": "524c98ad93375377",
+    "s": "b086b22fb91d19dd"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "1b4f4f5b390d91b1",
+    "d": "f0e8be8e86ebe7fd",
+    "c": "9bafae5351b41551",
+    "m": "31e5a5f113273b1b",
+    "s": "09adae6b59dd5151"
+   },
+   "b": {
+    "p": "1b4f4f5b390d91b1",
+    "d": "f0e8be8e86ebe7fd",
+    "c": "9bafae5351b41551",
+    "m": "31e5a5f113273b1b",
+    "s": "09adae6b59dd5151"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "326e6c89bd4e0779",
+    "d": "37ee4eae13270332",
+    "c": "3c640d8db966cfb1",
+    "m": "9cd4c62317e4add3",
+    "s": "32666c8db1eec7a1"
+   },
+   "b": {
+    "p": "326e6c89bd4e0779",
+    "d": "37ee4eae13270333",
+    "c": "3c640d8db966cfb1",
+    "m": "9cd4c62317e4add3",
+    "s": "32666c8db1eec7a1"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "eb5614839b5a6d69",
+    "d": "0f079d2baeb62404",
+    "c": "875b9e85db7a24a1",
+    "m": "49fcbe2931f0c6c3",
+    "s": "074a9e87db7ae4a1"
+   },
+   "b": {
+    "p": "eb5614839b5a6d69",
+    "d": "0f079d2baeb62424",
+    "c": "875b9e85db7a24a1",
+    "m": "41fcbe2931f0c7c3",
+    "s": "074a9e87db7ae4a1"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "b3a3768ca12d8b1f",
+    "d": "f4a487cb98889858",
+    "c": "761e6c5c01751dbb",
+    "m": "1909dc765b8725f5",
+    "s": "d317664c01fd1d3b"
+   },
+   "b": {
+    "p": "b3a3768ca12d8b1f",
+    "d": "f4a487cb98889858",
+    "c": "761e6c5c01751dbb",
+    "m": "1909dc765b8725f5",
+    "s": "d317664c01fd1d3b"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "1b52ec83edb7094b",
+    "d": "c0b4379f93ab91f1",
+    "c": "b31a44dd4537aba9",
+    "m": "b1f84639471dabe1",
+    "s": "bb93845a657689ad"
+   },
+   "b": {
+    "p": "1b52ec83edb7094b",
+    "d": "c0b4379f93ab91f1",
+    "c": "b31a445d5537aba9",
+    "m": "b1f84639471dabe1",
+    "s": "bb93845a657689ad"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "7ec65269ae034b57",
+    "d": "83c3c0788a8021a1",
+    "c": "7e0e0329ad536b97",
+    "m": "86ecf8c386a9a1bd",
+    "s": "b48e0a2d946b2bbf"
+   },
+   "b": {
+    "p": "7ec65269ae034b57",
+    "d": "83c3c0788a8021a1",
+    "c": "7e0e0329ad536b97",
+    "m": "86ecf8c386a9a1bd",
+    "s": "b48e0a2d946b2bbf"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "ad61cc8367693375",
+    "d": "fcf0f4c6cde6c467",
+    "c": "84224c1bf3e1b3f7",
+    "m": "07cb6621c9c399df",
+    "s": "15250c0be7e9b3f3"
+   },
+   "b": {
+    "p": "ad61cc8367693375",
+    "d": "fcf0f4c6cde6c467",
+    "c": "84224c1bf3e1b3f7",
+    "m": "07cb6621c9c399df",
+    "s": "15250c0be7e9b3f3"
+   },
+   "why": "photo vs 300x300 thumbnail"
+  },
+  {
+   "a": {
+    "p": "fa720246fcab5257",
+    "d": "bcf8fcf0c1a78ac7",
+    "c": "6ca274d67499833f",
+    "m": "70d8a8ec5603f8fd",
+    "s": "aa217ed67481a33f"
+   },
+   "b": {
+    "p": "fa720246fcab5257",
+    "d": "bcf8fcf0c1a78ac7",
+    "c": "6ca274d67499833f",
+    "m": "70d8a8ec5603f8fd",
+    "s": "aa217ed67481a33f"
+   },
+   "why": "double-posted listing"
+  },
+  {
+   "a": {
+    "p": "aea9d585d0722377",
+    "d": "f09092e0f1349797",
+    "c": "b8c041d6a2eaebeb",
+    "m": "04037f2f7ad889dd",
+    "s": "fe81461702e2ebe7"
+   },
+   "b": {
+    "p": "aea9d585d0722377",
+    "d": "f09092e0f1349797",
+    "c": "b8c041d6a2eaebeb",
+    "m": "04037f2f7ad889dd",
+    "s": "fe81461702e2ebe7"
+   },
+   "why": "double-posted listing"
+  },
+  {
+   "a": {
+    "p": "7839bf955070a1f3",
+    "d": "e8b296f25137b797",
+    "c": "aeff175602ea4343",
+    "m": "d293153f78da0b59",
+    "s": "e8f1dc5f42e16163"
+   },
+   "b": {
+    "p": "7839bf955070a1f3",
+    "d": "e8b296f25137b797",
+    "c": "aeff175602ea4343",
+    "m": "d293153f78da0b59",
+    "s": "e8f1dc5f42e16163"
+   },
+   "why": "double-posted listing"
+  },
+  {
+   "a": {
+    "p": "764b03ad1653b9b5",
+    "d": "e3c1e850781e4efd",
+    "c": "492d8f658ee3a995",
+    "m": "dce1a907acf91317",
+    "s": "722b7b6596236995"
+   },
+   "b": {
+    "p": "764b03ad1653b9b5",
+    "d": "e3c1e850781e4efd",
+    "c": "492d8f658ee3a995",
+    "m": "dce1a907acf91317",
+    "s": "722b7b6596236995"
+   },
+   "why": "double-posted listing"
+  },
+  {
+   "a": {
+    "p": "eacc49e4762b2ad3",
+    "d": "cbdcdaeada128d0f",
+    "c": "e94451b396bbaa93",
+    "m": "c066e36edca9a879",
+    "s": "ec4c6d5416bbab13"
+   },
+   "b": {
+    "p": "eacc49e4762b2ad3",
+    "d": "cbdcdaeada128d0f",
+    "c": "e94451b396bbaa93",
+    "m": "c066e36edca9a879",
+    "s": "ec4c6d5416bbab13"
+   },
+   "why": "double-posted listing"
+  },
+  {
+   "a": {
+    "p": "dc995cd1f489817d",
+    "d": "a8f8e4f0f4ec697a",
+    "c": "a9d37506162f1b3d",
+    "m": "3613a67b16232bd7",
+    "s": "b8d9fc83140d9b3d"
+   },
+   "b": {
+    "p": "dc995cd1f489817d",
+    "d": "a8f8e4f0f4ec697a",
+    "c": "a9d37506162f1b3d",
+    "m": "3613a67b16232bd7",
+    "s": "b8d9fc83140d9b3d"
+   },
+   "why": "double-posted listing"
+  }
+ ],
+ "different": [
+  {
+   "a": {
+    "p": "1bcbed8989999175",
+    "d": "f0e4e6c6e6eacfdf",
+    "c": "18d7c4fc599991e5",
+    "m": "b161472323333bdf",
+    "s": "bbcf844f491d19c5"
+   },
+   "b": {
+    "p": "730dadc9991991f5",
+    "d": "f4e4a6d672e6cfdd",
+    "c": "5d5d8d8c591d91e5",
+    "m": "b9a3076323a32b5f",
+    "s": "7b7d854d191d9985"
+   },
+   "why": "different posts, 47 bits"
+  },
+  {
+   "a": {
+    "p": "9e922d2da7e3494d",
+    "d": "0209c7f838973733",
+    "c": "084fb5bd5743686d",
+    "m": "747c17870d49c3e7",
+    "s": "1a12bdbd5703696d"
+   },
+   "b": {
+    "p": "1a9e194de7e3494d",
+    "d": "84e8e0f838597733",
+    "c": "1d1dad6d4603697d",
+    "m": "3034b3e74d4963e7",
+    "s": "1adab9fd06034d6d"
+   },
+   "why": "different posts, 53 bits"
+  },
+  {
+   "a": {
+    "p": "3c29e3d61d29c397",
+    "d": "0403cce0e363138f",
+    "c": "fca60356fca98257",
+    "m": "9683497cb783693d",
+    "s": "fca10356fda90357"
+   },
+   "b": {
+    "p": "14c9c9973579ab87",
+    "d": "850748e04b0b070e",
+    "c": "568d81567ea983d7",
+    "m": "be23633d97d3012d",
+    "s": "fc890157fd2909d7"
+   },
+   "why": "different posts, 55 bits"
+  },
+  {
+   "a": {
+    "p": "384cd3b4aceaf217",
+    "d": "010b31c9c98b8fc1",
+    "c": "3b2cc3123ce3f21f",
+    "m": "a2e6791e2648f8bd",
+    "s": "38acc3563ce3e21f"
+   },
+   "b": {
+    "p": "3e6ec1942c735397",
+    "d": "8a4b30e8d3058f87",
+    "c": "392cc1d1bc23d39f",
+    "m": "84c46b3e86c9f93d",
+    "s": "342c43d4bca3e3db"
+   },
+   "why": "different posts, 58 bits"
+  },
+  {
+   "a": {
+    "p": "1c43e3371f696327",
+    "d": "270fe9e072070706",
+    "c": "f84e83f47e29a057",
+    "m": "96e9491db5c1c99d",
+    "s": "7c2b03577e212377"
+   },
+   "b": {
+    "p": "14c9c9973579ab87",
+    "d": "850748e04b0b070e",
+    "c": "568d81567ea983d7",
+    "m": "be23633d97d3012d",
+    "s": "fc890157fd2909d7"
+   },
+   "why": "different posts, 64 bits"
+  },
+  {
+   "a": {
+    "p": "6c0ecacd2c169b3f",
+    "d": "c0a0683c1e0c0c10",
+    "c": "4e0ecacda512fb39",
+    "m": "c6b4786786bc7195",
+    "s": "649e4acdac52bb39"
+   },
+   "b": {
+    "p": "0e9ac6892497fa5f",
+    "d": "c1e1a8381c9cec48",
+    "c": "4c8b58eda417b93d",
+    "m": "e4307c63ce3d50f5",
+    "s": "ae1a4e4d2417f83f"
+   },
+   "why": "different posts, 65 bits"
+  },
+  {
+   "a": {
+    "p": "1c43e3371f696327",
+    "d": "270fe9e072070706",
+    "c": "f84e83f47e29a057",
+    "m": "96e9491db5c1c99d",
+    "s": "7c2b03577e212377"
+   },
+   "b": {
+    "p": "3c66e3935e49a1b3",
+    "d": "060ba0cc1f470d01",
+    "c": "f42683d97e0ca1f3",
+    "m": "96cc4939f5e70b19",
+    "s": "742683d37e2f81d3"
+   },
+   "why": "different posts, 68 bits"
+  },
+  {
+   "a": {
+    "p": "834c1d356c63d39f",
+    "d": "2f78f8dccc198687",
+    "c": "832dbcb36403cb5f",
+    "m": "29c6179fc6497935",
+    "s": "436c9db32423cbdb"
+   },
+   "b": {
+    "p": "b30ccb320ce3f31f",
+    "d": "470739ccc9c17293",
+    "c": "533c8db32c81d35f",
+    "m": "19a679b8a64b59b5",
+    "s": "537c8bf22c0383df"
+   },
+   "why": "different posts, 69 bits"
+  },
+  {
+   "a": {
+    "p": "7c6161f51d595ac3",
+    "d": "1f5f1fe103371f9f",
+    "c": "fca783535c98cac3",
+    "m": "86834b5fb7b36069",
+    "s": "f4a523477d398ac3"
+   },
+   "b": {
+    "p": "3c29e3d61d29c397",
+    "d": "0403cce0e363138f",
+    "c": "fca60356fca98257",
+    "m": "9683497cb783693d",
+    "s": "fca10356fda90357"
+   },
+   "why": "different posts, 69 bits"
+  },
+  {
+   "a": {
+    "p": "f4d60b3cf64309ad",
+    "d": "0f07ea78380f4717",
+    "c": "d3c60b3df44309bd",
+    "m": "5e6ca1965ee9a307",
+    "s": "f0063bbcc463799d"
+   },
+   "b": {
+    "p": "9bc7693c264349bd",
+    "d": "1707634c2c1a3b1c",
+    "c": "d9c66538964369bd",
+    "m": "316dc3961ce97317",
+    "s": "9bc769b896436995"
+   },
+   "why": "different posts, 69 bits"
+  },
+  {
+   "a": {
+    "p": "3226c7990ce9b3b7",
+    "d": "3bf078e9c0c14349",
+    "c": "c2390dd9bce95317",
+    "m": "d8ac6d33a6c3193d",
+    "s": "f2364759bc495317"
+   },
+   "b": {
+    "p": "3266e7940c79b397",
+    "d": "110739c9c1450f07",
+    "c": "7365059c8ca9f397",
+    "m": "98cc4d3ea6d3193d",
+    "s": "7266271e2ca1b39f"
+   },
+   "why": "different posts, 69 bits"
+  },
+  {
+   "a": {
+    "p": "3266e7940c79b397",
+    "d": "110739c9c1450f07",
+    "c": "7365059c8ca9f397",
+    "m": "98cc4d3ea6d3193d",
+    "s": "7266271e2ca1b39f"
+   },
+   "b": {
+    "p": "3e6ec1942c735397",
+    "d": "8a4b30e8d3058f87",
+    "c": "392cc1d1bc23d39f",
+    "m": "84c46b3e86c9f93d",
+    "s": "342c43d4bca3e3db"
+   },
+   "why": "different posts, 69 bits"
+  },
+  {
+   "a": {
+    "p": "cd933e03f80303ff",
+    "d": "1078daba7850b04b",
+    "c": "815b36afc06aab5d",
+    "m": "e73994a95aa9a955",
+    "s": "acfb74930063735d"
+   },
+   "b": {
+    "p": "cdc1ae43f053433f",
+    "d": "90f87cf06831848f",
+    "c": "844bb23bf0720bfd",
+    "m": "676b06e91af9a985",
+    "s": "cd833c2bf0632b3d"
+   },
+   "why": "different posts, 69 bits"
+  },
+  {
+   "a": {
+    "p": "9acd4d3126c3793d",
+    "d": "33f1e168fcf89eb5",
+    "c": "5e0c25738643f9bd",
+    "m": "3027e79b8c69d387",
+    "s": "580d6df19643793d"
+   },
+   "b": {
+    "p": "9bc7693c264349bd",
+    "d": "1707634c2c1a3b1c",
+    "c": "d9c66538964369bd",
+    "m": "316dc3961ce97317",
+    "s": "9bc769b896436995"
+   },
+   "why": "different posts, 71 bits"
+  },
+  {
+   "a": {
+    "p": "d6a479c79e327243",
+    "d": "c4acf999836707e2",
+    "c": "ce57ad8b1e30638b",
+    "m": "7c8ed36d3498d8a9",
+    "s": "de74e18f9e722303"
+   },
+   "b": {
+    "p": "5664694bdcf3430f",
+    "d": "4f9cf8991ba34194",
+    "c": "5e63c18b9e71231f",
+    "m": "ecce43e17459c9a5",
+    "s": "6e6461cbd863631f"
+   },
+   "why": "different posts, 71 bits"
+  },
+  {
+   "a": {
+    "p": "7839bf955070a1f3",
+    "d": "e8b296f25137b797",
+    "c": "aeff175602ea4343",
+    "m": "d293153f78da0b59",
+    "s": "e8f1dc5f42e16163"
+   },
+   "b": {
+    "p": "5c293db5d410a9fd",
+    "d": "f0ccf292721f9edf",
+    "c": "e916d75602fae9c1",
+    "m": "f203170f7eba0357",
+    "s": "f8b5fd5510f8e141"
+   },
+   "why": "different posts, 71 bits"
+  },
+  {
+   "a": {
+    "p": "7839bf955070a1f3",
+    "d": "e8b296f25137b797",
+    "c": "aeff175602ea4343",
+    "m": "d293153f78da0b59",
+    "s": "e8f1dc5f42e16163"
+   },
+   "b": {
+    "p": "5c293db5d410a9fd",
+    "d": "f0ccf292721f9edf",
+    "c": "e916d75602fae9c1",
+    "m": "f203170f7eba0357",
+    "s": "f8b5fd5510f8e141"
+   },
+   "why": "different posts, 71 bits"
+  },
+  {
+   "a": {
+    "p": "5c293db5d410a9fd",
+    "d": "f0ccf292721f9edf",
+    "c": "e916d75602fae9c1",
+    "m": "f203170f7eba0357",
+    "s": "f8b5fd5510f8e141"
+   },
+   "b": {
+    "p": "7839bf955070a1f3",
+    "d": "e8b296f25137b797",
+    "c": "aeff175602ea4343",
+    "m": "d293153f78da0b59",
+    "s": "e8f1dc5f42e16163"
+   },
+   "why": "different posts, 71 bits"
+  },
+  {
+   "a": {
+    "p": "7839bf955070a1f3",
+    "d": "e8b296f25137b797",
+    "c": "aeff175602ea4343",
+    "m": "d293153f78da0b59",
+    "s": "e8f1dc5f42e16163"
+   },
+   "b": {
+    "p": "5c293db5d410a9fd",
+    "d": "f0ccf292721f9edf",
+    "c": "e916d75602fae9c1",
+    "m": "f203170f7eba0357",
+    "s": "f8b5fd5510f8e141"
+   },
+   "why": "different posts, 71 bits"
+  },
+  {
+   "a": {
+    "p": "332ced313646cb9b",
+    "d": "0b0f290d1b1f1707",
+    "c": "d33d0db33246cb99",
+    "m": "99864f9b9cec7131",
+    "s": "f37485b13646cb99"
+   },
+   "b": {
+    "p": "dece69316466531b",
+    "d": "0a0f334f0f998fa3",
+    "c": "9a0ca1b3366e9b9b",
+    "m": "7464c39bceccf131",
+    "s": "5e4ce9b12466ab9b"
+   },
+   "why": "different posts, 71 bits"
+  },
+  {
+   "a": {
+    "p": "b04e49f5f64929b3",
+    "d": "8346c04e4e1b0e96",
+    "c": "926def91546b2993",
+    "m": "1ae4e31f5ce3a319",
+    "s": "d26eadd170e9a913"
+   },
+   "b": {
+    "p": "bc4e6bf3b6098991",
+    "d": "39c7c0ce17521f73",
+    "c": "d26e2b8192eded51",
+    "m": "16e4e9593ca3a33b",
+    "s": "d46e6f1392ed0d51"
+   },
+   "why": "different posts, 72 bits"
+  },
+  {
+   "a": {
+    "p": "b04e49f5f64929b3",
+    "d": "8346c04e4e1b0e96",
+    "c": "926def91546b2993",
+    "m": "1ae4e31f5ce3a319",
+    "s": "d26eadd170e9a913"
+   },
+   "b": {
+    "p": "bc4e6bf3b6098991",
+    "d": "39c7c0ce17521f73",
+    "c": "d26e2b8192eded51",
+    "m": "16e4e9593ca3a33b",
+    "s": "d46e6f1392ed0d51"
+   },
+   "why": "different posts, 72 bits"
+  },
+  {
+   "a": {
+    "p": "a35554207167a7f7",
+    "d": "f8d4c0c2e06060e0",
+    "c": "e9157820e3ef8717",
+    "m": "017f768ad9c50d5d",
+    "s": "17ed5021e3e78717"
+   },
+   "b": {
+    "p": "07a95e21410faffd",
+    "d": "fcf8fe6468787070",
+    "c": "eb055822e38ebf95",
+    "m": "ad03f48beba50557",
+    "s": "a7450e63e38f1f15"
+   },
+   "why": "different posts, 72 bits"
+  },
+  {
+   "a": {
+    "p": "b8ccd316cce9ba13",
+    "d": "af0f71cdcd6b3e1f",
+    "c": "934c4b72eca9b317",
+    "m": "12e679bce66318b9",
+    "s": "f1ac837a6cc99333"
+   },
+   "b": {
+    "p": "384cd3b4aceaf217",
+    "d": "010b31c9c98b8fc1",
+    "c": "3b2cc3123ce3f21f",
+    "m": "a2e6791e2648f8bd",
+    "s": "38acc3563ce3e21f"
+   },
+   "why": "different posts, 72 bits"
+  },
+  {
+   "a": {
+    "p": "aea9d585d0722377",
+    "d": "f09092e0f1349797",
+    "c": "b8c041d6a2eaebeb",
+    "m": "04037f2f7ad889dd",
+    "s": "fe81461702e2ebe7"
+   },
+   "b": {
+    "p": "7839bf955070a1f3",
+    "d": "e8b296f25137b797",
+    "c": "aeff175602ea4343",
+    "m": "d293153f78da0b59",
+    "s": "e8f1dc5f42e16163"
+   },
+   "why": "different posts, 72 bits"
+  },
+  {
+   "a": {
+    "p": "7839bf955070a1f3",
+    "d": "e8b296f25137b797",
+    "c": "aeff175602ea4343",
+    "m": "d293153f78da0b59",
+    "s": "e8f1dc5f42e16163"
+   },
+   "b": {
+    "p": "aea9d585d0722377",
+    "d": "f09092e0f1349797",
+    "c": "b8c041d6a2eaebeb",
+    "m": "04037f2f7ad889dd",
+    "s": "fe81461702e2ebe7"
+   },
+   "why": "different posts, 72 bits"
+  },
+  {
+   "a": {
+    "p": "c2e6bb96474b1917",
+    "d": "97cb63c5cccc1501",
+    "c": "13b6b9d946293957",
+    "m": "6d4c1134ede1b59d",
+    "s": "460699dac7297d57"
+   },
+   "b": {
+    "p": "c8e6b132464b9bb7",
+    "d": "cf2fe3e96d430103",
+    "c": "ccc6b3396e491b17",
+    "m": "e66c1b9cece1311d",
+    "s": "4cc691b2e6a91bd7"
+   },
+   "why": "different posts, 72 bits"
+  },
+  {
+   "a": {
+    "p": "332ced313646cb9b",
+    "d": "0b0f290d1b1f1707",
+    "c": "d33d0db33246cb99",
+    "m": "99864f9b9cec7131",
+    "s": "f37485b13646cb99"
+   },
+   "b": {
+    "p": "f32669b1b666720b",
+    "d": "0b3179ab1f3f0f47",
+    "c": "e6f32c939666aa0b",
+    "m": "599cc31bbeccd8a1",
+    "s": "c3746d9316e6a23b"
+   },
+   "why": "different posts, 72 bits"
+  },
+  {
+   "a": {
+    "p": "c2e6bb96474b1917",
+    "d": "97cb63c5cccc1501",
+    "c": "13b6b9d946293957",
+    "m": "6d4c1134ede1b59d",
+    "s": "460699dac7297d57"
+   },
+   "b": {
+    "p": "99e6e3b2a64b1b07",
+    "d": "0f17634de6fd0d41",
+    "c": "5996675b96293935",
+    "m": "3b4c495c4de1b5ad",
+    "s": "198643d2868b7f77"
+   },
+   "why": "different posts, 73 bits"
+  },
+  {
+   "a": {
+    "p": "b224379394663bbb",
+    "d": "050f3b8f0d2f1f4f",
+    "c": "930465db986e2bbb",
+    "m": "188e9d3b3eccd1b1",
+    "s": "922677d3962623bb"
+   },
+   "b": {
+    "p": "b2e32d99d056633b",
+    "d": "07290e0e1d27878f",
+    "c": "1643ed99da4627b9",
+    "m": "98c987337afcc991",
+    "s": "3263ed19da662739"
+   },
+   "why": "different posts, 73 bits"
+  },
+  {
+   "a": {
+    "p": "4b4931b5246b9b9f",
+    "d": "0971f1d9c91d1b4f",
+    "c": "73253113aca95b5f",
+    "m": "f1c39b1f8ec13135",
+    "s": "2b2d7312a4a1db5f"
+   },
+   "b": {
+    "p": "834c1d356c63d39f",
+    "d": "2f78f8dccc198687",
+    "c": "832dbcb36403cb5f",
+    "m": "29c6179fc6497935",
+    "s": "436c9db32423cbdb"
+   },
+   "why": "different posts, 74 bits"
+  },
+  {
+   "a": {
+    "p": "db9666299dc6621b",
+    "d": "0f17090f2f0f8703",
+    "c": "4e1666e199d6e23b",
+    "m": "713ccc83376cf8b1",
+    "s": "db1e66a99d46223b"
+   },
+   "b": {
+    "p": "991e62e995569a9b",
+    "d": "07e3e10a174b8f0f",
+    "c": "943c66e95c569a9b",
+    "m": "33b4c8e33ffc3031",
+    "s": "993e662956529b9b"
+   },
+   "why": "different posts, 74 bits"
+  },
+  {
+   "a": {
+    "p": "5664694bdcf3430f",
+    "d": "4f9cf8991ba34194",
+    "c": "5e63c18b9e71231f",
+    "m": "ecce43e17459c9a5",
+    "s": "6e6461cbd863631f"
+   },
+   "b": {
+    "p": "1e6309d3dc33135f",
+    "d": "ecfcfcd89b23e08c",
+    "c": "ccf0a91ad4b7235d",
+    "m": "3489a379569999f5",
+    "s": "5ae3890bdcb3233b"
+   },
+   "why": "different posts, 74 bits"
+  },
+  {
+   "a": {
+    "p": "985665a9d85e6da9",
+    "d": "0e0f0f4b770f07bb",
+    "c": "5bbea5415aeea701",
+    "m": "32fccf0372f4c703",
+    "s": "58bea55958eeed01"
+   },
+   "b": {
+    "p": "121c2d8bc7e67979",
+    "d": "7d1fcb8b2e2e160b",
+    "c": "1bbea5830af6f1a1",
+    "m": "b8b687216d4cd3d3",
+    "s": "5afcb51b0fe6e101"
+   },
+   "why": "different posts, 74 bits"
+  },
+  {
+   "a": {
+    "p": "a4f145d3bc4851fd",
+    "d": "707864ccd8c7bdd7",
+    "c": "1653cb58b42c4bfd",
+    "m": "0e59693916e2f957",
+    "s": "5643435bb4ed4375"
+   },
+   "b": {
+    "p": "8cf5f5d1b4d0c12d",
+    "d": "f8f87cf82771a7f7",
+    "c": "3c43f329b43643bd",
+    "m": "260f0d7b167a6b87",
+    "s": "5c557749f44043fd"
+   },
+   "why": "different posts, 75 bits"
+  },
+  {
+   "a": {
+    "p": "834c1d356c63d39f",
+    "d": "2f78f8dccc198687",
+    "c": "832dbcb36403cb5f",
+    "m": "29c6179fc6497935",
+    "s": "436c9db32423cbdb"
+   },
+   "b": {
+    "p": "666c8394647353df",
+    "d": "4a0f30f8d8109b84",
+    "c": "23ac9dd2b4a34b4f",
+    "m": "c0c6213e8ed9f975",
+    "s": "662c9b96b4a34b1f"
+   },
+   "why": "different posts, 75 bits"
+  },
+  {
+   "a": {
+    "p": "394ccb9d0df1b383",
+    "d": "0f0f3148110747c3",
+    "c": "d14ccc93b5f1d313",
+    "m": "93e66137a75b1929",
+    "s": "b16ccd9d1d81d31b"
+   },
+   "b": {
+    "p": "3e6ec1942c735397",
+    "d": "8a4b30e8d3058f87",
+    "c": "392cc1d1bc23d39f",
+    "m": "84c46b3e86c9f93d",
+    "s": "342c43d4bca3e3db"
+   },
+   "why": "different posts, 75 bits"
+  },
+  {
+   "a": {
+    "p": "384cd3b4aceaf217",
+    "d": "010b31c9c98b8fc1",
+    "c": "3b2cc3123ce3f21f",
+    "m": "a2e6791e2648f8bd",
+    "s": "38acc3563ce3e21f"
+   },
+   "b": {
+    "p": "3266e7940c79b397",
+    "d": "110739c9c1450f07",
+    "c": "7365059c8ca9f397",
+    "m": "98cc4d3ea6d3193d",
+    "s": "7266271e2ca1b39f"
+   },
+   "why": "different posts, 75 bits"
+  },
+  {
+   "a": {
+    "p": "764b03ad1653b9b5",
+    "d": "e3c1e850781e4efd",
+    "c": "492d8f658ee3a995",
+    "m": "dce1a907acf91317",
+    "s": "722b7b6596236995"
+   },
+   "b": {
+    "p": "671a93ed168321bf",
+    "d": "2be2a8b87a382b69",
+    "c": "467d93053e9321bf",
+    "m": "ddf03957bc290b15",
+    "s": "62289365b693759f"
+   },
+   "why": "different posts, 76 bits"
+  },
+  {
+   "a": {
+    "p": "671a93ed168321bf",
+    "d": "2be2a8b87a382b69",
+    "c": "467d93053e9321bf",
+    "m": "ddf03957bc290b15",
+    "s": "62289365b693759f"
+   },
+   "b": {
+    "p": "764b03ad1653b9b5",
+    "d": "e3c1e850781e4efd",
+    "c": "492d8f658ee3a995",
+    "m": "dce1a907acf91317",
+    "s": "722b7b6596236995"
+   },
+   "why": "different posts, 76 bits"
+  }
+ ]
+}

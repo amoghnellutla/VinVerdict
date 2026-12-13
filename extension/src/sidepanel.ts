@@ -71,9 +71,11 @@ let check: Check | null = null;
 let busy: string | null = null;
 let note: { bad: boolean; text: string } | null = null;
 let chat: ChatAnswer | null = null;
+type PhotoAnswer = { needsSql: boolean; read: number; skipped: number; failed: number; memory: number | null; compared: boolean; lines: { tone: Badge["tone"]; text: string; href: string | null }[] };
+let photos: PhotoAnswer | "reading" | { error: string } | null = null;
 let chatKey = "";
 
-function ask<T>(op: "listing" | "check" | "track", extra: { status?: string | null } = {}): Promise<Answer<T>> {
+function ask<T>(op: "listing" | "check" | "track" | "photos", extra: { status?: string | null; photos?: string[] } = {}): Promise<Answer<T>> {
   return chrome.runtime.sendMessage({ type: "panel", op, u: page!.listing!.u, t: page!.listing!.t, ...extra });
 }
 
@@ -116,6 +118,8 @@ function listingView(): HTMLElement {
     box.append(h("ul", { class: "rules" }, ...l.fit.map((f) => h("li", {}, h("span", { class: `mark ${f.status}`, role: "img" }, mark[f.status]), h("span", {}, `${f.rule}: ${f.detail}`, h("span", { class: "muted" }, ` (${said[f.status]})`))))));
   }
 
+  box.append(photosView());
+
   const actions = h("div", { class: "actions" });
   const btn = (text: string, run: () => void, primary = false, label?: string) => {
     const b = h("button", { type: "button", class: primary ? "primary" : "" }, busy === label ? "Working…" : text);
@@ -131,6 +135,49 @@ function listingView(): HTMLElement {
   if (note) box.append(h("p", { class: note.bad ? "bad small" : "muted small", role: "status" }, note.text));
   if (check) box.append(checkView(check));
   return box;
+}
+
+/** The listing's photos against every photo VinVerdict has seen (lib/photos). */
+function photosView(): HTMLElement {
+  const box = h("div");
+  box.append(h("h3", {}, "Photos"));
+  const n = page?.listing?.photos.length ?? 0;
+  if (!n) {
+    box.append(h("p", { class: "muted small" }, "No photos found on this page yet (scroll through the gallery, then reopen the panel)."));
+    return box;
+  }
+  if (photos == null || photos === "reading") {
+    box.append(h("p", { class: "muted small" }, `Reading ${n} photo${n === 1 ? "" : "s"}…`));
+    return box;
+  }
+  if ("error" in photos) {
+    box.append(h("p", { class: "bad small" }, photos.error));
+    return box;
+  }
+  const r = photos;
+  const label = { bad: "Stop", warn: "Careful", good: "Good", info: "Note" } as const;
+  if (r.lines.length) {
+    box.append(h("ul", { class: "reasons" }, ...r.lines.map((l) => {
+      const href = safeHref(l.href);
+      return h("li", {}, chip({ tone: l.tone, text: label[l.tone] }), l.text, href ? h("span", { class: "small" }, " ", h("a", { href }, "Open that listing")) : null);
+    })));
+  } else if (r.compared && r.read) {
+    box.append(h("p", { class: "small" }, `No other listing has these photos, among ${r.memory != null ? `the ${r.memory.toLocaleString("en-US")} ` : "the "}photos VinVerdict has seen.`));
+  }
+  if (r.needsSql) box.append(h("p", { class: "muted small" }, "The photo memory starts once supabase/migrations/20261216_photos.sql is run in Supabase (one time). Until then photos are read but not compared."));
+  const notRead = r.skipped + r.failed;
+  box.append(h("p", { class: "muted small" }, `${r.read} photo${r.read === 1 ? "" : "s"} fingerprinted${notRead ? `; ${notRead} not read (${r.skipped ? `${r.skipped} from a host Lens doesn't read` : ""}${r.skipped && r.failed ? ", " : ""}${r.failed ? `${r.failed} didn't load` : ""})` : ""}. Only fingerprints are kept, never the photos.`));
+  return box;
+}
+
+async function readPhotos() {
+  const list = page?.listing?.photos ?? [];
+  if (!list.length) return;
+  photos = "reading";
+  render();
+  const r = await ask<PhotoAnswer>("photos", { photos: list });
+  photos = r?.ok ? r.value : { error: r?.error ?? "The photos weren't read. Reopen the panel to try again." };
+  render();
 }
 
 function checkView(c: Check): HTMLElement {
@@ -300,6 +347,7 @@ async function load() {
     inSearch = false;
     chat = null;
     chatKey = "";
+    photos = null;
   }
   // A chat is read again when its messages change (a new reply), never more.
   const key = page?.chat ? `${page.chat.u}|${page.chat.seller}|${page.chat.mine}` : "";
@@ -319,6 +367,7 @@ async function load() {
       inSearch = r.value.inSearch;
     } else note = { bad: true, text: r?.error ?? "VinVerdict didn't answer." };
     render();
+    if (r?.ok) readPhotos();
   }
 }
 

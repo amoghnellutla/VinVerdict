@@ -60,3 +60,4 @@ __pycache__/
 
 # Lens, the Chrome extension's build output (npm run build:extension)
 /extension/dist/
+/engines/photo-print/target/

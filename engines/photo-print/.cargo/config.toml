@@ -1,0 +1,3 @@
+# Builds the same WebAssembly bytes on Windows and Linux: the crate's own path is written with forward slashes.
+[build]
+rustflags = ["--remap-path-prefix=src\\=src/"]
