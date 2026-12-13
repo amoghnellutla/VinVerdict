@@ -24,6 +24,8 @@ import { createSupabase } from "@/lib/supabase/server";
 import { mi, usd } from "@/lib/format";
 import { shareLink, shareText } from "@/lib/share/link";
 import { DECISION_TEXT } from "@/lib/verdict/analyst";
+import { printPhotos } from "@/lib/photos/read";
+import { signedPrint } from "@/lib/photos/print";
 
 /**
  * The owner's PC collector (tools/auto_collect.py), which has no browser login: every request carries the private
@@ -238,6 +240,29 @@ export async function POST(request: Request) {
   };
 
   // The market sampler: pages read without a price cap, for the market table only (never a candidate).
+  // The photo memory (lib/photos, 20261216_photos.sql): each card's thumbnail, printed and kept for its listing (40
+  // a call, 25 seconds at most; photos only from the listing sites' image hosts). The collector sends each listing once.
+  if (body.op === "photos") {
+    const list = (Array.isArray(body.items) ? body.items : []).slice(0, 40).flatMap((x) => {
+      const it = (x ?? {}) as { u?: unknown; t?: unknown; i?: unknown };
+      if (typeof it.i !== "string") return [];
+      const car = carsOf([{ u: it.u, t: it.t }])[0];
+      return car?.url ? [{ car, photo: it.i }] : [];
+    }).filter((x, k, all) => all.findIndex((y) => y.photo === x.photo) === k);
+    const { printed, skipped, failed } = await printPhotos(list.map((x) => x.photo), { max: 40, untilMs: Date.now() + 25_000 });
+    const rows = printed.map((x) => {
+      const c = list[x.i].car;
+      return {
+        listing: c.url!.slice(0, 600), host: new URL(c.url!).hostname, photo: 0, ...signedPrint(x.print), price: c.price,
+        place: c.city ? [c.city, c.state].filter(Boolean).join(", ") : null, car: c.year && c.make && c.model ? carName(c) : null,
+      };
+    });
+    if (!rows.length) return NextResponse.json({ kept: 0, skipped, failed });
+    const r = await db.rpc("collector_add_photos", { p_key_hash: hash, p_rows: rows });
+    if (r.error) return bad("The photo memory isn't set up (run supabase/migrations/20261216_photos.sql once).", 503);
+    return NextResponse.json({ kept: r.data, skipped, failed });
+  }
+
   if (body.op === "market") {
     const cars = carsOf(body.items);
     const added = await toMarket(cars);

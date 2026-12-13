@@ -1,6 +1,6 @@
 import "server-only";
 import { createSupabase } from "@/lib/supabase/server";
-import { PRINT_VERSION, toSigned } from "./print";
+import { PRINT_VERSION, signedPrint, toSigned } from "./print";
 import type { Printed } from "./read";
 import type { PrintRow } from "./twins";
 
@@ -22,7 +22,7 @@ export async function savePrints(l: ListingFacts, printed: Printed[]): Promise<P
   const { error } = await db.from("photo_prints").upsert(
     printed.map((x) => ({
       listing: l.listing.slice(0, 600), host: l.host.slice(0, 80), photo: x.i, v: PRINT_VERSION,
-      p: toSigned(x.print.p), d: toSigned(x.print.d), c: toSigned(x.print.c), s: toSigned(x.print.s),
+      ...signedPrint(x.print),
       price: l.price, place: l.place?.slice(0, 80) ?? null, car: l.car?.slice(0, 120) ?? null, last_seen: now,
     })),
     { onConflict: "user_id,listing,photo", ignoreDuplicates: false },

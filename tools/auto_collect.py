@@ -119,6 +119,79 @@ def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
             return {"error": f"HTTP {e.code}"}
 
 
+class PhotoMemory:
+    """
+    Feeds VinVerdict's photo memory (step 4: same photos under another listing, price or place) with each card's
+    thumbnail, in the background so the run never waits on it. Each listing is sent once every 30 days (state
+    "photos"); VinVerdict reads the photo from the site's own image host and keeps only its fingerprint. When the
+    memory isn't set up yet (20261216_photos.sql not run), it stops and forgets what it marked, to send it next time.
+    """
+
+    BATCH = 40
+    AGAIN_DAYS = 30
+
+    def __init__(self, cfg: dict, state: dict):
+        import queue
+        import threading
+        self.cfg, self.state = cfg, state
+        self.sent = state.setdefault("photos", {})
+        cutoff = time.time() - self.AGAIN_DAYS * 86400
+        for u in [u for u, at in self.sent.items() if not isinstance(at, (int, float)) or at < cutoff]:
+            del self.sent[u]
+        self.marked: list[str] = []
+        self.buf: list[dict] = []
+        self.kept = 0
+        self.off = False
+        self.q: queue.Queue = queue.Queue()
+        self.worker = threading.Thread(target=self._work, daemon=True)
+        self.worker.start()
+
+    def add(self, items: list[dict]) -> None:
+        """Called from the main thread with a page's cards (those with a thumbnail and not sent lately)."""
+        if self.off:
+            return
+        for it in items:
+            u, i = it.get("u"), it.get("i")
+            if not isinstance(u, str) or not isinstance(i, str) or u in self.sent:
+                continue
+            self.sent[u] = time.time()
+            self.marked.append(u)
+            self.buf.append({"u": u, "t": it.get("t", ""), "i": i})
+            if len(self.buf) >= self.BATCH:
+                self.q.put(self.buf)
+                self.buf = []
+
+    def _work(self) -> None:
+        while True:
+            batch = self.q.get()
+            if batch is None:
+                return
+            if self.off:
+                continue
+            try:
+                r = api(self.cfg, {"op": "photos", "items": batch}, timeout=60)
+            except Exception:
+                continue  # a network blip loses one batch's thumbnails; the cars themselves were already sent
+            if isinstance(r.get("kept"), int):
+                self.kept += r["kept"]
+            elif "photo memory" in str(r.get("error", "")):
+                self.off = True
+
+    def close(self, wait: float = 90) -> None:
+        """Sends what's left and waits up to `wait` seconds (main thread, at the end of the run)."""
+        if self.buf:
+            self.q.put(self.buf)
+            self.buf = []
+        self.q.put(None)
+        self.worker.join(timeout=wait)
+        if self.off:
+            for u in self.marked:
+                self.sent.pop(u, None)
+            print("Photo memory: not set up yet (run supabase/migrations/20261216_photos.sql once); thumbnails will be sent next time.")
+        elif self.marked:
+            print(f"Photo memory: {self.kept} of {len(self.marked)} new listing photo{'s' if len(self.marked) != 1 else ''} fingerprinted.")
+
+
 OFFLINE_WAIT = 180
 
 
@@ -1123,7 +1196,7 @@ def bot_wall(page) -> bool:
 def collect_page(page, script: str) -> list[dict]:
     """Run the Collect bookmark's own code on the open page and take what it would have sent."""
     # Up to 400 cards a page here (the bookmark's link can carry 80); they go to VinVerdict 80 a call.
-    page.evaluate("() => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; window.__vvMax = 400; }")
+    page.evaluate("() => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; window.__vvMax = 400; window.__vvPhotos = true; }")
     page.evaluate(script)
     sent = page.evaluate("() => window.__vv || null")
     if not sent:
@@ -1575,6 +1648,7 @@ def run(view: str = "hidden") -> int:
         searches = again["searches"]
 
     state = load(STATE, {"done": {}, "seen": {}})
+    photos = PhotoMemory(cfg, state)
     # The browser's pages (the big sites and Facebook), stalest first, PAGES_PER_RUN of them. Craigslist's pages are
     # all read every run, without the browser (cl_static), so none of the browser's pages go to them.
     queue = (
@@ -1615,6 +1689,7 @@ def run(view: str = "hidden") -> int:
         def take(s: dict, kind: str, hub: str, url: str, items: list[dict]) -> None:
             """Sends one page's cards to VinVerdict (80 a call) and notes what fit, for the report and the opens."""
             nonlocal added_total, fit_total, market_total
+            photos.add(items)
             site = site_of(kind, hub)
             if str(s["id"]).startswith("market-"):
                 kept_n = added_n = 0
@@ -1774,6 +1849,7 @@ def run(view: str = "hidden") -> int:
             save(STATE, state)
         print(f"Opened {opened} listing{'s' if opened != 1 else ''} of {len({listing_key(u) for _, u, _ in to_open})} that fit.")
         win.close()
+    photos.close()
     save(STATE, state)
     status.say("Checking the run's best car", "The day's deep check: VinVerdict's full check of a Great or Good deal, if there is one", 0.96)
     try:

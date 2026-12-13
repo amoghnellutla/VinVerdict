@@ -81,6 +81,8 @@ export function bitsApart(a: string, b: string): number {
 /** A print as Postgres bigints (signed 64-bit, as text) and back. */
 export const toSigned = (h: string) => BigInt.asIntN(64, BigInt(`0x${h}`)).toString();
 export const fromSigned = (v: string | number) => hex(BigInt.asUintN(64, BigInt(v)));
+/** The four stored hashes of a print, as Postgres bigints (the mirror is only ever looked up). */
+export const signedPrint = (x: PhotoPrint) => ({ p: toSigned(x.p), d: toSigned(x.d), c: toSigned(x.c), s: toSigned(x.s) });
 
 export type Stored = Pick<PhotoPrint, "p" | "d" | "c" | "s">;
 export type Same = "same" | "cropped" | "thumbnail" | "mirrored";

@@ -25,7 +25,8 @@ import { LISTING_LINK } from "./listing-link";
 export { LISTING_LINK };
 
 // The PC collector sets window.__vvMax to read up to 400 cards a page (it sends them 80 a call); the bookmark keeps
-// COLLECT_MAX, which its link can carry.
+// COLLECT_MAX, which its link can carry. It also sets window.__vvPhotos: each card then carries its thumbnail's
+// address (i), for the photo memory (lib/photos).
 // Plain ES5, one statement per line (the lines are joined when it's turned into a javascript: URL). A listing is
 // kept by its address without the query (tracking codes like "?sid=…" dropped, and the same car linked twice
 // counted once). Its card is the nearest box around the link that has a price and holds no other listing.
@@ -45,7 +46,9 @@ const SOURCE = String.raw`(function(){
     if (!/\$\s?\d/.test(t)) continue;
     seen[u] = 1;
     t = t.split("\n").filter(function (x) { return /[A-Za-z0-9$]/.test(x); }).join("\n");
-    out.push({ u: u, t: t.slice(0, 400) });
+    var card = { u: u, t: t.slice(0, 400) }, im = window.__vvPhotos && el ? el.querySelector("img") : null, src = im ? (im.currentSrc || im.src || "") : "";
+    if (src.indexOf("https://") === 0 && src.length < 2000) card.i = src;
+    out.push(card);
   }
   if (!out.length) { alert("VinVerdict: no car listings with a price found on this page yet. Open a search results page (a list of cars), scroll so the cars load, and try again."); return; }
   window.open(O + "/collect#collect=" + encodeURIComponent(JSON.stringify({ from: location.hostname, items: out })), "_blank", "noopener,noreferrer");
