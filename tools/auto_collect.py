@@ -450,6 +450,14 @@ UNBLOCK_HINT = ("Open the page in your everyday Chrome with Lens: the cars that 
 def wait_wall(page, win, status, site: str, shown: bool) -> bool:
     """True once the bot check lets the browser in (it's polled, nothing is clicked)."""
     name = SITE_NAME.get(site, site)
+    try:
+        text = page.evaluate("() => document.title + '\\n' + (document.body ? document.body.innerText.slice(0, 1500) : '')")
+    except Exception:
+        text = ""
+    if wall_kind(text) == "block":
+        status.say(f"{name} refused this browser", "Its block page has nothing to press: tried again at the end of the run, then opened in your own Chrome for Lens", None)
+        win.wait(6000)
+        return not bot_wall(page)
     status.say(f"{name} is checking for a robot", "Waiting for it to let the browser in" + (" (if it shows Press & Hold, you can do it in this window)" if shown else ""), None)
     end = time.time() + (45 if shown else 20)
     while time.time() < end:
@@ -1253,7 +1261,18 @@ class Window:
 BOT_WALL = "blocked by the site's bot check"
 # What the sites' bot checks print (seen 2026-12-11: CarMax's Akamai "Access Denied", TrueCar's "Press & Hold",
 # Autotrader's "page unavailable", AutoTempest's Cloudflare "Just a moment").
-BOT_WALL_TEXT = re.compile(r"access denied|access to this page has been denied|press & hold|press and hold|just a moment|performing security verification|verify you are (?:a )?human|are you a robot|page (?:is )?unavailable", re.I)
+BOT_WALL_TEXT = re.compile(r"access denied|access to this page has been denied|press & hold|press and hold|just a moment|performing security verification|verify you are (?:a )?human|are you a robot|page (?:is )?unavailable|site is currently unavailable", re.I)
+# A block page has nothing to press and doesn't clear while it's watched (Autotrader's "the site is currently
+# unavailable" with an incident number, Dec 15; CarMax's "Access Denied"): the run says so and moves on at once
+# instead of waiting 45 seconds for a Press & Hold that isn't there. A check a person can do, or that clears by
+# itself ("Just a moment"), is still waited for.
+BLOCK_PAGE = re.compile(r"access denied|access to this page has been denied|page (?:is )?unavailable|site is currently unavailable|incident number", re.I)
+CHALLENGE = re.compile(r"press & hold|press and hold|just a moment|performing security verification|verify you are (?:a )?human|are you a robot", re.I)
+
+
+def wall_kind(text: str) -> str:
+    """'challenge' (a check a person can do, or that clears by itself) or 'block' (a refusal page, nothing to do)."""
+    return "challenge" if CHALLENGE.search(text) or not BLOCK_PAGE.search(text) else "block"
 
 
 def site_of(kind: str, hub: str) -> str:
