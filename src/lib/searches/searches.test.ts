@@ -77,6 +77,14 @@ describe("does a found car fit the search?", () => {
     const r = reviewFound([found(3, { seller: "dealer", dealerSigns: "it offers financing" })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
     expect(r.flags).toContainEqual({ level: "check", text: expect.stringMatching(/^Sells like a dealer \(it offers financing\): ask for the dealership's name and license/) });
   });
+  it("a seller whose website name says it sells salvage cars is a stop, whatever the price (audit, Dec 14: asalvagecar.com)", () => {
+    const url = "https://asalvagecar.com/vdp/24483835/Used-2014-Toyota-Camry-Hybrid-20145-4dr-Sdn-SE-Limited-Edition-Natl-for-sale-in-Denver-CO-80219";
+    const r = reviewFound([found(6, { url, seller: "dealer" })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(r.flags).toContainEqual({ level: "stop", text: expect.stringMatching(/^Sold by asalvagecar\.com, whose name says it sells salvage or wrecked cars/) });
+    expect(r.stop).toBe(true);
+    const plain = reviewFound([found(7, { seller: "dealer" })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(plain.flags.some((f) => /^Sold by /.test(f.text))).toBe(false);
+  });
   it("an ad that says to buy through eBay is a check, not a stop (a real Craigslist dealer post, Dec 11)", () => {
     const adText = "2013 Toyota Camry XLE Hybrid - $7,300 (San Diego)\nPrice is Firm\nPurchased through Ebay Motors secure checkout the price for this car is $7,300\nhttps://www.ebay.com/itm/237181806159\nClean Title\n195,500 miles\nSold by Dealer";
     const r = reviewFound([found(4, { seller: "dealer", adText })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];

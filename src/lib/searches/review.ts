@@ -18,7 +18,7 @@ import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import type { DecodedVin } from "@/lib/nhtsa/parse";
 import { modelUsable, outsideModel, predictPrice, type PriceModel } from "./price-model";
 import { slopesFrom } from "@/lib/deal/rank";
-import { pricedLikeBranded, shareUnder, TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
+import { pricedLikeBranded, salvageSellerOf, shareUnder, TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 import { dealerWarning, titleRiskScore, type TitleModel } from "./title-model";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
@@ -397,6 +397,9 @@ export function reviewFound(
     } else if (c.titleBranded) flags.push({ level: "stop", text: "The listing says the title is branded (salvage, rebuilt or similar)" });
     // A Facebook or Craigslist "private" listing that sells like a dealer's (lib/deal/collect `dealerSignsOf`).
     if (c.dealerSigns) flags.push({ level: "check", text: `Sells like a dealer (${c.dealerSigns}): ask for the dealership's name and license and the out-the-door price with every fee, and make sure the title is in the seller's name or the dealership's` });
+    // A seller whose own website name says it sells salvage or wrecked cars (lib/deal/title-risk).
+    const salvageSeller = salvageSellerOf(f.url);
+    if (salvageSeller) flags.push({ level: "stop", text: `Sold by ${salvageSeller}, whose name says it sells salvage or wrecked cars: its title is likely branded. Check the VIN's title history before anything else` });
 
     // Price.
     const m = ref;

@@ -16,3 +16,18 @@ export const shareUnder = (cost: number, typical: number | null | undefined) => 
 
 /** Far enough under typical to be priced like a branded car, with no clean title on record. */
 export const pricedLikeBranded = (cost: number, typical: number | null | undefined, cleanOnRecord: boolean) => !cleanOnRecord && shareUnder(cost, typical) >= TITLE_RISK_SHARE;
+
+/**
+ * The listing's website when its own name says it sells salvage or wrecked cars ("asalvagecar.com", Dec 14: a 2014
+ * Camry Hybrid, "SALVAGE TITLE, COLLISION DAMAGE", came through the dealer feed with no title), else null. The
+ * feed carries no title, and such a seller can price a rebuilt car close to clean ones.
+ */
+export function salvageSellerOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return /salvage|wreck|rebuildable|totaled|totalled/.test(host) ? host : null;
+  } catch {
+    return null;
+  }
+}

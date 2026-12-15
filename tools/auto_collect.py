@@ -1515,7 +1515,7 @@ def archive_run(started: float) -> None:
 
 
 # The run's lines worth a second look in the report: opens, the deep check, alerts, and what went wrong.
-NOTE = re.compile(r"^\s*(Opened \d|Deep check|Phone alert|Not a deal|couldn't open)|skipped|blocked|logged out|log in", re.I)
+NOTE = re.compile(r"^\s*(Opened \d|Deep check|Phone alert|Not a deal|couldn't open)|skipped|blocked|logged out|log in|read nothing", re.I)
 
 
 def run_notes() -> list[str]:
@@ -1866,7 +1866,15 @@ def run(view: str = "hidden") -> int:
                 return
             state.get("walls", {}).pop(site, None)
             load_all(page, win, kind)
-            take(s, kind, hub, url, collect_page(page, script))
+            items = collect_page(page, script)
+            # A big site's page that read nothing failed to load rather than being empty (Dec 13, 9:18 PM: Autotrader's
+            # nationwide 2013-2020 Camry Hybrid page read 0; the next runs read 24 to 30 there): tried once more at the
+            # end of the run, as a page a bot check refused is.
+            if kind == "web" and not items and not final:
+                again.append((s, kind, hub, url))
+                print(f"{s['name']}: {where_of(kind, hub)}: read nothing; trying it again at the end of the run")
+                return
+            take(s, kind, hub, url, items)
 
         for n, (s, kind, hub, url) in enumerate(todo, 1):
             site = site_of(kind, hub)
@@ -1905,7 +1913,7 @@ def run(view: str = "hidden") -> int:
         tried: set[str] = set()
         for s, kind, hub, url in again:
             site = site_of(kind, hub)
-            status.say(f"Trying {SITE_NAME.get(site, site)} again", "Its bot check refused it earlier in the run", 0.8)
+            status.say(f"Trying {SITE_NAME.get(site, site)} again", "It refused the browser or read nothing earlier in the run", 0.8)
             try:
                 if site not in tried:
                     tried.add(site)

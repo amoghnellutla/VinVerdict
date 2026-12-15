@@ -16,7 +16,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { carName } from "@/lib/deal/market";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "@/lib/deal/offer";
 import { rankDeal, slopesFrom, TIER_TEXT, type DealTier, type RankedCar } from "@/lib/deal/rank";
-import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
+import { pricedLikeBranded, salvageSellerOf, shareUnder } from "@/lib/deal/title-risk";
 import type { DealSummary } from "@/lib/deal/summary";
 import { DealChart } from "./DealChart";
 import { ModelPrice } from "./ModelPrice";
@@ -256,8 +256,10 @@ export function DealFinder({ m, owner, onSummary, answer = null, onCohort }: {
     });
   };
   const notBait = <T extends { cost: number; typical: number | null }>(c: T) => c.typical == null || c.cost >= 0.75 * c.typical;
-  // Never suggest a car priced like a rebuilt or salvage one with no clean title on record (lib/deal/title-risk).
-  const titleOk = <T extends { cost: number; typical: number | null; cleanTitle: boolean | null }>(c: T) => !pricedLikeBranded(c.cost, c.typical, c.cleanTitle === true);
+  // Never suggest a car priced like a rebuilt or salvage one with no clean title on record, or one sold by a seller whose
+  // website name says it sells salvage or wrecked cars (lib/deal/title-risk).
+  const titleOk = <T extends { cost: number; typical: number | null; cleanTitle: boolean | null; url: string | null }>(c: T) =>
+    !pricedLikeBranded(c.cost, c.typical, c.cleanTitle === true) && !salvageSellerOf(c.url);
   const lowValued = lowMiles && base ? byValue(lowMiles.cars, base, slopes).filter((c) => c.url) : [];
   const lowDeals = perDealer(lowValued.filter(notBait).filter(titleOk)).slice(0, 8);
   const lowLeftOut = lowValued.filter((c) => !notBait(c) || !titleOk(c)).length;
