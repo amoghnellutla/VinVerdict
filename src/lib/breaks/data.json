@@ -566,7 +566,7 @@
     ]
    },
    "2018": {
-    "n": 128,
+    "n": 129,
     "parts": [
      {
       "part": "ENGINE",
@@ -617,7 +617,7 @@
      },
      {
       "part": "ELECTRICAL SYSTEM",
-      "n": 21,
+      "n": 22,
       "crash": 1,
       "fire": 1,
       "withMiles": 11,
@@ -1699,11 +1699,11 @@
     ]
    },
    "2024": {
-    "n": 158,
+    "n": 159,
     "parts": [
      {
       "part": "STEERING",
-      "n": 59,
+      "n": 60,
       "crash": 0,
       "fire": 0,
       "withMiles": 4,
@@ -3888,7 +3888,7 @@
     ]
    },
    "2026": {
-    "n": 154,
+    "n": 155,
     "parts": [
      {
       "part": "HYBRID PROPULSION SYSTEM",
