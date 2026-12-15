@@ -519,7 +519,9 @@ function findTitle(text: string): TitleStatus {
   if (hasUnnegated(text, /\btotall?ed by (?:the |an? )?insur(?:ance|er)\b|\binsurance total loss\b|\b(?:declared|deemed|ruled) (?:a )?total loss\b/)) return "branded";
   // "Rebuilt engine" is a repair, not a title. But Craigslist's fields run together once pasted
   // ("title status: rebuilt transmission: automatic"), so a word followed by a colon is the next field.
-  if (hasUnnegated(text, /\b(rebuilt|rebuild|reconstructed|restored) title\b|\brebuilt\b(?! (?:engine|transmission|motor|trans)\b(?!:))/)) return "rebuilt";
+  // Sellers' shorthand "R title", "r-title", "R/title" (Dec 15: a 2023 Accord Hybrid on Facebook said only "38k miles
+  // r-title"). Not "s title": "the car's title" would read as salvage.
+  if (hasUnnegated(text, /\b(rebuilt|rebuild|reconstructed|restored) title\b|\brebuilt\b(?! (?:engine|transmission|motor|trans)\b(?!:))|(?<![\w'\u2019])r[- /]title\b/)) return "rebuilt";
   if (hasUnnegated(text, /\bflood(ed)?\b|water damage/)) return "flood";
   // The lemon-law brand, not "lemon yellow paint" or a "lemon tree air freshener".
   if (hasUnnegated(text, /\blemon[- ](law|title|buy ?back|brand)|\b(is|was|a|declared|deemed) (a )?lemon\b(?! (yellow|green|tree|scent|fresh|colou?r|paint))|\bmanufacturer buy ?back\b/)) return "lemon";

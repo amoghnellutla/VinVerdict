@@ -1,0 +1,16 @@
+{
+  "note": "Real Facebook Marketplace listing (collector run of Dec 15, 3:25 PM; seller's name and the page's other items removed). The only word on the title is the seller's slang 'r-title' (rebuilt): the Facebook box has no 'Clean title' line. It was read as title unknown.",
+  "origin": "real",
+  "scam": false,
+  "expect": {
+    "year": 2023,
+    "make": "Honda",
+    "model": "Accord",
+    "price": 13500,
+    "miles": 38000,
+    "titleStatus": "rebuilt",
+    "ownerCount": 2
+  },
+  "verdict": "hide",
+  "mustHit": ["title-brand"]
+}

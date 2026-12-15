@@ -288,6 +288,15 @@ describe("rebuilt salvage titles, auction cars and links that aren't the listing
     expect(parseListing("previously salvaged, now has a rebuilt title").titleStatus).toBe("rebuilt");
     expect(parseListing("salvage title, needs work").titleStatus).toBe("salvage");
   });
+  it("reads the sellers' shorthand 'r-title' as rebuilt, never a word ending in r (real case 80)", () => {
+    expect(parseListing("Selling a 2023 Honda accord hybrid 38k miles r-title").titleStatus).toBe("rebuilt");
+    expect(parseListing("2016 Camry hybrid R title, runs great").titleStatus).toBe("rebuilt");
+    expect(parseListing("2016 Camry hybrid, R/title, $7,500").titleStatus).toBe("rebuilt");
+    expect(parseListing("2016 Camry hybrid, not r title, clean title in hand").titleStatus).toBe("clean");
+    expect(parseListing("2016 Camry hybrid, the car's title is clean").titleStatus).toBe("clean");
+    expect(parseListing("2016 Camry hybrid, our title is clean").titleStatus).toBe("clean");
+    expect(parseListing("2016 Camry hybrid, title in hand").titleStatus).toBe("unknown");
+  });
   it("reads the exterior colour, not a part's colour or the interior line", () => {
     expect(parseListing("Gravity Grey Exterior Black Interior Exterior Black Grille w/Chrome Surround").exteriorColor).toBe("gray");
     expect(parseListing("Exterior color: White").exteriorColor).toBe("white");
