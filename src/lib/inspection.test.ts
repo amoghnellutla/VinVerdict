@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildChecklist, checklistText, complaintChecks, KNOWN_ISSUES, knownIssuesFor, type CarForChecklist } from "./inspection";
 import { buyerProtection, njDealerWarranty } from "./protection";
+import { breaksFor, type BreaksData } from "./breaks/breaks";
+import realBreaks from "./breaks/data.json";
 
 const car = (o: Partial<CarForChecklist>): CarForChecklist => ({
   year: 2017, make: "HONDA", model: "Accord", displacementL: null, cvt: false, complaintAreas: [], ...o,
@@ -146,5 +148,23 @@ describe("buyerProtection: Autotrader Private Seller Exchange (real case 30)", (
   });
   it("a plain private sale is still 'no protection'", () => {
     expect(buyerProtection({ ...base, sellerType: "private", text: "Selling my Jeep, cash only" }).level).toBe("none");
+  });
+});
+
+describe("buildChecklist with What breaks next", () => {
+  const breaks = breaksFor(realBreaks as unknown as BreaksData, { make: "Toyota", model: "Camry Hybrid", year: 2014, miles: 40_000, hybrid: true });
+  it("the hybrid's own reports replace every Camry's complaint areas, and are in the copied text", () => {
+    const c = buildChecklist(car({ year: 2014, make: "Toyota", model: "Camry", complaintAreas: ["POWER TRAIN"], breaks }));
+    expect(c.breaks).toBe(breaks);
+    expect(c.fromComplaints).toEqual([]);
+    const text = checklistText("2014 Toyota Camry Hybrid", c);
+    expect(text).toContain("What owners of the 2014 Camry Hybrid report to NHTSA (hybrids only; counts of reports, not failure rates):");
+    expect(text).toMatch(/- Brakes: \d+ owner reports\./);
+    expect(text).not.toContain("Most common owner complaints");
+  });
+  it("no breaks data: the complaint areas as before", () => {
+    const c = buildChecklist(car({ year: 2014, make: "Toyota", model: "Camry", complaintAreas: ["POWER TRAIN"], breaks: null }));
+    expect(c.breaks).toBeNull();
+    expect(c.fromComplaints.length).toBe(1);
   });
 });

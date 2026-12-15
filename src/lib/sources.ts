@@ -43,6 +43,10 @@ export const REF = {
   accord11: { name: "Honda Accord (eleventh generation), 2023 on", href: "https://en.wikipedia.org/wiki/Honda_Accord_(eleventh_generation)" },
   // Checked 2026-11-19 by search-engine index ("Car Safety Ratings"; nhtsa.gov blocks scripts).
   nhtsaRatings: { name: "NHTSA 5-Star Safety Ratings", href: "https://www.nhtsa.gov/ratings" },
+  // Checked 2026-12-13 by search-engine index ("NHTSA Datasets and APIs": the complaint and manufacturer communication
+  // flat files "What breaks next" is built from; nhtsa.gov blocks scripts). The files' field lists are static.nhtsa.gov's
+  // CMPL.txt and TSBS.txt (both answered 200).
+  nhtsaData: { name: "NHTSA datasets: owner complaints and makers' service bulletins", href: "https://www.nhtsa.gov/nhtsa-datasets-and-apis" },
   ftcFakeDealer: { name: "FTC: scammers are spoofing car dealership websites (Sept 2026)", href: "https://consumer.ftc.gov/consumer-alerts/2026/09/scammers-are-spoofing-car-dealership-websites-what-you-need-know" },
   cargurusAccident: { name: "CarGurus study (2012): a past accident lowers value about 3–12%", href: "https://www.cargurus.com/press/20121213.html" },
   // Checked 2026-11-14: "You can usually buy the vehicle you want without any add-ons"; "ask for the out-the-door prices in writing".

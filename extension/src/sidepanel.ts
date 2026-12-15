@@ -1,4 +1,5 @@
 import { LENS_ORIGINS } from "@/lib/lens/sites";
+import type { BreaksReport } from "@/lib/breaks/breaks";
 import { getSettings, saveSettings, type Answer, type Badge, type ChatInfo, type FitLine, type Mode, type PageInfo, type Rating, type Settings } from "./shared";
 
 /**
@@ -70,6 +71,7 @@ let inSearch = false;
 type ModelPart = { group: string; words: string; usd: number };
 type ModelAnswer = { price: number; low: number; high: number; base: number; parts: ModelPart[]; asIfMiles: number | null; metrics: { test: number; errorPct: number; hit: number; train: number }; trainedAt: string };
 let priced: { answer: ModelAnswer | null; why: string | null } | null = null;
+let breaks: BreaksReport | null = null;
 let check: Check | null = null;
 let busy: string | null = null;
 let note: { bad: boolean; text: string } | null = null;
@@ -124,6 +126,7 @@ function listingView(): HTMLElement {
   }
 
   if (priced) box.append(modelView(priced));
+  if (breaks) box.append(breaksView(breaks));
   box.append(photosView());
 
   const actions = h("div", { class: "actions" });
@@ -165,6 +168,28 @@ function modelView(p: { answer: ModelAnswer | null; why: string | null }): HTMLE
     box.append(h("p", { class: "small" }, `Its price fits a car like this with about ${a.asIfMiles.toLocaleString("en-US")} miles.`));
   }
   box.append(h("p", { class: "muted small" }, `Asking prices of clean-title listings, not sales. Learned from ${a.metrics.train.toLocaleString("en-US")} listings; on ${a.metrics.test} it never saw, it was off by ${a.metrics.errorPct.toFixed(1)}% in the middle case and ${Math.round(a.metrics.hit * 10)} in 10 asked inside their range. Trained ${a.trainedAt.slice(0, 10)}.`));
+  return box;
+}
+
+/** What breaks next (lib/breaks): what owners of this hybrid's model year report to NHTSA, against its miles. */
+function breaksView(r: BreaksReport): HTMLElement {
+  const box = h("div");
+  box.append(h("h3", {}, "What breaks next"));
+  const tag = { now: "At its miles", ahead: "Coming up", past: "Behind it", unknown: null } as const;
+  box.append(
+    h("ul", { class: "breaks" }, ...r.items.slice(0, 3).map((i) => {
+      const fix = i.bulletins.find((b) => b.fix) ?? i.bulletins[0];
+      return h(
+        "li",
+        {},
+        h("b", {}, i.part), i.detail ? ` (mostly ${i.detail})` : "", `: ${i.complaints} ${i.complaints === 1 ? "report" : "reports"}. `,
+        tag[i.where] ? chip({ tone: i.where === "now" ? "warn" : "info", text: tag[i.where]! }) : null,
+        h("span", { class: "small" }, ` ${i.whenText}`),
+        fix ? h("span", { class: "small block" }, `${r.maker} ${fix.warranty ? "warranty extension" : "bulletin"} ${fix.id}${fix.date ? ` (${fix.date})` : ""}: ${fix.summary} ${fix.fix ? "Ask whether it was done." : "Ask the mechanic about it."}`) : null,
+      );
+    })),
+  );
+  box.append(h("p", { class: "muted small" }, `Owner complaints to NHTSA about the ${r.name} (hybrids only): counts of reports, not failure rates. Updated ${r.built}. `, h("a", { href: "https://www.nhtsa.gov/nhtsa-datasets-and-apis" }, "NHTSA's data")));
   return box;
 }
 
@@ -418,6 +443,7 @@ async function load() {
     photos = null;
     look = null;
     priced = null;
+    breaks = null;
   }
   // A chat is read again when its messages change (a new reply), never more.
   const key = page?.chat ? `${page.chat.u}|${page.chat.seller}|${page.chat.mine}` : "";
@@ -430,10 +456,11 @@ async function load() {
   }
   render();
   if (page?.listing && !same) {
-    const r = await ask<{ rating: Listing; tracked: string | null; inSearch: boolean; model: { answer: ModelAnswer | null; why: string | null } | null }>("listing");
+    const r = await ask<{ rating: Listing; tracked: string | null; inSearch: boolean; model: { answer: ModelAnswer | null; why: string | null } | null; breaks?: BreaksReport | null }>("listing");
     if (r?.ok) {
       listing = r.value.rating;
       priced = r.value.model;
+      breaks = r.value.breaks ?? null;
       tracked = r.value.tracked;
       inSearch = r.value.inSearch;
     } else note = { bad: true, text: r?.error ?? "VinVerdict didn't answer." };

@@ -47,6 +47,13 @@ describe("sellerMessage", () => {
     expect(sellerMessage({ ...base, hits })).toMatch(/It's listed with only 1 mile\. Is it a demo or loaner, and when did its factory warranty start\?/);
   });
 
+  it("asks the hybrid's own most-reported part instead of every model's (What breaks next)", () => {
+    const q = "Owners of the 2014 Camry Hybrid most often report problems with the brakes. Toyota extended the warranty for it (ZKK). Has it had any trouble or repairs there, and do you have the records?";
+    const text = sellerMessage({ ...base, breaksQuestion: q });
+    expect(text).toContain(q);
+    expect(text).not.toMatch(/most reported issue for this year/);
+  });
+
   it("makes three-word phrases from the word list", () => {
     let i = 0;
     const seq = [0, 24, 47];

@@ -32,6 +32,7 @@ import { listingKey, runView } from "@/lib/searches/run-view";
 import { cleanDeepList, headlineBody, withRules, type DeepShown } from "@/lib/searches/deep-result";
 import { myRulesAction } from "@/app/actions/rules";
 import { checkPicks } from "@/lib/searches/pick-check";
+import { breaksAskFor } from "@/lib/breaks/data";
 import { LastRunCard } from "@/components/searches/LastRunCard";
 import { YourPc } from "@/components/agent/YourPc";
 
@@ -166,7 +167,7 @@ const reviewActive = cache(async (searches: SavedSearch[]) => {
         const [vins, seen] = await Promise.all([vinInfo(vinList), vinSightings(vinList)]);
         const model = training.ok ? trainPriceModel(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car))) : null;
         const stored = can ? await getResearch(vinList) : null;
-        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined, gen });
+        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor });
         return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip };
       }),
     )

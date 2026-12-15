@@ -16,6 +16,7 @@ import type { ReportAnswers } from "@/lib/history-report";
 import type { HistoryRecord } from "@/lib/history/parse";
 import type { HistorySummary } from "@/lib/history/summary";
 import { buildChecklist } from "@/lib/inspection";
+import { atMiles, breaksQuestion } from "@/lib/breaks/breaks";
 import { liveSeller, type LiveListing } from "@/lib/live/parse";
 import { buyerProtection } from "@/lib/protection";
 import { checkRows } from "@/lib/report/checks";
@@ -106,6 +107,7 @@ export function reportInput(s: ReportState): ReportInput {
     message: sellerMessage({
       carName: s.name, listing: m.listing, hits: s.hits, checklist: s.checklist, recallCount: a.recalls?.length ?? null,
       topComplaint: a.complaints?.topComponents[0]?.component ?? null, knownIssues: s.knownIssues, phrase: s.phrase,
+      breaksQuestion: breaksQuestion(atMiles(m.breaks ?? a.breaks, m.listing.miles)),
     }),
     replies: s.replies,
     replyHits: s.replyHits,
@@ -116,6 +118,7 @@ export function reportInput(s: ReportState): ReportInput {
       displacementL: m.decoded?.displacementL ?? null,
       cvt: /cvt|continuously variable/i.test(m.decoded?.transmission ?? "") || /\bcvt\b/i.test(m.text),
       complaintAreas: m.complaints?.topComponents.map((c) => c.component) ?? [],
+      breaks: atMiles(m.breaks ?? a.breaks, m.listing.miles),
     }),
     buying: buyingDay(a.listing.vin, m.listing.sellerType, state),
     stateSaved: s.stateSaved,

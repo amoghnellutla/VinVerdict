@@ -1,0 +1,52 @@
+name: What breaks next
+
+# Monthly: rebuilds src/lib/breaks/data.json (plan step 6) from NHTSA's free public flat files: owner complaints and
+# the makers' service bulletins, for Camry and Accord Hybrids. Hybrids are told apart by NHTSA's own free VIN decoder
+# (vPIC); decoded VIN patterns are kept in engines/breaks/vin-patterns.json so each month asks only for new ones.
+# Commits only when the numbers changed (the "built" date moves only then). Free: a public repository's runners and
+# NHTSA's keyless public files. Run it by hand from the Actions tab with "Run workflow".
+on:
+  schedule:
+    - cron: "17 9 3 * *" # the 3rd of each month, 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: breaks
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: engines/breaks/go.mod
+          cache: false
+      - name: Go tests
+        working-directory: engines/breaks
+        run: test -z "$(gofmt -l .)" && go vet ./... && go test ./...
+      - name: Build the data from NHTSA's files
+        working-directory: engines/breaks
+        run: go run . -out ../../src/lib/breaks/data.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check the new data before committing it
+        run: npm ci --no-audit --no-fund && npx vitest run src/lib/breaks src/lib/inspection.test.ts
+      - name: Commit when it changed
+        run: |
+          if git diff --quiet -- src/lib/breaks/data.json engines/breaks/vin-patterns.json; then
+            echo "No change in NHTSA's numbers this month."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/lib/breaks/data.json engines/breaks/vin-patterns.json
+          git commit -m "What breaks next: monthly refresh of NHTSA's complaint and bulletin data"
+          git push

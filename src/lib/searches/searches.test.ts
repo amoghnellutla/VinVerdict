@@ -297,6 +297,16 @@ describe("the message asks what this car's own findings say to ask", () => {
     expect(pm).toContain("A dealer does recall repairs free");
     expect(sellerAsks({ ...base, alsoOn: [], check: undefined }).lines).toEqual([]);
   });
+
+  it("asks what owners of its model year most report (What breaks next), when the server worked it out", async () => {
+    const { sellerMessage } = await import("./review");
+    const ask = "Owners of the 2022 Camry Hybrid most often report problems with the brakes. Has it had any trouble or repairs there, and do you have the records?";
+    const [r] = reviewFound([found(1)], search, { vins: {}, sightings: [], now: NOW, breaks: () => ask });
+    expect(r.breaksAsk).toBe(ask);
+    expect(sellerMessage(r, [r], () => null)).toContain(ask);
+    const [none] = reviewFound([found(1)], search, { vins: {}, sightings: [], now: NOW });
+    expect(none.breaksAsk).toBeUndefined();
+  });
 });
 
 describe("a private seller whose VIN a dealer also lists", () => {

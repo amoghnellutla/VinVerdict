@@ -19,6 +19,10 @@ Puts VinVerdict's answer on every listing card on Facebook Marketplace, Craigsli
 12. Press **Look for damage in the photos** (free AI, about 20 s): it looks at up to 6 of the listing's photos for repaint, uneven gaps, a newer headlight, damage, water inside, a lit warning light, the odometer against the ad and a VIN against the ad's. Each is a reason to look at the car in person, never proof.
 13. On a Camry or Accord Hybrid listing, **Price model** shows what cars like it ask (a range that held 9 in 10 of the cars the model never saw), where this one's asking price sits, and what moved its price (model year, miles, trim, seller, region). It appears once the weekly trainer has kept a model (`tools/train_price.py`, needs `supabase/migrations/20261217_price_model.sql`).
 
+14. On a Camry or Accord Hybrid listing, **What breaks next** lists the parts owners of that year most often report to NHTSA, the miles they failed at and whether this car's miles are there now, still ahead or past, with the maker's service bulletin for it (when it describes a fix: ask whether it was done). These are counts of owner reports, not failure rates.
+
+15. On a results page, a car that fits one of your active Auto searches and isn't in it yet is added to it (badge **Added to Auto search**), the same as the PC's run would. That's the way around a site that refuses the PC's browser (TrueCar's Press & Hold): open the page in this Chrome.
+
 After pulling new code, run step 1 again and click the reload arrow on Lens's card in `chrome://extensions`.
 
 ## What it never does

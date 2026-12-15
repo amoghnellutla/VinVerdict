@@ -88,6 +88,7 @@ import { DealerCheck } from "./DealerCheck";
 import { DealerCheckAi } from "./DealerCheckAi";
 import { checkReplies } from "@/lib/seller-replies";
 import { proofPhrase, sellerMessage } from "@/lib/seller-message";
+import { atMiles, breaksQuestion } from "@/lib/breaks/breaks";
 import { knownIssuesFor } from "@/lib/inspection";
 import { VerdictCard } from "./VerdictCard";
 
@@ -479,7 +480,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     recallsChecked: proofSum.rating.nhtsa !== "none" || proofSum.rating.maker !== "none",
     crash: a.ratings ? a.ratings.map((r) => ({ version: r.description, overall: r.overall, front: r.front, side: r.side, rollover: r.rollover })) : null,
     recallLookup: goodVin ? (verifyLinks(goodVin, make).find((l) => l.kind === "maker")?.href ?? verifyLinks(goodVin, make)[0]?.href ?? null) : null,
-    sellerMessage: sellerMessage({ carName: carName(m), listing: m.listing, hits, checklist, recallCount: a.recalls?.length ?? null, topComplaint: a.complaints?.topComponents[0]?.component ?? null, knownIssues, phrase }),
+    sellerMessage: sellerMessage({ carName: carName(m), listing: m.listing, hits, checklist, recallCount: a.recalls?.length ?? null, topComplaint: a.complaints?.topComponents[0]?.component ?? null, knownIssues, phrase, breaksQuestion: breaksQuestion(atMiles(m.breaks ?? a.breaks, m.listing.miles)) }),
     dealer: m.listing.sellerType === "dealer",
     // The costs section's own default (your saved ZIP's state); the answer points there for changes.
     otd: (() => {
@@ -773,6 +774,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                       topComplaint={a.complaints?.topComponents[0]?.component ?? null}
                       knownIssues={knownIssues}
                       phrase={phrase}
+                      breaksQuestion={breaksQuestion(atMiles(m.breaks ?? a.breaks, m.listing.miles))}
                     />
                     <SellerReplies value={replies} onChange={setReplies} hits={replyHits} />
                     {m.listing.sellerType === "dealer" && <DealerCheck name={m.listing.dealerName ?? (live ? liveSeller(live).name : null)} />}

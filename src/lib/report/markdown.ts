@@ -21,11 +21,12 @@ import { dealerFee, notSure, priceWithFee } from "@/lib/format";
 import { DAMAGE_LABEL, TITLE_LABEL, type ReportAnswers } from "@/lib/history-report";
 import type { HistorySummary } from "@/lib/history/summary";
 import type { Checklist as Inspection } from "@/lib/inspection";
+import { breaksText } from "@/lib/breaks/breaks";
 import { liveSeller, type LiveListing } from "@/lib/live/parse";
 import type { Protection } from "@/lib/protection";
 import type { SellerChecklist } from "@/lib/scam/rules";
 import type { ReplyHit } from "@/lib/seller-replies";
-import { RULE_SOURCE, type SourceRef } from "@/lib/sources";
+import { REF, RULE_SOURCE, type SourceRef } from "@/lib/sources";
 import { DEAL_TEXT, type PriceSources, type Valuation } from "@/lib/value/estimate";
 import type { ManualResult } from "@/lib/value/manual";
 import type { StepGroup } from "./content";
@@ -581,7 +582,10 @@ function fullOnly(r: ReportInput, push: (...xs: string[]) => void) {
     push("");
   };
   group("Known issues for this model", r.inspection.known, "None on VinVerdict's list for this model and year. The complaint areas still apply.");
-  group("Most common owner complaints (NHTSA)", r.inspection.fromComplaints, "No complaint data for this car.");
+  if (r.inspection.breaks) {
+    const b = r.inspection.breaks;
+    push(`**What owners of the ${b.name} report (NHTSA, hybrids only)**`, "", `_Counts of owner reports, not failure rates. ${mdLink(REF.nhtsaData.name, REF.nhtsaData.href)}, built ${b.built}._`, "", ...breaksText(b).map((l) => `- ${esc(l.replace(/^- /, ""))}`), "");
+  } else group("Most common owner complaints (NHTSA)", r.inspection.fromComplaints, "No complaint data for this car.");
   group("Every used car", r.inspection.general, "");
   push("### Buying day", "");
   for (const g of r.buying) {

@@ -8,6 +8,9 @@ import { nhtsaModelName, type ComplaintSummary, type DecodedVin, type Recall, ty
 import { findFuelEconomy, type FuelMatch } from "@/lib/fuel/client";
 import { driveOf, type FuelTarget } from "@/lib/fuel/parse";
 import { checkVin, type VinCheck } from "@/lib/vin";
+import { loadBreaks } from "@/lib/breaks/data";
+import type { BreaksReport } from "@/lib/breaks/breaks";
+import { powertrainOf } from "@/lib/cars/draft";
 
 /**
  * The paste-analyzer pipeline (PLAN.md §8, paste flow steps 2–5), minus
@@ -44,6 +47,8 @@ export type Analysis = {
   fuel: FuelMatch | null;
   /** Plain-English notes about lookups that failed or were skipped. */
   notices: string[];
+  /** What owners of this hybrid's model year report to NHTSA, against its miles, with the maker's bulletins (lib/breaks). */
+  breaks?: BreaksReport | null;
 };
 
 export type YearRow = { year: number; recalls: number | null; complaints: number | null; crashOrFire: number | null };
@@ -142,7 +147,13 @@ export async function analyzeListing(text: string, fixes: ListingFixes | null = 
   }
 
   const checkedAt = new Date().toISOString().slice(0, 10);
-  return { text, listing, vinCheck, decoded, vehicle, recalls, ratings, complaints, nhtsaVehicle, years, checkedAt, fuel, notices };
+  // Hybrid or not: the VIN and FuelEconomy.gov first, then the ad's own word (never a guess from the model name alone).
+  const pt = powertrainOf({ decoded, fuel, listing }).value;
+  const breaks = loadBreaks({
+    make, model, year, miles: listing.miles,
+    hybrid: pt === "hybrid" ? true : pt ? false : listing.adHybrid === true ? true : null,
+  });
+  return { text, listing, vinCheck, decoded, vehicle, recalls, ratings, complaints, nhtsaVehicle, years, checkedAt, fuel, notices, breaks };
 }
 
 /** The ad's "not sure" year, make and model answered by the VIN, when the VIN's answer is one of the ad's. */

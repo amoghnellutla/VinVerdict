@@ -176,6 +176,8 @@ export type Reviewed = FoundListing & {
    * "ask" no VIN yet, "stop" a serious finding; with the model year's recall count.
    */
   check?: { level: "ok" | "ask" | "stop"; text: string; recalls: number | null };
+  /** What owners of its model year most report, with the maker's fix, as a question for the seller (lib/breaks). */
+  breaksAsk?: string | null;
 };
 
 export const SEARCH_TIER_TEXT = { great: "Great deal", good: "Good deal", fair: "Fair price", overpay: "Overpay" } as const;
@@ -208,7 +210,9 @@ export function reviewFound(
   search: Pick<SearchInput, "model" | "hybrid"> & Partial<SearchInput> & { market?: SearchMarket | null },
   o: { vins: Record<string, VinInfo>; sightings: Sighting[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null; research?: Record<string, ResearchNote>; pages?: Record<string, { quote: string; level: "stop" | "check" }>; title?: { dealers: Map<string, { researched: number; records: number }>; model: TitleModel | null };
     /** What a car's own generation asks at similar miles (the market table: lib/searches/generation-price), for a generation with too few cars here. */
-    gen?: (c: MarketCar) => GenPrice | null },
+    gen?: (c: MarketCar) => GenPrice | null;
+    /** The seller question from "What breaks next" for a car (lib/breaks `breaksQuestion`), worked out on the server. */
+    breaks?: (c: MarketCar) => string | null },
 ): Reviewed[] {
   const now = o.now ?? new Date();
   // Each car checked against the search as it is now (its filters may have changed since it was found): it fits, it's
@@ -536,7 +540,8 @@ export function reviewFound(
   // Cars that fit first, then those just outside the search or to title-check first, then anything with a serious
   // warning; best value first in each.
   const group = (r: Reviewed) => (r.stop ? 2 : r.car.miss || r.titleRisk ? 1 : 0);
-  return kept.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
+  const sorted = kept.sort((a, b) => group(a) - group(b) || (a.below != null && b.below != null ? b.below - a.below : a.cost - b.cost));
+  return o.breaks ? sorted.map((r) => ({ ...r, breaksAsk: o.breaks!(r.car) })) : sorted;
 }
 
 export type NewDeal = {
@@ -655,6 +660,7 @@ export function sellerAsks(r: Reviewed): { lower: { source: string; url: string;
   if (lower) lines.push(`I see the same car listed ${placeOf(lower.source)} for ${money(lower.price)} (${lower.url}). Can you match that price?`);
   if (r.flags.some((f) => f.text.startsWith(ODOMETER_FLAG))) lines.push("Another listing of this VIN shows more miles than yours. Could you send a clear photo of the odometer?");
   if (r.car.miles == null) lines.push("How many miles does it have?");
+  if (r.breaksAsk) lines.push(r.breaksAsk);
   const recalls = r.check?.recalls ?? 0;
   if (recalls > 0 && r.car.year) {
     lines.push(

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { myRulesAction } from "@/app/actions/rules";
+import { loadBreaks } from "@/lib/breaks/data";
 import { currentUser } from "@/lib/auth/session";
 import { COLLECT_MAX } from "@/lib/deal/collect";
 import { carOfCard, sentCards } from "@/lib/deal/cards";
@@ -10,6 +11,7 @@ import { parseListing } from "@/lib/listing/parse";
 import { decodeVin } from "@/lib/nhtsa/client";
 import { checkReplies } from "@/lib/seller-replies";
 import { LENS_HEADER, LENS_SITES } from "@/lib/lens/sites";
+import { cardsToAdd } from "@/lib/lens/adopt";
 import { rateCard, type LensRating } from "@/lib/lens/rate";
 import { listGenRows } from "@/lib/market/store";
 import { rateLimit } from "@/lib/rate-limit";
@@ -117,15 +119,31 @@ export async function POST(request: Request) {
     const cards = sentCards(body.items, COLLECT_MAX);
     const [rows, rules, known] = await Promise.all([genRows(), myRulesAction(), knownOf(cards.map((c) => c.u))]);
     if (!rules) return json({ error: "Log in to VinVerdict first.", login: true }, 401);
-    const out: Omit<LensRating, "fit">[] = [];
-    for (const card of cards) {
+    const cars = cards.flatMap((card) => {
       const car = carOfCard(card);
-      if (!car) continue;
-      // A card's rules list stays on the server: the badges and the dim reason already say what's broken.
-      const r = rateCard(car, card.u, rows ?? [], rules.rules, known.get(card.u)?.track);
-      out.push({ u: r.u, name: r.name, price: r.price, miles: r.miles, badges: r.badges, dim: r.dim });
+      return car && onSite(card.u) ? [{ u: card.u, car }] : [];
+    });
+    // Cards that fit one of his active searches and Auto search doesn't have yet go into it, as the collector's page
+    // reads would: his own Chrome passes the checks that refuse the collector's browser (TrueCar's Press & Hold).
+    const added = new Map<string, string>();
+    const searches = await listSearches();
+    if (searches.ok) {
+      for (const [id, add] of cardsToAdd(cars, searches.value, new Set(known.keys()))) {
+        if ((await upsertFound(id, add)).ok) {
+          const name = searches.value.find((s) => s.id === id)?.name ?? "your search";
+          for (const r of add) added.set(r.url, name);
+        }
+      }
     }
-    return json({ ok: true, priced: rows != null, cards: out });
+    const out: Omit<LensRating, "fit">[] = [];
+    for (const { u, car } of cars) {
+      // A card's rules list stays on the server: the badges and the dim reason already say what's broken.
+      const r = rateCard(car, u, rows ?? [], rules.rules, known.get(u)?.track);
+      const into = added.get(u);
+      const badges = into ? [...r.badges, { tone: "info" as const, text: "Added to Auto search", why: `It fits your search "${into}", so Lens saved it there, as the PC's run would.` }] : r.badges;
+      out.push({ u: r.u, name: r.name, price: r.price, miles: r.miles, badges, dim: r.dim });
+    }
+    return json({ ok: true, priced: rows != null, cards: out, added: added.size });
   }
 
   if (body.op === "chat") return chat(body);
@@ -147,7 +165,10 @@ export async function POST(request: Request) {
     // The price model (plan step 5): only for the cars it learned from (Camry and Accord Hybrids, never a plug-in).
     const priceable = gbm && marketFamily(car) && !plugIn({ model: car.model, trim: car.trim, url: car.url, adText: car.adText });
     const model = priceable ? { answer: priceCar(gbm, car, car.price), why: outsideGbm(gbm, car) } : null;
-    return json({ ok: true, rating: rateCard(car, card.u, rows ?? [], rules.rules, mine?.track), tracked: mine?.track?.status ?? null, inSearch: !!mine, model });
+    // What breaks next (plan step 6): the hybrid's own owner reports at this car's miles, with the maker's bulletins.
+    const isPlugIn = plugIn({ model: car.model, trim: car.trim, url: car.url, adText: car.adText });
+    const breaks = isPlugIn ? null : loadBreaks({ make: car.make, model: car.model, year: car.year, miles: car.miles ?? null, hybrid: car.hybrid ?? null });
+    return json({ ok: true, rating: rateCard(car, card.u, rows ?? [], rules.rules, mine?.track), tracked: mine?.track?.status ?? null, inSearch: !!mine, model, breaks });
   }
 
   if (body.op === "photos") {

@@ -383,6 +383,55 @@ def cl_static(url: str) -> list[dict]:
     return cl_cards(body)
 
 
+# ---- Seeing the plain reads (Amogh 2026-12-15: "i am not able to see what it is viewing everything i should be able
+# to see") ----------------------------------------------------------------------------------------------------------
+# A page read without the browser left the shown window on a blank tab. Now the window shows what was read: the site,
+# area and page, every listing on it (title, price, place) and which fit his search, first. Drawn from the text
+# already read (nothing more is asked of Craigslist); every value is escaped, and links open in a new tab.
+def cl_view_html(head: str, sub: str, step: str, url: str, items: list[dict], named: list[dict], kept: list[str]) -> str:
+    import html as _h
+    e = lambda x: _h.escape(str(x), quote=True)  # noqa: E731
+    fit = {u.rstrip("/") for u in kept}
+    named_u = {c["u"] for c in named}
+
+    def row(c: dict) -> str:
+        lines = [x for x in c["t"].split("\n") if x]
+        title, rest = (lines[0] if lines else c["u"]), lines[1:]
+        tag = ('<span class="tag fit">Fits your search</span>' if c["u"].rstrip("/") in fit
+               else '<span class="tag">Read</span>' if c["u"] in named_u else '<span class="tag off">Another car</span>')
+        return (f'<li class="{"fit" if c["u"].rstrip("/") in fit else ""}">{tag}<a href="{e(c["u"])}" target="_blank" rel="noopener noreferrer">{e(title)}</a>'
+                f'<span class="meta">{e(" · ".join(rest))}</span></li>')
+
+    order = sorted(items, key=lambda c: (c["u"].rstrip("/") not in fit, c["u"] not in named_u))
+    n_fit = sum(1 for c in items if c["u"].rstrip("/") in fit)
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>{e(head)}</title><style>
+body{{margin:0;font:15px/1.45 system-ui,Segoe UI,sans-serif;background:#f6f4ee;color:#1d2228}}
+header{{position:sticky;top:0;background:#1f4e8c;color:#fff;padding:14px 18px}}
+h1{{margin:0;font-size:18px}} header p{{margin:4px 0 0;opacity:.9}}
+.sum{{padding:10px 18px;border-bottom:1px solid #ddd8cc;background:#fff}}
+.sum a{{color:#1f4e8c}} ul{{list-style:none;margin:0;padding:0 18px 24px}}
+li{{padding:9px 0;border-bottom:1px solid #e3dfd4;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}}
+li a{{color:#1d2228;font-weight:600;text-decoration:none;overflow-wrap:anywhere}} li a:hover{{text-decoration:underline}}
+li.fit{{background:#e8f3ea;margin:0 -18px;padding:9px 18px}}
+.meta{{color:#5d6470;font-size:14px}} .tag{{font-size:12px;font-weight:600;padding:1px 7px;border-radius:4px;background:#e6e2d8}}
+.tag.fit{{background:#2e7d4f;color:#fff}} .tag.off{{background:transparent;color:#8a8f98;border:1px solid #d8d3c7}}
+</style></head><body>
+<header><h1>{e(head)}</h1><p>{e(sub)} &nbsp; {e(step)}</p></header>
+<div class="sum">Read straight from Craigslist (faster, and it doesn't use the browser): <b>{len(items)}</b> listings on this page,
+<b>{len(named)}</b> name the car, <b>{n_fit}</b> fit your search. <a href="{e(url)}" target="_blank" rel="noopener noreferrer">Open this page on Craigslist</a></div>
+<ul>{"".join(row(c) for c in order) or "<li>No listings on this page.</li>"}</ul></body></html>"""
+
+
+def show_read(win, head: str, sub: str, step: str, url: str, items: list[dict], named: list[dict], kept: list[str]) -> None:
+    """Shows a page read without the browser in the shown window (never stops the run)."""
+    try:
+        page = win.alive()
+        page.set_content(cl_view_html(head, sub, step, url, items, named, kept), wait_until="domcontentloaded", timeout=5000)
+        win.fit(force=True)
+    except Exception as ex:
+        print("Couldn't show the page read:", str(ex)[:80])
+
+
 # ---- When a site checks for a robot (2026-12-13) -----------------------------------------------------------------
 # Autotrader and TrueCar showed their bot checks on some pages of the Dec 13 run, and the run then skipped the site
 # for every search. Now: wait for the check to let the browser in (many clear by themselves within seconds; a shown
@@ -392,7 +441,10 @@ def cl_static(url: str) -> list[dict]:
 SITE_HOME = {"autotempest": "https://www.autotempest.com/", "autotrader": "https://www.autotrader.com/", "carvana": "https://www.carvana.com/",
              "truecar": "https://www.truecar.com/", "offerup": "https://offerup.com/", "carmax": "https://www.carmax.com/", "facebook": "https://www.facebook.com/marketplace/"}
 SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp", "carmax": "CarMax", "facebook": "Facebook", "craigslist": "Craigslist"}
-UNBLOCK_HINT = "On the PC: the tray's Unblock sites (or auto_collect.py --unblock), then pass its check once."
+# A check that refuses the collector's browser even after a person's Press & Hold (TrueCar, Dec 15: "Please try
+# again") lets his everyday Chrome in, and Lens there adds the cars that fit to Auto search (/api/lens op "rate").
+UNBLOCK_HINT = ("Open the page in your everyday Chrome with Lens: the cars that fit go into Auto search. Or on the PC: the tray's"
+                " Unblock sites (or auto_collect.py --unblock), then pass its check once.")
 
 
 def wait_wall(page, win, status, site: str, shown: bool) -> bool:
@@ -1708,12 +1760,14 @@ def run(view: str = "hidden") -> int:
         # A real browser window (most listing sites refuse a hidden one): off-screen, or shown in the corner (--ask).
         win = Window(p, view, status)
         walled: set[str] = set()
+        still_walled: list[str] = []
         cl_plain = True
         # Pages a site's bot check refused, tried once more at the end of the run (retry_wall).
         again: list[tuple[dict, str, str, str]] = []
 
-        def take(s: dict, kind: str, hub: str, url: str, items: list[dict]) -> None:
-            """Sends one page's cards to VinVerdict (80 a call) and notes what fit, for the report and the opens."""
+        def take(s: dict, kind: str, hub: str, url: str, items: list[dict]) -> list[str]:
+            """Sends one page's cards to VinVerdict (80 a call) and notes what fit, for the report and the opens.
+            Returns the links of the cards that fit."""
             nonlocal added_total, fit_total, market_total
             photos.add(items)
             site = site_of(kind, hub)
@@ -1731,7 +1785,7 @@ def run(view: str = "hidden") -> int:
                 state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
                 save(STATE, state)
                 print(f"{s['name']}: {where}: {len(items)} read" + (f" ({err})" if err else ""))
-                return
+                return []
             added = matched = 0
             kept: list[str] = []
             opens: list[dict] = []
@@ -1761,6 +1815,7 @@ def run(view: str = "hidden") -> int:
                 for o in opens:
                     to_open.append((s, o["u"], o.get("score") if isinstance(o.get("score"), (int, float)) else 1))
             save(STATE, state)
+            return kept
 
         def walled_page(s: dict, kind: str, hub: str, url: str, final: bool) -> None:
             site = site_of(kind, hub)
@@ -1768,6 +1823,7 @@ def run(view: str = "hidden") -> int:
                 report.append({"search": s["name"], "searchId": None if str(s["id"]).startswith("market-") else s["id"], "where": where_of(kind, hub), "url": url,
                                "read": 0, "fit": 0, "new": 0, "error": f"{BOT_WALL}, also when tried again at the end of the run. {UNBLOCK_HINT}", "kept": []})
                 state.setdefault("walls", {})[site] = time.time()
+                still_walled.append(url)
             print(f"{s['name']}: {where_of(kind, hub)}: {BOT_WALL}" + ("; still blocked when tried again" if final else "; trying it again at the end of the run"))
 
         def browse(s: dict, kind: str, hub: str, url: str, final: bool) -> None:
@@ -1817,7 +1873,9 @@ def run(view: str = "hidden") -> int:
                     named = [c for c in items if word and word in c["t"].split("\n")[0].lower()]
                     if len(named) < len(items):
                         print(f"  {where_of(kind, hub)}: {len(items)} on the page, {len(named)} name the {s.get('model')}")
-                    take(s, kind, hub, url, named)
+                    kept = take(s, kind, hub, url, named)
+                    if shown:
+                        show_read(win, head, sub, f"page {n} of {len(todo)}", url, items, named, kept)
                     time.sleep(random.uniform(1.5, 3.5))
                     continue
                 browse(s, kind, hub, url, False)
@@ -1844,6 +1902,15 @@ def run(view: str = "hidden") -> int:
             except Exception as e:
                 print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
             pause()
+        # Still refused: a run he's watching opens those pages in his everyday browser, whose check lets a person in;
+        # Lens there adds the cars that fit to Auto search, so the site's cars aren't lost (Amogh 2026-12-15: "try to
+        # get a workaround without losing"). Nothing is done to get past the check itself.
+        if shown and still_walled:
+            import webbrowser
+
+            for u in still_walled[:4]:
+                webbrowser.open_new_tab(u)
+            print(f"Opened {min(len(still_walled), 4)} refused page(s) in your own browser: with Lens there, the cars that fit go into Auto search.")
         save(STATE, state)
         # Open the run's most promising new listings, cheapest against the most you'll pay first, from every page
         # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).

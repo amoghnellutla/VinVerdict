@@ -11,6 +11,7 @@
 import type { Analysis } from "@/lib/analyze";
 import { powertrainOf } from "@/lib/cars/draft";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
+import { atMiles, breaksFact } from "@/lib/breaks/breaks";
 import { milesPerYear } from "@/lib/deal/insights";
 import { TOO_CHEAP_MIN_CARS } from "@/lib/deal/rank";
 import type { DealSummary } from "@/lib/deal/summary";
@@ -212,6 +213,10 @@ export function evidenceFrom(i: {
     milesPerYear: m.listing.miles != null && carYear != null ? milesPerYear(m.listing.miles, carYear) : null,
     answer: i.answer, fit,
     battery: battery ? { text: batteryText(battery), over: battery.over, href: REF[battery.term.source].href } : null,
+    breaks: (() => {
+      const text = breaksFact(atMiles(m.breaks ?? a.breaks, m.listing.miles));
+      return text ? { text, href: REF.nhtsaData.href } : null;
+    })(),
     history: history ? { sellers: historySellers, salePeriods: history.salePeriods.length, daysListed: history.daysListed, firstSeen: history.stints[0]?.firstSeen ?? null } : null,
     feed: live ? { name: live.source, accidentCount: live.accidentCount, trim: live.trim } : null,
     ad: { accident: original.listing.accident, trim: original.listing.trim ?? null },

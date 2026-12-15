@@ -19,6 +19,8 @@ export type MessageInput = {
   knownIssues?: { title: string; label: string }[];
   /** A random phrase for the "photo with a note" check (proves they have the car right now). */
   phrase?: string | null;
+  /** The hybrid's own most-reported part, with the maker's fix (lib/breaks `breaksQuestion`): replaces `topComplaint`. */
+  breaksQuestion?: string | null;
 };
 
 const MAX_QUESTIONS = 8;
@@ -86,7 +88,8 @@ export function sellerMessage(m: MessageInput): string {
   if (has("accident-reported") || has("live-accident")) q.push("What was damaged in the accident, and do you have the repair invoice?");
   if (!dealer && c.lienOnTitle == null) q.push("Is there a loan on it? If so, which bank holds the title?");
   if (m.recallCount) q.push(`Have the recalls been done? There ${m.recallCount === 1 ? "is 1" : `are ${m.recallCount}`} for this model and year.`);
-  if (m.topComplaint) q.push(`Any problems with the ${m.topComplaint.toLowerCase()}? It's the most reported issue for this year.`);
+  if (m.breaksQuestion) q.push(m.breaksQuestion);
+  else if (m.topComplaint) q.push(`Any problems with the ${m.topComplaint.toLowerCase()}? It's the most reported issue for this year.`);
   if (c.allowsInspection == null) q.push("Can my mechanic do a pre-purchase inspection before I buy?");
   q.push("Do you have the service records?");
   // A private seller's photo of the VIN next to a note shows they have the car right now. Never cut.

@@ -62,6 +62,8 @@ export type EvidenceInput = {
   /** Conditions from the buyer's question (they read "(from your question)"). */
   fitFromQuestion?: boolean;
   battery: { text: string; over: boolean; href: string } | null;
+  /** What owners of this hybrid's model year most report, against its miles (lib/breaks `breaksFact`). */
+  breaks?: { text: string; href: string } | null;
   history: {
     sellers: string[];
     /** Separate times on sale (gaps of 90+ days). */
@@ -155,6 +157,7 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
       text: `${e.miles.toLocaleString("en-US")} miles${e.milesPerYear != null ? `, about ${e.milesPerYear.toLocaleString("en-US")} a year (the US average is about 13,500)` : ""}.`,
     });
   }
+  if (e.breaks) out.push({ id: "breaks", topic: "car", trust: "official", weight: "info", source: "NHTSA owner complaints and the maker's bulletins", href: e.breaks.href, text: e.breaks.text });
   if (e.battery) out.push({ id: "battery", topic: "car", trust: "official", weight: e.battery.over ? "warn" : "info", source: "The maker's published warranty", href: e.battery.href, text: `${e.battery.text}.` });
 
   if (e.history) {

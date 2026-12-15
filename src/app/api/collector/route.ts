@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { collectSource, COLLECT_MAX } from "@/lib/deal/collect";
+import { breaksAskFor } from "@/lib/breaks/data";
 import { carsOf } from "@/lib/deal/cards";
 import { carName } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
@@ -96,14 +97,14 @@ export async function POST(request: Request) {
     // The search's own listings are the sightings here (the same VIN on two sites), so a car whose miles went down
     // between sites never makes a phone alert.
     const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
-    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model });
+    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
     // A phone alert needs NHTSA to confirm the VIN is the car in the ad: decode the new Great deals' VINs (free, cached,
     // within the page budget) and review again with them.
     const t = Date.parse(since);
     const toDecode = [...new Set(first.filter((r) => r.tier === "great" && r.vin && Date.parse(r.firstSeen) >= t).map((r) => r.vin!))].slice(0, 10);
     if (!toDecode.length) return newGoodDeals(first, since);
     const vins = await vinInfo(toDecode, 10);
-    return newGoodDeals(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model }), since);
+    return newGoodDeals(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor }), since);
   };
 
   // Price drops since the run started on the cars the owner is working on (the tracker), for the PC's notice.
@@ -159,7 +160,7 @@ export async function POST(request: Request) {
           const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
           const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
           const vins = await vinInfo(rows.filter((x) => inRun.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, vinMs);
-          return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model });
+          return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
         }),
       )
     ).flat();
@@ -405,10 +406,10 @@ export async function POST(request: Request) {
     const rows = f.error || !Array.isArray(f.data) ? [] : (f.data as FoundRow[]).map(foundFrom);
     const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
     const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
-    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model });
+    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
     // "Just listed" needs NHTSA to confirm the VIN is the car in the ad, as any phone alert does (free, cached).
     const toDecode = [...new Set(first.filter((r) => urls.has(r.url) && r.tier === "great" && r.vin).map((r) => r.vin!))].slice(0, 10);
-    const reviewed = toDecode.length ? reviewFound(rows, s, { vins: await vinInfo(toDecode, 10), sightings, lastDealerRun: s.lastDealerRun, model }) : first;
+    const reviewed = toDecode.length ? reviewFound(rows, s, { vins: await vinInfo(toDecode, 10), sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor }) : first;
     // What it would send (said even when the phone isn't set up yet), then the notes in his own time zone.
     const plain = fastNotes(reviewed, urls, posted, DEFAULT_TZ);
     const pushed = await pushNotes(db, hash, (tz) => {

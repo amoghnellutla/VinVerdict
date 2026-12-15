@@ -6,7 +6,11 @@
  *   2. The car's most common NHTSA complaint areas, turned into concrete checks.
  *   3. Checks every used car needs.
  * Pure, so it is unit-tested and runs in the browser.
+ *   For a Camry or Accord Hybrid, part 2 is "What breaks next" (lib/breaks): the hybrid's own reports with the miles
+ *   they came at and the maker's bulletins, worked out on the server and passed in.
  */
+
+import { breaksText, type BreaksReport } from "@/lib/breaks/breaks";
 
 export type KnownIssue = {
   id: string;
@@ -80,10 +84,12 @@ export type CarForChecklist = {
   cvt: boolean;
   /** NHTSA complaint areas, most common first. */
   complaintAreas: string[];
+  /** A hybrid's own complaint data with miles and the maker's bulletins (lib/breaks): replaces the complaint areas. */
+  breaks?: BreaksReport | null;
 };
 
 export type ChecklistItem = { title: string; check: string; source?: { label: string; url: string } };
-export type Checklist = { known: ChecklistItem[]; fromComplaints: ChecklistItem[]; general: ChecklistItem[] };
+export type Checklist = { known: ChecklistItem[]; fromComplaints: ChecklistItem[]; general: ChecklistItem[]; breaks?: BreaksReport | null };
 
 const lc = (s: string | null) => (s ?? "").trim().toLowerCase();
 
@@ -148,10 +154,13 @@ const CVT_CHECK: ChecklistItem = {
 };
 
 export function buildChecklist(car: CarForChecklist): Checklist {
+  const breaks = car.breaks?.items.length ? car.breaks : null;
   return {
     known: knownIssuesFor(car).map(({ title, check, source }) => ({ title, check, source })),
-    fromComplaints: complaintChecks(car.complaintAreas),
+    // The hybrid's own reports (hybrids only, with miles) say more than every Camry's complaint areas.
+    fromComplaints: breaks ? [] : complaintChecks(car.complaintAreas),
     general: car.cvt ? [...GENERAL, CVT_CHECK] : GENERAL,
+    breaks,
   };
 }
 
@@ -162,6 +171,7 @@ export function checklistText(carName: string, c: Checklist): string {
     `Pre-purchase inspection: ${carName}`,
     "",
     ...sec("Known issues for this model", c.known),
+    ...(c.breaks ? [`What owners of the ${c.breaks.name} report to NHTSA (hybrids only; counts of reports, not failure rates):`, ...breaksText(c.breaks), ""] : []),
     ...sec("Most common owner complaints (NHTSA)", c.fromComplaints),
     ...sec("Every used car", c.general),
   ]

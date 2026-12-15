@@ -252,3 +252,20 @@ details summary {
   padding: 3px 0;
   border-bottom: 1px solid var(--line, #e3e1da);
 }
+
+.breaks {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+
+.breaks li {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line, #e3e1da);
+  overflow-wrap: anywhere;
+}
+
+.block {
+  display: block;
+  margin-top: 2px;
+}

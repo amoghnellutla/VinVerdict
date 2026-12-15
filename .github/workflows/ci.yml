@@ -80,3 +80,22 @@ jobs:
         run: cargo test --release
       - name: The committed WebAssembly matches the source
         run: node scripts/build-photo-print.mjs --check
+
+  breaks-engine:
+    # "What breaks next" (engines/breaks, Go): the pure parsing and counting is tested offline; the monthly
+    # breaks.yml job downloads NHTSA's files and rebuilds the data.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engines/breaks
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: engines/breaks/go.mod
+          cache: false
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
