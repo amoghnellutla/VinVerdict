@@ -43,7 +43,7 @@
         "nhtsa": "10145410",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20180928",
-        "summary": "American Honda is extending the warranty coverage on all electric power steering torque sensors to 13 years from the original date of purchase with no mileage limit. This only applies to vehicles with EPS DTCs 53-01 torque sensor (low/ h…",
+        "summary": "American Honda is extending the warranty coverage on all electric power steering torque sensors to 13 years from the original date of purchase with no mileage limit.",
         "fix": true
        },
        {
@@ -51,7 +51,7 @@
         "nhtsa": "10145416",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20180928",
-        "summary": "Today, American Honda is announcing a product update campaign and warranty extension affecting 28,934 model year 2013–2014 Accord, Accord Hybrid and Accord Plug-in Hybrids. This is an expansion to a product update that was launched on Au…",
+        "summary": "Today, American Honda is announcing a product update campaign and warranty extension affecting 28,934 model year 2013–2014 Accord, Accord Hybrid and Accord Plug-in Hybrids.",
         "fix": true
        }
       ]
@@ -113,7 +113,7 @@
         "nhtsa": "10108683",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20170216",
-        "summary": "The cell voltage sensor may incorrectly interpret electrical noise from the inverter and motor circuits as a problem and cause the vehicle to switch to a fail-safe EV mode. Additionally, DTCs P0B3B, high voltage battery cell voltage sens…",
+        "summary": "The cell voltage sensor may incorrectly interpret electrical noise from the inverter and motor circuits as a problem and cause the vehicle to switch to a fail-safe EV mode.",
         "fix": false
        },
        {
@@ -209,7 +209,7 @@
         "nhtsa": "10108683",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20170216",
-        "summary": "The cell voltage sensor may incorrectly interpret electrical noise from the inverter and motor circuits as a problem and cause the vehicle to switch to a fail-safe EV mode. Additionally, DTCs P0B3B, high voltage battery cell voltage sens…",
+        "summary": "The cell voltage sensor may incorrectly interpret electrical noise from the inverter and motor circuits as a problem and cause the vehicle to switch to a fail-safe EV mode.",
         "fix": false
        },
        {
@@ -225,7 +225,7 @@
         "nhtsa": "10087361",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20161021",
-        "summary": "We’re aware that when driving regularly on dirt roads in very dry and dusty conditions, there CAN be repeated occurrences of the MIL coming on with DTC P2422 (evap canister vent shut valve stuck closed malfunction). We’re working on an i…",
+        "summary": "We’re aware that when driving regularly on dirt roads in very dry and dusty conditions, there CAN be repeated occurrences of the MIL coming on with DTC P2422 (evap canister vent shut valve stuck closed malfunction).",
         "fix": true
        }
       ]
@@ -397,19 +397,11 @@
       ],
       "bulletins": [
        {
-        "id": "A19-042",
-        "nhtsa": "10177396",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20200717",
-        "summary": "Heat from the daytime running light (DRL) LEDs may damage the DRL lens. If the lens is damaged, it may appear that some of the DRL LEDs are not working. American Honda is extending the warranty on the DRL LEDs to 10 years with unlimited…",
-        "fix": true
-       },
-       {
         "id": "ATS160701",
         "nhtsa": "10087361",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20161021",
-        "summary": "We’re aware that when driving regularly on dirt roads in very dry and dusty conditions, there CAN be repeated occurrences of the MIL coming on with DTC P2422 (evap canister vent shut valve stuck closed malfunction). We’re working on an i…",
+        "summary": "We’re aware that when driving regularly on dirt roads in very dry and dusty conditions, there CAN be repeated occurrences of the MIL coming on with DTC P2422 (evap canister vent shut valve stuck closed malfunction).",
         "fix": true
        }
       ]
@@ -437,7 +429,7 @@
         "nhtsa": "10171978",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200227",
-        "summary": "On some Accord Hybrid models, the brake tandem motor cylinder may only operate in failsafe mode if saltwater (in areas where road salt is used) enters the brake tandem motor cylinder and corrodes its metal components. The saltwater is ab…",
+        "summary": "On some Accord Hybrid models, the brake tandem motor cylinder may only operate in failsafe mode if saltwater (in areas where road salt is used) enters the brake tandem motor cylinder and corrodes its metal components.",
         "fix": false
        },
        {
@@ -445,7 +437,7 @@
         "nhtsa": "10171184",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200207",
-        "summary": "The brake tandem motor cylinder on certain vehicles may only operate in failsafe mode if saltwater (in areas where road salt is used) enters the brake tandem motor cylinder and corrodes its metal components. The saltwater is able to ente…",
+        "summary": "The brake tandem motor cylinder on certain vehicles may only operate in failsafe mode if saltwater (in areas where road salt is used) enters the brake tandem motor cylinder and corrodes its metal components.",
         "fix": false
        },
        {
@@ -453,7 +445,7 @@
         "nhtsa": "10170611",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200114",
-        "summary": "Today, American Honda is announcing a Product Update for certain 2017 Accord Hybrid vehicles due to improperly manufactured brake tandem motor cylinders (TMOC) that, under certain conditions, may cause the vehicle to operate in a failsaf…",
+        "summary": "Today, American Honda is announcing a Product Update for certain 2017 Accord Hybrid vehicles due to improperly manufactured brake tandem motor cylinders (TMOC) that, under certain conditions, may cause the vehicle to operate in a failsafe…",
         "fix": true
        }
       ]
@@ -591,7 +583,7 @@
         "nhtsa": "11037690",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire. In some cases, DTCs P0300 through P0304 may also be stored (DTCs are not re…",
+        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire.",
         "fix": true
        }
       ]
@@ -646,16 +638,16 @@
         "nhtsa": "11038473",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261001",
-        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction. The condition may be more noticeable when vehicle interior temperatures are elev…",
+        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction.",
         "fix": false
        },
        {
-        "id": "A21-085",
-        "nhtsa": "10219531",
+        "id": "A21-053",
+        "nhtsa": "10198766",
         "type": "Service Bulletin/Repair Instructions",
-        "date": "20220823",
-        "summary": "On February of 2022, the 3G network will no longer support the in-vehicle services that the vehicle has previously supported. As of August 23, 2022, the Product Improvement Campaign has ended. The TCU can no longer be updated using Over…",
-        "fix": true
+        "date": "20210629",
+        "summary": "There is a booming or humming noise coming from the speakers while driving at highway speeds.",
+        "fix": false
        }
       ]
      },
@@ -679,7 +671,7 @@
         "nhtsa": "11035781",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260731",
-        "summary": "Honda has developed software updates to the Honda Sensing system to enhance driver experience by modifying the circumstances when the advanced driver assist system (ADAS) decelerates the vehicle or the extent of deceleration. The softwar…",
+        "summary": "Honda has developed software updates to the Honda Sensing system to enhance driver experience by modifying the circumstances when the advanced driver assist system (ADAS) decelerates the vehicle or the extent of deceleration.",
         "fix": true
        }
       ]
@@ -726,7 +718,7 @@
         "nhtsa": "10244663",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20231025",
-        "summary": "The ACC system error message comes on while driving when outside temperatures are low/near freezing due to snow and ice getting stuck to the front of the millimeter wave radar. This can cause DTC P2583-76 (Temporary stop of Integrated Dr…",
+        "summary": "The ACC system error message comes on while driving when outside temperatures are low/near freezing due to snow and ice getting stuck to the front of the millimeter wave radar.",
         "fix": false
        }
       ]
@@ -793,7 +785,7 @@
         "nhtsa": "11037690",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire. In some cases, DTCs P0300 through P0304 may also be stored (DTCs are not re…",
+        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire.",
         "fix": true
        }
       ]
@@ -818,7 +810,7 @@
         "nhtsa": "11035781",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260731",
-        "summary": "Honda has developed software updates to the Honda Sensing system to enhance driver experience by modifying the circumstances when the advanced driver assist system (ADAS) decelerates the vehicle or the extent of deceleration. The softwar…",
+        "summary": "Honda has developed software updates to the Honda Sensing system to enhance driver experience by modifying the circumstances when the advanced driver assist system (ADAS) decelerates the vehicle or the extent of deceleration.",
         "fix": true
        }
       ]
@@ -854,16 +846,16 @@
         "nhtsa": "11038473",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261001",
-        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction. The condition may be more noticeable when vehicle interior temperatures are elev…",
+        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction.",
         "fix": false
        },
        {
-        "id": "A21-085",
-        "nhtsa": "10219531",
+        "id": "A21-053",
+        "nhtsa": "10198766",
         "type": "Service Bulletin/Repair Instructions",
-        "date": "20220823",
-        "summary": "On February of 2022, the 3G network will no longer support the in-vehicle services that the vehicle has previously supported. As of August 23, 2022, the Product Improvement Campaign has ended. The TCU can no longer be updated using Over…",
-        "fix": true
+        "date": "20210629",
+        "summary": "There is a booming or humming noise coming from the speakers while driving at highway speeds.",
+        "fix": false
        }
       ]
      },
@@ -886,7 +878,7 @@
         "nhtsa": "10222432",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220930",
-        "summary": "Due to swelling of the fuel pump motor impeller, the fuel pump may seize and stop working. If this occurs, the check engine light may be displayed with DTC P0087 (Fuel Rail Pressure Too Low) stored, the engine may not start, or the engin…",
+        "summary": "Due to swelling of the fuel pump motor impeller, the fuel pump may seize and stop working. If this occurs, the check engine light may be displayed with DTC P0087 (Fuel Rail Pressure Too Low) stored, the engine may not start, or the engine…",
         "fix": true
        }
       ]
@@ -940,7 +932,7 @@
         "nhtsa": "10244663",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20231025",
-        "summary": "The ACC system error message comes on while driving when outside temperatures are low/near freezing due to snow and ice getting stuck to the front of the millimeter wave radar. This can cause DTC P2583-76 (Temporary stop of Integrated Dr…",
+        "summary": "The ACC system error message comes on while driving when outside temperatures are low/near freezing due to snow and ice getting stuck to the front of the millimeter wave radar.",
         "fix": false
        }
       ]
@@ -965,7 +957,7 @@
         "nhtsa": "11035781",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260731",
-        "summary": "Honda has developed software updates to the Honda Sensing system to enhance driver experience by modifying the circumstances when the advanced driver assist system (ADAS) decelerates the vehicle or the extent of deceleration. The softwar…",
+        "summary": "Honda has developed software updates to the Honda Sensing system to enhance driver experience by modifying the circumstances when the advanced driver assist system (ADAS) decelerates the vehicle or the extent of deceleration.",
         "fix": true
        }
       ]
@@ -1006,16 +998,16 @@
         "nhtsa": "11038473",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261001",
-        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction. The condition may be more noticeable when vehicle interior temperatures are elev…",
+        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction.",
         "fix": false
        },
        {
-        "id": "A21-085",
-        "nhtsa": "10219531",
+        "id": "A21-053",
+        "nhtsa": "10198766",
         "type": "Service Bulletin/Repair Instructions",
-        "date": "20220823",
-        "summary": "On February of 2022, the 3G network will no longer support the in-vehicle services that the vehicle has previously supported. As of August 23, 2022, the Product Improvement Campaign has ended. The TCU can no longer be updated using Over…",
-        "fix": true
+        "date": "20210629",
+        "summary": "There is a booming or humming noise coming from the speakers while driving at highway speeds.",
+        "fix": false
        }
       ]
      },
@@ -1039,7 +1031,7 @@
         "nhtsa": "11035781",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260731",
-        "summary": "Honda has developed software updates to the Honda Sensing system to enhance driver experience by modifying the circumstances when the advanced driver assist system (ADAS) decelerates the vehicle or the extent of deceleration. The softwar…",
+        "summary": "Honda has developed software updates to the Honda Sensing system to enhance driver experience by modifying the circumstances when the advanced driver assist system (ADAS) decelerates the vehicle or the extent of deceleration.",
         "fix": true
        }
       ]
@@ -1063,7 +1055,7 @@
         "nhtsa": "11037690",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire. In some cases, DTCs P0300 through P0304 may also be stored (DTCs are not re…",
+        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire.",
         "fix": true
        }
       ]
@@ -1201,7 +1193,7 @@
         "nhtsa": "11038473",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261001",
-        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction. The condition may be more noticeable when vehicle interior temperatures are elev…",
+        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction.",
         "fix": false
        },
        {
@@ -1209,7 +1201,7 @@
         "nhtsa": "10215484",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220607",
-        "summary": "The MIL comes on with DTC P2DE1 (Cold Start Air Fuel Ratio Control System Rich). A new cold start emission reduction strategy was applied to detect air fuel ratio abnormalities. When certain fuel and vehicle shutoff conditions are presen…",
+        "summary": "The MIL comes on with DTC P2DE1 (Cold Start Air Fuel Ratio Control System Rich). A new cold start emission reduction strategy was applied to detect air fuel ratio abnormalities.",
         "fix": false
        }
       ]
@@ -1233,7 +1225,7 @@
         "nhtsa": "11037690",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire. In some cases, DTCs P0300 through P0304 may also be stored (DTCs are not re…",
+        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire.",
         "fix": true
        },
        {
@@ -1241,7 +1233,7 @@
         "nhtsa": "10215484",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220607",
-        "summary": "The MIL comes on with DTC P2DE1 (Cold Start Air Fuel Ratio Control System Rich). A new cold start emission reduction strategy was applied to detect air fuel ratio abnormalities. When certain fuel and vehicle shutoff conditions are presen…",
+        "summary": "The MIL comes on with DTC P2DE1 (Cold Start Air Fuel Ratio Control System Rich). A new cold start emission reduction strategy was applied to detect air fuel ratio abnormalities.",
         "fix": false
        }
       ]
@@ -1295,7 +1287,7 @@
         "nhtsa": "10215484",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220607",
-        "summary": "The MIL comes on with DTC P2DE1 (Cold Start Air Fuel Ratio Control System Rich). A new cold start emission reduction strategy was applied to detect air fuel ratio abnormalities. When certain fuel and vehicle shutoff conditions are presen…",
+        "summary": "The MIL comes on with DTC P2DE1 (Cold Start Air Fuel Ratio Control System Rich). A new cold start emission reduction strategy was applied to detect air fuel ratio abnormalities.",
         "fix": false
        }
       ]
@@ -1347,7 +1339,7 @@
         "nhtsa": "11038473",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261001",
-        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction. The condition may be more noticeable when vehicle interior temperatures are elev…",
+        "summary": "Customers may report that the center display unit changes screens on its own, registers unintended inputs, or operates erratically without user interaction.",
         "fix": false
        }
       ]
@@ -1387,7 +1379,7 @@
         "nhtsa": "11037690",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire. In some cases, DTCs P0300 through P0304 may also be stored (DTCs are not re…",
+        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire.",
         "fix": true
        }
       ]
@@ -1504,7 +1496,7 @@
         "nhtsa": "10240733",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20230802",
-        "summary": "The telematics control unit has a parasitic draw that causes a dead 12 volt battery due to the telematics control unit failing to properly complete the provisioning process. This causes the unit to stay active, and drain the 12 volt batt…",
+        "summary": "The telematics control unit has a parasitic draw that causes a dead 12 volt battery due to the telematics control unit failing to properly complete the provisioning process.",
         "fix": false
        },
        {
@@ -1555,7 +1547,7 @@
         "nhtsa": "11037691",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire. In some cases, DTCs P0300 through P0304 may also be stored (DTCs are not re…",
+        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire.",
         "fix": true
        },
        {
@@ -1620,7 +1612,7 @@
         "nhtsa": "11040285",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261125",
-        "summary": "Customer may experience an unexpected Adaptive Cruise Control (ACC) cancellation during vehicle operation with the ACC indicator turning to amber and a message on the Driver Information Interface displaying a \"Radar/Clean\" message. When…",
+        "summary": "Customer may experience an unexpected Adaptive Cruise Control (ACC) cancellation during vehicle operation with the ACC indicator turning to amber and a message on the Driver Information Interface displaying a \"Radar/Clean\" message.",
         "fix": false
        }
       ]
@@ -1798,7 +1790,7 @@
         "nhtsa": "11037691",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire. In some cases, DTCs P0300 through P0304 may also be stored (DTCs are not re…",
+        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire.",
         "fix": true
        },
        {
@@ -1839,7 +1831,7 @@
         "nhtsa": "11040285",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261125",
-        "summary": "Customer may experience an unexpected Adaptive Cruise Control (ACC) cancellation during vehicle operation with the ACC indicator turning to amber and a message on the Driver Information Interface displaying a \"Radar/Clean\" message. When…",
+        "summary": "Customer may experience an unexpected Adaptive Cruise Control (ACC) cancellation during vehicle operation with the ACC indicator turning to amber and a message on the Driver Information Interface displaying a \"Radar/Clean\" message.",
         "fix": false
        }
       ]
@@ -1967,7 +1959,7 @@
         "nhtsa": "11040285",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261125",
-        "summary": "Customer may experience an unexpected Adaptive Cruise Control (ACC) cancellation during vehicle operation with the ACC indicator turning to amber and a message on the Driver Information Interface displaying a \"Radar/Clean\" message. When…",
+        "summary": "Customer may experience an unexpected Adaptive Cruise Control (ACC) cancellation during vehicle operation with the ACC indicator turning to amber and a message on the Driver Information Interface displaying a \"Radar/Clean\" message.",
         "fix": false
        }
       ]
@@ -2046,7 +2038,7 @@
         "nhtsa": "11037691",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire. In some cases, DTCs P0300 through P0304 may also be stored (DTCs are not re…",
+        "summary": "Under certain conditions, the cylinder head gasket effectiveness may be reduced which may cause vehicles to experience overheating, coolant loss, and/or misfire.",
         "fix": true
        },
        {
@@ -2062,7 +2054,7 @@
         "nhtsa": "11020826",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20250708",
-        "summary": "The engine runs rough and makes a rattling noise, accompanied by DTC P0134 or P0135 due to a possible fuel injector leak causing a rich air/fuel (A/F) mixture that fouls the spark plug(s) and causing the PCM to misread the A/F sensor hea…",
+        "summary": "The engine runs rough and makes a rattling noise, accompanied by DTC P0134 or P0135 due to a possible fuel injector leak causing a rich air/fuel (A/F) mixture that fouls the spark plug(s) and causing the PCM to misread the A/F sensor…",
         "fix": false
        }
       ]
@@ -2101,7 +2093,7 @@
         "nhtsa": "10179733",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200818",
-        "summary": "Toyota has received reports regarding the Brake Booster and Brake Booster Pump Assemblies on certain 2012–2014 model year Camry Hybrid vehicles and certain 2013–2015 model year Avalon Hybrid Vehicles. These reports have indicated certain…",
+        "summary": "Toyota has received reports regarding the Brake Booster and Brake Booster Pump Assemblies on certain 2012–2014 model year Camry Hybrid vehicles and certain 2013–2015 model year Avalon Hybrid Vehicles.",
         "fix": true
        },
        {
@@ -2109,7 +2101,7 @@
         "nhtsa": "10165988",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190904",
-        "summary": "Some 2012–2014 model year Camry Hybrid, and 2013–2015 model year Avalon Hybrid vehicles may exhibit a condition where the brake, ABS, and/or TRAC warning lights are on and/or a Check VSC message displays. One or more of the following spe…",
+        "summary": "Some 2012–2014 model year Camry Hybrid, and 2013–2015 model year Avalon Hybrid vehicles may exhibit a condition where the brake, ABS, and/or TRAC warning lights are on and/or a Check VSC message displays.",
         "fix": true
        }
       ]
@@ -2156,7 +2148,7 @@
         "nhtsa": "10161538",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190523",
-        "summary": "Some 2012–2016 model year Avalon Hybrid, Camry Hybrid, and RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P0A7A (Generator Inverter Performance) and information code 122 generator inverter fail sig…",
+        "summary": "Some 2012–2016 model year Avalon Hybrid, Camry Hybrid, and RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P0A7A (Generator Inverter Performance) and information code 122 generator inverter fail…",
         "fix": true
        },
        {
@@ -2164,7 +2156,7 @@
         "nhtsa": "10155247",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190228",
-        "summary": "Some customers may encounter Bluetooth® connectivity concerns such as: Difficulty to pair the phone. Intermittent Bluetooth® failure to connect to the vehicle when first turning on the vehicle. Various Bluetooth® Audio functions are no l…",
+        "summary": "Some customers may encounter Bluetooth® connectivity concerns such as: Difficulty to pair the phone. Intermittent Bluetooth® failure to connect to the vehicle when first turning on the vehicle.",
         "fix": true
        },
        {
@@ -2172,7 +2164,7 @@
         "nhtsa": "10129204",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20180105",
-        "summary": "Some 2006–2017 Highlander HV, 2010–2016 Prius, 2012–2017 Camry HV, Prius C and Prius V, and 2016–2017 RAV4 HV model year vehicles used under certain severe operating conditions may exhibit an excessive buildup of dust, lint, or other deb…",
+        "summary": "Some 2006–2017 Highlander HV, 2010–2016 Prius, 2012–2017 Camry HV, Prius C and Prius V, and 2016–2017 RAV4 HV model year vehicles used under certain severe operating conditions may exhibit an excessive buildup of dust, lint, or other…",
         "fix": true
        }
       ]
@@ -2201,7 +2193,7 @@
         "nhtsa": "10230368",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20221214",
-        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors. These reports indicate that vehicles with these specific paint colors, applied during the vehi…",
+        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors.",
         "fix": true
        },
        {
@@ -2209,15 +2201,15 @@
         "nhtsa": "10204571",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20211123",
-        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition. The purpose…",
+        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition.",
         "fix": true
        },
        {
-        "id": "T-SB-0304-17",
-        "nhtsa": "10123420",
+        "id": "T-SB-0005-15",
+        "nhtsa": "10111217",
         "type": "Service Bulletin/Repair Instructions",
-        "date": "20171027",
-        "summary": "Vehicle replacement certification labels (the vinyl label installed on the driver door or door post) and VIN plates (the metal plate riveted to dashboard) may be available from Toyota, provided the request meets one of the criteria liste…",
+        "date": "20150203",
+        "summary": "Some 2012 model year Camry and Camry HV vehicles may have had the Door Control Receiver replaced, which resulted in the tire pressures being displayed on the head unit in kPa, not PSI.",
         "fix": true
        }
       ]
@@ -2284,7 +2276,7 @@
         "nhtsa": "10096959",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20160301",
-        "summary": "Some 2012–2014 model year camry/camry HV and 2013–2014 model year avalon/avalon HV, limited and xle grade vehicles may exhibit a condition in which the front seat cover material has become loose at the front edge of the seat, and is hang…",
+        "summary": "Some 2012–2014 model year camry/camry HV and 2013–2014 model year avalon/avalon HV, limited and xle grade vehicles may exhibit a condition in which the front seat cover material has become loose at the front edge of the seat, and is…",
         "fix": true
        }
       ]
@@ -2336,7 +2328,7 @@
         "nhtsa": "10179733",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200818",
-        "summary": "Toyota has received reports regarding the Brake Booster and Brake Booster Pump Assemblies on certain 2012–2014 model year Camry Hybrid vehicles and certain 2013–2015 model year Avalon Hybrid Vehicles. These reports have indicated certain…",
+        "summary": "Toyota has received reports regarding the Brake Booster and Brake Booster Pump Assemblies on certain 2012–2014 model year Camry Hybrid vehicles and certain 2013–2015 model year Avalon Hybrid Vehicles.",
         "fix": true
        },
        {
@@ -2344,7 +2336,7 @@
         "nhtsa": "10165988",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190904",
-        "summary": "Some 2012–2014 model year Camry Hybrid, and 2013–2015 model year Avalon Hybrid vehicles may exhibit a condition where the brake, ABS, and/or TRAC warning lights are on and/or a Check VSC message displays. One or more of the following spe…",
+        "summary": "Some 2012–2014 model year Camry Hybrid, and 2013–2015 model year Avalon Hybrid vehicles may exhibit a condition where the brake, ABS, and/or TRAC warning lights are on and/or a Check VSC message displays.",
         "fix": true
        }
       ]
@@ -2397,7 +2389,7 @@
         "nhtsa": "10230368",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20221214",
-        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors. These reports indicate that vehicles with these specific paint colors, applied during the vehi…",
+        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors.",
         "fix": true
        },
        {
@@ -2405,15 +2397,7 @@
         "nhtsa": "10204571",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20211123",
-        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition. The purpose…",
-        "fix": true
-       },
-       {
-        "id": "T-SB-0304-17",
-        "nhtsa": "10123420",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20171027",
-        "summary": "Vehicle replacement certification labels (the vinyl label installed on the driver door or door post) and VIN plates (the metal plate riveted to dashboard) may be available from Toyota, provided the request meets one of the criteria liste…",
+        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition.",
         "fix": true
        }
       ]
@@ -2438,7 +2422,7 @@
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240619",
         "summary": "This Service Bulletin provides updated non-electric water pump leak inspection and diagnostic tips for some 2008–2025 model year Toyota vehicles.",
-        "fix": true
+        "fix": false
        },
        {
         "id": "T-TT-0321-15",
@@ -2453,7 +2437,7 @@
         "nhtsa": "10055382",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20130723",
-        "summary": "HV battery cooling fan, under severe operating conditions, will have an efficiency reduction, due to buildup, excessively, of lint, debris or dust and cleaning and maintenance should be done to address the battery cooling fan condition.…",
+        "summary": "HV battery cooling fan, under severe operating conditions, will have an efficiency reduction, due to buildup, excessively, of lint, debris or dust and cleaning and maintenance should be done to address the battery cooling fan condition.",
         "fix": false
        }
       ]
@@ -2501,7 +2485,7 @@
         "nhtsa": "10179733",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200818",
-        "summary": "Toyota has received reports regarding the Brake Booster and Brake Booster Pump Assemblies on certain 2012–2014 model year Camry Hybrid vehicles and certain 2013–2015 model year Avalon Hybrid Vehicles. These reports have indicated certain…",
+        "summary": "Toyota has received reports regarding the Brake Booster and Brake Booster Pump Assemblies on certain 2012–2014 model year Camry Hybrid vehicles and certain 2013–2015 model year Avalon Hybrid Vehicles.",
         "fix": true
        },
        {
@@ -2509,7 +2493,7 @@
         "nhtsa": "10165988",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190904",
-        "summary": "Some 2012–2014 model year Camry Hybrid, and 2013–2015 model year Avalon Hybrid vehicles may exhibit a condition where the brake, ABS, and/or TRAC warning lights are on and/or a Check VSC message displays. One or more of the following spe…",
+        "summary": "Some 2012–2014 model year Camry Hybrid, and 2013–2015 model year Avalon Hybrid vehicles may exhibit a condition where the brake, ABS, and/or TRAC warning lights are on and/or a Check VSC message displays.",
         "fix": true
        }
       ]
@@ -2548,7 +2532,7 @@
         "nhtsa": "10161538",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190523",
-        "summary": "Some 2012–2016 model year Avalon Hybrid, Camry Hybrid, and RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P0A7A (Generator Inverter Performance) and information code 122 generator inverter fail sig…",
+        "summary": "Some 2012–2016 model year Avalon Hybrid, Camry Hybrid, and RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P0A7A (Generator Inverter Performance) and information code 122 generator inverter fail…",
         "fix": true
        },
        {
@@ -2556,7 +2540,7 @@
         "nhtsa": "10155247",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190228",
-        "summary": "Some customers may encounter Bluetooth® connectivity concerns such as: Difficulty to pair the phone. Intermittent Bluetooth® failure to connect to the vehicle when first turning on the vehicle. Various Bluetooth® Audio functions are no l…",
+        "summary": "Some customers may encounter Bluetooth® connectivity concerns such as: Difficulty to pair the phone. Intermittent Bluetooth® failure to connect to the vehicle when first turning on the vehicle.",
         "fix": true
        },
        {
@@ -2564,7 +2548,7 @@
         "nhtsa": "10129204",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20180105",
-        "summary": "Some 2006–2017 Highlander HV, 2010–2016 Prius, 2012–2017 Camry HV, Prius C and Prius V, and 2016–2017 RAV4 HV model year vehicles used under certain severe operating conditions may exhibit an excessive buildup of dust, lint, or other deb…",
+        "summary": "Some 2006–2017 Highlander HV, 2010–2016 Prius, 2012–2017 Camry HV, Prius C and Prius V, and 2016–2017 RAV4 HV model year vehicles used under certain severe operating conditions may exhibit an excessive buildup of dust, lint, or other…",
         "fix": true
        }
       ]
@@ -2589,7 +2573,7 @@
         "nhtsa": "10230368",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20221214",
-        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors. These reports indicate that vehicles with these specific paint colors, applied during the vehi…",
+        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors.",
         "fix": true
        },
        {
@@ -2597,15 +2581,7 @@
         "nhtsa": "10204571",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20211123",
-        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition. The purpose…",
-        "fix": true
-       },
-       {
-        "id": "T-SB-0304-17",
-        "nhtsa": "10123420",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20171027",
-        "summary": "Vehicle replacement certification labels (the vinyl label installed on the driver door or door post) and VIN plates (the metal plate riveted to dashboard) may be available from Toyota, provided the request meets one of the criteria liste…",
+        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition.",
         "fix": true
        }
       ]
@@ -2702,7 +2678,7 @@
         "nhtsa": "10161538",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190523",
-        "summary": "Some 2012–2016 model year Avalon Hybrid, Camry Hybrid, and RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P0A7A (Generator Inverter Performance) and information code 122 generator inverter fail sig…",
+        "summary": "Some 2012–2016 model year Avalon Hybrid, Camry Hybrid, and RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P0A7A (Generator Inverter Performance) and information code 122 generator inverter fail…",
         "fix": true
        },
        {
@@ -2710,7 +2686,7 @@
         "nhtsa": "10155247",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190228",
-        "summary": "Some customers may encounter Bluetooth® connectivity concerns such as: Difficulty to pair the phone. Intermittent Bluetooth® failure to connect to the vehicle when first turning on the vehicle. Various Bluetooth® Audio functions are no l…",
+        "summary": "Some customers may encounter Bluetooth® connectivity concerns such as: Difficulty to pair the phone. Intermittent Bluetooth® failure to connect to the vehicle when first turning on the vehicle.",
         "fix": true
        },
        {
@@ -2718,7 +2694,7 @@
         "nhtsa": "10129204",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20180105",
-        "summary": "Some 2006–2017 Highlander HV, 2010–2016 Prius, 2012–2017 Camry HV, Prius C and Prius V, and 2016–2017 RAV4 HV model year vehicles used under certain severe operating conditions may exhibit an excessive buildup of dust, lint, or other deb…",
+        "summary": "Some 2006–2017 Highlander HV, 2010–2016 Prius, 2012–2017 Camry HV, Prius C and Prius V, and 2016–2017 RAV4 HV model year vehicles used under certain severe operating conditions may exhibit an excessive buildup of dust, lint, or other…",
         "fix": true
        }
       ]
@@ -2743,7 +2719,7 @@
         "nhtsa": "10230368",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20221214",
-        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors. These reports indicate that vehicles with these specific paint colors, applied during the vehi…",
+        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors.",
         "fix": true
        },
        {
@@ -2751,16 +2727,16 @@
         "nhtsa": "10204571",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20211123",
-        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition. The purpose…",
+        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition.",
         "fix": true
        },
        {
-        "id": "T-SB-0304-17",
-        "nhtsa": "10123420",
+        "id": "T-SB-0003-15",
+        "nhtsa": "10111238",
         "type": "Service Bulletin/Repair Instructions",
-        "date": "20171027",
-        "summary": "Vehicle replacement certification labels (the vinyl label installed on the driver door or door post) and VIN plates (the metal plate riveted to dashboard) may be available from Toyota, provided the request meets one of the criteria liste…",
-        "fix": true
+        "date": "20150128",
+        "summary": "Some early 2015 model year Camry/Camry HV vehicles may experience reduced air flow through the cabin air filter due to snow intrusion through the cowl.",
+        "fix": false
        }
       ]
      },
@@ -2804,7 +2780,7 @@
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240619",
         "summary": "This Service Bulletin provides updated non-electric water pump leak inspection and diagnostic tips for some 2008–2025 model year Toyota vehicles.",
-        "fix": true
+        "fix": false
        }
       ]
      },
@@ -2828,7 +2804,7 @@
         "nhtsa": "10230368",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20221214",
-        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors. These reports indicate that vehicles with these specific paint colors, applied during the vehi…",
+        "summary": "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors.",
         "fix": true
        },
        {
@@ -2836,15 +2812,7 @@
         "nhtsa": "10204571",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20211123",
-        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition. The purpose…",
-        "fix": true
-       },
-       {
-        "id": "T-SB-0304-17",
-        "nhtsa": "10123420",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20171027",
-        "summary": "Vehicle replacement certification labels (the vinyl label installed on the driver door or door post) and VIN plates (the metal plate riveted to dashboard) may be available from Toyota, provided the request meets one of the criteria liste…",
+        "summary": "Some 2005–2022 model year Toyota vehicles that have undergone water intrusion may exhibit a condition in which a musty smell is present. Follow the procedures in this bulletin to remediate the odor and address this condition.",
         "fix": true
        }
       ]
@@ -2881,7 +2849,7 @@
         "nhtsa": "10224176",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220926",
-        "summary": "Some 2018–2022 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components. A new brake caliper assembly and fitting kit has been developed to address this condition. Follow the Repa…",
+        "summary": "Some 2018–2022 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components. A new brake caliper assembly and fitting kit has been developed to address this condition.",
         "fix": true
        },
        {
@@ -2889,7 +2857,7 @@
         "nhtsa": "10181787",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200901",
-        "summary": "Some 2018–2020 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components. For customers who find these characteristics objectionable, an updated brake caliper assembly and fitting…",
+        "summary": "Some 2018–2020 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components.",
         "fix": true
        },
        {
@@ -2925,7 +2893,7 @@
         "nhtsa": "10201385",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20210715",
-        "summary": "The subject vehicles are equipped with a low-pressure fuel pump which may stop operating. If this were to occur, warning lights and messages may be displayed on the instrument panel, and the engine may run rough. This will lead to the ve…",
+        "summary": "The subject vehicles are equipped with a low-pressure fuel pump which may stop operating. If this were to occur, warning lights and messages may be displayed on the instrument panel, and the engine may run rough.",
         "fix": false
        },
        {
@@ -2933,7 +2901,7 @@
         "nhtsa": "10172859",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200225",
-        "summary": "Some 2018–2020 model year North American Produced (NAP) Camry, 2018–2019 model year Japan produced Camry, 2018–2020 model year Camry hybrid, 2019–2020 model year Avalon, and 2019–2020 model year Avalon hybrid vehicles may exhibit a condi…",
+        "summary": "Some 2018–2020 model year North American Produced (NAP) Camry, 2018–2019 model year Japan produced Camry, 2018–2020 model year Camry hybrid, 2019–2020 model year Avalon, and 2019–2020 model year Avalon hybrid vehicles may exhibit a…",
         "fix": true
        },
        {
@@ -2941,7 +2909,7 @@
         "nhtsa": "10161532",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20190531",
-        "summary": "Some 2016–2018 model year Prius, 2017–2018 model year Prius Prime, 2018 model year Camry Hybrid, and 2019 model year Avalon Hybrid vehicles may exhibit an intermittent condition where it is difficult to refuel. This condition may be caus…",
+        "summary": "Some 2016–2018 model year Prius, 2017–2018 model year Prius Prime, 2018 model year Camry Hybrid, and 2019 model year Avalon Hybrid vehicles may exhibit an intermittent condition where it is difficult to refuel.",
         "fix": true
        }
       ]
@@ -2969,7 +2937,7 @@
         "nhtsa": "10214340",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220324",
-        "summary": "Although the Steering Intermediate Shaft is covered by Toyota’s New Vehicle Limited Warranty for 3 years or 36,000 miles (whichever comes first), we at Toyota care about the customers? ownership experience. Toyota is providing coverage f…",
+        "summary": "Although the Steering Intermediate Shaft is covered by Toyota’s New Vehicle Limited Warranty for 3 years or 36,000 miles (whichever comes first), we at Toyota care about the customers? ownership experience.",
         "fix": true
        },
        {
@@ -2977,7 +2945,7 @@
         "nhtsa": "10214335",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220323",
-        "summary": "Some 2018 model year Camry and Camry Hybrid vehicles may exhibit a condition in which the steering wheel requires increased effort and/or exhibits reduced return to center. The steering wheel may exhibit a slight resistance at certain po…",
+        "summary": "Some 2018 model year Camry and Camry Hybrid vehicles may exhibit a condition in which the steering wheel requires increased effort and/or exhibits reduced return to center.",
         "fix": true
        },
        {
@@ -3013,7 +2981,7 @@
         "nhtsa": "10247820",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20231117",
-        "summary": "Some 2016–2023 model year Toyota vehicles may exhibit a hybrid system warning lamp occurring in below-freezing temperatures (below 32°F or 0°C). After performing a Health Check, one or both of the following Diagnostic Trouble Codes (DTCs…",
+        "summary": "Some 2016–2023 model year Toyota vehicles may exhibit a hybrid system warning lamp occurring in below-freezing temperatures (below 32°F or 0°C).",
         "fix": true
        },
        {
@@ -3021,7 +2989,7 @@
         "nhtsa": "10241393",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20230710",
-        "summary": "Some 2019 model year Avalon Hybrid, 2018–2019 Camry Hybrid, and 2019–2021 RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P019064 (Fuel Rail Pressure Sensor ?A? Signal Plausibility Failure). The Eng…",
+        "summary": "Some 2019 model year Avalon Hybrid, 2018–2019 Camry Hybrid, and 2019–2021 RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P019064 (Fuel Rail Pressure Sensor ?A? Signal Plausibility Failure).",
         "fix": true
        },
        {
@@ -3053,7 +3021,7 @@
         "nhtsa": "11037186",
         "type": "Warranty Program/Extension",
         "date": "20260811",
-        "summary": "Although the flow shut-off valve is covered by Toyota’s New Vehicle Limited Warranty for 36 months or 36,000 miles (whichever comes first), we at Toyota care about the customers’ ownership experience. Toyota is providing coverage for rep…",
+        "summary": "Although the flow shut-off valve is covered by Toyota’s New Vehicle Limited Warranty for 36 months or 36,000 miles (whichever comes first), we at Toyota care about the customers’ ownership experience.",
         "fix": true
        },
        {
@@ -3061,7 +3029,7 @@
         "nhtsa": "11040942",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261119",
-        "summary": "Some 2018–2021 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, or M20A-FKS engine may exhibit a condition in which an “Engine Maintenance Required” message is displayed in the Multi-Information Display (MID). Additionally…",
+        "summary": "Some 2018–2021 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, or M20A-FKS engine may exhibit a condition in which an “Engine Maintenance Required” message is displayed in the Multi-Information Display (MID).",
         "fix": false
        },
        {
@@ -3070,7 +3038,7 @@
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240619",
         "summary": "This Service Bulletin provides updated non-electric water pump leak inspection and diagnostic tips for some 2008–2025 model year Toyota vehicles.",
-        "fix": true
+        "fix": false
        }
       ]
      },
@@ -3144,7 +3112,7 @@
         "nhtsa": "10252251",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240215",
-        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil. ?An ?Oil Pressure Low? warning message on the…",
+        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil.",
         "fix": false
        },
        {
@@ -3152,7 +3120,7 @@
         "nhtsa": "10224176",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220926",
-        "summary": "Some 2018–2022 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components. A new brake caliper assembly and fitting kit has been developed to address this condition. Follow the Repa…",
+        "summary": "Some 2018–2022 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components. A new brake caliper assembly and fitting kit has been developed to address this condition.",
         "fix": true
        },
        {
@@ -3160,7 +3128,7 @@
         "nhtsa": "10181787",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200901",
-        "summary": "Some 2018–2020 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components. For customers who find these characteristics objectionable, an updated brake caliper assembly and fitting…",
+        "summary": "Some 2018–2020 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components.",
         "fix": true
        }
       ]
@@ -3199,7 +3167,7 @@
         "nhtsa": "10252251",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240215",
-        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil. ?An ?Oil Pressure Low? warning message on the…",
+        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil.",
         "fix": false
        },
        {
@@ -3207,7 +3175,7 @@
         "nhtsa": "10247820",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20231117",
-        "summary": "Some 2016–2023 model year Toyota vehicles may exhibit a hybrid system warning lamp occurring in below-freezing temperatures (below 32°F or 0°C). After performing a Health Check, one or both of the following Diagnostic Trouble Codes (DTCs…",
+        "summary": "Some 2016–2023 model year Toyota vehicles may exhibit a hybrid system warning lamp occurring in below-freezing temperatures (below 32°F or 0°C).",
         "fix": true
        },
        {
@@ -3215,7 +3183,7 @@
         "nhtsa": "10241393",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20230710",
-        "summary": "Some 2019 model year Avalon Hybrid, 2018–2019 Camry Hybrid, and 2019–2021 RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P019064 (Fuel Rail Pressure Sensor ?A? Signal Plausibility Failure). The Eng…",
+        "summary": "Some 2019 model year Avalon Hybrid, 2018–2019 Camry Hybrid, and 2019–2021 RAV4 Hybrid vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P019064 (Fuel Rail Pressure Sensor ?A? Signal Plausibility Failure).",
         "fix": true
        }
       ]
@@ -3239,7 +3207,7 @@
         "nhtsa": "11037186",
         "type": "Warranty Program/Extension",
         "date": "20260811",
-        "summary": "Although the flow shut-off valve is covered by Toyota’s New Vehicle Limited Warranty for 36 months or 36,000 miles (whichever comes first), we at Toyota care about the customers’ ownership experience. Toyota is providing coverage for rep…",
+        "summary": "Although the flow shut-off valve is covered by Toyota’s New Vehicle Limited Warranty for 36 months or 36,000 miles (whichever comes first), we at Toyota care about the customers’ ownership experience.",
         "fix": true
        },
        {
@@ -3247,16 +3215,16 @@
         "nhtsa": "11040942",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261119",
-        "summary": "Some 2018–2021 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, or M20A-FKS engine may exhibit a condition in which an “Engine Maintenance Required” message is displayed in the Multi-Information Display (MID). Additionally…",
+        "summary": "Some 2018–2021 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, or M20A-FKS engine may exhibit a condition in which an “Engine Maintenance Required” message is displayed in the Multi-Information Display (MID).",
         "fix": false
        },
        {
-        "id": "T-TT-0784-25",
-        "nhtsa": "11020664",
+        "id": "T-SB-0103-20",
+        "nhtsa": "11005061",
         "type": "Service Bulletin/Repair Instructions",
-        "date": "20250617",
-        "summary": "Some ECUs can set a DTC that is common with other ECUs. This can lead to accidental use of the wrong repair manual when diagnosing these type of DTCs.",
-        "fix": true
+        "date": "20240619",
+        "summary": "This Service Bulletin provides updated non-electric water pump leak inspection and diagnostic tips for some 2008–2025 model year Toyota vehicles.",
+        "fix": false
        }
       ]
      },
@@ -3279,7 +3247,7 @@
         "nhtsa": "10201385",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20210715",
-        "summary": "The subject vehicles are equipped with a low-pressure fuel pump which may stop operating. If this were to occur, warning lights and messages may be displayed on the instrument panel, and the engine may run rough. This will lead to the ve…",
+        "summary": "The subject vehicles are equipped with a low-pressure fuel pump which may stop operating. If this were to occur, warning lights and messages may be displayed on the instrument panel, and the engine may run rough.",
         "fix": false
        },
        {
@@ -3287,7 +3255,7 @@
         "nhtsa": "10172859",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20200225",
-        "summary": "Some 2018–2020 model year North American Produced (NAP) Camry, 2018–2019 model year Japan produced Camry, 2018–2020 model year Camry hybrid, 2019–2020 model year Avalon, and 2019–2020 model year Avalon hybrid vehicles may exhibit a condi…",
+        "summary": "Some 2018–2020 model year North American Produced (NAP) Camry, 2018–2019 model year Japan produced Camry, 2018–2020 model year Camry hybrid, 2019–2020 model year Avalon, and 2019–2020 model year Avalon hybrid vehicles may exhibit a…",
         "fix": true
        }
       ]
@@ -3390,7 +3358,7 @@
         "nhtsa": "10252251",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240215",
-        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil. ?An ?Oil Pressure Low? warning message on the…",
+        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil.",
         "fix": false
        },
        {
@@ -3398,7 +3366,7 @@
         "nhtsa": "10247820",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20231117",
-        "summary": "Some 2016–2023 model year Toyota vehicles may exhibit a hybrid system warning lamp occurring in below-freezing temperatures (below 32°F or 0°C). After performing a Health Check, one or both of the following Diagnostic Trouble Codes (DTCs…",
+        "summary": "Some 2016–2023 model year Toyota vehicles may exhibit a hybrid system warning lamp occurring in below-freezing temperatures (below 32°F or 0°C).",
         "fix": true
        },
        {
@@ -3407,7 +3375,7 @@
         "type": "Service Bulletin/Repair Instructions",
         "date": "20231010",
         "summary": "Some 19CY LG DCM equipped vehicles may not be able to complete the firmware update due to not having an active account or waived services during the trial. Follow the steps below to enable ?Temp DCM Activation?.",
-        "fix": true
+        "fix": false
        }
       ]
      },
@@ -3430,7 +3398,7 @@
         "nhtsa": "11037186",
         "type": "Warranty Program/Extension",
         "date": "20260811",
-        "summary": "Although the flow shut-off valve is covered by Toyota’s New Vehicle Limited Warranty for 36 months or 36,000 miles (whichever comes first), we at Toyota care about the customers’ ownership experience. Toyota is providing coverage for rep…",
+        "summary": "Although the flow shut-off valve is covered by Toyota’s New Vehicle Limited Warranty for 36 months or 36,000 miles (whichever comes first), we at Toyota care about the customers’ ownership experience.",
         "fix": true
        },
        {
@@ -3438,16 +3406,16 @@
         "nhtsa": "11040942",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20261119",
-        "summary": "Some 2018–2021 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, or M20A-FKS engine may exhibit a condition in which an “Engine Maintenance Required” message is displayed in the Multi-Information Display (MID). Additionally…",
+        "summary": "Some 2018–2021 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, or M20A-FKS engine may exhibit a condition in which an “Engine Maintenance Required” message is displayed in the Multi-Information Display (MID).",
         "fix": false
        },
        {
-        "id": "T-TT-0784-25",
-        "nhtsa": "11020664",
+        "id": "LSB006523",
+        "nhtsa": "10249327",
         "type": "Service Bulletin/Repair Instructions",
-        "date": "20250617",
-        "summary": "Some ECUs can set a DTC that is common with other ECUs. This can lead to accidental use of the wrong repair manual when diagnosing these type of DTCs.",
-        "fix": true
+        "date": "20241219",
+        "summary": "Engine Oil Leak between the Lower Oil Pan and Crank Case",
+        "fix": false
        }
       ]
      },
@@ -3487,16 +3455,8 @@
         "nhtsa": "10252251",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240215",
-        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil. ?An ?Oil Pressure Low? warning message on the…",
+        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil.",
         "fix": false
-       },
-       {
-        "id": "T-TT-0537-19",
-        "nhtsa": "10159725",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20190417",
-        "summary": "The blind spot monitor (BSM) sensor angle inspection is used to confirm that the BSM sensor is within the specified angle before performing axis beam adjustment. When used in conjunction with the repair manual, these BSM tips leverage SS…",
-        "fix": true
        }
       ]
      }
@@ -3540,16 +3500,8 @@
         "nhtsa": "10252251",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240215",
-        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil. ?An ?Oil Pressure Low? warning message on the…",
+        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil.",
         "fix": false
-       },
-       {
-        "id": "T-TT-0537-19",
-        "nhtsa": "10174896",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20200409",
-        "summary": "The blind spot monitor (BSM) sensor angle inspection is used to confirm that the BSM sensor is within the specified angle before performing axis beam adjustment. When used in conjunction with the repair manual, these BSM tips leverage SS…",
-        "fix": true
        }
       ]
      },
@@ -3572,7 +3524,7 @@
         "nhtsa": "10252251",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240215",
-        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil. ?An ?Oil Pressure Low? warning message on the…",
+        "summary": "Some 2018–2024 model year Toyota vehicles equipped with an A25A-FKS, A25A-FXS, M20A-FKS, or M20A-FXS engine may exhibit one or more of the following conditions: ?Milky/discolored engine oil.",
         "fix": false
        },
        {
@@ -3580,7 +3532,7 @@
         "nhtsa": "10224176",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20220926",
-        "summary": "Some 2018–2022 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components. A new brake caliper assembly and fitting kit has been developed to address this condition. Follow the Repa…",
+        "summary": "Some 2018–2022 model year Camry and Camry Hybrid vehicles may exhibit a brake squeal/squeak noise from the front brake components. A new brake caliper assembly and fitting kit has been developed to address this condition.",
         "fix": true
        }
       ]
@@ -3653,7 +3605,7 @@
         "nhtsa": "11010368",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20241030",
-        "summary": "Some 2019–2022 model year Avalon and Avalon Hybrid, 2018–2024 model year Camry, and 2018–2025 model year Camry Hybrid vehicles may exhibit a condition in which the carpet underneath the door scuff plate becomes untucked and/or a carpet l…",
+        "summary": "Some 2019–2022 model year Avalon and Avalon Hybrid, 2018–2024 model year Camry, and 2018–2025 model year Camry Hybrid vehicles may exhibit a condition in which the carpet underneath the door scuff plate becomes untucked and/or a carpet…",
         "fix": true
        },
        {
@@ -3661,7 +3613,7 @@
         "nhtsa": "11005065",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240624",
-        "summary": "Some 2019–2022 model year Avalon and Avalon Hybrid and 2018–2024 model year Camry and Camry Hybrid vehicles may exhibit a condition in which the carpet underneath the door scuff plate becomes untucked or a carpet loop is torn. The condit…",
+        "summary": "Some 2019–2022 model year Avalon and Avalon Hybrid and 2018–2024 model year Camry and Camry Hybrid vehicles may exhibit a condition in which the carpet underneath the door scuff plate becomes untucked or a carpet loop is torn.",
         "fix": false
        }
       ]
@@ -3699,7 +3651,7 @@
         "nhtsa": "11010368",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20241030",
-        "summary": "Some 2019–2022 model year Avalon and Avalon Hybrid, 2018–2024 model year Camry, and 2018–2025 model year Camry Hybrid vehicles may exhibit a condition in which the carpet underneath the door scuff plate becomes untucked and/or a carpet l…",
+        "summary": "Some 2019–2022 model year Avalon and Avalon Hybrid, 2018–2024 model year Camry, and 2018–2025 model year Camry Hybrid vehicles may exhibit a condition in which the carpet underneath the door scuff plate becomes untucked and/or a carpet…",
         "fix": true
        },
        {
@@ -3707,7 +3659,7 @@
         "nhtsa": "11005065",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20240624",
-        "summary": "Some 2019–2022 model year Avalon and Avalon Hybrid and 2018–2024 model year Camry and Camry Hybrid vehicles may exhibit a condition in which the carpet underneath the door scuff plate becomes untucked or a carpet loop is torn. The condit…",
+        "summary": "Some 2019–2022 model year Avalon and Avalon Hybrid and 2018–2024 model year Camry and Camry Hybrid vehicles may exhibit a condition in which the carpet underneath the door scuff plate becomes untucked or a carpet loop is torn.",
         "fix": false
        }
       ]
@@ -3741,7 +3693,7 @@
         "nhtsa": "11038391",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Some 2025–2026 model year Camry Hybrid vehicles may exhibit a condition in which the back of the front seat(s) may present a popping/clicking noise while sitting in the seat. This condition can occur on either or both the front driver an…",
+        "summary": "Some 2025–2026 model year Camry Hybrid vehicles may exhibit a condition in which the back of the front seat(s) may present a popping/clicking noise while sitting in the seat.",
         "fix": false
        },
        {
@@ -3757,8 +3709,8 @@
         "nhtsa": "11022962",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20250819",
-        "summary": "Before replacing HOUSING SUB-ASSY, SLIDING ROOF (63203–06123-##), verify that the other serviceable parts cannot be used to remedy condition before choosing to replace the whole HOUSING SUB-ASSY, SLIDING ROOF. The RAIL SUB-ASSY, SLIDE RO…",
-        "fix": true
+        "summary": "Before replacing HOUSING SUB-ASSY, SLIDING ROOF (63203–06123-##), verify that the other serviceable parts cannot be used to remedy condition before choosing to replace the whole HOUSING SUB-ASSY, SLIDING ROOF.",
+        "fix": false
        }
       ]
      },
@@ -3775,24 +3727,7 @@
        0,
        0
       ],
-      "bulletins": [
-       {
-        "id": "T-SB-0015-25",
-        "nhtsa": "11014209",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20250129",
-        "summary": "Some 2021–2025 model year Toyota vehicles may require the download and installation of vehicle specific software or configuration software when the Electronic Control Unit (ECU) is replaced. GTS+ software has been modified to indicate wh…",
-        "fix": true
-       },
-       {
-        "id": "T-SB-0011-25",
-        "nhtsa": "11014190",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20250123",
-        "summary": "When certain vehicle ECUs are replaced, the ECU Security Key must be written in order for that ECU to communicate on the vehicle network. The GTS+ Software Health Check Results screen has been enhanced to help identify if a replacement E…",
-        "fix": true
-       }
-      ]
+      "bulletins": []
      },
      {
       "part": "VISIBILITY/WIPER",
@@ -3974,7 +3909,7 @@
         "nhtsa": "11038391",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260925",
-        "summary": "Some 2025–2026 model year Camry Hybrid vehicles may exhibit a condition in which the back of the front seat(s) may present a popping/clicking noise while sitting in the seat. This condition can occur on either or both the front driver an…",
+        "summary": "Some 2025–2026 model year Camry Hybrid vehicles may exhibit a condition in which the back of the front seat(s) may present a popping/clicking noise while sitting in the seat.",
         "fix": false
        },
        {
@@ -4002,19 +3937,11 @@
       ],
       "bulletins": [
        {
-        "id": "T-SB-0021-25",
-        "nhtsa": "11039881",
-        "type": "Service Bulletin/Repair Instructions",
-        "date": "20261030",
-        "summary": "Flash reprogramming allows the Electronic Control Unit (ECU) software to be updated without replacing the ECU. Flash calibration updates for specific vehicle models/ECUs are released as field-fix procedures described in individual Servic…",
-        "fix": true
-       },
-       {
         "id": "T-SB-0034-26",
         "nhtsa": "11038383",
         "type": "Service Bulletin/Repair Instructions",
         "date": "20260916",
-        "summary": "Some 2025–2026 model year Camry HV vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P0A1B94 (Drive Motor A Control Module Unexpected Operation) stored. The logic in the Motor Generator Control ECU has been modif…",
+        "summary": "Some 2025–2026 model year Camry HV vehicles may exhibit a MIL ON condition with Diagnostic Trouble Code (DTC) P0A1B94 (Drive Motor A Control Module Unexpected Operation) stored.",
         "fix": true
        }
       ]

@@ -160,7 +160,10 @@ var (
 	// Shipping and paint-care notes, and documents that fix nothing: notices that a bulletin is obsolete, stubs,
 	// general procedures and tools, and makers' requests for cars to study.
 	noise = regexp.MustCompile(`(?i)transport|storage|protective film|rapgard|acid rain|rail ?dust|iron particle|wheel film|pre-?delivery|new vehicle (inspection|storage)|dealer stock|shipping`)
-	junk  = regexp.MustCompile(`(?i)renotification|expressed concerns|is investigating|current list of|when removing and installing|information regarding the inspection|stop sale|recall has not been completed|our records indicate|leak check dye|repair process|technical instructions|warranty guide|consolidated|obsolete|no longer applicable|summary to be provided|rescue charge|basic procedures|guidelines (meant|to help)|recover .{0,20}data|special service tool|is searching for|newsletter|training|labor (operation|time)|flat rate|warranty (policy|administration|manual)|parts catalog|new service replacement parts available`)
+	junk  = regexp.MustCompile(`(?i)renotification|expressed concerns|is investigating|current list of|when removing and installing|information regarding the inspection|stop sale|recall has not been completed|our records indicate|leak check dye|repair process|technical instructions|warranty guide|consolidated|obsolete|no longer applicable|summary to be provided|rescue charge|basic procedures|guidelines (meant|to help)|recover .{0,20}data|special service tool|is searching for|newsletter|training|labor (operation|time)|flat rate|warranty (policy|administration|manual)|parts catalog|new service replacement parts available|flash reprogramming allows|wrong repair manual|security key must be written|when certain vehicle ecus are replaced|software when the (electronic|ecu)|certification labels|vin plates|3g network|upcoming network service|network (shutdown|sunset)`)
+	// Guidance for the mechanic, not a change to the car: inspection or diagnostic tips ("provides updated ... water pump
+	// leak inspection and diagnostic tips", Dec 15), or how to confirm a part is set right before a repair.
+	guidance = regexp.MustCompile(`(?i)\b(inspection|diagnostic|diagnosis)\b[^.]{0,30}\b(tips|procedures?|guide)\b|\bis used to confirm\b`)
 	// A bulletin that describes a fault or a fix.
 	condition = regexp.MustCompile(`(?i)\bmay (exhibit|experience|have|notice|hear|feel|produce|report|cause|find|see|illuminate|not|be)\b|\bcondition\b|\breports? (of|regarding)\b|warranty|extend|noise|leak|squeal|squeak|rattle|peel|inoperative|fail|overheat|stall|vibrat|hesitat|illuminat|error|concern|replac|repair|update|software|\bDTC\b|\bMIL\b`)
 	revision  = regexp.MustCompile(`(?i)\s*rev(ision)?\.?\s*(\d+)\s*$`)
@@ -279,10 +282,25 @@ func CleanSummary(s string) string {
 	})
 	s = strings.ReplaceAll(s, "\uFFFD", "-")
 	s = sentenceCase(s)
-	if r := []rune(s); len(r) > 240 {
-		s = strings.TrimSpace(string(r[:237])) + "…"
+	return cut(s, 240)
+}
+
+// cut keeps at most max runes: whole sentences when the first ones fill at least half of it, else whole words and "…"
+// (Dec 15: "...applied during the vehi…").
+func cut(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
 	}
-	return s
+	head := string(r[:max])
+	if i := strings.LastIndex(head, ". "); i >= 0 && len([]rune(head[:i])) >= max/2 {
+		return head[:i+1]
+	}
+	head = string(r[:max-1])
+	if i := strings.LastIndex(head, " "); i > 0 {
+		head = head[:i]
+	}
+	return strings.TrimRight(head, " ,;:-–") + "…"
 }
 
 // ParseBulletin reads one tab-separated row of NHTSA's manufacturer communications file (TSBS.txt), or false. Each
@@ -307,17 +325,22 @@ func ParseBulletin(line string) (Bulletin, bool) {
 			return Bulletin{}, false
 		}
 		summary := CleanSummary(raw)
-		fix := bulletinTypes[strings.TrimSpace(c[6])] && strings.TrimSpace(c[6]) == "Warranty Program/Extension" || fixWords.MatchString(raw)
+		doc := strings.TrimSpace(c[3])
+		id := DocID(doc, c[0])
+		// A fix: a warranty extension, or a change to the car read from the whole text. Toyota's TechTips (T-TT-) and
+		// inspection or diagnostic guidance are help for the mechanic, never "ask whether it was done".
+		fix := strings.TrimSpace(c[6]) == "Warranty Program/Extension" ||
+			(fixWords.MatchString(raw) && !strings.HasPrefix(id, "T-TT-") && !guidance.MatchString(summary))
 		part, _ := TopPart(c[10])
 		if part == "" || summary == "" || noise.MatchString(summary) || junk.MatchString(summary) || !condition.MatchString(summary) {
 			return Bulletin{}, false
 		}
-		doc, rev := strings.TrimSpace(c[3]), 0
+		rev := 0
 		if m := revision.FindStringSubmatch(doc); m != nil {
 			rev, _ = strconv.Atoi(m[2])
 		}
 		return Bulletin{
-			ID: DocID(doc, c[0]), NHTSA: strings.TrimSpace(c[0]), Type: strings.TrimSpace(c[6]),
+			ID: id, NHTSA: strings.TrimSpace(c[0]), Type: strings.TrimSpace(c[6]),
 			Date: strings.TrimSpace(c[4]), Parts: []string{part}, Summary: summary, Fix: fix, target: t.Key, year: year, rev: rev,
 		}, true
 	}

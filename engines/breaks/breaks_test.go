@@ -264,4 +264,50 @@ func TestFixReadFromTheWholeSummary(t *testing.T) {
 	if got := CleanSummary("Some customers may encounter Bluetooth concerns such as: ? Difficulty to pair the phone. ? Intermittent failure to connect."); got != "Some customers may encounter Bluetooth concerns such as: Difficulty to pair the phone. Intermittent failure to connect." {
 		t.Fatalf("%q", got)
 	}
+	// Guidance for the mechanic is never a fix (Dec 15: "Ask whether it was done" on a water pump's diagnostic tips).
+	guide, ok := ParseBulletin(bulletin("3", "T-SB-0103-20", "Service Bulletin/Repair Instructions", "TOYOTA", "CAMRY HYBRID", "2016", "ENGINE",
+		"This Service Bulletin provides updated non-electric water pump leak inspection and diagnostic tips for some 2008-2025 model year Toyota vehicles. Replace the water pump if it leaks."))
+	if !ok || guide.Fix {
+		t.Fatalf("diagnostic tips: ok=%v fix=%v", ok, guide.Fix)
+	}
+	techTip, ok := ParseBulletin(bulletin("4", "T-TT-0537-19", "Service Bulletin/Repair Instructions", "TOYOTA", "CAMRY HYBRID", "2020", "ELECTRICAL SYSTEM",
+		"Some vehicles may exhibit a blind spot monitor warning. Update the sensor calibration after a repair."))
+	if !ok || techTip.Fix {
+		t.Fatalf("TechTip: ok=%v fix=%v", ok, techTip.Fix)
+	}
+	// A warranty extension is a fix whatever it says; general how-tos aren't kept at all.
+	ext, ok := ParseBulletin(bulletin("5", "Z2G", "Warranty Program/Extension", "TOYOTA", "CAMRY HYBRID", "2016", "STRUCTURE",
+		"Toyota has received reports of paint peeling on certain vehicles with Blizzard Pearl paint."))
+	if !ok || !ext.Fix {
+		t.Fatalf("warranty: ok=%v fix=%v", ok, ext.Fix)
+	}
+	for _, s := range []string{
+		"Flash reprogramming allows the Electronic Control Unit (ECU) software to be updated without replacing the ECU on hybrid vehicles.",
+		"Some ECUs can set a DTC that is common with other ECUs. This can lead to accidental use of the wrong repair manual on hybrid vehicles.",
+		"Vehicle replacement certification labels (the vinyl label installed on the driver door or door post) and VIN plates may be ordered for hybrid vehicles.",
+		"When certain vehicle ECUs are replaced, the ECU Security Key must be written in order for that ECU to communicate on the hybrid vehicle network.",
+		"Some 2021-2025 model year Toyota hybrid vehicles may require the download and installation of vehicle specific software when the Electronic Control Unit is replaced.",
+		"In February of 2022, the 3G network will no longer support the in-vehicle services that the hybrid vehicle has previously supported.",
+		"Honda is offering hybrid owners a free update to the telematics control unit (TCU) software for an upcoming network service change.",
+	} {
+		if _, ok := ParseBulletin(bulletin("6", "T-SB-0021-25", "Service Bulletin/Repair Instructions", "TOYOTA", "CAMRY HYBRID", "2025", "ENGINE", s)); ok {
+			t.Fatalf("kept a how-to: %q", s)
+		}
+	}
+}
+
+func TestCutAtSentencesOrWords(t *testing.T) {
+	long := "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors. " +
+		"These reports indicate that vehicles with these specific paint colors, applied during the vehicle assembly process, may experience paint peeling on the roof."
+	if got := cut(long, 240); got != "Toyota has received reports of paint peeling on certain vehicles with the original factory-applied Blizzard Pearl or Super White paint colors." {
+		t.Fatalf("sentence: %q", got)
+	}
+	words := strings.Repeat("abcdefghi ", 30)
+	got := cut(words, 50)
+	if !strings.HasSuffix(got, "abcdefghi…") || len([]rune(got)) > 50 {
+		t.Fatalf("words: %q", got)
+	}
+	if cut("short", 240) != "short" {
+		t.Fatal("short text changed")
+	}
 }
