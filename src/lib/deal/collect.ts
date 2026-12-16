@@ -9,7 +9,7 @@
  */
 
 import { alwaysHybrid } from "@/lib/cars/generations";
-import { parseListing } from "@/lib/listing/parse";
+import { parseListing, reviewsSayBranded, withoutSellerReviews } from "@/lib/listing/parse";
 import { isStateCode } from "@/lib/geo/zip";
 import { hybridFrom, type MarketCar } from "./market";
 import { feesIncluded } from "./offer";
@@ -101,6 +101,15 @@ export function trimFrom(text: string): string | null {
   return next.length <= 24 ? TRIM.exec(next)?.[1] ?? null : null;
 }
 
+/**
+ * A Facebook seller's reviews: what buyers said about earlier sales, other cars. They can say a seller sells like a
+ * dealer (`dealerSignsOf`), never a fact about this car (run of Dec 16, 1:34 PM: a review of "a 2026 Honda Civic Hybrid
+ * with salvaged tittle" made a 2018 Accord Hybrid's title read as branded).
+ */
+export const withoutReviews = withoutSellerReviews;
+
+
+
 /** Where an opened Facebook listing's own words end: the suggestions and other listings Facebook adds below it. */
 const FB_NOT_THIS_CAR = /\n\s*(?:Today[’']s picks|Related listings|Similar listings|Sponsored|More from this seller|See more on Facebook)\s*\n/i;
 /**
@@ -145,7 +154,7 @@ export function fewMilesFixed<C extends { miles?: number | null; year?: number |
  * Craigslist post "for sale by dealer" was saved as a private seller's; a listing that sells like a dealer's
  * (`dealerSignsOf`) was saved as a private seller's, unsaid.
  */
-export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year"> & { seller?: MarketCar["seller"]; dealerSigns?: string }>(car: C, url: string): C {
+export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year"> & { seller?: MarketCar["seller"]; dealerSigns?: string; titleBranded?: true; reviewsBranded?: true; accident?: MarketCar["accident"] }>(car: C, url: string): C {
   if (!car?.adText) return car;
   if (/craigslist\.org/.test(url) && car.seller === "private" && /^for sale by dealer\b/im.test(car.adText)) return { ...car, seller: "dealer" };
   let out = car;
@@ -159,6 +168,18 @@ export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "
   if (/facebook\.com|craigslist\.org/.test(url) && out.seller === "private" && !out.dealerSigns) {
     const signs = dealerSignsOf(out.adText!);
     if (signs) out = { ...out, seller: "dealer", dealerSigns: signs };
+  }
+  // Saved with its seller's reviews: the car's title and accident read again from its own words only.
+  if (/facebook\.com/.test(url)) {
+    const words = withoutReviews(out.adText!);
+    if (words !== out.adText) {
+      const fromReviews = reviewsSayBranded(out.adText!);
+      const read = parseListing(words);
+      const branded = read.titleStatus !== "clean" && read.titleStatus !== "unknown";
+      const { titleBranded: _drop, ...rest } = out;
+      void _drop;
+      out = { ...(rest as C), adText: words, ...(branded ? { titleBranded: true as const } : {}), ...(fromReviews ? { reviewsBranded: true as const } : {}), ...(out.accident === "reported" && read.accident !== "reported" ? { accident: null } : {}) };
+    }
   }
   return out;
 }
@@ -206,7 +227,9 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   // enough in the page to read as another car's card, and its miles were dropped with it.
   const ouPage = offerup ? card.t.split(OFFERUP_NOT_THIS_CAR)[0] : "";
   const own = /facebook\.com/.test(card.u) ? card.t.split(FB_NOT_THIS_CAR)[0] : offerup ? ouPage.slice(Math.max(0, ouPage.search(/^Take action$/m))) : card.t;
-  const text = own.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
+  const page = own.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
+  // The car's own words: a Facebook seller's reviews (other sales) say how the seller sells, never what this car is.
+  const text = /facebook\.com/.test(card.u) ? withoutReviews(page) : page;
   const l = parseListing(text);
   // Autotrader's cards print the price without "$" ("Great Price / 21,591"): on a card, a line that is only a
   // comma number (not miles) is its price.
@@ -273,7 +296,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   const verified = offerup && /^Verified Auto Dealer$/m.test(text);
   const saysDealer = (craigslist && /^for sale by dealer\b/im.test(text)) || verified;
   // Only an opened listing's page (a card is too short to tell), and not one that says it's a dealer's.
-  const asDealer = privateSite && card.t.length > 600 && !saysDealer ? dealerSignsOf(text) : null;
+  const asDealer = privateSite && card.t.length > 600 && !saysDealer ? dealerSignsOf(page) : null;
   return {
     id: `you:${card.u}`,
     source: "you",
@@ -308,6 +331,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     // A Facebook or Craigslist "by owner" listing that sells like a dealer's is judged as a dealer's, and said.
     seller: saysDealer || asDealer ? "dealer" : privateSite ? "private" : l.sellerType === "private" ? "private" : "dealer",
     ...(asDealer ? { dealerSigns: asDealer } : {}),
+    ...(/facebook\.com/.test(card.u) && reviewsSayBranded(page) ? { reviewsBranded: true as const } : {}),
     seenAt: now.toISOString(),
     // A listing's whole page (not a card): keep its words for the scam checks.
     ...(card.t.length > 600 ? { adText: text.slice(0, 4_000) } : {}),

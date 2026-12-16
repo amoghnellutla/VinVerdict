@@ -38,6 +38,8 @@ export type MarketCar = {
   titleBranded?: true;
   /** A Facebook or Craigslist listing that sells like a dealer's (it offers financing, its seller's reviews name a dealership): what was seen. */
   dealerSigns?: string;
+  /** A Facebook seller's reviews say a car they sold had a salvage, rebuilt or flood title (`reviewsSayBranded`). */
+  reviewsBranded?: true;
   /** "reported" only when a source says so; null = not known. */
   accident: "none" | "reported" | null;
   daysListed: number | null;

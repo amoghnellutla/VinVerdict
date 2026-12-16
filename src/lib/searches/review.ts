@@ -401,6 +401,8 @@ export function reviewFound(
     // A Facebook or Craigslist "private" listing that sells like a dealer's (lib/deal/collect `dealerSignsOf`).
     if (c.dealerSigns) flags.push({ level: "check", text: `Sells like a dealer (${c.dealerSigns}): ask for the dealership's name and license and the out-the-door price with every fee, and make sure the title is in the seller's name or the dealership's` });
     // A seller whose own website name says it sells salvage or wrecked cars (lib/deal/title-risk).
+    // A Facebook seller whose reviews say a car they sold had a branded title (lib/deal/collect `reviewsSayBranded`).
+    if (c.reviewsBranded) flags.push({ level: "stop", text: "Its seller's reviews say a car they sold had a salvage or rebuilt title: this one's title may be branded too. Ask to see the title and check the VIN's title history before anything else" });
     const salvageSeller = salvageSellerOf(f.url);
     if (salvageSeller) flags.push({ level: "stop", text: `Sold by ${salvageSeller}, whose name says it sells salvage or wrecked cars: its title is likely branded. Check the VIN's title history before anything else` });
 

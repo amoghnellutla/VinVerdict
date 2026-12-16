@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MarketCar } from "@/lib/deal/market";
 import { keepPageReads, matches, readSearchForm, sourceOf, toRow, whyNot, type SearchInput } from "./match";
 import { cleanTitleFrom, reviewFound } from "./review";
-import { cardToCar } from "@/lib/deal/collect";
+import { cardToCar, pageWordsFixed } from "@/lib/deal/collect";
 import type { FoundListing } from "./store";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
@@ -103,6 +103,32 @@ describe("does a found car fit the search?", () => {
   it("a listing that sells like a dealer's is said, with what to ask", () => {
     const r = reviewFound([found(3, { seller: "dealer", dealerSigns: "it offers financing" })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
     expect(r.flags).toContainEqual({ level: "check", text: expect.stringMatching(/^Sells like a dealer \(it offers financing\): ask for the dealership's name and license/) });
+  });
+  it("a Facebook seller's reviews are about other cars: never this car's title, but a warning when they name a salvage title (run of Dec 16, 1:34 PM)", () => {
+    // The real page's words (Sacramento, $13,700), its description still behind "See more".
+    const page = ["2018 Honda Accord Hybrid", "$13,700", "Listed about an hour ago in Sacramento, CA", "Message", "About this vehicle", "Driven 136,000 miles",
+      "Automatic transmission", "47.0 MPG city · 47.0 MPG highway · 47.0 MPG combined", "Seller's description", "2018 Honda Accord hybrid… See more",
+      "Sacramento, CA · Location is approximate", "Seller information", "Seller details", "Seller reviews", "Sep 9, 2026",
+      "Very happy with my purchase of a 2026 Honda Civic Hybrid with salvaged tittle. Seller was very transparent and allowed a professional inspection prior to finalizing the purchase.",
+      "Sep 6, 2026", "I asked whether he had records of the repairs, whether aftermarket or OEM parts were used, and whether he had an alignment report.",
+      "x".repeat(400)].join("\n");
+    const url = "https://www.facebook.com/marketplace/item/1185079920675436/";
+    const c = cardToCar({ u: url, t: page }, "www.facebook.com", NOW)!;
+    expect(c.titleBranded).toBeUndefined();
+    expect(c.reviewsBranded).toBe(true);
+    expect(c.adText).not.toMatch(/salvaged/);
+    const r = reviewFound([found(7, { ...c, url })], { model: "Accord", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(r.flags).toContainEqual({ level: "stop", text: expect.stringMatching(/^Its seller's reviews say a car they sold had a salvage or rebuilt title: this one's title may be branded too/) });
+    expect(r.flags.some((f) => /The listing says the title is branded/.test(f.text))).toBe(false);
+    // Saved before this fix (its words with the reviews, marked branded): read again the same way.
+    const old = pageWordsFixed({ ...c, adText: page, titleBranded: true, reviewsBranded: undefined }, url);
+    expect(old.titleBranded).toBeUndefined();
+    expect(old.reviewsBranded).toBe(true);
+    // A seller whose own description says salvage is still branded; plain reviews add nothing.
+    const own = cardToCar({ u: url, t: page.replace("2018 Honda Accord hybrid… See more", "2018 Honda Accord hybrid, salvage title, runs great") }, "www.facebook.com", NOW)!;
+    expect(own.titleBranded).toBe(true);
+    const kind = cardToCar({ u: url, t: page.replace(/Very happy[^\n]+/, "Great seller, smooth sale.") }, "www.facebook.com", NOW)!;
+    expect(kind.reviewsBranded).toBeUndefined();
   });
   it("a seller whose website name says it sells salvage cars is a stop, whatever the price (audit, Dec 14: asalvagecar.com)", () => {
     const url = "https://asalvagecar.com/vdp/24483835/Used-2014-Toyota-Camry-Hybrid-20145-4dr-Sdn-SE-Limited-Edition-Natl-for-sale-in-Denver-CO-80219";

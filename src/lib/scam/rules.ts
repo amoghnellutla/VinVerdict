@@ -12,7 +12,7 @@
  */
 
 import type { DecodedVin } from "@/lib/nhtsa/parse";
-import { modelNamed, thisCarPart, type ParsedListing } from "@/lib/listing/parse";
+import { modelNamed, reviewsSayBranded, thisCarPart, withoutSellerReviews, type ParsedListing } from "@/lib/listing/parse";
 import { hasUnnegated, normalizeText } from "@/lib/listing/text";
 import { checkVin } from "@/lib/vin";
 
@@ -120,7 +120,7 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
   const { listing: l, decoded, checklist: c = {} } = input;
   // Only this car's part of the page: another car's "Current bid", "Lien reported" or "TMU" badge in a
   // "Similar vehicles" list isn't about this one (the facts are read from the same part, `parseListing`).
-  const t = expandShorthand(normalizeText(thisCarPart(input.text).raw));
+  const t = expandShorthand(normalizeText(thisCarPart(withoutSellerReviews(input.text)).raw));
   const hits: RuleHit[] = [];
   const add = (id: string, action: RuleAction, title: string, reason: string) => hits.push({ id, action, title, reason });
 
@@ -128,6 +128,10 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
   if (["salvage", "rebuilt", "flood", "lemon", "branded"].includes(l.titleStatus)) {
     add("title-brand", "hide", `${l.titleStatus[0].toUpperCase()}${l.titleStatus.slice(1)} title`,
       "Branded titles mean major past damage or defects, lower resale value and harder insurance. Have it inspected by a body shop, and price it well below a clean-title car.");
+  }
+  if (!["salvage", "rebuilt", "flood", "lemon", "branded"].includes(l.titleStatus) && reviewsSayBranded(input.text)) {
+    add("reviews-title-brand", "flag", "The seller's reviews mention a salvage title",
+      "A buyer's review says a car this seller sold had a salvage or rebuilt title: the seller sells repaired cars, so this one's title may be branded too. Ask to see the title and check the VIN's title history before anything else.");
   }
   if (l.accident === "reported" || c.anyAccidents === true) {
     add("accident-reported", "hide", "Accident reported",

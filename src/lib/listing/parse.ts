@@ -765,6 +765,30 @@ const SITE_NOTICES = /avoid scams,? deal locally\.?\s*beware (?:of )?wiring \(e\
  * cards, when this car's facts come first. A "Recently viewed" strip at the top doesn't count: then the whole
  * page is read, and two cars' facts make those facts unsure instead of mixing them.
  */
+/**
+ * A Facebook seller's reviews (after "Seller reviews") say a car they sold had a branded title ("a 2026 Honda Civic
+ * Hybrid with salvaged tittle", Dec 16): a seller who sells rebuilt cars, so this one's title may be branded too. Not a
+ * fact about this car. Buyers' misspellings are read too.
+ */
+const SELLER_REVIEWS = /(?:^|\s)Seller reviews(?=\s|$)/i;
+
+/**
+ * The page up to a Facebook seller's reviews (what buyers said about earlier sales: other cars), when the car's own
+ * price or miles come before them. Also when the lines were joined in pasting.
+ */
+export function withoutSellerReviews(page: string): string {
+  const m = SELLER_REVIEWS.exec(page);
+  if (!m) return page;
+  const head = page.slice(0, m.index);
+  return /\$\s?\d|\b\d{1,3}(?:,\d{3})+\s*(?:mi\b|miles\b)|\bDriven\s+[\d,]+\s*miles\b/i.test(head) ? head : page;
+}
+
+export function reviewsSayBranded(page: string): boolean {
+  const cut = withoutSellerReviews(page);
+  const reviews = cut === page ? "" : page.slice(cut.length);
+  return /\b(?:salvage[d]?|rebuilt|reconstructed|flood(?:ed)?|branded)\s+(?:title|tittle|titel)\b|\b(?:title|tittle)\s*(?:is|was)?\s*(?:salvage[d]?|rebuilt|branded)\b/i.test(reviews);
+}
+
 export function thisCarPart(page: string): { raw: string; mixed: boolean } {
   const raw = page.replace(SITE_NOTICES, "\n");
   const lines = raw.split(/\r?\n/);
@@ -879,7 +903,8 @@ function sellerOf(text: string, host: string | null, raw: string): SellerType {
 }
 
 export function parseListing(input: string): ParsedListing {
-  const raw = unglue(ocrThousands(input.slice(0, MAX_LISTING_CHARS))).replace(MARKET_RANGE_BOX, " ");
+  // A Facebook seller's reviews are about earlier sales (Dec 16: a review's "salvaged tittle" was another car's).
+  const raw = withoutSellerReviews(unglue(ocrThousands(input.slice(0, MAX_LISTING_CHARS))).replace(MARKET_RANGE_BOX, " "));
   const { url, host } = findUrl(raw);
   // This car's facts come from its own part of the page, not the "Similar vehicles" below it.
   const { raw: carRaw, mixed } = thisCarPart(raw);

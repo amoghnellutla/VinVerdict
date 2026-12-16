@@ -1,0 +1,16 @@
+{
+  "note": "Real Facebook page (Sacramento, Dec 16 collector run, logged out, description behind See more). The seller's reviews mention 'a 2026 Honda Civic Hybrid with salvaged tittle' (another car) and repair records: never this car's title, but a warning that it may be branded too.",
+  "expect": {
+    "year": 2018,
+    "make": "Honda",
+    "price": 13700,
+    "miles": 136000,
+    "titleStatus": "unknown"
+  },
+  "mustHit": [
+    "reviews-title-brand"
+  ],
+  "mustNotHit": [
+    "title-brand"
+  ]
+}
