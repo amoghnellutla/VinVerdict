@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { askMessages, checkAsk, reportSections } from "./ask";
-import { aiJson, parseJsonReply } from "./client";
+import { aiJson, byHealth, COOL_DOWN_MS, forgetAiFailures, parseJsonReply } from "./client";
 import { foreignLinks, inventedNumbers, numbersIn, plain, quoteIn } from "./guard";
 import { onlyFree, PROVIDERS } from "./providers";
 
@@ -11,6 +11,8 @@ const reply = (content: string, status = 200) =>
 const ok = (raw: unknown) => (raw && typeof raw === "object" ? (raw as { v: number }) : null);
 
 describe("aiJson: free providers in order, moving on when one fails", () => {
+  beforeEach(forgetAiFailures);
+
   it("uses GLM first, with JSON output and its text model", async () => {
     const fetchImpl = vi.fn(async () => reply('{"v":1}'));
     const r = await aiJson({ messages: [{ role: "user", content: "hi" }], validate: ok, fetchImpl, env: ENV });
@@ -32,6 +34,35 @@ describe("aiJson: free providers in order, moving on when one fails", () => {
     const bad = vi.fn(async () => reply("not json"));
     expect(await aiJson({ messages: [], validate: ok, fetchImpl: bad, env: ENV })).toEqual({ ok: false, reason: "busy" });
     expect(bad).toHaveBeenCalledTimes(3);
+  });
+
+  it("a provider that just timed out is tried last for 10 minutes, then first again", async () => {
+    const health = new Map();
+    let t = 1_000_000;
+    const now = () => t;
+    const slow = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("t"), { name: "TimeoutError" }))
+      .mockResolvedValue(reply('{"v":2}'));
+    expect(await aiJson({ messages: [], validate: ok, fetchImpl: slow, env: ENV, health, now })).toMatchObject({ provider: "gemini" });
+    // Next answer: Gemini first, GLM not waited on.
+    const next = vi.fn(async () => reply('{"v":3}'));
+    expect(await aiJson({ messages: [], validate: ok, fetchImpl: next, env: ENV, health, now })).toMatchObject({ provider: "gemini" });
+    expect(next).toHaveBeenCalledTimes(1);
+    // Still tried when the others fail.
+    const onlyGlm = vi.fn().mockResolvedValueOnce(reply("", 503)).mockResolvedValueOnce(reply("", 429)).mockResolvedValueOnce(reply('{"v":4}'));
+    expect(await aiJson({ messages: [], validate: ok, fetchImpl: onlyGlm, env: ENV, health, now })).toMatchObject({ provider: "glm" });
+    // GLM answered: it's first again; Gemini and Groq failed just now, so they wait.
+    expect(byHealth([{ id: "glm" }, { id: "gemini" }, { id: "groq" }] as const, health, t).map((p) => p.id)).toEqual(["glm", "gemini", "groq"]);
+    t += COOL_DOWN_MS;
+    expect(byHealth([{ id: "groq" }, { id: "glm" }] as const, health, t).map((p) => p.id)).toEqual(["groq", "glm"]);
+  });
+
+  it("an answer that fails the checks doesn't push a provider back (it's the question, not the service)", async () => {
+    const health = new Map();
+    const fetchImpl = vi.fn().mockResolvedValueOnce(reply("not json")).mockResolvedValueOnce(reply('{"v":1}'));
+    await aiJson({ messages: [], validate: ok, fetchImpl, env: ENV, health });
+    expect(health.size).toBe(0);
   });
 
   it("skips providers without a key, and Groq for images (no vision model)", async () => {
