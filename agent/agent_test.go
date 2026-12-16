@@ -5,7 +5,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -205,9 +204,11 @@ func TestWallProblem(t *testing.T) {
 	if s := wallProblem([]string{"Autotrader", "TrueCar"}); s != "Autotrader and TrueCar blocked the last search run with a bot check: on the PC, the tray's Unblock sites." {
 		t.Fatalf("bot checks: %q", s)
 	}
-	// Facebook in the walls is a log-in, never "a bot check" (the collector marks it when Facebook is logged out).
-	s := wallProblem([]string{"Facebook", "TrueCar"})
-	if !strings.HasPrefix(s, "Facebook is logged out") || !strings.Contains(s, "TrueCar blocked") || strings.Contains(s, "Facebook blocked") {
+	// Facebook in the walls means it was read logged out, on purpose (Amogh, 2026-12-16): never a problem, never "a bot check".
+	if s := wallProblem([]string{"Facebook", "TrueCar"}); s != "TrueCar blocked the last search run with a bot check: on the PC, the tray's Unblock sites." {
 		t.Fatalf("Facebook logged out: %q", s)
+	}
+	if s := wallProblem([]string{"Facebook"}); s != "" {
+		t.Fatalf("Facebook only: %q", s)
 	}
 }

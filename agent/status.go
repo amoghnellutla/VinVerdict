@@ -150,22 +150,17 @@ func walledSites(home string, now time.Time) []string {
 	return out
 }
 
-// wallProblem says what stopped the last search run on each site. "facebook" in the walls means Facebook is logged out
-// in the search browser (the collector marks it so; Facebook has no bot check there), so it's said as a log-in.
+// wallProblem says what stopped the last search run on each site. "facebook" in the walls means Facebook was read
+// logged out (the collector marks it so; Facebook has no bot check there). That's on purpose (Amogh, 2026-12-16: no
+// Facebook log-in, so no account can be banned), so it's never said as a problem.
 func wallProblem(names []string) string {
 	var walls []string
-	facebook := false
 	for _, n := range names {
-		if n == "Facebook" {
-			facebook = true
-		} else {
+		if n != "Facebook" {
 			walls = append(walls, n)
 		}
 	}
 	var out []string
-	if facebook {
-		out = append(out, "Facebook is logged out in the search browser, so it read only the first 24 listings a page: on the PC, the tray's Unblock sites, then log in.")
-	}
 	if len(walls) > 0 {
 		out = append(out, joinNames(walls)+" blocked the last search run with a bot check: on the PC, the tray's Unblock sites.")
 	}

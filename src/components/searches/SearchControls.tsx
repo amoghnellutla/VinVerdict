@@ -133,7 +133,7 @@ export function CollectorSetup({ hasKey, lastUsed }: { hasKey: boolean; lastUsed
               Save the key: <code>python tools/auto_collect.py --setup {key.slice(0, 8)}…</code> (paste the whole key).
             </li>
             <li>
-              Log in to Facebook once in the window it opens: <code>python tools/auto_collect.py --login</code>, then close the window.
+              Nothing to do for Facebook: it is read without logging in, so no Facebook account is at risk (each page shows its first 24 listings).
             </li>
             <li>
               Run it every 6 hours: <code>python tools/auto_collect.py --schedule</code> (adds a Windows Task Scheduler task; <code>--unschedule</code> removes it).

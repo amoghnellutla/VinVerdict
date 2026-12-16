@@ -346,13 +346,13 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
         <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-foreground">
           <strong>{trouble.length} page{trouble.length === 1 ? "" : "s"} read nothing</strong> ({trouble.slice(0, 4).map((p) => p.where).join(", ")}{trouble.length > 4 ? ` and ${trouble.length - 4} more` : ""}
           {trouble.find((p) => p.error) ? `; for example: ${trouble.find((p) => p.error)!.error}` : ""}).
-          {/* Log-in advice only when a Facebook page loaded and showed nothing: a timeout is the network, not the account. */}
-          {trouble.some((p) => p.where.startsWith("Facebook") && !p.error) ? " If Facebook shows nothing, open it in the collector's browser and log in again." : ""}
+          {/* Facebook is read logged out on purpose: a Facebook page that showed nothing asked to log in, and waits for the next run. */}
+          {trouble.some((p) => p.where.startsWith("Facebook") && !p.error) ? " A Facebook page that shows nothing asked to log in: it is read logged out on purpose, and tried again next run." : ""}
         </p>
       )}
       {loggedOut.length > 0 && (
-        <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-foreground">
-          <strong>Facebook is logged out</strong> in the collector&rsquo;s browser, so {loggedOut.length === 1 ? "its page" : `each of its ${loggedOut.length} pages`} showed only the first 24 listings. On the PC: the tray&rsquo;s Unblock sites (or <code>auto_collect.py --login</code>), then log in to Facebook once.
+        <p className="mt-2 text-sm text-muted">
+          Facebook is read without logging in, so no Facebook account is at risk: {loggedOut.length === 1 ? "its page" : `each of its ${loggedOut.length} pages`} showed its first 24 listings.
         </p>
       )}
       {wallSites.length > 0 && (

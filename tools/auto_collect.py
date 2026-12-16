@@ -15,7 +15,7 @@ refused, the run card says so (--unblock opens it to pass its check by hand once
 
 Usage (from the VinVerdict folder; needs: python -m pip install playwright && python -m playwright install chromium):
   python tools/auto_collect.py --setup vvc_...        save the collector key from Auto search (and --base URL)
-  python tools/auto_collect.py --login                log in to Facebook once in the collector's browser
+  python tools/auto_collect.py --login                open the collector's browser to sign in to a site (not needed: Facebook is read logged out)
   python tools/auto_collect.py --unblock              open the sites a bot check refused, to pass the check by hand once
   python tools/auto_collect.py                        one run now (add --show to watch it)
   python tools/auto_collect.py --ask                  what the scheduled runs do: a pop-up first (start now, snooze, skip;
@@ -445,8 +445,10 @@ SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana"
 # again") lets his everyday Chrome in, and Lens there adds the cars that fit to Auto search (/api/lens op "rate").
 # Facebook logged out in the collector's browser still shows a search page, but only its first 24 listings, with a
 # log-in box where more would load (Dec 15: every Facebook page of every run read 24, and scrolling loaded none).
-FB_LOGGED_OUT = ("Facebook is logged out in the collector's browser, so each Facebook page shows only its first 24 listings."
-                 " On the PC: the tray's Unblock sites (or auto_collect.py --login), then log in to Facebook once.")
+# Logged out is on purpose (Amogh, 2026-12-16: "I will not login into facebook as my facebook account may get banned"):
+# said as how Facebook is read, never as something to fix.
+FB_LOGGED_OUT = ("Facebook is read without logging in (so no Facebook account is at risk): each Facebook page shows its"
+                 " first 24 listings.")
 # The run card's words for each such page (lib/searches/collector-run keeps 120 characters; LastRunCard says the rest).
 FB_LOGGED_OUT_PAGE = "Facebook logged out: only its first 24 listings"
 
@@ -1468,7 +1470,7 @@ def write_report(rows: list[dict], deals: dict, base: str) -> None:
     esc = lambda x: h.escape(str(x), quote=True)
     link = lambda u, text: f'<a href="{esc(u)}" target="_blank" rel="noopener noreferrer">{esc(text)}</a>' if isinstance(u, str) and u.startswith(("https://", "http://")) else esc(text)
     when = time.strftime("%Y-%m-%d %H:%M")
-    out = [f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>VinVerdict collector: last run</title>",
+    out = ["<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>VinVerdict collector: last run</title>",
            "<style>body{font:15px/1.5 system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#1a1a1a}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f3f3f3}.n{text-align:right}.fit{color:#14532d;font-weight:600}.muted{color:#666}</style>",
            f"<h1>Collector run, {esc(when)}</h1>",
            f"<p class=muted>Every search page this run read, with its link (open it to see what it saw), and every listing that fit your search. The cars are on {link(base.rstrip('/') + '/searches', 'your Auto search page')}, checked and ranked.</p>"]
@@ -1925,7 +1927,7 @@ def run(view: str = "hidden") -> int:
             win.fit(force=True)
             win.wait(9000 if kind == "web" else 5000)
             if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
-                print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
+                print("Facebook asked to log in (it does at times when read logged out): Facebook is left for the next run.")
                 state.setdefault("walls", {})["facebook"] = time.time()
                 # Facebook's other pages wait for the next run. (Reassigning the list being looped over didn't stop
                 # them: every Facebook page still loaded to the log-in wall, about 25 seconds each.)
@@ -2185,7 +2187,7 @@ def read_shared(url: str, out: Path) -> int:
             final = page.url
             if "facebook.com" in final and ("/login" in final or "checkpoint" in final):
                 win.close()
-                answer(False, "Facebook asked the PC's browser to log in: on the PC, run auto_collect.py --login once, then share it again.")
+                answer(False, "Facebook asked to log in before showing this listing (the PC reads Facebook logged out): copy the listing's text into VinVerdict instead.")
                 return 1
             if bot_wall(page) and not wait_wall(page, win, Status(None), urllib.parse.urlsplit(final).hostname or "", False):
                 win.close()
