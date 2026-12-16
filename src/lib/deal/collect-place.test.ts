@@ -119,6 +119,21 @@ describe("a 'private' listing that sells like a dealer's (live check 2026-12-11)
     expect(c!.dealerSigns).toBeUndefined();
   });
 
+  it("a doc fee, a stock number, financing options, reviews calling them a dealer (Dec 16, 1:48 AM run)", async () => {
+    const { dealerSignsOf } = await import("./collect");
+    // The 2021 Camry Hybrid SE in Everett, WA.
+    const everett = "We welcome trade-ins and offer financing options for qualified buyers. The listed price excludes tax and registration fees, plus a negotiable $200 doc fee.\nStock #69552A See less\nSeller reviews\nJason our salesman, was very friendly";
+    expect(dealerSignsOf(everett)).toBe("it offers financing, it charges a doc fee, it gives a stock number and its seller's reviews call them a dealer");
+    // The 2014 Camry Hybrid LE in Chandler, AZ.
+    const chandler = "$10,900 out the door total\nCheck us out at\nSky Auto Sales\nSeller reviews\nI'll buy his twin brothers first car from this dealer 10 stars\nShady car salesman";
+    expect(dealerSignsOf(chandler)).toBe("its seller's reviews call them a dealer");
+    const d = cardToCar({ u, t: page("2021 Toyota Camry Hybrid SE", "By far the best car buying experience I have had, Jason our salesman") }, "facebook");
+    expect(d).toMatchObject({ seller: "dealer", dealerSigns: "its seller's reviews call them a dealer" });
+    // A private seller's own words: no doc fee, cheaper than a dealer, a stock (factory) part, a dealer they bought it from.
+    for (const own of ["No doc fees, cash only", "No $300 doc fee like the dealers", "Stock stereo, stock wheels", "Bought from the Toyota dealer, all service at the dealership", "Seller reviews\nMuch better than any car dealer", "Seller reviews\nNicer than a dealer"])
+      expect(dealerSignsOf(own), own).toBeNull();
+  });
+
   it("a saved listing is read the same way", async () => {
     const { pageWordsFixed } = await import("./collect");
     const saved = { make: "Honda", model: "Accord", year: 2015, hybrid: true, seller: "private" as const, adText: "2015 Honda accord hybrid\nWe finance, all credit welcome" };

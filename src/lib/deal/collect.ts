@@ -179,13 +179,20 @@ export function mapPoint(g: unknown): { lat: number; lng: number } | null {
  * An opened Facebook or Craigslist listing that sells like a dealer's, from strong signs only: it offers financing, or
  * its seller's reviews name a dealership (Dec 11: two 2015 Accord Hybrids, "finance available", from a seller with 82
  * reviews, one calling them "Gentle Drive Auto Group ... one of the best dealerships"). Many reviews alone isn't one.
+ * Dec 16 (the 1:48 AM run): a 2021 Camry Hybrid SE "we ... offer financing options ... plus a negotiable $200 doc fee
+ * ... Stock #69552A", reviews praising "Jason our salesman"; a 2014 Camry Hybrid LE "$10,900 out the door total ...
+ * Check us out at Sky Auto Sales", a review "I'll buy his twin brothers first car from this dealer". Both were saved as
+ * a private seller's. A doc fee and a stock number are a dealership's paperwork; "no doc fee" isn't one.
  */
 export function dealerSignsOf(text: string): string | null {
   const signs: string[] = [];
-  if (/\b(?:financ(?:e|ing) (?:is )?available|we finance|in-house financing|buy here,? pay here|easy financing|bad credit,? no problem)\b/i.test(text)) signs.push("it offers financing");
+  if (/\b(?:financ(?:e|ing) (?:is )?available|we finance|in-house financing|buy here,? pay here|easy financing|bad credit,? no problem|(?:we )?offer(?:s|ing)? financing|financing options)\b/i.test(text)) signs.push("it offers financing");
+  if (/(?<!\bno\s)(?<!\bno\s\$?\d{1,4}\s)\b(?:doc|documentation) fees?\b/i.test(text)) signs.push("it charges a doc fee");
+  if (/\bstock\s*(?:#|no\.?|number)\s*:?\s*[A-Z0-9-]*\d[A-Z0-9-]*\b/i.test(text)) signs.push("it gives a stock number");
   const reviews = text.split(/\n\s*Seller reviews\s*\n/i)[1] ?? "";
   if (/\b(?:dealership|auto group|auto sales|car lot)\b/i.test(reviews)) signs.push("its seller's reviews name a dealership");
-  return signs.length ? signs.join(" and ") : null;
+  else if (/\b(?:this dealer|(?:our|the|car) sales(?:man|person|woman))\b/i.test(reviews)) signs.push("its seller's reviews call them a dealer");
+  return signs.length ? (signs.length > 1 ? `${signs.slice(0, -1).join(", ")} and ${signs.at(-1)}` : signs[0]) : null;
 }
 
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
