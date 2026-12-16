@@ -55,6 +55,19 @@ describe("does a found car fit the search?", () => {
     const other = toRow(car({ url: "https://dealer.example/2", miles: 30_000 }), "dealer.example")!;
     expect(keepPageReads([other], [{ url: "https://dealer.example/2", car: car({ miles: 99_000 }) }])[0]).toBe(other);
   });
+  it("a car whose ad names no make or model the reader knows never fits (run of Dec 16, 1:34 PM: a Lincoln MKZ Hybrid in the Camry search)", () => {
+    const camry = { ...search, minYear: 2013, maxYear: 2020, maxPerYear: null };
+    const fb = (t: string) => cardToCar({ u: "https://www.facebook.com/marketplace/item/1234567890/", t }, "www.facebook.com", NOW)!;
+    // The real card's words.
+    const mkz = fb("$9,500\n2014 Lincoln mkz Hybrid Sedan 4D\nSan Francisco, CA\n120K miles");
+    expect([mkz.make, mkz.model]).toEqual(["Lincoln", "MKZ"]);
+    expect(whyNot(mkz, camry, NOW)).toBe("model");
+    // A make the reader doesn't know at all: nothing named, so not a Camry either.
+    expect(whyNot(car({ make: null, model: null, year: 2015 }), camry, NOW)).toBe("model");
+    // A Camry Hybrid card still fits, with or without the make.
+    expect(whyNot(fb("$9,500\n2015 Toyota camry hybrid LE Sedan 4D\nChicago, IL\n120K miles"), camry, NOW)).toBeNull();
+    expect(whyNot(car({ make: null, model: "Camry", year: 2015 }), camry, NOW)).toBeNull();
+  });
   it("a plug-in hybrid isn't one of a hybrid search's cars: its own car, with its own prices (run of Dec 11, 7:48 PM)", () => {
     const accord = { ...search, make: "Honda", model: "Accord", minYear: 2014, maxYear: 2027, maxPerYear: null };
     // The real post, opened: the title says Plug-in; Craigslist's own fields say only "hybrid".

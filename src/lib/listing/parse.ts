@@ -115,10 +115,12 @@ const MODELS: Record<string, string[]> = {
   Maserati: ["Ghibli", "Levante", "Quattroporte", "Grecale"],
   Chrysler: ["Pacifica", "300", "Voyager", "Town & Country"],
   Fiat: ["500X", "500L", "500"],
+  // The MKZ Hybrid shows up in hybrid-sedan searches (run of Dec 16, 1:34 PM).
+  Lincoln: ["MKZ", "MKX", "MKC", "Continental", "Nautilus", "Aviator", "Corsair", "Navigator"],
   Rivian: ["R1S", "R1T"],
 };
 /** Makes whose model names are matched only after the make is named. */
-const MODEL_NEEDS_MAKE = new Set(["Land Rover", "Jaguar", "Genesis", "Alfa Romeo", "Maserati", "Chrysler", "Fiat", "Rivian", "Porsche", "BMW", "Mercedes-Benz", "Audi", "Volkswagen", "Jeep", "Tesla", "GMC", "Dodge", "Volvo", "Buick", "Cadillac", "Infiniti", "Mitsubishi"]);
+const MODEL_NEEDS_MAKE = new Set(["Lincoln", "Land Rover", "Jaguar", "Genesis", "Alfa Romeo", "Maserati", "Chrysler", "Fiat", "Rivian", "Porsche", "BMW", "Mercedes-Benz", "Audi", "Volkswagen", "Jeep", "Tesla", "GMC", "Dodge", "Volvo", "Buick", "Cadillac", "Infiniti", "Mitsubishi"]);
 const MAKE_ALIASES: Record<string, string> = { chevy: "Chevrolet", vw: "Volkswagen", mercedes: "Mercedes-Benz", benz: "Mercedes-Benz" };
 
 const COLORS = ["black", "white", "silver", "gray", "grey", "blue", "red", "green", "brown", "beige", "gold", "tan", "orange", "yellow", "purple", "maroon", "burgundy", "charcoal", "pearl"];

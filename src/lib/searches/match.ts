@@ -113,6 +113,9 @@ export function plugIn(c: Pick<MarketCar, "model" | "trim" | "url" | "adText">):
 }
 
 export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | null {
+  // A car whose ad names no make or model the reader knows is never one of the search's cars (run of Dec 16, 1:34 PM:
+  // a Facebook "2014 Lincoln mkz Hybrid Sedan 4D" fit the Camry Hybrid search, its year, price and "Hybrid" read).
+  if (!key(c.make) && !key(c.model)) return "model";
   if (key(c.model) && key(c.model) !== key(s.model) && !key(c.model).startsWith(key(s.model))) return "model";
   if (c.make && key(c.make) !== key(s.make)) return "model";
   if (c.year == null || c.year < s.minYear || c.year > s.maxYear) return "year";
