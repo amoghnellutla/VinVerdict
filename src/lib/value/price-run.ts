@@ -26,7 +26,7 @@ export type PriceRun =
       notes: string[];
     };
 
-export type PriceRunInput = { owner: boolean; vin: string | null; year: number | null; make: string | null; model: string | null; trim: string | null; miles: number | null; zip: string | null };
+export type PriceRunInput = { owner: boolean; vin: string | null; year: number | null; make: string | null; model: string | null; trim: string | null; miles: number | null; zip: string | null; hybrid?: boolean | null };
 
 /** Calls one full owner check can make: 4 MarketCheck (live backup, history, price model, comps), 2 Auto.dev. */
 export const OWNER_CHECK_CALLS = { marketcheck: 4, autodev: 2 } as const;
@@ -40,12 +40,13 @@ type Record_ = (counts: Partial<Record<Provider, number>>) => Promise<void>;
 
 export async function runPriceLookup(input: PriceRunInput, record: Record_): Promise<PriceRun> {
   const { owner, vin, trim } = input;
+  const hybrid = input.hybrid ?? null;
   let { year, make, model, miles, zip } = input;
   const notes: string[] = [];
   // When the car is already known (VIN decode or listing) the price search starts now, alongside the lookups.
   const milesUpfront = miles;
   const early = year && make && model && zip
-    ? fetchPriceSources({ vin, year, make, model, trim, miles, zip }, { skipPriceModel: !owner || miles === null })
+    ? fetchPriceSources({ vin, year, make, model, trim, miles, zip, hybrid }, { skipPriceModel: !owner || miles === null })
     : null;
   try {
     let live: LiveListing | null = null;
@@ -95,12 +96,13 @@ export async function runPriceLookup(input: PriceRunInput, record: Record_): Pro
       // Miles found only now (VIN only): the owner's price model runs with them.
       if (owner && vin && milesUpfront === null && miles !== null) sources = { ...sources, predicted: await fetchPredicted(vin, miles, zip) };
     } else {
-      sources = await fetchPriceSources({ vin, year, make, model, trim: trim ?? live?.trim ?? null, miles, zip }, { skipPriceModel: !owner });
+      sources = await fetchPriceSources({ vin, year, make, model, trim: trim ?? live?.trim ?? null, miles, zip, hybrid }, { skipPriceModel: !owner });
     }
     await record({
       autodev: lookupCalls.autodev + 1,
       marketcheck: lookupCalls.marketcheck + (vin && miles !== null ? 1 : 0) + 1,
     });
+    if (sources.powertrainNote) notes.push(sources.powertrainNote);
     if (sources.failed.length) notes.push(`Couldn't reach ${sources.failed.join(", ")} just now; the value uses the other sources.`);
     if (miles === null) notes.push("The miles are unknown, so the value is for an average-mileage car.");
     return { status: "done", live, history, sources, car: { year, make, model, trim: trim ?? live?.trim ?? null, miles }, notes };

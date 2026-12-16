@@ -99,6 +99,21 @@ export function powertrainText(d: Pick<DecodedVin, "fuel" | "electrification"> |
 }
 
 /**
+ * Hybrid or not, for picking the cars a price check compares with: true for a hybrid (NHTSA's electrification level,
+ * or "Hybrid" in its model or trim), false for a car NHTSA decoded as engine-only (a model and a gas, diesel or flex
+ * fuel), else what the ad itself says. null (no filter) for a plug-in, electric or fuel-cell car, and when the VIN
+ * says gas but the ad says hybrid. Dec 16: a 2015 Accord Hybrid Touring was priced against gas Accords (an LX, a
+ * Sport, an EX-L V6, a 2016 EX: there was no 2016 Accord Hybrid), because the search asked for "accord" only.
+ */
+export function hybridForPricing(d: Pick<DecodedVin, "fuel" | "electrification" | "model" | "trim"> | null, adHybrid: boolean | null | undefined): boolean | null {
+  const e = d?.electrification ?? "";
+  if (/\bPHEV\b|plug-?in|\bBEV\b|battery electric|FCEV|fuel cell/i.test(e)) return null;
+  const vin = /HEV|hybrid/i.test(e) || /\bhybrid\b/i.test(`${d?.model ?? ""} ${d?.trim ?? ""}`) ? true : d?.model && /gasoline|diesel|flexible/i.test(d.fuel ?? "") ? false : null;
+  if (vin === null) return adHybrid ?? null;
+  return vin === false && adHybrid === true ? null : vin;
+}
+
+/**
  * Hybrid (or electric drive) or not, for each VIN in NHTSA's batch decode (DecodeVINValuesBatch): true for any
  * electrification level (HEV, PHEV, BEV, FCEV), false for an engine-only car NHTSA fully decoded (a model, a gas or
  * diesel fuel, no electrification), null when NHTSA couldn't say. Used to keep gas cars out of a hybrid's

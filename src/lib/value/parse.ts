@@ -25,7 +25,10 @@ export function parseMarketCheckComps(body: unknown, sold: boolean): Comp[] {
     const b = obj(x.build) ?? {};
     const d = obj(x.dealer) ?? {};
     const st = (str(x.seller_type) ?? "").toLowerCase();
+    // The VIN, so the similar car's powertrain can be checked with NHTSA (a search's filter isn't always applied).
+    const vin = str(x.vin)?.toUpperCase() ?? null;
     out.push({
+      vin: vin && /^[A-HJ-NPR-Z0-9]{17}$/.test(vin) ? vin : null,
       price, miles,
       year: num(b.year), trim: str(b.trim),
       sellerType: /dealer/.test(st) ? "dealer" : /private|fsbo/.test(st) ? "private" : "unknown",

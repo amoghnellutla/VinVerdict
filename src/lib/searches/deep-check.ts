@@ -11,7 +11,7 @@ import { analystMessages, checkVerdict, codeVerdict, type Verdict } from "@/lib/
 import { fullCheck, type PriceDone } from "@/lib/verdict/full-check";
 import { checkText } from "./check-text";
 import { deepFrom, type DeepResult } from "./deep-result";
-import type { SavedSearch } from "./match";
+import { plugIn, type SavedSearch } from "./match";
 import type { Reviewed } from "./review";
 import { listingKey } from "./run-view";
 
@@ -52,7 +52,7 @@ export async function deepCheck(
     analyzeListing(text),
     o.noPrice
       ? Promise.resolve({ status: "error" as const, message: o.noPrice })
-      : serverPriceCheck({ vin, year: c.year ?? null, make: c.make ?? null, model: c.model ?? null, trim: c.trim ?? null, miles: c.miles ?? null, zip: o.zip }, { record: o.record, strict: true }),
+      : serverPriceCheck({ vin, year: c.year ?? null, make: c.make ?? null, model: c.model ?? null, trim: c.trim ?? null, miles: c.miles ?? null, zip: o.zip, hybrid: plugIn(c) ? null : c.hybrid ?? null }, { record: o.record, strict: true }),
   ]);
   // NHTSA sometimes doesn't answer in time: one more try before the VIN is called unconfirmed.
   const a = first.listing.vin && first.vinCheck?.ok && !first.decoded ? await analyzeListing(text).catch(() => first) : first;

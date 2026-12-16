@@ -64,6 +64,9 @@ export async function priceCheckAction(_prev: PriceState, form: FormData): Promi
   let make = text(form.get("make"), 40) || null;
   let model = text(form.get("model"), 60) || null;
   const trim = text(form.get("trim"), 60) || null;
+  // Hybrid or not (`hybridForPricing` on the page): the similar cars are searched with the same powertrain.
+  const hy = text(form.get("hybrid"), 1);
+  const hybrid = hy === "1" ? true : hy === "0" ? false : null;
   const miles = int(form.get("miles"), 0, 600_000);
   if (make && !/^[a-z][a-z -]{1,39}$/i.test(make)) make = null;
   if (model && !/^[a-z0-9][a-z0-9 .-]{0,59}$/i.test(model)) model = null;
@@ -86,7 +89,7 @@ export async function priceCheckAction(_prev: PriceState, form: FormData): Promi
     if (allowed !== "ok") return { status: "error", message: allowanceMessage(allowed, "price") };
   }
 
-  const r = await withDeadline(runPriceLookup({ owner: !!owner, vin, year, make, model, trim, miles, zip }, owner ? recordUsage : async () => {}));
+  const r = await withDeadline(runPriceLookup({ owner: !!owner, vin, year, make, model, trim, miles, zip, hybrid }, owner ? recordUsage : async () => {}));
   if (r.status !== "done" || !owner || !r.sources || !r.car) return r;
   try {
     await rememberValue(form, r);

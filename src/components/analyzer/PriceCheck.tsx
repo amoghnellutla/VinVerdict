@@ -9,6 +9,7 @@ import type { Analysis } from "@/lib/analyze";
 import { readBuyerZip } from "@/lib/buyer-zip";
 import type { HistoryRecord } from "@/lib/history/parse";
 import type { LiveListing } from "@/lib/live/parse";
+import { hybridForPricing } from "@/lib/nhtsa/parse";
 import type { Comp, CompEstimate } from "@/lib/value/comps";
 import { dealText, fmt, TOO_CHEAP_PCT, type DealLabel, type PriceSources, type Valuation } from "@/lib/value/estimate";
 import type { PriceAnswer } from "@/lib/value/answer";
@@ -134,6 +135,7 @@ export function PriceCheck(props: Props) {
       <input type="hidden" name="model" value={model ?? ""} />
       <input type="hidden" name="trim" value={details.trim ?? l.trim ?? (d?.trim && !/^hybrid$/i.test(d.trim) ? d.trim : "")} />
       <input type="hidden" name="miles" value={details.miles ?? l.miles ?? ""} />
+      <input type="hidden" name="hybrid" value={{ true: "1", false: "0", null: "" }[String(hybridForPricing(d, l.adHybrid)) as "true" | "false" | "null"]} />
       <input type="hidden" name="carId" value={carId ?? ""} />
       <input type="hidden" name="price" value={l.price ?? ""} />
       <input type="hidden" name="sellerType" value={l.sellerType} />
