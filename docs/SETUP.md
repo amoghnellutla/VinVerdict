@@ -119,6 +119,23 @@ Visitors can use VinVerdict without an account (nothing they paste is saved). Tw
 
 The limits live in the newest of those SQL files (`20261113_guest_stats.sql`, which redefines the limit function) and nowhere else: 2 live lookups per visitor per day, 6 for all visitors together per day, 95 a month, and none once MarketCheck use this month passes 300 of 500 (your reserve). Free checks: 30 per visitor per day.
 
+## 12. Accounts for everyone (only when you decide to open sign-up)
+
+Until you do this, VinVerdict works exactly as before: sign-up is closed and every login is the owner. The code for
+free accounts is ready (docs/ARCHITECTURE.md, "Plans"). When you want strangers to make accounts:
+
+1. Supabase → **SQL Editor** → **New query**. Paste all of `supabase/migrations/20261218_accounts.sql` → **Run**. It should say "Success. No rows returned". (Safe to run now, even with sign-up closed: it makes the usage meter add-only.)
+2. Supabase → **Authentication → Users** → click your own account → copy its **User UID**.
+3. Vercel → your project → **Settings → Environment Variables** → **Add**: name `OWNER_USER_IDS`, value your User UID (and the test account's, separated by a comma, if it should stay an owner) → **Save**.
+4. Supabase → **Authentication → URL Configuration**: **Site URL** = `https://vinverdict.vercel.app`; under **Redirect URLs** add `https://vinverdict.vercel.app/auth/confirm` → **Save**.
+5. Supabase → **Authentication → Sign In / Providers → Email**: turn **Allow new users to sign up** on. Keep **Confirm email** on.
+6. Vercel → **Settings → Environment Variables** → **Add**: name `OPEN_SIGNUP`, value `1` → **Save**. Then **Deployments** → the newest one → **⋯ → Redeploy**.
+7. Check it: log out, open `/signup`, and make a test account with another email you own. Confirm the email, set up the authenticator, and check that **My cars** shows only Cars, Shortlist and Compare.
+
+To close sign-up again: delete `OPEN_SIGNUP` in Vercel and redeploy, and turn **Allow new users to sign up** off in Supabase.
+
+Supabase's free email sender allows only a few emails an hour. That is fine for a test, but not for a launch, which needs your own email sender (a later step, and free tiers exist).
+
 ## Done? Checklist
 
 - [ ] GitHub repo `vinverdict` created

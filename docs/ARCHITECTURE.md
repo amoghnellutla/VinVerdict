@@ -172,7 +172,7 @@ Ways in besides typing:
 
 How a login works: the form posts to the sign-in Server Action, which checks the fields and the rate limit, then asks Supabase to check the password. Supabase sets the login cookies, and the action sends you to the page you wanted. The browser never talks to Supabase itself, so the Content-Security-Policy stays at `connect-src 'self'`.
 
-There is **no sign-up page**, and sign-ups are turned off in Supabase: the one account is created in the Supabase dashboard (docs/SETUP.md). No database tables yet: each phase that saves data adds its own, with row-level security.
+**Sign-up** (`/signup`, `app/signup/`, `signUpAction` in `app/actions/auth.ts`) works only while `OPEN_SIGNUP=1` (off today: accounts are made in the Supabase dashboard, docs/SETUP.md §12 opens it). It checks the fields (`parseSignup`: 10–128 characters, not the email), 3 tries per 10 minutes per IP, and the "I'm human" check, then Supabase emails a confirmation link. The answer is the same whether or not the email has an account. The link lands on `/auth/confirm` (`app/auth/confirm/route.ts`: a token or a code, both checked with Supabase; anything odd goes back to `/signup?link=failed`), and the proxy then sends the new login to `/mfa` to set up its authenticator. New accounts keep the two-step login: every table's row-level security requires it.
 
 Two rules wait for saved data (Phase 8): "same phone on several listings" and "same VIN at different prices". The "30%+ below market" rule is ready but needs the value % from comps (Phase 4).
 

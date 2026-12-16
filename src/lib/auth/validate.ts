@@ -7,9 +7,32 @@ export const LOGIN_PATH = "/login";
 /** Second login step (authenticator code). Open to a password-only session, nothing else is. */
 export const MFA_PATH = "/mfa";
 
-/** The login page: open to everyone, and a logged-in owner is sent on from it. */
+/** Making an account (only once OPEN_SIGNUP=1), and where its confirmation email lands. */
+export const SIGNUP_PATH = "/signup";
+export const CONFIRM_PATH = "/auth/confirm";
+
+/** The login and sign-up pages: open to everyone, and a logged-in user is sent on from them. */
 export function isPublicPath(pathname: string): boolean {
-  return pathname === LOGIN_PATH;
+  return pathname === LOGIN_PATH || pathname === SIGNUP_PATH || pathname === CONFIRM_PATH;
+}
+
+/** Sign-up is open only when OPEN_SIGNUP is exactly "1" (Vercel and .env.local); anything else is closed. */
+export const signupOpen = (v: string | undefined): boolean => v?.trim() === "1";
+
+export const MIN_PASSWORD = 10;
+
+/** The sign-up form: a real email and a password of 10 to 128 characters that isn't the email. */
+export function parseSignup(form: FormData): Credentials | { error: string } {
+  const email = form.get("email");
+  const password = form.get("password");
+  if (typeof email !== "string" || typeof password !== "string") return { error: "Enter your email and a password." };
+  const e = email.trim().toLowerCase();
+  if (!e || !password) return { error: "Enter your email and a password." };
+  if (e.length > 254 || !EMAIL.test(e)) return { error: "That email doesn't look right." };
+  if (password.length < MIN_PASSWORD) return { error: `Use a password of at least ${MIN_PASSWORD} characters.` };
+  if (password.length > 128) return { error: "Use a password of at most 128 characters." };
+  if (password.trim().toLowerCase() === e) return { error: "Use a password that isn't your email." };
+  return { email: e, password };
 }
 
 /**

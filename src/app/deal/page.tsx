@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { DealStandalone } from "@/components/analyzer/DealStandalone";
 import { PageHeader } from "@/components/PageHeader";
@@ -31,5 +32,7 @@ export default function DealPage() {
 
 /** The owner or a Hunt Pass skips the "I'm human" check for the AI double-check; everyone else gets it. */
 async function ForViewer() {
+  // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
+  await connection();
   return <DealStandalone guest={!privileged(await account())} />;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOwnerOnlyPath, isPublicPath, parseCredentials, parseFactorId, parseTotpCode, safeNext } from "./validate";
+import { isOwnerOnlyPath, isPublicPath, parseCredentials, parseSignup, signupOpen, parseFactorId, parseTotpCode, safeNext } from "./validate";
 
 const form = (o: Record<string, string>) => {
   const f = new FormData();
@@ -71,5 +71,32 @@ describe("isOwnerOnlyPath (the owner's own tools; other logins go to My cars)", 
   it("covers Auto search, Alerts, Settings, the lab and Search, and nothing else", () => {
     for (const p of ["/searches", "/searches/12", "/searches/market", "/alerts", "/settings", "/lab/research", "/search"]) expect(isOwnerOnlyPath(p)).toBe(true);
     for (const p of ["/", "/checked", "/car/3", "/shortlist", "/compare", "/deal", "/searchesx", "/mine"]) expect(isOwnerOnlyPath(p)).toBe(false);
+  });
+});
+
+describe("sign-up (accounts for everyone)", () => {
+  const f = (email: string, password: string) => {
+    const d = new FormData();
+    d.set("email", email);
+    d.set("password", password);
+    return d;
+  };
+  it("is open only when OPEN_SIGNUP is exactly 1", () => {
+    expect(signupOpen("1")).toBe(true);
+    expect(signupOpen(" 1 ")).toBe(true);
+    for (const v of [undefined, "", "0", "true", "yes"]) expect(signupOpen(v)).toBe(false);
+  });
+  it("the sign-up and confirm pages are open to everyone", () => {
+    expect(isPublicPath("/signup")).toBe(true);
+    expect(isPublicPath("/auth/confirm")).toBe(true);
+    expect(isPublicPath("/auth/other")).toBe(false);
+  });
+  it("asks for a real email and a password of 10+ characters that isn't the email", () => {
+    expect(parseSignup(f(" Buyer@Example.com ", "correct horse battery"))).toEqual({ email: "buyer@example.com", password: "correct horse battery" });
+    expect(parseSignup(f("buyer@example", "correct horse battery"))).toEqual({ error: "That email doesn't look right." });
+    expect(parseSignup(f("buyer@example.com", "short"))).toEqual({ error: "Use a password of at least 10 characters." });
+    expect(parseSignup(f("buyer@example.com", "x".repeat(129)))).toEqual({ error: "Use a password of at most 128 characters." });
+    expect(parseSignup(f("buyer@example.com", "Buyer@Example.com"))).toEqual({ error: "Use a password that isn't your email." });
+    expect(parseSignup(new FormData())).toEqual({ error: "Enter your email and a password." });
   });
 });

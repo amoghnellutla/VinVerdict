@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { currentUser } from "@/lib/auth/session";
+import { signupOpen } from "@/lib/auth/validate";
 import { NavLinks, NavLinksStatic } from "./NavLinks";
 import { SignOutButton } from "./SignOutButton";
 
@@ -21,7 +22,7 @@ async function ForViewer() {
     <SignOutButton />
   ) : (
     <Link href="/login" className="inline-block py-1.5 text-sm text-muted hover:text-foreground">
-      Owner login
+      {signupOpen(process.env.OPEN_SIGNUP) ? "Log in" : "Owner login"}
     </Link>
   );
   return (
