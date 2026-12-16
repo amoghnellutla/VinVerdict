@@ -56,7 +56,7 @@ const BRAND_LABEL = /^(?:TITLE\s+)?(?:BRANDS?|BRANDING|REMARKS?|LEGEND|TITLE TYP
 const NONE = /^(NONE|N\s?\/?\s?A|NO BRANDS?|NO LIEN|-+|\*+NONE\*+)\b/;
 
 const LIEN_LABEL = /^(?:(?:1ST|FIRST|2ND|SECOND)\s+)?(?:LIEN\s?HOLDER|LIENHOLDER|LEGAL OWNER|SECURED PARTY|LIENOR)S?\s*(?:\(S\))?\s*(?:NAME)?\s*[:\-]?\s*(.*)$/;
-const LENDER = /\b(BANK|CREDIT|UNION|FCU|FINANCIAL|FINANCE|CAPITAL|LENDING|LOANS?|ACCEPTANCE|SAVINGS|CORP|CORPORATION|INC|LLC|N\s?A|TRUST|SERVICES)\b/;
+const LENDER = /\b(BANK|AUTO|CREDIT|UNION|FCU|FINANCIAL|FINANCE|CAPITAL|LENDING|LOANS?|ACCEPTANCE|SAVINGS|CORP|CORPORATION|INC|LLC|N\s?A|TRUST|SERVICES)\b/;
 /** Text after a label that is another field, not a value. */
 const FIELD_WORD = /\b(DATE|ADDRESS|SIGNATURE|RELEASED?|AUTHORIZED|AGENT|PRINTED|SIGN|STAMP|SEAL)\b/;
 
@@ -81,14 +81,17 @@ function brandsIn(s: string): TitleBrand[] {
   return found.includes("rebuilt") ? found.filter((b) => b !== "salvage") : found;
 }
 
-/** A short line made only of brand words ("REBUILT", "*** FLOOD DAMAGE ***", "SALVAGE TITLE"). */
+/**
+ * A short line made only of brand words ("REBUILT", "*** FLOOD DAMAGE ***", "SALVAGE TITLE"). Never the odometer
+ * brand: the odometer statement lists "NOT ACTUAL MILEAGE" as one of its checkboxes, so it counts only in a brand box.
+ */
 function brandOnlyLine(l: string): TitleBrand[] {
   const w = words(l);
   if (!w.length || w.length > 5) return [];
   const found = brandsIn(l);
   if (!found.length) return [];
   const leftover = w.filter((x) => !BRAND_FILLER.test(x) && !brandsIn(x).length && !["REBUILT", "SALVAGE", "FLOOD", "JUNK", "LEMON", "TMU", "RECONSTRUCTED", "RESTORED", "REVIVED", "REBUILDABLE", "NONREPAIRABLE", "SCRAP", "DISMANTLED", "BUYBACK", "HAIL", "FIRE", "WATER"].includes(x));
-  return leftover.length ? [] : found;
+  return leftover.length ? [] : found.filter((b) => b !== "odometer");
 }
 
 /** A person's or company's name, as a title prints it: 1–6 words of letters, no digits. */
@@ -113,6 +116,9 @@ export function readTitlePaper(text: string): TitleRead {
     for (const b of found) if (!out.brands.includes(b)) out.brands.push(b);
     out.brandLine ??= tidy(line);
   };
+  // Brands on lines of their own, kept aside: three or more different ones is a printed list of choices (a form's
+  // checkboxes), not this car's brand.
+  const alone: { found: TitleBrand[]; line: string }[] = [];
   for (let i = 0; i < ls.length; i++) {
     const l = ls[i];
     const next = ls[i + 1] ?? "";
@@ -123,7 +129,10 @@ export function readTitlePaper(text: string): TitleRead {
       const value = rest || (words(next).length <= 5 ? tidy(next) : "");
       if (NONE.test(value)) out.brandsNone = true;
       else if (value && words(value).length <= 6) addBrands(brandsIn(value), value);
-    } else addBrands(brandOnlyLine(l), l);
+    } else {
+      const found = brandOnlyLine(l);
+      if (found.length) alone.push({ found, line: l });
+    }
 
     if (/^\**\s*DUPLICATE(\s+(TITLE|CERTIFICATE( OF TITLE)?))?\s*\**$/.test(l) || /^(TITLE\s+)?(TYPE|STATUS)\s*[:\-]?\s*DUPLICATE\b/.test(l)) out.duplicate = true;
 
@@ -131,7 +140,8 @@ export function readTitlePaper(text: string): TitleRead {
     if (ll && !out.lienHolder) {
       const rest = tidy(ll[1]);
       if (NONE.test(rest)) out.lienNone = true;
-      else if (rest && (nameLike(rest) || lenderLike(rest))) out.lienHolder = rest;
+      // California's "LEGAL OWNER" can repeat the owner's own name when there's no loan: there it must read as a lender.
+      else if (rest && (lenderLike(rest) || (nameLike(rest) && !/LEGAL OWNER/.test(l)))) out.lienHolder = rest;
       else if (!rest && NONE.test(tidy(next))) out.lienNone = true;
       else if (!rest && lenderLike(next)) out.lienHolder = tidy(next);
       continue;
@@ -144,6 +154,9 @@ export function readTitlePaper(text: string): TitleRead {
       else if (!rest && nameLike(next) && !LIEN_LABEL.test(next) && !BRAND_LABEL.test(next)) out.owner = tidy(next);
     }
   }
+  if (new Set(alone.flatMap((a) => a.found)).size < 3) for (const a of alone) addBrands(a.found, a.line);
+  // A "lienholder" that is the owner (a box repeating the owner's name) isn't a lender.
+  if (out.lienHolder && out.owner && namesMatch(out.owner, out.lienHolder)) out.lienHolder = null;
   if (out.brands.length) out.brandsNone = false;
   return out;
 }

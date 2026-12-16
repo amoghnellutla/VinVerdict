@@ -72,10 +72,24 @@ describe("reading the title photo", () => {
     expect(readTitlePaper("FIRE STATION ROAD").brands).toEqual([]);
   });
 
+  it("the odometer statement's checkboxes and a printed list of brand choices are never a brand", () => {
+    expect(readTitlePaper("ODOMETER DISCLOSURE STATEMENT\nACTUAL MILEAGE\nNOT ACTUAL MILEAGE\nEXCEEDS MECHANICAL LIMITS").brands).toEqual([]);
+    expect(readTitlePaper("CHECK ONE\nSALVAGE\nREBUILT\nFLOOD DAMAGE\nJUNK").brands).toEqual([]);
+    // In the brand box it counts.
+    expect(readTitlePaper("ODOMETER DISCLOSURE STATEMENT\nNOT ACTUAL MILEAGE\nBRAND: NOT ACTUAL MILEAGE").brands).toEqual(["odometer"]);
+    // One or two brands on their own lines still count (REBUILT stamped with FLOOD).
+    expect(readTitlePaper("REBUILT\n*** FLOOD DAMAGE ***").brands).toEqual(["rebuilt", "flood"]);
+  });
+
   it("an empty lienholder box followed by an address or a date isn't a lender", () => {
     expect(readTitlePaper("1ST LIENHOLDER\nDATE OF LIEN\n").lienHolder).toBeNull();
     expect(readTitlePaper("LIENHOLDER\n123 ELM ST").lienHolder).toBeNull();
     expect(readTitlePaper("LIENHOLDER: ALLY FINANCIAL").lienHolder).toBe("ALLY FINANCIAL");
+    // California: a legal owner that is the owner, or a person, isn't a lender; a lender is.
+    expect(readTitlePaper("REGISTERED OWNER: PAT Q TESTER\nLEGAL OWNER: PAT Q TESTER").lienHolder).toBeNull();
+    expect(readTitlePaper("LEGAL OWNER: PAT Q TESTER").lienHolder).toBeNull();
+    expect(readTitlePaper("LEGAL OWNER: WELLS FARGO AUTO").lienHolder).toBe("WELLS FARGO AUTO");
+    expect(readTitlePaper("LEGAL OWNER: WELLS FARGO BANK N A").lienHolder).toBe("WELLS FARGO BANK N A");
   });
 });
 
