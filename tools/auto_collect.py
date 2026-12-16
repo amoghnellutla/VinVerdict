@@ -1568,12 +1568,16 @@ def listing_key(url: str) -> str:
 
 def best_opens(cands: list[tuple[dict, str, float]], state: dict, n: int) -> list[tuple[dict, str]]:
     """The n listings to open: each once (by listing), never one opened before for its search, lowest score first
-    (the asking price against the search's most you'll pay; ties keep the order they were read)."""
+    (the asking price against the search's most you'll pay; ties keep the order they were read). A Facebook listing
+    opened before its whole description was read (`fb_whole`, from Dec 16) counts as not opened yet: once more, so
+    what it says behind "See more" (Dec 15: "Prior salvage title") reaches the check."""
     out, keys, before = [], set(), {}
+    whole = set(state.get("fb_whole") or [])
     for s, u, score in sorted(cands, key=lambda c: c[2]):
         k, sid = listing_key(u), str(s["id"])
         if sid not in before:
-            before[sid] = {listing_key(x) for x in state["seen"].get(sid, [])}
+            opened = {listing_key(x) for x in state["seen"].get(sid, [])}
+            before[sid] = {x for x in opened if not x.startswith("facebook:") or x in whole}
         # A Craigslist repost (the same title words in its address, the same price against the search's most) is the
         # same car: one open is enough (Dec 11: one dealer's Camry was up eight times).
         m = re.search(r"craigslist\.org/(?:view/)?d/([^/]+)/", u)
@@ -2050,6 +2054,9 @@ def run(view: str = "hidden") -> int:
             seen = state["seen"].setdefault(str(s["id"]), [])
             seen.append(u)
             state["seen"][str(s["id"])] = seen[-3000:]
+            if "facebook.com" in u:
+                # Read with its whole description (expand_fb): never opened again for that (best_opens).
+                state["fb_whole"] = (state.get("fb_whole") or [])[-4999:] + [listing_key(u)]
             opened += 1
             save(STATE, state)
         print(f"Opened {opened} listing{'s' if opened != 1 else ''} of {len({listing_key(u) for _, u, _ in to_open})} that fit.")
