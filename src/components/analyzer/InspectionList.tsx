@@ -3,27 +3,15 @@
 import { useMemo, useState } from "react";
 import { ExternalLink } from "@/components/ExternalLink";
 import type { Analysis } from "@/lib/analyze";
-import { atMiles, bulletinAsk, type BreaksItem, type BreaksReport } from "@/lib/breaks/breaks";
-import { buildChecklist, checklistText, type ChecklistItem } from "@/lib/inspection";
+import { bulletinAsk, type BreaksItem, type BreaksReport } from "@/lib/breaks/breaks";
+import { checklistFor, checklistText, type ChecklistItem } from "@/lib/inspection";
 import { REF } from "@/lib/sources";
 
 /** Feature F: what to ask your mechanic to check, with a copy button. */
 export function InspectionList({ a }: { a: Analysis }) {
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
   const carName = a.vehicle ? `${a.vehicle.year} ${a.vehicle.make} ${a.vehicle.model}` : "this car";
-  const list = useMemo(
-    () =>
-      buildChecklist({
-        year: a.vehicle?.year ?? null,
-        make: a.vehicle?.make ?? null,
-        model: a.vehicle?.model ?? null,
-        displacementL: a.decoded?.displacementL ?? null,
-        cvt: /cvt|continuously variable/i.test(a.decoded?.transmission ?? "") || /\bcvt\b/i.test(a.text),
-        complaintAreas: a.complaints?.topComponents.map((c) => c.component) ?? [],
-        breaks: atMiles(a.breaks, a.listing.miles),
-      }),
-    [a],
-  );
+  const list = useMemo(() => checklistFor(a), [a]);
 
   async function copy() {
     try {

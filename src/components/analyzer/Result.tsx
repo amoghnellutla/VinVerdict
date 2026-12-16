@@ -15,6 +15,9 @@ import { dashHits, dashMiles, type DashRead } from "@/lib/ai/dash-read";
 import { matchVins } from "@/lib/vin-read";
 import { AtTheCar } from "./AtTheCar";
 import { titleHits, type TitleRead } from "@/lib/title-read";
+import { WalkAround } from "./WalkAround";
+import { checklistFor } from "@/lib/inspection";
+import { loadWalk, saveWalk, walkHits, walkItems, type WalkMarks } from "@/lib/walk";
 import { SOURCE_NAME } from "@/lib/evidence/parse";
 import { loadAtCar, loadTold, saveAtCar, saveTold, toldKey } from "@/lib/assistant/store";
 import { defaultOtdInput, runningFor } from "@/lib/report/costs";
@@ -326,7 +329,12 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     ].filter((x): x is { miles: number; source: string } => !!x).sort((x, y) => y.miles - x.miles)[0] ?? null;
     return dashHits(dash, { adMiles: original.listing.miles ?? live?.miles ?? null, earlier });
   }, [dash, history, auction, proofs, original, live]);
-  const atCarHits = useMemo(() => [...vinAtCarHits, ...titleFound, ...dashFound], [vinAtCarHits, titleFound, dashFound]);
+  // The walk-around: this car's checklist, marked at the car (kept on the device like the rest).
+  const walkList = useMemo(() => walkItems(checklistFor(m)), [m]);
+  const [walkMarks, setWalkMarks] = useState<WalkMarks>(() => loadWalk(toldKeyFor));
+  useEffect(() => saveWalk(toldKeyFor, walkMarks), [toldKeyFor, walkMarks]);
+  const walkFound = useMemo(() => walkHits(walkList, walkMarks), [walkList, walkMarks]);
+  const atCarHits = useMemo(() => [...vinAtCarHits, ...titleFound, ...dashFound, ...walkFound], [vinAtCarHits, titleFound, dashFound, walkFound]);
 
   // Independent odometer readings (what the person says isn't one): do they agree?
   const milesHit = useMemo(() => {
@@ -789,6 +797,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
               {
                 id: "car", label: "At the car",
                 content: (
+                  <div className="space-y-8">
                   <AtTheCar
                     vins={atCarVins}
                     setVin={(place, vin) => setAtCarVins((v) => ({ ...v, [place]: vin }))}
@@ -809,6 +818,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                       onRecheck(`${original.text}\nVIN: ${vin}`);
                     } : null}
                   />
+                  <WalkAround items={walkList} marks={walkMarks} onMarks={setWalkMarks} hits={walkFound} carKey={toldKeyFor} carName={m.vehicle ? `${m.vehicle.year} ${m.vehicle.make} ${m.vehicle.model}` : "this car"} />
+                  </div>
                 ),
               },
               { id: "inspect", label: "Inspection list", content: <InspectionList a={m} /> },

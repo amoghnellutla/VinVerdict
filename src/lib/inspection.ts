@@ -10,7 +10,9 @@
  *   they came at and the maker's bulletins, worked out on the server and passed in.
  */
 
-import { breaksText, type BreaksReport } from "@/lib/breaks/breaks";
+import { atMiles, breaksText, type BreaksReport } from "@/lib/breaks/breaks";
+import type { Analysis } from "@/lib/analyze";
+import { powertrainOf } from "@/lib/cars/draft";
 
 export type KnownIssue = {
   id: string;
@@ -82,6 +84,8 @@ export type CarForChecklist = {
   displacementL: number | null;
   /** True when the VIN decode says CVT. */
   cvt: boolean;
+  /** A hybrid (the VIN, FuelEconomy.gov or the ad's own word; never a guess from the model name). */
+  hybrid?: boolean;
   /** NHTSA complaint areas, most common first. */
   complaintAreas: string[];
   /** A hybrid's own complaint data with miles and the maker's bulletins (lib/breaks): replaces the complaint areas. */
@@ -148,6 +152,13 @@ const GENERAL: ChecklistItem[] = [
   { title: "Records", check: "Service records: oil changes on time, and timing-belt or transmission service if due." },
 ];
 
+/** The costliest part of a used hybrid: what a buyer can see of it without tools. */
+const HYBRID_CHECK: ChecklistItem = {
+  title: "Hybrid system",
+  check:
+    "Press Start: READY comes on and no hybrid-system warning stays on. Once warmed up (a cold engine runs at first), it should pull away gently on the electric motor, and the engine start and stop smoothly. The hybrid battery's cooling vent (in the cabin, often by the rear seat) should be clear, not blocked or full of dust.",
+};
+
 const CVT_CHECK: ChecklistItem = {
   title: "CVT transmission",
   check: "Ask for CVT fluid-change records. On the test drive, feel for shudder when pulling away gently.",
@@ -156,12 +167,27 @@ const CVT_CHECK: ChecklistItem = {
 export function buildChecklist(car: CarForChecklist): Checklist {
   const breaks = car.breaks?.items.length ? car.breaks : null;
   return {
-    known: knownIssuesFor(car).map(({ title, check, source }) => ({ title, check, source })),
+    known: [...knownIssuesFor(car).map(({ title, check, source }) => ({ title, check, source })), ...(car.hybrid ? [HYBRID_CHECK] : [])],
     // The hybrid's own reports (hybrids only, with miles) say more than every Camry's complaint areas.
     fromComplaints: breaks ? [] : complaintChecks(car.complaintAreas),
     general: car.cvt ? [...GENERAL, CVT_CHECK] : GENERAL,
     breaks,
   };
+}
+
+/** This car's checklist from its check (the mechanic's list and the walk-around use the same one). */
+export function checklistFor(a: Analysis): Checklist {
+  return buildChecklist({
+    year: a.vehicle?.year ?? null,
+    make: a.vehicle?.make ?? null,
+    model: a.vehicle?.model ?? null,
+    displacementL: a.decoded?.displacementL ?? null,
+    cvt: /cvt|continuously variable/i.test(a.decoded?.transmission ?? "") || /\bcvt\b/i.test(a.text),
+    // The same test as "What breaks next" (lib/analyze): the VIN and FuelEconomy.gov first, then the ad's word.
+    hybrid: powertrainOf(a).value === "hybrid" || (!powertrainOf(a).value && a.listing.adHybrid === true),
+    complaintAreas: a.complaints?.topComponents.map((c) => c.component) ?? [],
+    breaks: atMiles(a.breaks, a.listing.miles),
+  });
 }
 
 /** Plain text for copying to a mechanic. */

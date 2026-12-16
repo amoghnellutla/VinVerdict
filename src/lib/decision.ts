@@ -73,7 +73,7 @@ const STOP = new Set([
   "proof-title-paper-brand",
 ]);
 /** Facts worth knowing that say nothing bad about the seller or the car. */
-const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear", "proof-title-paper-owner-ok"]);
+const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear", "proof-title-paper-owner-ok", "proof-walk-done"]);
 
 const AREA: Record<string, Area> = {
   // What a web search found for this VIN: the car itself.
@@ -136,6 +136,8 @@ export function areaOf(id: string): Area {
   if (id.startsWith("proof-vin-")) return "listing";
   // The title paper: a brand is the car's history; a lender, a duplicate or another owner's name is about paying safely.
   if (id.startsWith("proof-title-paper-")) return id === "proof-title-paper-brand" ? "car" : "deal";
+  // The walk-around: what the buyer saw on the car.
+  if (id.startsWith("proof-walk-")) return "car";
   return AREA[baseId(id)] ?? "listing";
 }
 
