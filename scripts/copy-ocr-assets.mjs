@@ -18,6 +18,11 @@ const files = [
   ["node_modules/pdfjs-dist/wasm/openjpeg.wasm", "public/ocr/pdf/wasm/openjpeg.wasm"],
   ["node_modules/pdfjs-dist/wasm/jbig2.wasm", "public/ocr/pdf/wasm/jbig2.wasm"],
   ["node_modules/pdfjs-dist/wasm/qcms_bg.wasm", "public/ocr/pdf/wasm/qcms_bg.wasm"],
+  // The VIN barcode reader for browsers without one (Safari on the iPhone): ZXing's reader build (zxing-wasm) and
+  // VinVerdict's own worker that runs it (scripts/zxing-worker.js).
+  ["node_modules/zxing-wasm/dist/iife/reader/index.js", "public/ocr/zxing/reader.js"],
+  ["node_modules/zxing-wasm/dist/reader/zxing_reader.wasm", "public/ocr/zxing/zxing_reader.wasm"],
+  ["scripts/zxing-worker.js", "public/ocr/zxing/worker.js"],
 ];
 
 for (const [from, to] of files) {
@@ -27,7 +32,7 @@ for (const [from, to] of files) {
     console.error(`copy-ocr-assets: missing ${from}. Run npm install.`);
     process.exit(1);
   }
-  if (existsSync(dest) && statSync(dest).size === statSync(src).size) continue;
+  if (existsSync(dest) && statSync(dest).size === statSync(src).size && statSync(dest).mtimeMs >= statSync(src).mtimeMs) continue;
   mkdirSync(dirname(dest), { recursive: true });
   copyFileSync(src, dest);
 }

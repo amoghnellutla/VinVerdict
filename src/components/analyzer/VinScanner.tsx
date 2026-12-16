@@ -6,11 +6,13 @@ import { FILE_ACCEPT, pickFiles } from "@/lib/read-files";
 import type { VinReadProgress } from "@/lib/ocr";
 import { confirmVin, resolveVins } from "@/lib/confirm-vin";
 import { barcodeVin, vinCandidates } from "@/lib/vin-read";
+import { frameData, photoData, readBarcodesOnDevice } from "@/lib/barcode-wasm";
 
 /**
  * "Scan the VIN": the phone's rear camera reads the VIN off the car, on the device.
- *  - Where the browser has a barcode reader (Chrome on Android), the door sticker's VIN barcode
- *    is read live: point and it's done.
+ *  - The door sticker's VIN barcode is read live: point and it's done. Chrome on Android uses its
+ *    own barcode reader; elsewhere (Safari on the iPhone) VinVerdict's own (ZXing as WebAssembly,
+ *    lib/barcode-wasm, on the device). A photo is tried for a barcode first, too.
  *  - Everywhere (iPhone Safari too): "Read it from the camera" grabs the frame, or "Use a photo"
  *    picks one; the text is read on the device (lib/ocr) and the VIN found in it (lib/vin-read).
  * A VIN must pass its own checks (lib/vin-read: check digit, year code, serial digits) and then
@@ -122,6 +124,18 @@ export function VinScanner({ onVin, label = "Scan the VIN", hint = "Point at the
     setStatus(`${vin} isn't a real VIN (NHTSA doesn't recognise it), so it was misread. Try again: closer, straight on, no glare. Or type it.`);
   }
 
+  /** What a barcode reader saw in a frame: a VIN is checked; anything else is told so. */
+  function seen(texts: string[]) {
+    let seenRejected = false;
+    for (const t of texts) {
+      const vin = barcodeVin(t);
+      if (vin && !rejected.current.has(vin)) return void accept(vin);
+      if (vin) seenRejected = true;
+    }
+    // The same made-up VIN still in view keeps its "isn't a real VIN" message on screen.
+    if (texts.length && !seenRejected) setStatus("That barcode isn't a VIN. Point at the VIN barcode on the driver's door sticker.");
+  }
+
   async function start() {
     window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }));
     stop();
@@ -134,7 +148,11 @@ export function VinScanner({ onVin, label = "Scan the VIN", hint = "Point at the
       return setStatus("This browser can't use the camera here: use a photo instead.");
     }
     try {
-      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      stream.current = await navigator.mediaDevices.getUserMedia({
+        // HD frames: a door sticker's barcode has thin bars, and Safari's default (640×480) is too coarse to read them.
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false,
+      });
     } catch (e) {
       setStarting(false);
       const name = e instanceof Error ? e.name : "";
@@ -153,32 +171,59 @@ export function VinScanner({ onVin, label = "Scan the VIN", hint = "Point at the
     setCamOn(true);
     setStarting(false);
     const Ctor = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
-    if (!Ctor) return setStatus("Hold it steady on the VIN, then press \"Read it\".");
-    const supported = (await Ctor.getSupportedFormats?.().catch(() => [] as string[])) ?? [];
-    const formats = WANT.filter((f) => !supported.length || supported.includes(f));
-    const detector = new Ctor({ formats });
     setStatus("Looking for the VIN barcode… (or press \"Read it\" for the printed VIN)");
-    timer.current = window.setInterval(async () => {
-      if (!live.current || checking.current || !video.current || video.current.readyState < 2) return;
-      try {
-        const codes = await detector.detect(video.current);
-        let seenRejected = false;
-        for (const b of codes) {
-          const vin = barcodeVin(b.rawValue);
-          if (vin && !rejected.current.has(vin)) return void accept(vin);
-          if (vin) seenRejected = true;
+    if (Ctor) {
+      const supported = (await Ctor.getSupportedFormats?.().catch(() => [] as string[])) ?? [];
+      const formats = WANT.filter((f) => !supported.length || supported.includes(f));
+      const detector = new Ctor({ formats });
+      timer.current = window.setInterval(async () => {
+        if (!live.current || checking.current || !video.current || video.current.readyState < 2) return;
+        try {
+          seen((await detector.detect(video.current)).map((b) => b.rawValue));
+        } catch {
+          // A frame that can't be read: try the next one.
         }
-        // The same made-up VIN still in view keeps its "isn't a real VIN" message on screen.
-        if (codes.length && !seenRejected) setStatus("That barcode isn't a VIN. Point at the VIN barcode on the driver's door sticker.");
-      } catch {
-        // A frame that can't be read: try the next one.
+      }, 300);
+      return;
+    }
+    // No barcode reader in this browser (Safari): VinVerdict's own, one frame at a time.
+    let busy = false;
+    timer.current = window.setInterval(async () => {
+      const v = video.current;
+      if (busy || !live.current || checking.current || !v || v.readyState < 2) return;
+      const frame = frameData(v, 1920);
+      if (!frame) return;
+      busy = true;
+      const texts = await readBarcodesOnDevice(frame);
+      busy = false;
+      if (!live.current) return;
+      if (texts === null) {
+        // The reader couldn't run here: the printed VIN still can be read.
+        if (timer.current) window.clearInterval(timer.current);
+        timer.current = null;
+        return setStatus("Hold it steady on the VIN, then press \"Read it\".");
       }
-    }, 300);
+      seen(texts);
+    }, 350);
+  }
+
+  /** A VIN barcode in a photo (a door sticker photo): faster and surer than reading the printed letters. */
+  async function photoBarcode(file: File): Promise<string | null> {
+    if (!file.type.startsWith("image/")) return null;
+    const pixels = await photoData(file);
+    const texts = pixels ? await readBarcodesOnDevice(pixels) : null;
+    for (const t of texts ?? []) {
+      const vin = barcodeVin(t);
+      if (vin && !rejected.current.has(vin)) return vin;
+    }
+    return null;
   }
 
   async function readText(file: File) {
     setStatus("Reading the VIN on this device…");
     try {
+      const coded = await photoBarcode(file);
+      if (coded) return void accept(coded);
       const vins = await readVinFile(file, (p) => setStatus(vinProgress(p)), vinCandidates);
       if (vins.length === 1) return void accept(vins[0]);
       if (vins.length > 1) {
