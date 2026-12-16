@@ -137,9 +137,9 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
     const a = e.answer;
     const asked = e.asking != null ? `Asking ${usd(e.asking)}${e.fee ? ` + ${usd(e.fee)} dealer fee` : ""}. ` : "";
     out.push({
-      id: "price", topic: "price", trust: "computed", source: a.basis === "price-check" ? "VIN price check" : "Similar cars for sale",
+      id: "price", topic: "price", trust: "computed", source: a.sourceName,
       weight: a.labelText === "Too cheap to trust" ? "bad" : a.label === "great" || a.label === "good" ? "good" : a.label === "high" || a.label === "over" ? "warn" : "info",
-      text: clip(`${asked}${a.labelText ? `${a.labelText}. ` : ""}Fair range ${usd(a.low)}–${usd(a.high)}, most likely ${usd(a.likely)}, before the fee (${a.confidence} confidence, from ${a.basisText}).`, 420),
+      text: clip(`${asked}${a.labelText ? `${a.labelText}. ` : ""}Fair range ${usd(a.low)}–${usd(a.high)}, most likely ${usd(a.likely)}, before the fee (${a.basis === "price-check" ? "" : `${a.confidence} confidence, `}from ${a.basisText}).`, 420),
     });
     if (a.open != null && a.walkAway != null) {
       out.push({ id: "price:offer", topic: "price", trust: "computed", weight: "info", source: "VinVerdict's offer", text: `Offer ${usd(a.open)} to start; walk away above ${usd(a.walkAway)} (before the dealer fee).` });

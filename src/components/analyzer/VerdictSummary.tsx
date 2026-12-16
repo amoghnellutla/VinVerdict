@@ -26,7 +26,7 @@ const AUTO_RUNS = 3;
  * on, with how far each can be trusted), and what would change it. Built by code from the evidence straight away; for
  * the owner, a free AI analyst then writes it from the same evidence, fact-checked by code (lib/verdict/analyst.ts).
  */
-export function VerdictSummary({ facts, ai, d, action }: { facts: Fact[]; ai: boolean; d: Report; action?: ReactNode }) {
+export function VerdictSummary({ facts, ai, d, action, rulesBelow = false }: { facts: Fact[]; ai: boolean; d: Report; action?: ReactNode; rulesBelow?: boolean }) {
   const key = useMemo(() => JSON.stringify(facts.map((f) => [f.id, f.weight, f.text])), [facts]);
   const code = useMemo(() => codeVerdict(facts), [facts]);
   const [got, setGot] = useState<{ key: string; verdict: Verdict; provider: string } | null>(null);
@@ -61,10 +61,16 @@ export function VerdictSummary({ facts, ai, d, action }: { facts: Fact[]; ai: bo
   // The AI analyst's own one-line call leads when it agrees with the rules; the code's summary line ("Worth a closer look:
   // 4 things…") would only be a second headline, so the rules' sentence stands in for it.
   const lead = current && AGREES[d.level].includes(v.decision) ? v.headline : d.text;
-  const reasons = facts.length ? v.reasons.slice(0, MAX_REASONS) : [];
+  // With the buyer's rules box right below, a rule that's only "not known yet" is already listed there: the numbered
+  // reasons keep their room for what decides (a rule NOT met, a blocker, the next step).
+  const listed = rulesBelow ? v.reasons.filter((r) => !(r.cites.length > 0 && r.cites.every((c) => c.startsWith("rule:") && byId.get(c)?.weight === "warn"))) : v.reasons;
+  const reasons = facts.length ? listed.slice(0, MAX_REASONS) : [];
   // Every serious warning is named here, even past the top three reasons and with every row closed.
   const said = reasons.map((r) => r.text.toLowerCase()).join(" ");
   const blockers = [...new Set(d.findings.filter((f) => f.severity === "stop").map((f) => f.title))].filter((t) => !said.includes(t.toLowerCase()));
+  // The rest by name, without the serious ones already named above.
+  const named = new Set(blockers.map((b) => b.toLowerCase()));
+  const more = facts.length ? listed.slice(MAX_REASONS).map((r) => r.text.split(/[.:]/)[0]).filter((t) => !named.has(t.toLowerCase())) : [];
 
   return (
     <section id="final-verdict" aria-labelledby="verdict-title" className={`rise d1 rounded-lg border-l-4 px-5 py-5 ${tone.box}`}>
@@ -96,9 +102,9 @@ export function VerdictSummary({ facts, ai, d, action }: { facts: Fact[]; ai: bo
         ))}
       </ol>
       )}
-      {v.reasons.length > MAX_REASONS && (
+      {more.length > 0 && (
         <p className="mt-2 text-sm text-muted">
-          {v.reasons.length - MAX_REASONS} more in the rows below: {v.reasons.slice(MAX_REASONS).map((r) => r.text.split(/[.:]/)[0]).join("; ")}.
+          {more.length} more in the rows below: {more.join("; ")}.
         </p>
       )}
       {action && <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 print:hidden">{action}</div>}

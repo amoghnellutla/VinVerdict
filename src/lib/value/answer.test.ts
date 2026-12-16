@@ -24,6 +24,19 @@ describe("one price answer", () => {
     expect(a.disagree!.why).toMatch(/not adjusted to this car's miles/);
   });
 
+  it("names what the number rests on: never 'VIN' without one, and a quoted guide as the buyer's own (Dec 16 review, S14)", () => {
+    const vin = priceAnswer({ ...camry, valuation: valuation(), cohort: null, checkBasis: "similar cars" })!;
+    expect(vin.sourceName).toBe("VIN price check");
+    expect(vin.basisText).toMatch(/^the VIN price check \(similar cars: /);
+    const noVin = priceAnswer({ ...camry, valuation: valuation(), cohort: null, checkBasis: "similar cars", checkName: "the price check by year, model and miles" })!;
+    expect(noVin.sourceName).toBe("Price check (no VIN)");
+    expect(noVin.basisText).not.toMatch(/VIN price check/);
+    const kbb = priceAnswer({ ...camry, valuation: valuation(), cohort: null, checkName: "the KBB value you quoted" })!;
+    expect(kbb.sourceName).toBe("KBB value you quoted");
+    expect(kbb.basisText).toMatch(/^the KBB value you quoted \(/);
+    expect(kbb.basisText).not.toMatch(/VIN/);
+  });
+
   it("never opens far under a fairly priced car: the floor is 89% of asking inside the fair range", () => {
     // No price check: the similar cars alone. Their cheapest ($4,601 before the fee) would be a 42%-under offer.
     const a = priceAnswer({ ...camry, valuation: null, cohort: national })!;

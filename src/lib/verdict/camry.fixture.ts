@@ -7,7 +7,7 @@ import { buildEvidence, type EvidenceInput } from "./evidence";
 // page knew: Auto.dev reports 1 accident while the ad says none; the price was cut; it was for sale twice before; the
 // battery warranty is over; the price is fair for its miles.
 export const answer: PriceAnswer = {
-  basis: "price-check", basisText: "the VIN price check (similar cars: medium confidence, 2 sources agree within 12%)", confidence: "medium",
+  basis: "price-check", sourceName: "VIN price check", basisText: "the VIN price check (similar cars: medium confidence, 2 sources agree within 12%)", confidence: "medium",
   low: 7_200, likely: 8_400, high: 9_800, pctUnder: 0.048, label: "fair", labelText: "Fair price", open: 7_700, walkAway: 7_995, openWhy: null, leverage: 4_600,
   disagree: { name: "Similar cars for sale", likely: 10_900, pct: 0.298, why: "the middle asking price of 58 similar cars for sale in the US. These are asking prices not adjusted to this car's miles; the price check reads this VIN at its miles against cars that sold, so it's the one used" },
 };

@@ -127,7 +127,11 @@ export function verdictAndValue(i: VerdictInput) {
 /** One price answer: the price check, else the similar cars, else a quoted guide. */
 export function answerFor(i: { selling: boolean; m: Analysis; valuation: Valuation | null; cohort: Cohort | null; priced: boolean; guide: QuotedGuide | null }): PriceAnswer | null {
   if (i.selling) return null;
-  return priceAnswer({ price: i.m.listing.price, privateSeller: i.m.listing.sellerType === "private", valuation: i.valuation, cohort: i.cohort, checkBasis: i.priced ? "similar cars" : `the ${i.guide?.name ?? "price guide"} value you quoted` });
+  const byVin = !!(i.m.vinCheck?.ok && i.m.listing.vin);
+  const check = i.priced
+    ? { checkBasis: "similar cars", checkName: byVin ? "the VIN price check" : "the price check by year, model and miles" }
+    : { checkName: `the ${i.guide?.name ?? "price guide"} value you quoted` };
+  return priceAnswer({ price: i.m.listing.price, privateSeller: i.m.listing.sellerType === "private", valuation: i.valuation, cohort: i.cohort, ...check });
 }
 
 /** What the web research found for this VIN, as findings in the verdict itself. */

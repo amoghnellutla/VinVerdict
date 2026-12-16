@@ -188,7 +188,7 @@ export function buildReport(r: ReportInput, opts: ReportOptions = {}): string {
   const asked = priceWithFee(l) ? `${priceWithFee(l)}${l.fixed?.includes("price") ? " (you entered)" : ""}` : notSure(l, "price") ?? money(l.price);
   const ans = r.answer ?? null;
   const priceLine = ans
-    ? `${asked}: ${ans.labelText ? `${ans.labelText}, ` : ""}fair ${money(ans.low)}–${money(ans.high)} (${ans.basis === "price-check" ? "VIN price check" : "similar cars for sale"}, ${ans.confidence} confidence)${dealerFee(l) ? `, compared using ${money(l.price)}, the price before the dealer fee` : ""}`
+    ? `${asked}: ${ans.labelText ? `${ans.labelText}, ` : ""}fair ${money(ans.low)}–${money(ans.high)} (${ans.sourceName.replace(/^./, (s) => s.toLowerCase())}, ${ans.confidence} confidence)${dealerFee(l) ? `, compared using ${money(l.price)}, the price before the dealer fee` : ""}`
     : v0
     ? `${asked}: ${v0.label ? `${DEAL_TEXT[v0.label]}, ` : ""}estimate ${money(v0.low)}–${money(v0.high)} (${v0.confidence} confidence)${dealerFee(l) ? `, compared using ${money(l.price)}, the price before the dealer fee` : ""}`
     : r.valuation?.unpriced

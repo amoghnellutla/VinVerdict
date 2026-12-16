@@ -39,6 +39,8 @@ export type PriceAnswer = {
   basis: "price-check" | "similar-cars";
   /** What it rests on, in a sentence fragment: "the VIN price check (…)". */
   basisText: string;
+  /** The source's name for labels: "VIN price check", "Price check (no VIN)", "The KBB value you quoted", "Similar cars for sale". */
+  sourceName: string;
   confidence: "high" | "medium" | "low";
   /** The car's price before the dealer fee, like the asking price. */
   low: number;
@@ -75,8 +77,10 @@ type Input = {
   privateSeller: boolean;
   valuation: Valuation | null;
   cohort: Cohort | null;
-  /** How the price check was priced ("similar cars" or "the KBB value you quoted"). */
+  /** How the price check was priced ("similar cars"); left out for a guide value the buyer quoted. */
   checkBasis?: string;
+  /** What the check is, in a sentence: "the VIN price check" (default), "the price check by year, model and miles", "the KBB value you quoted". Never "VIN" when no VIN was used (Dec 16 review, S14). */
+  checkName?: string;
 };
 
 /**
@@ -111,12 +115,15 @@ export function priceAnswer(i: Input): PriceAnswer | null {
   const cohortNote = own.length
     ? `, less ${own.map((a) => `${Math.round(-a.pct * 100)}% for ${a.label.toLowerCase()}`).join(" and ")} (as the price check does)`
     : v ? "" : ", priced as a clean car: this car's own history isn't in it";
-  const checkText = `the VIN price check (${i.checkBasis ?? "similar cars"}: ${v?.confidence ?? "low"} confidence${v && v.confidence !== "high" ? `, ${v.confidenceWhy}` : ""})`;
+  const checkName = i.checkName ?? "the VIN price check";
+  const checkText = `${checkName} (${i.checkBasis ? `${i.checkBasis}: ` : ""}${v?.confidence ?? "low"} confidence${v && v.confidence !== "high" ? `, ${v.confidenceWhy}` : ""})`;
+  const checkLabel = checkName.replace(/^the /, "").replace(/^./, (s) => s.toUpperCase()).replace(/ by year, model and miles$/, " (no VIN)");
   const base = fromCheck
-    ? { basis: "price-check" as const, basisText: checkText, confidence: v!.confidence, low: v!.low, likely: v!.fair, high: v!.high }
+    ? { basis: "price-check" as const, basisText: checkText, sourceName: checkLabel, confidence: v!.confidence, low: v!.low, likely: v!.fair, high: v!.high }
     : {
         basis: "similar-cars" as const,
         basisText: cohortText(c!) + cohortNote,
+        sourceName: "Similar cars for sale",
         confidence: (c!.n >= MIN_COHORT && (c!.national || c!.milesAdjusted) ? "medium" : "low") as PriceAnswer["confidence"],
         low: cars!.low,
         likely: cars!.likely,
@@ -151,7 +158,7 @@ export function priceAnswer(i: Input): PriceAnswer | null {
 
   // The other source, when its middle is outside this answer's range or 15%+ away from it.
   let disagree: PriceAnswer["disagree"] = null;
-  const other = fromCheck ? (cars && c!.n >= MIN_ROUGH_COHORT ? { name: "Similar cars for sale", likely: cars.likely } : null) : v ? { name: "The VIN price check", likely: v.fair } : null;
+  const other = fromCheck ? (cars && c!.n >= MIN_ROUGH_COHORT ? { name: "Similar cars for sale", likely: cars.likely } : null) : v ? { name: checkLabel, likely: v.fair } : null;
   if (other && other.likely > 0) {
     const pct = Math.round(((other.likely - base.likely) / base.likely) * 1000) / 1000;
     if (other.likely < base.low || other.likely > base.high || Math.abs(pct) >= 0.15) {

@@ -901,6 +901,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
             facts={facts}
             ai={AI_MODE && !guest}
             d={decision}
+            rulesBelow={!!fit}
             action={
               <>
                 <button type="button" className="btn btn-primary" onClick={() => revealAndScroll(primary.to)}>{primary.label}</button>

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { loadThread, saveThread, toldKey } from "@/lib/assistant/store";
+import { goToSection, openAround } from "./reveal";
 import { analyzeCarAction, askCarAction, readHistoryAction } from "@/app/actions/ai";
 import { ExternalLink } from "@/components/ExternalLink";
 import { Turnstile } from "@/components/Turnstile";
@@ -154,7 +155,8 @@ export function Assistant(props: {
     const tell = (e: Event) => {
       const prefill = (e as CustomEvent<string>).detail ?? "";
       setInput(prefill);
-      boxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      // The box sits in the folded "Tell VinVerdict what you learn" panel: open it first.
+      openAround(boxRef.current)?.scrollIntoView({ behavior: "smooth", block: "center" });
       requestAnimationFrame(() => {
         const el = boxRef.current;
         if (!el) return;
@@ -164,7 +166,7 @@ export function Assistant(props: {
         el.setSelectionRange(at >= 0 ? at + 1 : prefill.length, at >= 0 ? at + 1 : prefill.length);
       });
     };
-    const attachReport = () => fileRef.current?.click();
+    const attachReport = () => openAround(fileRef.current)?.click();
     // A report, screenshot or PDF dropped anywhere on the result (not on a box that takes its own drops) is added
     // here, instead of the browser leaving the page to open the file.
     const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
@@ -176,6 +178,7 @@ export function Assistant(props: {
     const drop = (e: DragEvent) => {
       if (!hasFiles(e) || e.defaultPrevented) return;
       e.preventDefault();
+      openAround(boxRef.current);
       void attachRef.current(e.dataTransfer?.files ?? null);
     };
     window.addEventListener(TELL_EVENT, tell);
@@ -525,7 +528,7 @@ export function Assistant(props: {
       void navigator.clipboard?.writeText(a.text).then(() => setCopied(a.text), () => setCopied(null));
       return;
     }
-    if (a.kind === "go") document.querySelector(a.target)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (a.kind === "go") goToSection(a.target);
   }
 
   return (

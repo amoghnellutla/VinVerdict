@@ -139,7 +139,7 @@ describe("full report: the recorded demo examples", () => {
 
   it("camry: the page's one price answer is the price, the label and the offer everywhere in the report", async () => {
     const d = await loadExample("camry");
-    const answer = { basis: "similar-cars" as const, basisText: "the middle asking price of 58 similar cars for sale in the US", confidence: "medium" as const, low: 9_400, likely: 10_900, high: 12_400, pctUnder: 0.09, label: "good" as const, labelText: "Good deal", open: 8_800, walkAway: 9_900, openWhy: null, leverage: 8_100, disagree: null };
+    const answer = { basis: "similar-cars" as const, sourceName: "Similar cars for sale", basisText: "the middle asking price of 58 similar cars for sale in the US", confidence: "medium" as const, low: 9_400, likely: 10_900, high: 12_400, pctUnder: 0.09, label: "good" as const, labelText: "Good deal", open: 8_800, walkAway: 9_900, openWhy: null, leverage: 8_100, disagree: null };
     const md = report(d.analysis, d.price, { answer });
     expect(frontMatter(md).estimated_fair_price_usd).toEqual([9_400, 12_400]);
     expect(md).toContain("| Price | $9,900: Good deal, fair $9,400–$12,400 (similar cars for sale, medium confidence) |");
