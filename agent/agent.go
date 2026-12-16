@@ -54,9 +54,7 @@ func (a *Agent) status() Status {
 	st.Problem = a.problem
 	a.mu.Unlock()
 	if st.Problem == "" {
-		if names := walledSites(a.paths.Home, now); len(names) > 0 {
-			st.Problem = joinNames(names) + " blocked the last search run with a bot check: on the PC, the tray's Unblock sites."
-		}
+		st.Problem = wallProblem(walledSites(a.paths.Home, now))
 	}
 	return st
 }
