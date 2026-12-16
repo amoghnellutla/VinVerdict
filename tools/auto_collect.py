@@ -1857,7 +1857,7 @@ def run(view: str = "hidden") -> int:
         def take(s: dict, kind: str, hub: str, url: str, items: list[dict]) -> list[str]:
             """Sends one page's cards to VinVerdict (80 a call) and notes what fit, for the report and the opens.
             Returns the links of the cards that fit."""
-            nonlocal added_total, fit_total, market_total, fb_out
+            nonlocal added_total, fit_total, market_total
             photos.add(items)
             site = site_of(kind, hub)
             if str(s["id"]).startswith("market-"):
