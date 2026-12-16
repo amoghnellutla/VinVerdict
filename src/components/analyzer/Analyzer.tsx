@@ -1,5 +1,6 @@
 "use client";
 
+import { reveal } from "./reveal";
 import { startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { analyzeAction, type AnalyzeState } from "@/app/actions/analyze";
 import type { ListingRead } from "@/lib/ai/listing-read";
@@ -49,7 +50,8 @@ function settleOn(id: string): () => void {
   for (const e of events) window.addEventListener(e, stop, { passive: true, once: true });
   const timers = [700, 2_000, 4_000, 7_000].map((ms, i) =>
     setTimeout(() => {
-      if (!stopped) document.getElementById(id)?.scrollIntoView({ behavior: i === 0 ? "smooth" : "auto", block: "start" });
+      // The section may sit in a closed row of the report: open it first.
+      if (!stopped) reveal(id)?.scrollIntoView({ behavior: i === 0 ? "smooth" : "auto", block: "start" });
     }, ms),
   );
   return () => {
@@ -90,6 +92,9 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
   // "Start over" hides the current result until the next check.
   const [hiddenId, setHiddenId] = useState<number | null>(null);
   const [showBox, setShowBox] = useState(false);
+  // With a result on the page, the capture form folds into "Check another car" (it stays mounted: its paste and
+  // screenshot handlers keep working); the home page before a check is unchanged.
+  const [another, setAnother] = useState(false);
   // Controlled so the text survives React's automatic form reset after submit.
   const [text, setText] = useState("");
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -116,6 +121,8 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
 
   /** Fill the box and run the check straight away. */
   function check(listing: string, fromShots: string[] = [], fixes: ListingFixes | null = null, aiRead: ListingRead | null = null) {
+    // The new result folds the check box away again.
+    setAnother(false);
     const t = listing.trim().slice(0, MAX_LISTING_CHARS);
     if (!t) return;
     setShotUrls(fromShots);
@@ -321,9 +328,11 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
     <>
       {!showing && intro}
       {showing && (
-        <div className="fade-in mb-4 flex flex-wrap items-baseline justify-between gap-3 print:hidden">
-          <p className="text-lg font-bold">Check another car</p>
-          <button type="button" onClick={startOver} className="link text-sm">
+        <div className="fade-in mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <button type="button" className="link min-h-11 font-semibold" aria-expanded={another} aria-controls="check-form" onClick={() => setAnother((x) => !x)}>
+            {another ? "Hide the check box" : "Check another car"}
+          </button>
+          <button type="button" onClick={startOver} className="link min-h-11 text-sm">
             {guest ? "Back to the start and the examples" : "Start over"}
           </button>
         </div>
@@ -332,8 +341,8 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
         id="check-form"
         action={formAction}
         // A new check replaces any open example.
-        onSubmit={() => { setExample(null); setPasteNote(null); }}
-        className={`card print:hidden ${showing ? "sm:py-4" : "rise d2"} ${dragging ? "outline-2 outline-dashed outline-accent" : ""}`}
+        onSubmit={() => { setExample(null); setPasteNote(null); setAnother(false); }}
+        className={`card print:hidden ${showing ? `sm:py-4 ${another || pending || busy || state.status === "error" ? "" : "hidden"}` : "rise d2"} ${dragging ? "outline-2 outline-dashed outline-accent" : ""}`}
         onDragOver={onDragOver}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}

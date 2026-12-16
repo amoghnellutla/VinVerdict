@@ -281,7 +281,7 @@ describe("short report", () => {
 
   it("explains the verdict scale and marks this car's level", () => {
     const md = report(offline(readFileSync(join(process.cwd(), "src/lib/listing/corpus/cases/29-autotrader-kia-forte-rebuilt.txt"), "utf8")), null);
-    expect(md).toContain("- **Stop: serious warning** (this car):");
+    expect(md).toContain("- **Stop before proceeding** (this car):");
     expect(md).toContain("- **Worth investigating**: nothing wrong in what was checked");
     expect(frontMatter(md)).toMatchObject({ verdict_level: "stop" });
     expect(md).toContain("If I can do only one more check before deciding, which should it be, and why?");

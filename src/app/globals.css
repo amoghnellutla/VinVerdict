@@ -495,3 +495,21 @@ html {
     outline-offset: 4px;
   }
 }
+
+/*
+ * The result page's rows (components/analyzer/ReportRow): a section moved into a row keeps its content but not its own
+ * top rule (the row has one), and its heading sits under the row's title. Scoped to the report: nothing else changes.
+ */
+.report-row-body > section.border-t:first-child,
+.report-row-body > .border-t:first-child {
+  border-top-width: 0;
+  padding-top: 0;
+}
+.report-row-body .section-title {
+  font-size: 1.2rem;
+}
+.report-row > summary:hover h2 {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  text-underline-offset: 4px;
+}

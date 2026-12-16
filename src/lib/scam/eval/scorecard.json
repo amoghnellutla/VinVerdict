@@ -1,6 +1,6 @@
 {
   "generated": "2026-12-16",
-  "definition": "Flagged = VinVerdict says 'Stop: serious warning' because of the listing or the payment. Baseline = flags any ad mentioning a payment app, shipping, a deposit, a wire, escrow or the seller being away.",
+  "definition": "Flagged = VinVerdict says 'Stop before proceeding' because of the listing or the payment. Baseline = flags any ad mentioning a payment app, shipping, a deposit, a wire, escrow or the seller being away.",
   "vinverdict": {
     "cases": 138,
     "scams": 39,

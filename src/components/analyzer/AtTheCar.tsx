@@ -166,9 +166,9 @@ export function AtTheCar(props: {
                   {reading === place ? "Reading…" : "Photo or file"}
                   <input type="file" accept={FILE_ACCEPT} className="sr-only" aria-label={`A photo, PDF or Word file of the ${VIN_PLACE[place]}`} onChange={(e) => { void fromPhoto(place, e.target.files); e.target.value = ""; }} />
                 </label>
-                <span className="flex items-center gap-1">
+                <span className="flex max-w-full items-center gap-1">
                   <label className="sr-only" htmlFor={`vin-${place}`}>Type the VIN from the {VIN_PLACE[place]}</label>
-                  <input id={`vin-${place}`} className="nums w-[13.5rem] rounded-md border border-border bg-surface px-2 py-1.5 text-sm uppercase placeholder:normal-case" maxLength={20} placeholder="or type it" value={typed[place] ?? ""} onChange={(e) => setTyped((t) => ({ ...t, [place]: e.target.value }))} />
+                  <input id={`vin-${place}`} className="nums w-[13.5rem] min-w-0 rounded-md border border-border bg-surface px-2 py-1.5 text-sm uppercase placeholder:normal-case" maxLength={20} placeholder="or type it" value={typed[place] ?? ""} onChange={(e) => setTyped((t) => ({ ...t, [place]: e.target.value }))} />
                   <button type="button" className="btn btn-secondary text-sm" onClick={() => applyTyped(place)}>Use</button>
                 </span>
               </div>

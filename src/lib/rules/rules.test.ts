@@ -24,6 +24,16 @@ describe("his rules", () => {
     expect(f.pluses).toEqual(["A preferred year (2015–2017, 2021–2024)"]);
   });
 
+  it("the price rule counts the dealer's fee, the same price the report shows (Dec 16 review: one price everywhere)", () => {
+    const car = { year: 2016, make: "Toyota", model: "Camry", hybrid: true, color: null, adTitle: "clean", adAccident: "none", sellerSaysAccident: null, report: { damage: "unknown", title: "unknown" }, feed: null } as const;
+    const over = fitCheck(DEFAULT_RULES, fitFacts({ ...car, price: 14_500, fee: 799 }));
+    expect(over.items.find((i) => i.id === "price")).toMatchObject({ status: "unmet", detail: "Asking $15,299 with the $799 dealer fee, $299 over" });
+    const camry = fitCheck(DEFAULT_RULES, fitFacts({ ...car, price: 14_876, fee: 122 }));
+    expect(camry.items.find((i) => i.id === "price")).toMatchObject({ status: "met", detail: "Asking $14,998 with the $122 dealer fee" });
+    const noFee = fitCheck(DEFAULT_RULES, fitFacts({ ...car, price: 14_500 }));
+    expect(noFee.items.find((i) => i.id === "price")).toMatchObject({ status: "met", detail: "Asking $14,500" });
+  });
+
   it("never clears accidents on the ad's word or a feed's zero; only a history report read on the page does", () => {
     const base = { year: 2016, make: "Toyota", model: "Camry", hybrid: true, price: 12_000, color: "black", adTitle: "clean", sellerSaysAccident: null } as const;
     const adOnly = fitCheck(DEFAULT_RULES, fitFacts({ ...base, adAccident: "none", report: { damage: "unknown", title: "unknown" }, feed: { name: "Auto.dev", accidentCount: 0 } }));

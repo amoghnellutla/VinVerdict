@@ -8,6 +8,8 @@
 
 const CHROME = /^(?:seen|delivered|read|sent|you sent|message\.{0,3}|type a message\.{0,3}|reply|send|active (?:now|\d+\s?\w+ ago)|online|today|yesterday|\d{1,2}:\d{2}\s?(?:am|pm)?|(?:mon|tue|wed|thu|fri|sat|sun)\w*(?: \d{1,2}:\d{2}\s?(?:am|pm)?)?|marketplace(?: ·.*)?|view (?:listing|profile)|mark as sold|.{0,40}\s·\s\$[\d,]+)$/i;
 const BUYER = /^\s*(?:me|you|i|buyer)\s*:\s*/i;
+/** A line labelled as the seller's words. */
+const SELLER_SAID = /^\s*(?:seller|dealer|owner|them|he|she|salesman)\s*:\s*\S/i;
 const SELLER = /^\s*(?:seller|them|owner|dealer|he|she|they|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\s*:\s*/;
 const STILL = /\bis (?:this|it|the \w+) still (?:available|for sale)\b|\bstill available\?/i;
 
@@ -17,6 +19,9 @@ const STILL = /\bis (?:this|it|the \w+) still (?:available|for sale)\b|\bstill a
  */
 export function isChat(text: string, listingSignals = 0): boolean {
   const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  // The seller's words quoted with who said them, even one line ("Seller: I need a $500 deposit on Zelle first"):
+  // every line labelled, at least one the seller's (Dec 16 review: a quoted demand must be recorded, not just answered).
+  if (text.length <= 2_000 && lines.length > 0 && lines.every((l) => SELLER_SAID.test(l) || BUYER.test(l)) && lines.some((l) => SELLER_SAID.test(l))) return true;
   if (lines.length < 3 || text.length > 6_000) return false;
   const labelled = lines.filter((l) => BUYER.test(l) || /^\s*(?:seller|them|owner|buyer)\s*:/i.test(l)).length;
   const questions = lines.filter((l) => /\?\s*$/.test(l) && l.length <= 160).length;
@@ -43,6 +48,7 @@ export function sellerSide(text: string): string {
     if (CHROME.test(l)) continue;
     if (BUYER.test(l)) continue;
     if (labelled && SELLER.test(l)) { out.push(l.replace(SELLER, "")); continue; }
+    if (SELLER_SAID.test(l)) { out.push(l.replace(/^\s*[a-z]+\s*:\s*/i, "")); continue; }
     // A short line of one or two capitalised words is a name (Messenger shows it above their messages).
     if (/^[A-Z][a-z]+(?: [A-Z][a-z]+)?$/.test(l)) { mine = false; continue; }
     if (mine) continue;

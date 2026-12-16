@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { analyzeCarAction } from "@/app/actions/ai";
 import { ExternalLink } from "@/components/ExternalLink";
-import { codeVerdict, DECISION_TEXT, type Decision, type Verdict } from "@/lib/verdict/analyst";
+import type { Decision as Report, Level } from "@/lib/decision";
+import { codeVerdict, type Decision, type Verdict } from "@/lib/verdict/analyst";
 import { TRUST_TEXT, type Fact } from "@/lib/verdict/evidence";
 
-const TONE: Record<Decision, string> = {
-  skip: "border-l-bad bg-bad-soft",
-  "closer-look": "border-l-warn bg-warn-soft",
-  strong: "border-l-good bg-good-soft",
+// The report's one decision is the rules' level (deterministic, the authority); the analyst explains it.
+const TONE: Record<Level, { box: string; title: string }> = {
+  stop: { box: "border-l-bad bg-bad-soft", title: "text-bad" },
+  verify: { box: "border-l-warn bg-warn-soft", title: "text-warn" },
+  investigate: { box: "border-l-border-strong bg-surface", title: "text-foreground" },
+  thin: { box: "border-l-border-strong bg-surface", title: "text-foreground" },
 };
-const TAG: Record<Decision, string> = { skip: "text-bad", "closer-look": "text-warn", strong: "text-good" };
+/** The analyst's call agrees with the rules' level: only then does its one-line headline lead the decision. */
+const AGREES: Record<Level, Decision[]> = { stop: ["skip"], verify: ["closer-look"], thin: ["closer-look"], investigate: ["closer-look", "strong"] };
+const MAX_REASONS = 3;
 /** Wait this long for the lookups to settle before asking the AI, and ask by itself at most this often per page. */
 const SETTLE_MS = 6_000;
 const AUTO_RUNS = 3;
@@ -21,7 +26,7 @@ const AUTO_RUNS = 3;
  * on, with how far each can be trusted), and what would change it. Built by code from the evidence straight away; for
  * the owner, a free AI analyst then writes it from the same evidence, fact-checked by code (lib/verdict/analyst.ts).
  */
-export function VerdictSummary({ facts, ai }: { facts: Fact[]; ai: boolean }) {
+export function VerdictSummary({ facts, ai, d, action }: { facts: Fact[]; ai: boolean; d: Report; action?: ReactNode }) {
   const key = useMemo(() => JSON.stringify(facts.map((f) => [f.id, f.weight, f.text])), [facts]);
   const code = useMemo(() => codeVerdict(facts), [facts]);
   const [got, setGot] = useState<{ key: string; verdict: Verdict; provider: string } | null>(null);
@@ -46,21 +51,34 @@ export function VerdictSummary({ facts, ai }: { facts: Fact[]; ai: boolean }) {
     // run reads the latest facts it's given; only a change in them should restart the wait.
   }, [key, ai]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!facts.length) return null;
   const current = got?.key === key;
   const v = current ? got!.verdict : code;
   const byId = new Map(facts.map((f) => [f.id, f]));
   // Found on one website only and not already a reason: shown with its link, never weighed.
   const cited = new Set(v.reasons.flatMap((r) => r.cites));
   const elsewhere = facts.filter((f) => f.trust === "outside" && !cited.has(f.id));
+  const tone = TONE[d.level];
+  // The AI analyst's own one-line call leads when it agrees with the rules; the code's summary line ("Worth a closer look:
+  // 4 things…") would only be a second headline, so the rules' sentence stands in for it.
+  const lead = current && AGREES[d.level].includes(v.decision) ? v.headline : d.text;
+  const reasons = facts.length ? v.reasons.slice(0, MAX_REASONS) : [];
+  // Every serious warning is named here, even past the top three reasons and with every row closed.
+  const said = reasons.map((r) => r.text.toLowerCase()).join(" ");
+  const blockers = [...new Set(d.findings.filter((f) => f.severity === "stop").map((f) => f.title))].filter((t) => !said.includes(t.toLowerCase()));
 
   return (
-    <section id="final-verdict" aria-labelledby="final-verdict-title" className={`rounded-lg border-l-4 px-5 py-5 ${TONE[v.decision]}`}>
-      <p className={`text-sm font-bold ${TAG[v.decision]}`}>{DECISION_TEXT[v.decision]}</p>
-      <h2 id="final-verdict-title" className="mt-1 text-xl font-semibold leading-snug">{v.headline}</h2>
-      {v.corrected && <p className="mt-2 text-sm font-semibold">{v.corrected}</p>}
-      <ol className="mt-3 space-y-2">
-        {v.reasons.map((r, i) => (
+    <section id="final-verdict" aria-labelledby="verdict-title" className={`rise d1 rounded-lg border-l-4 px-5 py-5 ${tone.box}`}>
+      <h2 id="verdict-title" className={`text-[1.9rem] font-extrabold leading-tight tracking-tight sm:text-[2.4rem] ${tone.title}`}>{d.title}</h2>
+      <p className="mt-1.5 max-w-2xl text-[1.05rem] [overflow-wrap:anywhere]">{lead}</p>
+      {facts.length > 0 && v.corrected && <p className="mt-2 text-sm font-semibold">{v.corrected}</p>}
+      {blockers.length > 0 && (
+        <p className="mt-3 font-semibold text-bad">
+          <span aria-hidden>! </span>Serious: {blockers.join("; ")}
+        </p>
+      )}
+      {reasons.length > 0 && (
+      <ol className="mt-3 space-y-2" aria-label="Why">
+        {reasons.map((r, i) => (
           <li key={`${i}-${r.cites.join()}`} className="flex gap-3">
             <span className="nums w-5 shrink-0 font-bold" aria-hidden>{i + 1}.</span>
             <details className="min-w-0 grow">
@@ -77,15 +95,22 @@ export function VerdictSummary({ facts, ai }: { facts: Fact[]; ai: boolean }) {
           </li>
         ))}
       </ol>
-      {v.changeMind.length > 0 && (
-        <div className="mt-3">
-          <p className="font-semibold">What would change this</p>
+      )}
+      {v.reasons.length > MAX_REASONS && (
+        <p className="mt-2 text-sm text-muted">
+          {v.reasons.length - MAX_REASONS} more in the rows below: {v.reasons.slice(MAX_REASONS).map((r) => r.text.split(/[.:]/)[0]).join("; ")}.
+        </p>
+      )}
+      {action && <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 print:hidden">{action}</div>}
+      {facts.length > 0 && v.changeMind.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer font-semibold">What would change this</summary>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
             {v.changeMind.map((c) => <li key={c}>{c}</li>)}
           </ul>
-        </div>
+        </details>
       )}
-      {elsewhere.length > 0 && (
+      {facts.length > 0 && elsewhere.length > 0 && (
         <div className="mt-3">
           <p className="font-semibold">Found elsewhere (not confirmed)</p>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
@@ -98,7 +123,7 @@ export function VerdictSummary({ facts, ai }: { facts: Fact[]; ai: boolean }) {
           </ul>
         </div>
       )}
-      <p className="mt-3 text-sm text-muted" role="status">
+      {facts.length > 0 && <p className="mt-3 text-sm text-muted" role="status">
         {current
           ? `Written by ${got!.provider} from the facts below; every number and source checked by VinVerdict${got!.verdict.dropped ? ` (${got!.verdict.dropped} sentence${got!.verdict.dropped === 1 ? "" : "s"} that didn't check out left out)` : ""}.`
           : busy
@@ -109,7 +134,7 @@ export function VerdictSummary({ facts, ai }: { facts: Fact[]; ai: boolean }) {
             {got ? "New facts since the AI's analysis: update it" : "Ask the AI analyst"}
           </button>
         )}
-      </p>
+      </p>}
     </section>
   );
 }

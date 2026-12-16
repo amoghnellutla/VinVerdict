@@ -3,7 +3,7 @@
  * corpus cases that carry a "scam" label), and compares them with a naive
  * keyword checker, so improvements are measured, not claimed.
  *
- * "Flagged" means VinVerdict's answer is "Stop: serious warning" because of
+ * "Flagged" means VinVerdict's answer is "Stop before proceeding" because of
  * the listing or the payment (not because of the car's condition): that's
  * the answer a buyer acts on. Pure; runs offline in tests.
  */
@@ -93,7 +93,7 @@ export function score(cases: EvalCase[], heldOut: EvalCase[], generated: string,
   const held = heldOut.map((c) => ({ ...c, ...vinverdictFlags(c.text) }));
   return {
     generated,
-    definition: "Flagged = VinVerdict says 'Stop: serious warning' because of the listing or the payment. Baseline = flags any ad mentioning a payment app, shipping, a deposit, a wire, escrow or the seller being away.",
+    definition: "Flagged = VinVerdict says 'Stop before proceeding' because of the listing or the payment. Baseline = flags any ad mentioning a payment app, shipping, a deposit, a wire, escrow or the seller being away.",
     vinverdict: metrics(rows),
     baseline: metrics(cases.map((c) => ({ scam: c.scam, flagged: baselineFlags(c.text) }))),
     byOrigin: { real: metrics(rows.filter((r) => r.origin === "real")), synthetic: metrics(rows.filter((r) => r.origin === "synthetic")) },

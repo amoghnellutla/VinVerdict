@@ -1,7 +1,9 @@
 /**
  * What the person told VinVerdict about a car, kept on their own device (localStorage)
- * for 7 days, so a refresh or coming back later doesn't lose it. Per car: keyed by the
- * VIN, or by the pasted text when there's no VIN. Never sent anywhere. Any storage
+ * for 7 days, so a refresh or coming back later doesn't lose it. Per ad: keyed by the
+ * VIN and the seller (sellerPrint), or by the pasted text when there's no VIN, so another
+ * seller's ad for the same VIN starts clean (Dec 16 review: a seller's conversation never
+ * follows the VIN alone). Never sent anywhere. Any storage
  * error (private mode, full, blocked) just means nothing is kept.
  */
 
@@ -14,12 +16,26 @@ const PREFIX = "vv-told:";
 const KEEP_MS = 7 * 86_400_000;
 const MAX_ITEMS = 20;
 
-/** A short stable key for a car. */
-export function toldKey(vin: string | null, text: string): string {
-  if (vin) return `${PREFIX}${vin}`;
+const hash = (s: string) => {
   let h = 0;
-  for (const ch of text.slice(0, 2_000)) h = (h * 31 + ch.charCodeAt(0)) | 0;
-  return `${PREFIX}t${(h >>> 0).toString(36)}`;
+  for (const ch of s.slice(0, 2_000)) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return (h >>> 0).toString(36);
+};
+
+/**
+ * Who is selling this car in this ad: the seller type, the dealer's name, the ZIP, the first phone and the ad's miles.
+ * The same ad pasted again (or with a lower price, or with the VIN added) gives the same print; another seller's ad
+ * for the same VIN almost always differs in one of them.
+ */
+export function sellerPrint(l: { sellerType: string; dealerName?: string | null; dealerCard?: { name: string } | null; zip: string | null; phones: string[]; miles: number | null }): string {
+  const name = (l.dealerCard?.name ?? l.dealerName ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return [l.sellerType, name, l.zip ?? "", l.phones[0] ?? "", l.miles ?? ""].join("|");
+}
+
+/** A short stable key for one ad of a car: the VIN and the seller (sellerPrint), else the pasted text. */
+export function toldKey(vin: string | null, text: string, seller = ""): string {
+  if (vin) return `${PREFIX}${vin}${seller ? `:${hash(seller)}` : ""}`;
+  return `${PREFIX}t${hash(text)}`;
 }
 
 const valid = (t: unknown): t is Told => {

@@ -174,7 +174,30 @@ describe("answers built from the page", () => {
   });
 });
 
+describe("the seller's words quoted on one line are recorded, not just answered (Dec 16 review)", () => {
+  it("routes a labelled seller line as a chat, with the label taken off", () => {
+    const r = routeMessage("Seller: I need a $500 deposit on Zelle before I show you the car", VIN);
+    expect(r).toMatchObject({ kind: "chat", seller: "I need a $500 deposit on Zelle before I show you the car" });
+    expect(routeMessage("Me: is the title clean?\nSeller: yes, in my name", VIN)).toMatchObject({ kind: "chat", seller: "yes, in my name" });
+    // A plain question or a fact stays what it was.
+    expect(routeMessage("is a $500 deposit on Zelle normal?", VIN).kind).not.toBe("chat");
+    expect(routeMessage("he'd take 8,000", VIN).kind).not.toBe("chat");
+  });
+});
+
 describe("what you told VinVerdict is kept on this device, per car, for a week", () => {
+  it("is kept per ad: another seller's ad for the same VIN starts clean (Dec 16 review, test isolation)", async () => {
+    const { parseListing } = await import("@/lib/listing/parse");
+    const { sellerPrint, toldKey } = await import("./store");
+    const ad = (s: string) => parseListing(s);
+    const first = ad(`2016 Toyota Camry SE\nPrice $8,900\n124,300 miles\nPrivate seller, Newark NJ 07102. Call 973-555-0142. VIN ${VIN}`);
+    const again = ad(`2016 Toyota Camry SE\n$8,400 (price drop)\n124,300 miles\nPrivate seller, Newark NJ 07102. Call 973-555-0142. VIN ${VIN}`);
+    const other = ad(`2016 Toyota Camry SE\nPrice $8,500\n124,900 miles\nDealer: Route 1 Auto Sales, Edison NJ 08817. Call 732-555-0199. VIN ${VIN}`);
+    expect(toldKey(VIN, "x", sellerPrint(again))).toBe(toldKey(VIN, "y", sellerPrint(first)));
+    expect(toldKey(VIN, "x", sellerPrint(other))).not.toBe(toldKey(VIN, "x", sellerPrint(first)));
+    expect(toldKey(VIN, "x", sellerPrint(first)).startsWith(`vv-told:${VIN}:`)).toBe(true);
+  });
+
   it("saves, loads, expires and survives blocked storage", async () => {
     const { loadTold, saveTold, toldKey } = await import("./store");
     const mem = new Map<string, string>();

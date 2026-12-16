@@ -8,7 +8,7 @@ vin: "4T1F11AK9LU310542"
 asking_price_usd: 20167
 miles: 82633
 seller: dealer
-verdict: "Verify before going further"
+verdict: "Verify before visiting"
 verdict_level: verify
 serious_warnings: 0
 things_to_check: 2
@@ -24,7 +24,7 @@ open_items: 7
 
 |  |  |
 | --- | --- |
-| Verdict | Verify before going further: No deal-breaker, but check the points below with the seller and in person before you pay anything. |
+| Verdict | Verify before visiting: Settle the points below with the seller before you travel or pay anything: any of them could change this. |
 | Price | $20,167: Overpriced, estimate $14,700–$18,700 (medium confidence) |
 | Miles | 82,633 miles |
 | Seller | Dealer, Toyota Gold Certified (as the ad says) |
@@ -32,7 +32,7 @@ open_items: 7
 
 ## 1. The answer
 
-**Verify before going further**
+**Verify before visiting**
 
 ## 2. Warnings and notes
 

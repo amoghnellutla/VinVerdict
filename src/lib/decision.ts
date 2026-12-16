@@ -30,7 +30,7 @@ export type Level = "stop" | "verify" | "investigate" | "thin";
 export type AreaStatus = "stop" | "verify" | "ok" | "unchecked";
 
 /** How each area's status reads (the verdict card and the downloadable report). */
-export const STATUS_WORD: Record<AreaStatus, string> = { stop: "Warning", verify: "Check", ok: "OK so far", unchecked: "Not checked" };
+export const STATUS_WORD: Record<AreaStatus, string> = { stop: "Stop", verify: "Check", ok: "OK so far", unchecked: "Not checked" };
 
 export const AREA_LABEL: Record<Area, string> = {
   listing: "Listing trust",
@@ -335,7 +335,7 @@ export function decide(d: DecisionInput): Decision {
   let text: string;
   if (stops.length) {
     level = "stop";
-    title = "Stop: serious warning";
+    title = "Stop before proceeding";
     const scamStops = stops.filter((f) => f.area === "listing" || f.area === "deal");
     text = scamStops.length && scamStops.every((f) => f.evidence === "messages")
       ? "The seller's messages show a known scam pattern. Don't send any money or deposit. See the warnings below."
@@ -345,12 +345,13 @@ export function decide(d: DecisionInput): Decision {
   } else if (d.kind !== "vin" && !d.hasVin && !d.hasPrice && !d.priceNotSure) {
     // Checked before "verify": a missing VIN and price aren't warnings, just nothing to go on.
     level = "thin";
-    title = "Not enough information";
+    title = "More information needed";
     text = "Without a VIN or a price there's little to check. Ask the seller for the VIN and paste the full ad.";
   } else if (verifies.length || tooGood) {
     level = "verify";
-    title = "Verify before going further";
-    text = "No deal-breaker, but check the points below with the seller and in person before you pay anything.";
+    title = "Verify before visiting";
+    // Not "no deal-breaker": an open question here (an accident's severity, a price with conditions) can still be one.
+    text = "Settle the points below with the seller before you travel or pay anything: any of them could change this.";
   } else {
     level = "investigate";
     title = "Worth investigating";

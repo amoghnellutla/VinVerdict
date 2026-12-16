@@ -13,7 +13,7 @@ describe("the full check from the server", () => {
   it("the 2021 Camry: verify before going further, the reported accident first", async () => {
     const r = await check("camry");
     expect(r.decision.level).toBe("verify");
-    expect(r.decision.title).toBe("Verify before going further");
+    expect(r.decision.title).toBe("Verify before visiting");
     expect(r.decision.findings.map((f) => f.title).slice(0, 3)).toEqual(["Accident reported", "Former fleet or commercial car", "History shows 1 accident"]);
     expect(r.facts.length).toBeGreaterThan(5);
   });
@@ -21,7 +21,7 @@ describe("the full check from the server", () => {
   it("the $4,500 Civic: stop, the gift-card scam pattern", async () => {
     const r = await check("scam");
     expect(r.decision.level).toBe("stop");
-    expect(r.decision.title).toBe("Stop: serious warning");
+    expect(r.decision.title).toBe("Stop before proceeding");
     expect(r.decision.findings[0].title).toBe("Gift card payment");
   });
 

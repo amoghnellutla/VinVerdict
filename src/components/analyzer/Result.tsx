@@ -19,7 +19,7 @@ import { WalkAround } from "./WalkAround";
 import { checklistFor } from "@/lib/inspection";
 import { loadWalk, saveWalk, walkHits, walkItems, type WalkMarks } from "@/lib/walk";
 import { SOURCE_NAME } from "@/lib/evidence/parse";
-import { loadAtCar, loadTold, saveAtCar, saveTold, toldKey } from "@/lib/assistant/store";
+import { loadAtCar, loadTold, saveAtCar, saveTold, sellerPrint, toldKey } from "@/lib/assistant/store";
 import { defaultOtdInput, runningFor } from "@/lib/report/costs";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { DEFAULT_MILES_PER_YEAR } from "@/lib/costs/running";
@@ -41,7 +41,7 @@ import { DAMAGE_LABEL, EMPTY_REPORT, mergeAnswers, TITLE_LABEL, type ReportAnswe
 import { sameSeller, summarizeHistory, type HistorySummary } from "@/lib/history/summary";
 import { liveSeller, type LiveListing as Live } from "@/lib/live/parse";
 import type { SellerChecklist } from "@/lib/scam/rules";
-import { EVIDENCE_LABEL, SEVERITY_LABEL, type Finding, type Level, type Severity } from "@/lib/decision";
+import { EVIDENCE_LABEL, SEVERITY_LABEL, type AreaRow, type Finding, type Level, type Severity } from "@/lib/decision";
 import { ON_PAGE, raw, REF, RULE_SOURCE, verifyLinks } from "@/lib/sources";
 import { ASKING_GAP, fmt, type Valuation } from "@/lib/value/estimate";
 import { Bookmarklet } from "./Bookmarklet";
@@ -68,6 +68,8 @@ import { DealFinder } from "./DealFinder";
 import type { DealSummary } from "@/lib/deal/summary";
 import { type Cohort } from "@/lib/value/answer";
 import { SectionNav } from "./SectionNav";
+import { ReportRow } from "./ReportRow";
+import { reveal, revealAndScroll } from "./reveal";
 import { RunningCost } from "./RunningCost";
 import { Safety } from "./Safety";
 import { SectionTabs } from "./SectionTabs";
@@ -94,7 +96,6 @@ import { checkReplies } from "@/lib/seller-replies";
 import { proofPhrase, sellerMessage } from "@/lib/seller-message";
 import { atMiles, breaksQuestion } from "@/lib/breaks/breaks";
 import { knownIssuesFor } from "@/lib/inspection";
-import { VerdictCard } from "./VerdictCard";
 
 const money = (n: number | null) => (n == null ? null : `$${n.toLocaleString("en-US")}`);
 const miles = (n: number | null) => (n == null ? null : `${n.toLocaleString("en-US")} mi`);
@@ -178,7 +179,9 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   onSummary?: ((s: Summary) => void) | null;
 }) {
   // What the person told VinVerdict (Assistant): applied to the car first, so every section below uses it.
-  const toldKeyFor = toldKey(original.vinCheck?.ok ? original.listing.vin : null, original.text);
+  // One ad's notes: the VIN and this seller, never the VIN alone (another seller's ad for it starts clean).
+  const keyFor = (vin: string | null) => toldKey(vin, original.text, sellerPrint(original.listing));
+  const toldKeyFor = keyFor(original.vinCheck?.ok ? original.listing.vin : null);
   const [told, setTold] = useState<Told[]>(() => loadTold(toldKeyFor));
   // Kept on this device for this car, so a refresh doesn't lose it.
   useEffect(() => saveTold(toldKeyFor, told), [toldKeyFor, told]);
@@ -371,6 +374,40 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   const setPart = useCallback<SetReportPart>((key, value) => {
     if (value) parts.current[key] = value;
     else delete parts.current[key];
+  }, []);
+
+  // Links into a closed row (#price-check, a source's "the proof you attached", #sources) open it first; printing or
+  // "Save as PDF" (the button or the browser's own) prints every row open, then puts them back as they were.
+  useEffect(() => {
+    const fromHash = () => {
+      const id = decodeURIComponent(window.location.hash.slice(1));
+      if (id && !id.includes("=")) reveal(id);
+    };
+    const onClick = (e: MouseEvent) => {
+      const link = (e.target as Element | null)?.closest?.('a[href^="#"]');
+      const id = link?.getAttribute("href")?.slice(1);
+      if (id && !id.includes("=")) reveal(id);
+    };
+    let before: [HTMLDetailsElement, boolean][] = [];
+    const openAll = () => {
+      before = [...document.querySelectorAll<HTMLDetailsElement>("#result details")].map((d) => [d, d.open]);
+      before.forEach(([d]) => (d.open = true));
+    };
+    const restore = () => {
+      before.forEach(([d, was]) => (d.open = was));
+      before = [];
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("beforeprint", openAll);
+    window.addEventListener("afterprint", restore);
+    return () => {
+      window.removeEventListener("hashchange", fromHash);
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("beforeprint", openAll);
+      window.removeEventListener("afterprint", restore);
+    };
   }, []);
 
   if (a.listing.kind === "url") {
@@ -612,9 +649,210 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       note: "",
     });
 
+  // ----- The report's rows (buying): each finding sits in the row it's about, worst first. -----
+  const area = (x: "listing" | "car" | "price" | "deal") => decision.areas.find((r) => r.area === x)!;
+  const rank = { stop: 0, verify: 1, unchecked: 2, ok: 3 } as const;
+  const worse = (x: AreaRow, y: AreaRow) => (rank[x.status] <= rank[y.status] ? x : y);
+  const sellerArea = worse(area("listing"), area("deal"));
+  const inRow = (pred: (f: Finding) => boolean) => hits.filter(pred);
+  const sellerHits = inRow((f) => (f.area === "listing" || f.area === "deal") && f.id !== "finance-gap");
+  const carHits = inRow((f) => f.area === "car");
+  const priceHits = inRow((f) => f.area === "price");
+  const financeHits = inRow((f) => f.id === "finance-gap");
+  const alertOf = (fs: Finding[]) => fs.filter((f) => f.severity === "stop").map((f) => f.id).sort().join(",");
+  const isDealer = m.listing.sellerType === "dealer";
+  // Who sells it and where, as the ad or its live listing says (never a feed name that doesn't match its own link).
+  const sellerPlace = [
+    pageCtx.seller.name ?? (isDealer ? "Dealer" : m.listing.sellerType === "private" ? "Private seller" : null),
+    pageCtx.seller.place ?? (m.listing.dealerCard ? `${m.listing.dealerCard.city}, ${m.listing.dealerCard.state}` : null),
+  ].filter(Boolean).join(", ");
+  const sellerTitle = isDealer ? "Dealer & delivery" : "Seller & listing";
+  const knows = knowsList({
+    car: carName(m), vin: goodVin, price: m.listing.price, dealerFee: dealerFee(m.listing),
+    priceNotSure: notSure(m.listing, "price"), milesNotSure: reportMiles ? null : notSure(m.listing, "miles"),
+    // The ad's miles, or the latest history report's last reading when the ad has none.
+    miles: m.listing.miles ?? reportMiles?.miles ?? null,
+    milesFrom: m.listing.miles ? null : reportMiles ? `${reportMiles.source}'s last reading` : null,
+    history: answers.damage !== "unknown" || answers.title !== "unknown"
+      ? { damage: answers.damage === "unknown" ? "accidents not read" : DAMAGE_LABEL[answers.damage], title: answers.title === "unknown" ? "" : TITLE_LABEL[answers.title], owners: [...proofs].reverse().find((p) => p.read.owners)?.read.owners ?? m.listing.ownerCount }
+      : null,
+    carfax: live?.carfaxUrl ?? null,
+    estimate: answer ? { low: answer.low, high: answer.high, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? null : `your ${guide?.name ?? "price guide"} number` } : null,
+    listings: history ? history.stints.length : null,
+    recallsChecked: proofSum.rating.nhtsa !== "none" || proofSum.rating.maker !== "none",
+    recalls: a.recalls?.length ?? null,
+    recallLookup: pageCtx.recallLookup,
+    sellerAnswers: Object.values(checklist).filter((x) => x != null).length + told.filter((t) => t.reply).length,
+    auctionSold: auction?.soldPrice ?? null,
+    priced: pageCtx.priced,
+    nicb: proofSum.rating.nicb,
+    inspection,
+    vinAtCar: vinAtCarHits.some((h) => h.id === "proof-vin-mismatch") ? "mismatch" : vinAtCarHits.some((h) => h.id === "proof-vin-match") ? "match" : null,
+    nicbLink: goodVin ? verifyLinks(goodVin, make).find((l) => l.kind === "nicb")?.href ?? null : null,
+    feedHistory: pageCtx.feedHistory,
+    adClaims: adClaims(m.listing),
+  });
+  const knownCount = knows.filter((k) => k.done).length;
+  const nextMissing = knows.find((k) => !k.done);
+  const recallCount = a.recalls?.length ?? null;
+  const safetyLine = [
+    battery ? batteryShort(battery) : null,
+    recallCount != null ? (recallCount ? `${recallCount} model-year recall${recallCount === 1 ? "" : "s"} on record (this car's repairs not checked)` : "No model-year recalls on record") : null,
+    a.complaints?.total ? `${a.complaints.total.toLocaleString("en-US")} owner complaints for the model year` : null,
+  ].filter(Boolean).join(". ") || "Recalls, complaints and crash tests for the model year";
+  const vehicleLine = [
+    a.decoded ? [a.decoded.year, a.decoded.make ? makeName(a.decoded.make) : null, a.decoded.model, a.decoded.trim].filter(Boolean).join(" ") + " by its VIN" : null,
+    goodVin ? `VIN ending ${goodVin.slice(-6)}` : "No VIN yet",
+    pageCtx.fuel ? `${pageCtx.fuel.mpg} mpg combined (EPA)` : null,
+  ].filter(Boolean).join(". ");
+  const showFinance = m.listing.sellerType !== "private";
+  const financeLine = dealChecked
+    ? dealChecked.summary
+    : financeHits.length
+      ? financeHits[0].title
+      : "Check the dealer's buyer's order or financing worksheet before you sign";
+  const rowSeller = (
+    <ReportRow key="seller" id="row-seller" title={sellerTitle} line={sellerArea.line} status={sellerArea.status} unknown={[...area("listing").unknown, ...area("deal").unknown]} alert={alertOf(sellerHits)}>
+      {sameCar && <SameCarCard match={sameCar} onCheckVin={onCheckVin} onUsePhotos={() => setMatchPhotos((x) => !x)} usingPhotos={matchPhotos} />}
+      <Findings list={sellerHits} vin={goodVin} />
+      <div id="ask-seller" className="scroll-mt-4">
+        <Checklist value={checklist} onChange={setChecklist} dealer={isDealer}>
+          <SellerMessage
+            carName={carName(m)}
+            listing={m.listing}
+            hits={hits}
+            checklist={checklist}
+            recallCount={a.recalls?.length ?? null}
+            topComplaint={a.complaints?.topComponents[0]?.component ?? null}
+            knownIssues={knownIssues}
+            phrase={phrase}
+            breaksQuestion={breaksQuestion(atMiles(m.breaks ?? a.breaks, m.listing.miles))}
+          />
+          <SellerReplies value={replies} onChange={setReplies} hits={replyHits} />
+          {isDealer && <DealerCheck name={m.listing.dealerName ?? (live ? liveSeller(live).name : null)} />}
+        </Checklist>
+      </div>
+      {AI_MODE && goodVin && dealerUrls(live, history).length > 0 && <DealerCheckAi urls={dealerUrls(live, history)} vin={goodVin} guest={guest} />}
+      <BuyerProtection a={m} />
+    </ReportRow>
+  );
+  const sellerFirst = sellerArea.status === "stop";
+  const rows = [
+    ...(sellerFirst ? [rowSeller] : []),
+    <ReportRow key="history" id="row-history" title="History & title" line={area("car").line} status={area("car").status} unknown={area("car").unknown} alert={alertOf(carHits)}>
+      <Findings list={carHits} vin={goodVin} />
+      {!guest && goodVin && <AutoResearch vin={goodVin} onResult={setWeb} listing={{ price: m.listing.price ?? null, year: m.decoded?.year ?? m.listing.year ?? null, miles: m.listing.miles ?? null, seller: m.listing.sellerType ?? null, source: "check" }} />}
+      {historyReport}
+      {history && <ListingHistory h={history} />}
+      {checkYourself}
+      {/* Listing photos with a public address can be reverse-searched; screenshots stay on the device, so those get the steps instead. */}
+      <PhotoCheck photos={live?.photos ?? []} dealer={isDealer} />
+    </ReportRow>,
+    <ReportRow key="price" id="row-price" title="Price & fees" line={area("price").line} status={area("price").status} unknown={area("price").unknown} alert={alertOf(priceHits)}>
+      <Findings list={priceHits} vin={goodVin} />
+      {priceCheck}
+      <DealFinder m={m} owner={!guest} onSummary={setDeal} answer={answer} onCohort={setCohort} />
+      <SectionTabs
+        id="costs"
+        title="What it'll cost"
+        intro="The price is only the start: tax and fees on the day, then what it costs to own each year."
+        tabs={[
+          /* key: start the calculator again with the live price once it arrives */
+          { id: "otd", label: "Out the door", content: <OutTheDoor key={`${live ? "live" : "pasted"}-${zipTick}-${m.listing.price ?? ""}-${m.listing.docFee ?? ""}-${m.listing.sellerType}`} a={m} /> },
+          { id: "year", label: "Cost per year", content: <CostPerYear key={`${m.listing.price}-${valuation?.fair ?? 0}-${zipTick}`} a={m} valuation={valuation} comps={sources?.sold ?? sources?.active ?? null} /> },
+          { id: "running", label: "Fuel and upkeep", content: <RunningCost a={m} /> },
+        ]}
+      />
+    </ReportRow>,
+    ...(showFinance
+      ? [
+          <ReportRow key="finance" id="row-finance" title="Dealer's numbers & financing" line={financeLine} status={dealChecked && (dealChecked.wrong || dealChecked.remove) ? "verify" : null}>
+            <Findings list={financeHits} vin={goodVin} />
+            {/* The dealer's paperwork: only dealers have a buyer's order. */}
+            <DealSheet ad={{ price: m.listing.price, docFee: m.listing.docFee, sellerType: m.listing.sellerType }} car={carName(m)} modelYear={m.decoded?.year ?? m.listing.year} guest={guest} ai={AI_MODE} onChecked={setDealChecked} />
+          </ReportRow>,
+        ]
+      : []),
+    <ReportRow key="safety" id="row-safety" title={battery ? "Hybrid battery & safety" : "Safety & reliability"} line={safetyLine} status={null}>
+      {battery && <p className="text-[0.97rem]">{batteryText(battery)} <ExternalLink href={REF[battery.term.source].href} className="link">source</ExternalLink></p>}
+      <Safety a={m} />
+    </ReportRow>,
+    <ReportRow key="vehicle" id="row-vehicle" title="The car & its VIN" line={vehicleLine} status={null}>
+      {goodVin && a.decoded && <VinDecode vin={goodVin} decoded={a.decoded} size="sm" />}
+      <ReadPanel listing={original.listing} text={original.text} onFix={onFix} guest={guest} ai={AI_MODE} />
+      {photos.length > 0 && (
+        <CarGallery
+          photos={photos}
+          label={carName(m)}
+          caption={
+            live?.photos?.length
+              ? `Photos from its listing${live.sellerName ? ` at ${live.sellerName}` : ""} (via ${live.source}).`
+              : matchPhotos && sameCar
+                ? "Photos of the likely same car at a dealer (via Auto.dev). Confirm with the seller that it's the same car."
+                : "Your screenshots, shown on this device only."
+          }
+        />
+      )}
+      <Facts a={a} live={live} />
+    </ReportRow>,
+    ...(sellerFirst ? [] : [rowSeller]),
+    <ReportRow key="before" id="row-before" title="Before you buy" line={`${knownCount} of ${knows.length} things known${nextMissing ? `. Next: ${nextMissing.label.toLowerCase()}` : ""}`} status={null}>
+      <KnowsPanel items={knows} />
+      <SectionTabs
+        id="before-you-buy"
+        title="At the car and on the day"
+        intro="What to have checked, and how to pay safely. Ticking a box here is your note, not proof."
+        tabs={[
+          {
+            id: "car", label: "At the car",
+            content: (
+              <div className="space-y-8">
+              <AtTheCar
+                vins={atCarVins}
+                setVin={(place, vin) => setAtCarVins((v) => ({ ...v, [place]: vin }))}
+                vinHits={vinAtCarHits}
+                title={titlePaper}
+                onTitle={setTitlePaper}
+                seller={sellerName}
+                onSeller={setSellerName}
+                titleHits={titleFound}
+                dash={dash}
+                onDash={setDash}
+                dashHits={dashFound}
+                ai={AI_MODE}
+                guest={guest}
+                onCheckWith={!goodVin && onRecheck ? (vin) => {
+                  saveTold(keyFor(vin), told);
+                  saveAtCar(keyFor(vin), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
+                  onRecheck(`${original.text}\nVIN: ${vin}`);
+                } : null}
+              />
+              <WalkAround items={walkList} marks={walkMarks} onMarks={setWalkMarks} hits={walkFound} carKey={toldKeyFor} carName={carTitle} />
+              </div>
+            ),
+          },
+          { id: "inspect", label: "Inspection list", content: <InspectionList a={m} /> },
+          { id: "day", label: "Buying day", content: <BuyingDay key={zipTick} vin={a.listing.vin} seller={m.listing.sellerType} /> },
+        ]}
+      />
+    </ReportRow>,
+    <ReportRow key="sources" id="row-sources" title="Sources" line="Where every fact on this report comes from, with links" status={null}>
+      {sourcesList}
+    </ReportRow>,
+  ];
+  // The decision's one action: what to do next, for this verdict.
+  const primary =
+    decision.level === "investigate"
+      ? { label: "Get the history report", to: "history-report" }
+      : decision.level === "thin"
+        ? { label: `Ask the ${isDealer ? "dealer" : "seller"} for the VIN and price`, to: "ask-seller" }
+        : decision.level === "stop" && sellerArea.status === "stop"
+          ? { label: "What to tell the seller", to: "ask-seller" }
+          : { label: `Message the ${isDealer ? "dealer" : "seller"}`, to: "ask-seller" };
+
   return (
     <ReportPartsContext.Provider value={setPart}>
-    <div className="space-y-10">
+    <div className="report space-y-8">
       {onSummary && goodVin && (
         <ReportSummary
           summary={{ vin: goodVin, car: carName(m), verdict: decision.title, level: decision.level, price: m.listing.price ?? null, recalls: a.recalls?.length ?? null }}
@@ -623,212 +861,110 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       )}
       <header id="verdict" className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <CarLine a={m} />
-          <span className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-sm print:hidden">
+          <div className="min-w-0">
+            {(m.listing.url ?? live?.url) && (
+              <p className="mb-1 text-sm print:hidden">
+                <ExternalLink href={(m.listing.url ?? live?.url)!} className="link">Original listing</ExternalLink>
+              </p>
+            )}
+            <CarLine a={m} />
+            {sellerPlace && <p className="mt-1 text-muted">{sellerPlace}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-sm print:hidden">
             {!selling && (pending || guest) && (
               <a href="#save" className="link">{pending ? "Save to My cars" : "Save to My list"}</a>
             )}
-            {!selling && (
-              <CopyButton
-                text={shareSummary({ name: carName(m), price: m.listing.price, dealerFee: dealerFee(m.listing), miles: m.listing.miles, vin: goodVin }, decision)}
-                label="Copy summary"
-                className="link"
-              />
-            )}
-            <a href="#sources" className="link">Sources</a>
-            <PrintButton />
-          </span>
+            <MoreMenu>
+              {!selling && (
+                <CopyButton
+                  text={shareSummary({ name: carName(m), price: m.listing.price, dealerFee: dealerFee(m.listing), miles: m.listing.miles, vin: goodVin }, decision)}
+                  label="Copy summary"
+                  className="link"
+                />
+              )}
+              <a href="#sources" className="link">Sources</a>
+              <PrintButton />
+              <ReportDownload build={reportText} fileName={reportFile} knownUrl={m.listing.url ?? live?.url ?? null} />
+            </MoreMenu>
+          </div>
         </div>
-        {goodVin && a.decoded && <VinDecode vin={goodVin} decoded={a.decoded} size="sm" />}
-        {!selling && <ReadPanel listing={original.listing} text={original.text} onFix={onFix} guest={guest} ai={AI_MODE} />}
-        {photos.length > 0 && (
-          <CarGallery
-            photos={photos}
-            label={carName(m)}
-            caption={
-              live?.photos?.length
-                ? `Photos from its listing${live.sellerName ? ` at ${live.sellerName}` : ""} (via ${live.source}).`
-                : matchPhotos && sameCar
-                  ? "Photos of the likely same car at a dealer (via Auto.dev). Confirm with the seller that it's the same car."
-                  : "Your screenshots, shown on this device only."
-            }
-          />
-        )}
         {vinOnly && <PurposeToggle value={purpose} onChange={setPurpose} />}
 
         {selling ? (
-          <SellBox v={sellV?.privateV ?? null} looking={!done} />
+          <>
+            {goodVin && a.decoded && <VinDecode vin={goodVin} decoded={a.decoded} size="sm" />}
+            <SellBox v={sellV?.privateV ?? null} looking={!done} />
+          </>
         ) : (
           <>
-          <VerdictSummary facts={facts} ai={AI_MODE && !guest} />
-          <VerdictCard d={decision} />
-          {fit && <RulesFit fit={fit} />}
-          {!guest && goodVin && <AutoResearch vin={goodVin} onResult={setWeb} listing={{ price: m.listing.price ?? null, year: m.decoded?.year ?? m.listing.year ?? null, miles: m.listing.miles ?? null, seller: m.listing.sellerType ?? null, source: "check" }} />}
-          {battery && <p className="mt-3 text-sm">{batteryText(battery)} <ExternalLink href={REF[battery.term.source].href} className="link">source</ExternalLink></p>}
-          {((pending && !savedId) || (guest && !selling && !inList)) && (
-            <p className="text-sm text-muted print:hidden">
-              Not in {pending ? "My cars" : "My list"} yet. <a href="#save" className="link">Review the details and save it</a>.
-            </p>
-          )}
-          <KnowsPanel
-            items={knowsList({
-              car: carName(m), vin: goodVin, price: m.listing.price, dealerFee: dealerFee(m.listing),
-              priceNotSure: notSure(m.listing, "price"), milesNotSure: reportMiles ? null : notSure(m.listing, "miles"),
-              // The ad's miles, or the latest history report's last reading when the ad has none.
-              miles: m.listing.miles ?? reportMiles?.miles ?? null,
-              milesFrom: m.listing.miles ? null : reportMiles ? `${reportMiles.source}'s last reading` : null,
-              history: answers.damage !== "unknown" || answers.title !== "unknown"
-                ? { damage: answers.damage === "unknown" ? "accidents not read" : DAMAGE_LABEL[answers.damage], title: answers.title === "unknown" ? "" : TITLE_LABEL[answers.title], owners: [...proofs].reverse().find((p) => p.read.owners)?.read.owners ?? m.listing.ownerCount }
-                : null,
-              carfax: live?.carfaxUrl ?? null,
-              estimate: answer ? { low: answer.low, high: answer.high, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? null : `your ${guide?.name ?? "price guide"} number` } : null,
-              listings: history ? history.stints.length : null,
-              recallsChecked: proofSum.rating.nhtsa !== "none" || proofSum.rating.maker !== "none",
-              recalls: a.recalls?.length ?? null,
-              recallLookup: pageCtx.recallLookup,
-              sellerAnswers: Object.values(checklist).filter((x) => x != null).length + told.filter((t) => t.reply).length,
-              auctionSold: auction?.soldPrice ?? null,
-              priced: pageCtx.priced,
-              nicb: proofSum.rating.nicb,
-              inspection,
-              vinAtCar: vinAtCarHits.some((h) => h.id === "proof-vin-mismatch") ? "mismatch" : vinAtCarHits.some((h) => h.id === "proof-vin-match") ? "match" : null,
-              nicbLink: goodVin ? verifyLinks(goodVin, make).find((l) => l.kind === "nicb")?.href ?? null : null,
-              feedHistory: pageCtx.feedHistory,
-              adClaims: adClaims(m.listing),
-            })}
+          <VerdictSummary
+            facts={facts}
+            ai={AI_MODE && !guest}
+            d={decision}
+            action={
+              <>
+                <button type="button" className="btn btn-primary" onClick={() => revealAndScroll(primary.to)}>{primary.label}</button>
+                {m.listing.price != null && (
+                  <button type="button" className="link text-sm" onClick={() => revealAndScroll("row-price")}>See the price and fees</button>
+                )}
+              </>
+            }
           />
+          {fit && <RulesFit fit={fit} />}
           </>
         )}
-        <ReportDownload build={reportText} fileName={reportFile} knownUrl={m.listing.url ?? live?.url ?? null} />
-        <Assistant
-          ctx={pageCtx}
-          told={told}
-          onTell={tell}
-          onUndo={(id) => setTold((x) => x.filter((t) => t.id !== id))}
-          onClear={() => setTold([])}
-          storeKey={toldKeyFor}
-          onAddVin={onRecheck ? (vin) => {
-            // What was told moves with the car: the next check is keyed by its VIN.
-            saveTold(toldKey(vin, ""), told);
-      saveAtCar(toldKey(vin, ""), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
-            onRecheck(`${original.text}\nVIN: ${vin}`);
-          } : null}
-          onProof={(p) => setProofs((x) => [...x, p])}
-          onCheckVin={onCheckVin}
-          build={() => reportText(m.listing.url ?? null, true)}
-          guest={guest}
-          ai={AI_MODE}
-        />
+        <details className="report-tell rounded-lg border border-border bg-surface print:hidden" open={told.length > 0 || undefined}>
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden">
+            <span>
+              Tell VinVerdict what you learn, or ask
+              <span className="block text-sm font-normal text-muted">A seller&apos;s reply, a report, a corrected price: the whole report updates, and each item can be undone.</span>
+            </span>
+            {told.length > 0 && <span className="shrink-0 text-sm font-normal text-muted">{told.length} added</span>}
+          </summary>
+          <div className="px-4 pb-4">
+            <Assistant
+              ctx={pageCtx}
+              told={told}
+              onTell={tell}
+              onUndo={(id) => setTold((x) => x.filter((t) => t.id !== id))}
+              onClear={() => setTold([])}
+              storeKey={toldKeyFor}
+              keyFor={keyFor}
+              onAddVin={onRecheck ? (vin) => {
+                // What was told moves with the car: the next check is keyed by its VIN.
+                saveTold(keyFor(vin), told);
+                saveAtCar(keyFor(vin), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
+                onRecheck(`${original.text}\nVIN: ${vin}`);
+              } : null}
+              onProof={(p) => setProofs((x) => [...x, p])}
+              onCheckVin={onCheckVin}
+              build={() => reportText(m.listing.url ?? null, true)}
+              guest={guest}
+              ai={AI_MODE}
+            />
+          </div>
+        </details>
       </header>
-
-      <SectionNav items={nav} />
-
-      {sameCar && <SameCarCard match={sameCar} onCheckVin={onCheckVin} onUsePhotos={() => setMatchPhotos((x) => !x)} usingPhotos={matchPhotos} />}
-
-      {!selling && hits.length > 0 && (
-        <ul className="-mt-4 divide-y divide-border">
-          {hits.map((h) => (
-            <HitRow key={h.id} hit={h} vin={goodVin} />
-          ))}
-        </ul>
-      )}
-
-      {historyReport}
-      {priceCheck}
-      {!selling && <DealFinder m={m} owner={!guest} onSummary={setDeal} answer={answer} onCohort={setCohort} />}
-      {history && <ListingHistory h={history} />}
-      {AI_MODE && goodVin && dealerUrls(live, history).length > 0 && <DealerCheckAi urls={dealerUrls(live, history)} vin={goodVin} guest={guest} />}
 
       {selling ? (
         <>
+          <SectionNav items={nav} />
+          {historyReport}
+          {priceCheck}
+          {history && <ListingHistory h={history} />}
           <Facts a={a} live={live} />
           <Safety a={m} />
           {checkYourself}
           {sourcesList}
         </>
       ) : (
-        <>
-          {checkYourself}
-          {/* Listing photos with a public address can be reverse-searched; screenshots stay on the device, so those get the steps instead. */}
-          <PhotoCheck photos={live?.photos ?? []} dealer={m.listing.sellerType === "dealer"} />
-          <BuyerProtection a={m} />
-          <Facts a={a} live={live} />
-          <SectionTabs
-            id="costs"
-            title="What it'll cost"
-            intro="The price is only the start: tax and fees on the day, then what it costs to own each year."
-            tabs={[
-              /* key: start the calculator again with the live price once it arrives */
-              { id: "otd", label: "Out the door", content: <OutTheDoor key={`${live ? "live" : "pasted"}-${zipTick}-${m.listing.price ?? ""}-${m.listing.docFee ?? ""}-${m.listing.sellerType}`} a={m} /> },
-              { id: "year", label: "Cost per year", content: <CostPerYear key={`${m.listing.price}-${valuation?.fair ?? 0}-${zipTick}`} a={m} valuation={valuation} comps={sources?.sold ?? sources?.active ?? null} /> },
-              { id: "running", label: "Fuel and upkeep", content: <RunningCost a={m} /> },
-            ]}
-          />
-          {/* The dealer's paperwork: only dealers have a buyer's order. */}
-          {m.listing.sellerType !== "private" && (
-            <DealSheet ad={{ price: m.listing.price, docFee: m.listing.docFee, sellerType: m.listing.sellerType }} car={carName(m)} modelYear={m.decoded?.year ?? m.listing.year} guest={guest} ai={AI_MODE} onChecked={setDealChecked} />
-          )}
-          <Safety a={m} />
-          <SectionTabs
-            id="before-you-buy"
-            title="Before you buy"
-            intro="What to ask, what to have checked, and how to pay safely."
-            tabs={[
-              {
-                id: "ask",
-                label: "Ask the seller",
-                content: (
-                  <Checklist value={checklist} onChange={setChecklist} dealer={m.listing.sellerType === "dealer"}>
-                    <SellerMessage
-                      carName={carName(m)}
-                      listing={m.listing}
-                      hits={hits}
-                      checklist={checklist}
-                      recallCount={a.recalls?.length ?? null}
-                      topComplaint={a.complaints?.topComponents[0]?.component ?? null}
-                      knownIssues={knownIssues}
-                      phrase={phrase}
-                      breaksQuestion={breaksQuestion(atMiles(m.breaks ?? a.breaks, m.listing.miles))}
-                    />
-                    <SellerReplies value={replies} onChange={setReplies} hits={replyHits} />
-                    {m.listing.sellerType === "dealer" && <DealerCheck name={m.listing.dealerName ?? (live ? liveSeller(live).name : null)} />}
-                  </Checklist>
-                ),
-              },
-              {
-                id: "car", label: "At the car",
-                content: (
-                  <div className="space-y-8">
-                  <AtTheCar
-                    vins={atCarVins}
-                    setVin={(place, vin) => setAtCarVins((v) => ({ ...v, [place]: vin }))}
-                    vinHits={vinAtCarHits}
-                    title={titlePaper}
-                    onTitle={setTitlePaper}
-                    seller={sellerName}
-                    onSeller={setSellerName}
-                    titleHits={titleFound}
-                    dash={dash}
-                    onDash={setDash}
-                    dashHits={dashFound}
-                    ai={AI_MODE}
-                    guest={guest}
-                    onCheckWith={!goodVin && onRecheck ? (vin) => {
-                      saveTold(toldKey(vin, ""), told);
-      saveAtCar(toldKey(vin, ""), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
-                      onRecheck(`${original.text}\nVIN: ${vin}`);
-                    } : null}
-                  />
-                  <WalkAround items={walkList} marks={walkMarks} onMarks={setWalkMarks} hits={walkFound} carKey={toldKeyFor} carName={carTitle} />
-                  </div>
-                ),
-              },
-              { id: "inspect", label: "Inspection list", content: <InspectionList a={m} /> },
-              { id: "day", label: "Buying day", content: <BuyingDay key={zipTick} vin={a.listing.vin} seller={m.listing.sellerType} /> },
-            ]}
-          />
-          {sourcesList}
-        </>
+        <section aria-label="Report details">
+          <div className="mb-1 flex items-center justify-between gap-3 print:hidden">
+            <p className="text-sm text-muted">Each row opens to its evidence and sources.</p>
+            <ExpandAll />
+          </div>
+          <div className="border-t border-border">{rows}</div>
+        </section>
       )}
 
       {pending ? (
@@ -900,6 +1036,54 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     </div>
     </ReportPartsContext.Provider>
   );
+}
+
+/** A row's findings, worst first, each with where its evidence comes from and its source. */
+function Findings({ list, vin }: { list: Finding[]; vin: string | null }) {
+  if (!list.length) return null;
+  return (
+    <ul className="divide-y divide-border border-y border-border">
+      {list.map((h) => (
+        <HitRow key={h.id} hit={h} vin={vin} />
+      ))}
+    </ul>
+  );
+}
+
+/** Copy, sources, print and the Markdown file, folded into one menu so the report starts with the car and the decision. */
+function MoreMenu({ children }: { children: ReactNode }) {
+  return (
+    <details className="relative">
+      <summary className="link cursor-pointer list-none [&::-webkit-details-marker]:hidden">More</summary>
+      <div className="absolute right-0 z-20 mt-2 w-[min(22rem,calc(100vw-2rem))] space-y-3 rounded-lg border border-border bg-surface p-4 shadow-lg [&>*]:block">
+        {children}
+      </div>
+    </details>
+  );
+}
+
+/** Opens or closes every row of this report at once. */
+function ExpandAll() {
+  const [open, setOpen] = useState(false);
+  return (
+    <button
+      type="button"
+      className="link min-h-11 text-sm"
+      aria-pressed={open}
+      onClick={(e) => {
+        const next = !open;
+        e.currentTarget.closest(".report")?.querySelectorAll<HTMLDetailsElement>("details.report-row").forEach((d) => (d.open = next));
+        setOpen(next);
+      }}
+    >
+      {open ? "Collapse all" : "Expand all"}
+    </button>
+  );
+}
+
+/** "Hybrid battery warranty: over", the start of the battery line, for a row's one-line summary. */
+function batteryShort(b: Parameters<typeof batteryText>[0]): string {
+  return batteryText(b).split(/ \(|\. /)[0];
 }
 
 /** VIN only: checking a car to buy, or valuing your own. */
@@ -975,10 +1159,7 @@ function PrintButton() {
     <button
       type="button"
       className="link"
-      onClick={() => {
-        document.querySelectorAll<HTMLDetailsElement>("#result details").forEach((d) => (d.open = true));
-        window.print();
-      }}
+      onClick={() => window.print()}
     >
       Print or save as PDF
     </button>

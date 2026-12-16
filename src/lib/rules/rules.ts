@@ -131,6 +131,8 @@ export type FitCar = {
   model: string | null;
   hybrid: boolean | null;
   price: number | null;
+  /** The dealer's own fee on top of the price (doc/processing), counted in the price rule: what you'd pay. */
+  fee?: number | null;
   color: string | null;
   title: { status: "clean" | "branded" | "unknown"; from: string | null };
   accident: { status: "none" | "reported" | "unknown"; from: string | null; adSaysNone?: boolean };
@@ -154,12 +156,16 @@ export function fitCheck(rules: BuyerRules, car: FitCar): Fit {
   const { max, limit, model } = maxAskingFor(rules, car);
   if (max != null) {
     const rule = `Asking ${usd(max)} or less${limit && model ? ` for a ${yearsOf(limit)} ${model.model}` : ""}`;
+    // The same price the report shows everywhere: the dealer's fee is part of it (one price, every surface).
+    const fee = car.fee ?? 0;
+    const total = car.price == null ? null : car.price + fee;
+    const asking = total == null ? "" : fee > 0 ? `Asking ${usd(total)} with the ${usd(fee)} dealer fee` : `Asking ${usd(total)}`;
     items.push(
-      car.price == null
+      total == null
         ? { id: "price", rule, status: "unknown", detail: "The ad's price isn't known" }
-        : car.price <= max
-          ? { id: "price", rule, status: "met", detail: `Asking ${usd(car.price)}` }
-          : { id: "price", rule, status: "unmet", detail: `Asking ${usd(car.price)}, ${usd(car.price - max)} over` },
+        : total <= max
+          ? { id: "price", rule, status: "met", detail: asking }
+          : { id: "price", rule, status: "unmet", detail: `${asking}, ${usd(total - max)} over` },
     );
   }
   if (rules.cleanTitle) {
@@ -230,7 +236,7 @@ const BRANDED_AD = ["salvage", "rebuilt", "flood", "lemon", "branded"];
  * answers, the listing feed (bad news only) and the ad.
  */
 export function fitFacts(f: {
-  year: number | null; make: string | null; model: string | null; hybrid: boolean | null; price: number | null; color: string | null;
+  year: number | null; make: string | null; model: string | null; hybrid: boolean | null; price: number | null; fee?: number | null; color: string | null;
   adTitle: string; adAccident: "none" | "reported" | "unknown";
   report: { damage: string; title: string };
   sellerSaysAccident: boolean | null;
@@ -250,5 +256,5 @@ export function fitFacts(f: {
           : f.sellerSaysAccident === true ? { status: "reported", from: "the seller's answer" }
             : f.report.damage === "none" ? { status: "none", from: "your history report" }
               : { status: "unknown", from: null, adSaysNone: f.adAccident === "none" };
-  return { year: f.year, make: f.make, model: f.model, hybrid: f.hybrid, price: f.price, color: f.color, title, accident };
+  return { year: f.year, make: f.make, model: f.model, hybrid: f.hybrid, price: f.price, fee: f.fee ?? null, color: f.color, title, accident };
 }

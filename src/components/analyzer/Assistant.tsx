@@ -118,10 +118,12 @@ export function Assistant(props: {
   ai: boolean;
   /** Where this car's conversation is kept on the device (null: not kept). */
   storeKey?: string | null;
+  /** This ad's store key for a VIN (the VIN and the seller), for carrying the conversation when the VIN is added. */
+  keyFor?: (vin: string) => string;
   /** The ad had no VIN and the person gave one: check the same ad again with it. */
   onAddVin?: ((vin: string) => void) | null;
 }) {
-  const { ctx, told, onTell, onUndo, onClear, onProof, onCheckVin, build, guest, ai, storeKey, onAddVin } = props;
+  const { ctx, told, onTell, onUndo, onClear, onProof, onCheckVin, build, guest, ai, storeKey, keyFor, onAddVin } = props;
   // The owner with free AI on: questions go to the AI analyst (lib/verdict/analyst.ts), fact-checked; visitors get the page's answers.
   const analyst = !!ai && !guest;
   const id = useId();
@@ -366,7 +368,7 @@ export function Assistant(props: {
         if (route.problem) return say({ text: `${route.problem} Copy it again from the seller's message, or from a photo of the windshield plate or the driver's door sticker.` });
         if (!onAddVin) return say({ text: `Got the VIN ${route.vin}. Check it from the home page to add the recall and title checks.` });
         say({ text: `Checking this ad again with VIN ${route.vin}: the exact model, recalls, title checks and the price check by VIN. What you told VinVerdict comes with it.` });
-        if (storeKey) saveThread(toldKey(route.vin, ""), thread);
+        if (storeKey) saveThread(keyFor ? keyFor(route.vin) : toldKey(route.vin, ""), thread);
         onAddVin(route.vin);
         return;
       }

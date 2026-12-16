@@ -124,10 +124,10 @@ const SHORT_SECTIONS = new Set([1, 2, 4, 5, 6, 7, 9, 10, 14]);
 
 /** The verdict levels, worst first, as decision.ts sets them. */
 const VERDICT_SCALE: [string, string][] = [
-  ["Stop: serious warning", "a known scam pattern or a serious problem with the car (like a branded title or unknown miles). Don't pay anything."],
-  ["Verify before going further", "no deal-breaker, but something needs checking with the seller or in person first."],
+  ["Stop before proceeding", "a known scam pattern or a serious problem with the car (like a branded title or unknown miles). Don't pay anything."],
+  ["Verify before visiting", "something needs settling with the seller before you travel or pay; it could still change the decision."],
   ["Worth investigating", "nothing wrong in what was checked. Not the same as checked clean."],
-  ["Not enough information", "no VIN and no price, so there was little to check."],
+  ["More information needed", "no VIN and no price, so there was little to check."],
 ];
 
 export type ReportOptions = { short?: boolean };

@@ -91,7 +91,7 @@ export default function AccuracyPage() {
         <p className="max-w-2xl">
           Each ad below is labelled by hand: does it show a known fake-listing or payment-scam pattern (from FBI, FTC and NICB guidance), or is it an honest ad
           that happens to use the same words (&quot;no deposits&quot;, &quot;I don&apos;t take Zelle&quot;, &quot;stationed at the base, come see it&quot;)? A warning
-          counts when VinVerdict&apos;s answer is <strong>Stop: serious warning</strong> because of the listing or the payment.
+          counts when VinVerdict&apos;s answer is <strong>Stop before proceeding</strong> because of the listing or the payment.
         </p>
         <ScoreTable rows={ROWS} unit="ads" />
         {s.misses.length > 0 && (

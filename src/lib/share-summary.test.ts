@@ -9,7 +9,7 @@ describe("shareSummary", () => {
   it("summarises the verdict, the four checks, warnings and unknowns, with a VIN link", () => {
     const d = decide({ ...base, hits: [{ id: "deposit-first", action: "hide", title: "Deposit before viewing", reason: "" }] });
     const text = shareSummary({ name: "2017 Honda Accord EX-L", price: 9000, miles: 98000, vin: "1HGCR2F8XHA000123" }, d);
-    expect(text).toMatch(/^VinVerdict check: 2017 Honda Accord EX-L \(\$9,000, 98,000 miles\)\nNext step: Stop: serious warning/);
+    expect(text).toMatch(/^VinVerdict check: 2017 Honda Accord EX-L \(\$9,000, 98,000 miles\)\nNext step: Stop before proceeding/);
     expect(text).toContain("- Listing trust: Warning, Deposit before viewing");
     expect(text).toContain("Main warnings:\n- Deposit before viewing");
     expect(text).toContain("Still unknown:");

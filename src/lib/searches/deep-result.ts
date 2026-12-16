@@ -131,12 +131,14 @@ function cleanFit(v: unknown): FitCar | null {
   const t = f.title as Record<string, unknown> | null;
   const ac = f.accident as Record<string, unknown> | null;
   const year = whole(f.year);
+  const fee = whole(f.fee);
   return {
     year: year && year >= 1980 && year <= 2100 ? year : null,
     make: text(f.make, 30) || null,
     model: text(f.model, 40) || null,
     hybrid: typeof f.hybrid === "boolean" ? f.hybrid : null,
     price: whole(f.price),
+    fee: fee != null && fee > 0 && fee <= 5_000 ? fee : null,
     color: text(f.color, 30) || null,
     title: { status: oneOf(t?.status, TITLE) ?? "unknown", from: text(t?.from, 60) || null },
     accident: { status: oneOf(ac?.status, ACCIDENT) ?? "unknown", from: text(ac?.from, 60) || null, ...(ac?.adSaysNone === true ? { adSaysNone: true } : {}) },
