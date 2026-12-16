@@ -443,6 +443,19 @@ SITE_HOME = {"autotempest": "https://www.autotempest.com/", "autotrader": "https
 SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp", "carmax": "CarMax", "facebook": "Facebook", "craigslist": "Craigslist"}
 # A check that refuses the collector's browser even after a person's Press & Hold (TrueCar, Dec 15: "Please try
 # again") lets his everyday Chrome in, and Lens there adds the cars that fit to Auto search (/api/lens op "rate").
+# Facebook logged out in the collector's browser still shows a search page, but only its first 24 listings, with a
+# log-in box where more would load (Dec 15: every Facebook page of every run read 24, and scrolling loaded none).
+FB_LOGGED_OUT = ("Facebook is logged out in the collector's browser, so each Facebook page shows only its first 24 listings."
+                 " On the PC: the tray's Unblock sites (or auto_collect.py --login), then log in to Facebook once.")
+# The run card's words for each such page (lib/searches/collector-run keeps 120 characters; LastRunCard says the rest).
+FB_LOGGED_OUT_PAGE = "Facebook logged out: only its first 24 listings"
+
+
+def fb_logged_in(cookies: list[dict]) -> bool:
+    """Whether the browser is logged in to Facebook: its session cookie (c_user, the account's number) is set."""
+    return any(c.get("name") == "c_user" and c.get("value") for c in cookies or [])
+
+
 UNBLOCK_HINT = ("Open the page in your everyday Chrome with Lens: the cars that fit go into Auto search. Or on the PC: the tray's"
                 " Unblock sites (or auto_collect.py --unblock), then pass its check once.")
 
@@ -1809,11 +1822,13 @@ def run(view: str = "hidden") -> int:
         cl_plain = True
         # Pages a site's bot check refused, tried once more at the end of the run (retry_wall).
         again: list[tuple[dict, str, str, str]] = []
+        # Facebook logged out (fb_logged_in): said once, and on each Facebook page of the report.
+        fb_out = False
 
         def take(s: dict, kind: str, hub: str, url: str, items: list[dict]) -> list[str]:
             """Sends one page's cards to VinVerdict (80 a call) and notes what fit, for the report and the opens.
             Returns the links of the cards that fit."""
-            nonlocal added_total, fit_total, market_total
+            nonlocal added_total, fit_total, market_total, fb_out
             photos.add(items)
             site = site_of(kind, hub)
             if str(s["id"]).startswith("market-"):
@@ -1844,6 +1859,8 @@ def run(view: str = "hidden") -> int:
                 ranked = [o for o in r.get("opens") or [] if isinstance(o, dict) and isinstance(o.get("u"), str)]
                 opens += ranked or [{"u": u, "score": 1} for u in r.get("open", []) if isinstance(u, str)]
                 err = err or r.get("error")
+            if kind == "fb" and fb_out:
+                err = err or FB_LOGGED_OUT_PAGE
             added_total += added
             fit_total += matched
             label = {i.get("u"): card_label(i.get("t") or "") for i in items if isinstance(i, dict)}
@@ -1872,6 +1889,7 @@ def run(view: str = "hidden") -> int:
             print(f"{s['name']}: {where_of(kind, hub)}: {BOT_WALL}" + ("; still blocked when tried again" if final else "; trying it again at the end of the run"))
 
         def browse(s: dict, kind: str, hub: str, url: str, final: bool) -> None:
+            nonlocal fb_out
             site = site_of(kind, hub)
             page = win.alive()
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
@@ -1879,6 +1897,7 @@ def run(view: str = "hidden") -> int:
             win.wait(9000 if kind == "web" else 5000)
             if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
                 print("Facebook is asking to log in or check the account: run --login, then try again. Stopping Facebook for this run.")
+                state.setdefault("walls", {})["facebook"] = time.time()
                 # Facebook's other pages wait for the next run. (Reassigning the list being looped over didn't stop
                 # them: every Facebook page still loaded to the log-in wall, about 25 seconds each.)
                 walled.add("facebook")
@@ -1891,6 +1910,17 @@ def run(view: str = "hidden") -> int:
                 walled_page(s, kind, hub, url, final)
                 return
             state.get("walls", {}).pop(site, None)
+            if kind == "fb":
+                try:
+                    out = not fb_logged_in(page.context.cookies("https://www.facebook.com"))
+                except Exception:
+                    out = False
+                if out:
+                    # The phone agent says so ("Facebook blocked the last search run") and Unblock sites opens it.
+                    state.setdefault("walls", {})["facebook"] = time.time()
+                    if not fb_out:
+                        print(FB_LOGGED_OUT)
+                fb_out = fb_out or out
             load_all(page, win, kind)
             items = collect_page(page, script)
             # A big site's page that read nothing failed to load rather than being empty (Dec 13, 9:18 PM: Autotrader's
@@ -2057,6 +2087,9 @@ def login() -> int:
         except Exception:
             pass
         ctx.close()
+    state = load(STATE, {"done": {}, "seen": {}})
+    state.get("walls", {}).pop("facebook", None)
+    save(STATE, state)
     print("Saved. The collector will use this login.")
     return 0
 
@@ -2207,7 +2240,7 @@ def unblock() -> int:
                     pass
             names = ", ".join(SITE_NAME.get(s, s) for s in sites)
             print(f"Opened {names}. In each tab, do the site's check if it shows one (Press & Hold, a tick box), until its"
-                  " normal page shows; then close the window.")
+                  " normal page shows" + ("; in Facebook's, log in" if "facebook" in sites else "") + "; then close the window.")
             try:
                 first.wait_for_event("close", timeout=0)
             except Exception:

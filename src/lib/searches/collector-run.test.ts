@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanRun } from "./collector-run";
+import { cleanRun, loggedOutPage } from "./collector-run";
 
 const NOW = new Date("2026-12-09T12:48:00Z");
 
@@ -26,5 +26,19 @@ describe("the collector's run report", () => {
     expect(run).not.toHaveProperty("extra");
     expect(cleanRun({ pages: [] })).toBeNull();
     expect(cleanRun("nope")).toBeNull();
+  });
+});
+
+describe("Facebook logged out in the collector's browser (Dec 15)", () => {
+  it("keeps the page's words whole and tells it apart from a page that read nothing", () => {
+    // The collector's FB_LOGGED_OUT_PAGE (tools/auto_collect.py), which fits the report's 120 characters.
+    const error = "Facebook logged out: only its first 24 listings";
+    const run = cleanRun({ at: "2026-12-15T20:14:00Z", pages: [{ search: "Camry Hybrid", searchId: 1, where: "Facebook chicago", url: "https://www.facebook.com/marketplace/chicago/search?query=x", read: 24, fit: 4, new: 3, error }], fits: [] });
+    const [page] = run!.pages;
+    expect(page.error).toBe(error);
+    expect(page.read).toBe(24);
+    expect(loggedOutPage(page)).toBe(true);
+    expect(loggedOutPage({ where: "Facebook chicago", error: undefined })).toBe(false);
+    expect(loggedOutPage({ where: "Web truecar", error: "blocked by the site's bot check" })).toBe(false);
   });
 });

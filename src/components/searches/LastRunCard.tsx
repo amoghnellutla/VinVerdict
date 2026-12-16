@@ -6,7 +6,7 @@ import { generationOf, generationText, type Generation } from "@/lib/cars/genera
 import { genPlace, genPriceText, type GenPrice } from "@/lib/searches/generation-price";
 
 import { mi, usd } from "@/lib/format";
-import type { CollectorRun } from "@/lib/searches/collector-run";
+import { loggedOutPage, type CollectorRun } from "@/lib/searches/collector-run";
 import type { PickCheck } from "@/lib/searches/pick-check";
 import { cleanTitleFrom, SEARCH_TIER_TEXT } from "@/lib/searches/review";
 import { LEFT_TEXT, listingKey, runCarText, runFunnel, type RunCar, type RunView } from "@/lib/searches/run-view";
@@ -305,7 +305,9 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
     const [kind, site] = p.where.split(" ");
     return kind === "Web" && site ? SITE_NAME[site] ?? site : kind;
   }))];
-  const trouble = run.pages.filter((p) => (p.error || p.read === 0) && !walled.includes(p));
+  // Facebook logged out in the collector's browser: its pages read, but only the first 24 listings each (Dec 15).
+  const loggedOut = run.pages.filter(loggedOutPage);
+  const trouble = run.pages.filter((p) => (p.error || p.read === 0) && !walled.includes(p) && !loggedOut.includes(p));
   const groups: ChipGroup[] = view.left.map((g) => ({
     reason: g.reason,
     label: LEFT_TEXT[g.reason],
@@ -346,6 +348,11 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
           {trouble.find((p) => p.error) ? `; for example: ${trouble.find((p) => p.error)!.error}` : ""}).
           {/* Log-in advice only when a Facebook page loaded and showed nothing: a timeout is the network, not the account. */}
           {trouble.some((p) => p.where.startsWith("Facebook") && !p.error) ? " If Facebook shows nothing, open it in the collector's browser and log in again." : ""}
+        </p>
+      )}
+      {loggedOut.length > 0 && (
+        <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-foreground">
+          <strong>Facebook is logged out</strong> in the collector&rsquo;s browser, so {loggedOut.length === 1 ? "its page" : `each of its ${loggedOut.length} pages`} showed only the first 24 listings. On the PC: the tray&rsquo;s Unblock sites (or <code>auto_collect.py --login</code>), then log in to Facebook once.
         </p>
       )}
       {wallSites.length > 0 && (

@@ -9,6 +9,12 @@ import { cleanDeepList, type DeepResult } from "./deep-result";
 
 /** `error`: what went wrong reading the page (shown so a blocked or logged-out site is noticed), else absent. */
 export type RunPage = { search: string; searchId: number | null; where: string; url: string | null; read: number; fit: number; added: number; error?: string };
+
+/**
+ * A Facebook page read while Facebook was logged out in the collector's browser (the collector's FB_LOGGED_OUT_PAGE):
+ * it read, but only the first 24 listings, with a log-in box where more would load (Dec 15: every run's Facebook pages).
+ */
+export const loggedOutPage = (p: Pick<RunPage, "where" | "error">) => p.where.startsWith("Facebook") && !!p.error && /logged out/i.test(p.error);
 export type RunFit = { url: string; label: string; where: string; search: string };
 /** `deep`: the deep checks the collector asked for during the run (lib/searches/deep-result), absent on older runs. */
 export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number; deep?: DeepResult[] };
