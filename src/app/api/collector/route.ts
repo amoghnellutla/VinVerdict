@@ -4,7 +4,7 @@ import { breaksAskFor } from "@/lib/breaks/data";
 import { carsOf } from "@/lib/deal/cards";
 import { carName } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
-import { matches, nearMiss, sourceOf, toRow, type SavedSearch } from "@/lib/searches/match";
+import { keepPageReads, matches, MISS_TEXT, nearMiss, sourceOf, toRow, whyNot, type SavedSearch } from "@/lib/searches/match";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { baitFloor, newGoodDeals, openOrder, reviewFound, trackedDrops } from "@/lib/searches/review";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
@@ -132,11 +132,14 @@ export async function POST(request: Request) {
       }
       const r = await dealerRun(s);
       await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: "marketcheck", p_calls: r.calls });
+      // A car the collector already opened keeps what its own page said (lib/searches/match `keepPageReads`).
+      const had = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+      const rows = keepPageReads(r.rows, had.error || !Array.isArray(had.data) ? [] : (had.data as FoundRow[]).map(foundFrom));
       let added = 0;
-      for (let i = 0; i < r.rows.length || i === 0; i += 200) {
-        const a = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: r.rows.slice(i, i + 200), p_run: "dealer" });
+      for (let i = 0; i < rows.length || i === 0; i += 200) {
+        const a = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: rows.slice(i, i + 200), p_run: "dealer" });
         added += typeof a.data === "number" && a.data > 0 ? a.data : 0;
-        if (r.rows.length === 0) break;
+        if (rows.length === 0) break;
       }
       if (r.market) await db.rpc("collector_set_market", { p_key_hash: hash, p_search: s.id, p_market: r.market });
       // The cars that fit, for the run's report: shown on the run card and deep-checked like the collector's own finds
@@ -308,10 +311,15 @@ export async function POST(request: Request) {
     const cars = carsOf(items);
     await toMarket(cars);
     const corrected = new Set<string>();
+    // An opened listing whose own page shows it doesn't fit (or is only just outside), with why: the collector drops it
+    // from the run's good deals (Dec 15: a feed's 2022 Camry Hybrid was a "Good deal"; its dealer's page said 131,782 miles).
+    const left: { url: string; why: string }[] = [];
     const rows = cars
       .flatMap((c) => {
         if (matches(c, s as SavedSearch)) return [c];
         const miss = nearMiss(c, s as SavedSearch);
+        const why = whyNot(c, s as SavedSearch);
+        if (c.adText && c.url && why) left.push({ url: c.url, why: `${MISS_TEXT[why]}${c.miles != null ? ` (its page: ${mi(c.miles)})` : ""}` });
         if (miss) return [{ ...c, miss }];
         if (c.adText && c.url) corrected.add(c.url);
         return c.adText ? [c] : [];
@@ -321,7 +329,7 @@ export async function POST(request: Request) {
       .slice(0, 200);
     const added = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: rows, p_run: run });
     if (added.error || (added.data as number) < 0) return null;
-    return { read: items.length, rows, fits: rows.filter((r) => !corrected.has(r.url)), added: added.data as number };
+    return { read: items.length, rows, fits: rows.filter((r) => !corrected.has(r.url)), added: added.data as number, left: left.slice(0, 20) };
   };
 
   // A listing he shared from his iPhone (plan step 2c), read by his PC (the link opened in its browser, or the
@@ -376,7 +384,7 @@ export async function POST(request: Request) {
     // Which cards the collector opens for their miles, VIN and words: those that fit, not bait, cheapest against the
     // most he'll pay first, with a score so it can rank the whole run's cards together. And the new good deals.
     const opens = openOrder(saved.fits, s);
-    return NextResponse.json({ read: saved.read, matched: saved.fits.length, added: saved.added, kept: saved.fits.map((r) => r.url), open: opens.map((o) => o.u), opens, deals: saved.added > 0 ? await dealsFor(s) : [], drops: saved.rows.length > 0 ? await dropsFor(s) : [] });
+    return NextResponse.json({ read: saved.read, matched: saved.fits.length, added: saved.added, kept: saved.fits.map((r) => r.url), left: saved.left, open: opens.map((o) => o.u), opens, deals: saved.added > 0 ? await dealsFor(s) : [], drops: saved.rows.length > 0 ? await dropsFor(s) : [] });
   }
 
   // The Craigslist fast lane (lib/searches/fast-lane): which pages the PC agent reads, every few minutes.

@@ -1551,6 +1551,27 @@ def best_opens(cands: list[tuple[dict, str, float]], state: dict, n: int) -> lis
     return out
 
 
+def confirm_first(deals: dict, feed: dict, picks: list[tuple[dict, str]], n: int = 5) -> list[tuple[dict, str]]:
+    """The run's good deals from the daily dealer search, opened first on their own page: a feed's miles or price can be
+    wrong (Dec 15: MarketCheck's 2022 Camry Hybrid at $17,000 was a "Good deal"; Queensboro Toyota's own page said
+    131,782 miles, far over the search's miles a year). Then the run's other picks."""
+    first = [(feed[d["url"]], d["url"]) for d in sorted(deals.values(), key=lambda d: d["price"]) if d["url"] in feed][:n]
+    urls = {listing_key(u) for _, u in first}
+    return first + [(s, u) for s, u in picks if listing_key(u) not in urls]
+
+
+def drop_left(deals: dict, left, url: str) -> list[str]:
+    """The run's good deals that the listing's own page (just opened) shows don't fit the search: removed, with why."""
+    out = []
+    for x in left or []:
+        if not isinstance(x, dict) or not isinstance(x.get("url"), str) or listing_key(x["url"]) != listing_key(url):
+            continue
+        for k in [k for k, d in deals.items() if listing_key(d["url"]) == listing_key(url)]:
+            out.append(f"{deals[k].get('title') or url}: {str(x.get('why') or 'not a fit')[:120]}")
+            del deals[k]
+    return out
+
+
 def unique_fits(rows: list[dict]) -> list[tuple[dict, dict]]:
     """Every listing that matched, once: the same car shows on several search pages (one per query and place)."""
     seen, out = set(), []
@@ -1704,6 +1725,8 @@ def run(view: str = "hidden") -> int:
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     deals: dict[str, dict] = {}
     drops: dict[str, dict] = {}
+    # The daily dealer search's good deals (link -> its search): opened on their own page before they're announced.
+    feed: dict[str, dict] = {}
 
     def keep(found, dropped=None) -> None:
         # One entry per car: a reposted Craigslist car has a new address each time but the same VIN (Dec 11: one
@@ -1729,6 +1752,8 @@ def run(view: str = "hidden") -> int:
         for x in r.get("searches", []):
             print(f"{x['name']}: dealers and private sellers: {x['note'] if x['ran'] else 'skipped (' + x['note'] + ')'}")
             keep(x.get("deals"), x.get("drops"))
+            for d in x.get("deals") or []:
+                feed[d["url"]] = next((q for q in searches if q.get("id") == x.get("search")), s)
             if x.get("ran"):
                 kept = [k for k in x.get("kept") or [] if isinstance(k, dict) and isinstance(k.get("url"), str)]
                 dealer_pages.append({"search": x["name"], "searchId": x["search"], "where": "Dealers MarketCheck", "url": None,
@@ -1941,7 +1966,7 @@ def run(view: str = "hidden") -> int:
         save(STATE, state)
         # Open the run's most promising new listings, cheapest against the most you'll pay first, from every page
         # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).
-        picks = best_opens(to_open, state, LISTINGS_PER_RUN)
+        picks = confirm_first(deals, feed, best_opens(to_open, state, LISTINGS_PER_RUN))
         names = {k["url"]: k["label"] for r in report for k in r.get("kept") or [] if isinstance(k, dict)}
         for k, (s, u) in enumerate(picks, 1):
             status.say(f"Reading listing {k} of {len(picks)}", f"{names.get(u) or 'A listing that fit'}: its miles, VIN, title and words", 0.8 + 0.15 * (k - 1) / max(1, len(picks)))
@@ -1960,6 +1985,8 @@ def run(view: str = "hidden") -> int:
                         item["g"] = g
                 got = api(cfg, {"op": "add", "search": s["id"], "items": [item], "since": since})
                 keep(got.get("deals"), got.get("drops"))
+                for why in drop_left(deals, got.get("left"), u):
+                    print(f"  Not a deal after reading its page: {why}")
             except Exception as e:
                 print("  couldn't open a listing:", str(e)[:80])
             seen = state["seen"].setdefault(str(s["id"]), [])

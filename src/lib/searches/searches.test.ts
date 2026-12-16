@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarketCar } from "@/lib/deal/market";
-import { matches, readSearchForm, sourceOf, toRow, whyNot, type SearchInput } from "./match";
+import { keepPageReads, matches, readSearchForm, sourceOf, toRow, whyNot, type SearchInput } from "./match";
 import { cleanTitleFrom, reviewFound } from "./review";
 import { cardToCar } from "@/lib/deal/collect";
 import type { FoundListing } from "./store";
@@ -40,6 +40,20 @@ describe("does a found car fit the search?", () => {
     // A Facebook card without miles is kept: its page is read for them.
     expect(matches(car({ miles: null }), search, NOW)).toBe(true);
     expect(matches(car({ model: "Camry Hybrid" }), search, NOW)).toBe(true);
+  });
+  it("the daily dealer search never overwrites what a listing's own page said (run of Dec 15, 7:48 PM)", () => {
+    // The feed said few miles; Queensboro Toyota's own page, opened by the collector, said 131,782: over the miles a year.
+    const url = "https://www.queensborotoyota.com/vehicle/Used/2022/Toyota/Camry/4T1S31AK3NU599302/";
+    const feed = toRow(car({ url, miles: 31_782, price: 14_900, vin: "4T1S31AK3NU599302" }), "queensborotoyota.com")!;
+    const page = car({ url, miles: 131_782, price: 14_900, vin: "4T1S31AK3NU599302", adText: "2022 Toyota Camry Hybrid SE\nMileage: 131782" });
+    const [kept] = keepPageReads([{ ...feed, price: 14_500 }], [{ url, car: page }]);
+    expect(kept.car.miles).toBe(131_782);
+    expect(kept.car.adText).toContain("Mileage");
+    expect(kept.price).toBe(14_500); // the feed's newer price stays
+    expect(whyNot({ ...kept.car, price: kept.price }, search, NOW)).toBe("perYear");
+    // A car never opened keeps the feed's copy as it is.
+    const other = toRow(car({ url: "https://dealer.example/2", miles: 30_000 }), "dealer.example")!;
+    expect(keepPageReads([other], [{ url: "https://dealer.example/2", car: car({ miles: 99_000 }) }])[0]).toBe(other);
   });
   it("a plug-in hybrid isn't one of a hybrid search's cars: its own car, with its own prices (run of Dec 11, 7:48 PM)", () => {
     const accord = { ...search, make: "Honda", model: "Accord", minYear: 2014, maxYear: 2027, maxPerYear: null };

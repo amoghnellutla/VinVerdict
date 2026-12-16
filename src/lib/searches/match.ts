@@ -159,6 +159,22 @@ export function toRow(c: MarketCar, source: string): { url: string; source: stri
   return { url: c.url, source: source.slice(0, 40), car: c, price: Math.round(c.price), vin: c.vin };
 }
 
+/**
+ * The daily dealer search's rows, keeping what a listing's own page said: a car the collector opened has its page's
+ * words stored (`adText`), and the feed's next copy mustn't overwrite the page's miles, VIN or words with its own
+ * (Dec 15: MarketCheck's 2022 Camry Hybrid at $17,000 was a "Good deal"; Queensboro Toyota's page said 131,782 miles).
+ * The feed's price stays: it's the newer one.
+ */
+export function keepPageReads<R extends { url: string; car: MarketCar; vin: string | null }>(rows: R[], stored: { url: string; car: MarketCar }[]): R[] {
+  const read = new Map(stored.filter((s) => s.car.adText).map((s) => [s.url, s.car]));
+  return rows.map((r) => {
+    const page = read.get(r.url);
+    if (!page) return r;
+    const vin = page.vin ?? r.vin;
+    return { ...r, vin, car: { ...r.car, miles: page.miles ?? r.car.miles, vin, adText: page.adText, miss: undefined } };
+  });
+}
+
 /** Where a found car came from, by its link. */
 export function sourceOf(url: string): string {
   const h = (() => {
