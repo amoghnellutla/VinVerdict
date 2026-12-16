@@ -15,6 +15,7 @@ import type { DecodedVin } from "@/lib/nhtsa/parse";
 import { modelNamed, reviewsSayBranded, thisCarPart, withoutSellerReviews, type ParsedListing } from "@/lib/listing/parse";
 import { hasUnnegated, normalizeText } from "@/lib/listing/text";
 import { checkVin } from "@/lib/vin";
+import { financeExample } from "@/lib/listing/finance";
 
 export type RuleAction = "hide" | "flag" | "info";
 
@@ -40,6 +41,11 @@ export type ScamInput = {
   decoded?: DecodedVin | null;
   /** (expected − asking) ÷ expected, from Phase 4 comps. 0.3 = 30% below market. */
   valuePct?: number | null;
+  /**
+   * Where `valuePct` comes from when it isn't the market ("the KBB value you quoted"): a number the buyer typed is a
+   * reference, not a check of cars for sale, so it's named and never turns a low price into a scam stop by itself.
+   */
+  valueBasis?: string | null;
   checklist?: SellerChecklist;
   now?: Date;
 };
@@ -197,9 +203,14 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
   // Dealers routinely ship cars and take refundable deposits through their own
   // site; from a private seller the same words are the classic scam.
   const dealer = l.sellerType === "dealer";
+  // "No deposit required", "no need for a deposit": the seller says there's no money up front ("no holds without deposit" still asks for one).
+  // ("Non-refundable deposit" is still a deposit.)
+  const tUp = t.replace(/\b(?:no|don'?t need(?: a| any)?|no need for(?: a| any)?|not (?:asking for|requiring|taking)(?: a| any)?)\s+(?:deposit|money up ?front|payment up ?front|upfront payment)s?(?: (?:is |are )?(?:required|needed|necessary))?/g, " ");
   // Money before seeing the car, however it's named: a deposit, a "refundable viewing fee", "send it first".
+  // Also money in exchange for where the car is ("put 150 on my cash app and i'll drop the pin", "te paso la dirección"),
+  // or money that "comes off the price when you get here": a deposit by another name.
   const upfront =
-    /\bdeposit\b|\bupfront\b|up front|in advance|before (you )?(see|view|come)|to hold (it|the car)|\b(viewing|showing|reservation|holding|hold) fee\b|fee[^.!?]{0,30}\bto (see|view|set up|schedule)|to (set up|schedule) a viewing|(cash ?app|zelle|venmo|paypal|chime)[^.!?]{0,15}\bfirst\b|\bholding (payment|deposit)\b|before i (give|send|text) you the address|\b(half|part)\b[^.!?]{0,25}\b(rest|balance|remainder)\b[^.!?]{0,15}\b(on|at|upon|after) (delivery|pickup)/.test(t);
+    /\b(?:and|then|after(?: that)?|once (?:it'?s|you)[^.!?]{0,15}),? i'?ll (?:drop|send|text|give|share) (?:you )?(?:the |my )?(?:pin|address|location|exact location)|\bcomes? off (?:the )?(?:price|\$?\d[\d,]*)\b[^.!?]{0,20}\bwhen you (?:get|come|arrive|pick)|\bapart(?:ar|arla|arlo|o)\b|\bantes de verl[ao]\b|\bte (?:paso|mando|envío|envio) la (?:direcci[oó]n|ubicaci[oó]n)\b|\bdeposit\b|\bupfront\b|up front|in advance|before (you )?(see|view|come)|to hold (it|the car)|\b(viewing|showing|reservation|holding|hold) fee\b|fee[^.!?]{0,30}\bto (see|view|set up|schedule)|to (set up|schedule) a viewing|(cash ?app|zelle|venmo|paypal|chime)[^.!?]{0,15}\bfirst\b|\bholding (payment|deposit)\b|before i (give|send|text) you the address|\b(half|part)\b[^.!?]{0,25}\b(rest|balance|remainder)\b[^.!?]{0,15}\b(on|at|upon|after) (delivery|pickup)/.test(tUp);
   // "I don't take Zelle or Venmo, cash only" isn't a payment-app request.
   if (hasUnnegated(t, /\b(zelle|cash ?app|venmo|paypal|chime|apple (pay|cash)|crypto|bitcoin|usdt)\b/)) {
     if (upfront && !dealer) {
@@ -208,7 +219,7 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
     } else {
       add("pay-app", "flag", "Payment app mentioned", "Payment apps have no buyer protection. Pay at a bank once the title is in hand.");
     }
-  } else if (!dealer && /\b(deposit|payment)\b[^.]{0,30}\b(before|to hold|upfront|up front|in advance)\b/.test(t)) {
+  } else if (!dealer && /\b(deposit|payment)\b[^.]{0,30}\b(before|to hold|upfront|up front|in advance)\b/.test(tUp)) {
     add("deposit-first", "hide", "Deposit before viewing", "Never pay anything before seeing the car and the title in person.");
   }
   // These are scams whoever says them: the "eBay Motors buyer protection" and
@@ -290,14 +301,14 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
 
   // --- Inspection refusal ---
   if (c.allowsInspection === false ||
-      /\b(no|not allowing|won'?t allow|will not allow|don'?t allow|doesn'?t allow) (an? )?(pre-?purchase )?(inspections?|mechanics?|ppi)\b|\bno test drives?\b(?! (without|unless|until))|\b(won'?t|will not|wouldn'?t|doesn'?t|does not|refuse[sd]? to) (let|allow) (me |us |my mechanic |a mechanic |anyone )?(to )?(have it |take it (to|for) )?(inspect(ed)?|check(ed)? out|test[- ]?drive|a test drive|an inspection|a mechanic|my mechanic)\b/.test(t)) {
+      /\b(no|not allowing|won'?t allow|will not allow|don'?t allow|doesn'?t allow) (an? )?(pre-?purchase )?(inspections?|mechanics?|ppi)\b|\bno test drives?\b(?! (without|unless|until))|\b(won'?t|will not|wouldn'?t|doesn'?t|does not|refuse[sd]? to) (let|allow) (me |us |my mechanic |a mechanic |anyone )?(to )?(have it |take it (to|for) )?(inspect(ed)?|check(ed)? out|test[- ]?drive|a test drive|an inspection|a mechanic|my mechanic)\b|\b(won'?t|will not|not going to|don'?t) (let|allow) (you |anyone )?(to )?(take it (to )?(another|a|your|any|an outside) (shop|mechanic|garage)|have (anyone|a mechanic|your mechanic|another mechanic) (inspect|look at|check))/.test(t)) {
     add("no-inspection", "hide", "Won't allow an inspection",
       "A seller who refuses a pre-purchase inspection may be hiding something. Don't buy without one.");
   }
 
   // --- Curbstoning, title washing, liens ---
   if (c.titleInSellerName === false ||
-      /\btitle (is )?in (his|her|their|the) (brother|sister|mom|mother|dad|father|wife|husband|son|daughter|friend|cousin|uncle|aunt|grand\w*|boss|neighbor|girlfriend|boyfriend|ex)'?s name\b|\bsell(ing)? (it )?for (my|a|his|her|their) (relative|friend|uncle|aunt|cousin|brother|sister|mom|mother|dad|father|grand\w*|neighbor|boss)\b|title (is |isn'?t )?(not )?in my name yet|title (is )?not in my name|title isn'?t in my name|\b(open|jumped|floating) title\b|\bno title\b(?! (issues?|problems?|brands?|damage|history))|title status:? (missing|parts only)|title (is )?(lost|coming|in the mail)/.test(t)) {
+      /\btitle (is )?in (his|her|their|the) (brother|sister|mom|mother|dad|father|wife|husband|son|daughter|friend|cousin|uncle|aunt|grand\w*|boss|neighbor|girlfriend|boyfriend|ex)'?s name\b|\bsell(ing)? (it )?for (my|a|his|her|their) (relative|friend|uncle|aunt|cousin|brother|sister|mom|mother|dad|father|grand\w*|neighbor|boss)\b|title (is |isn'?t )?(not )?in my name yet|\btitle (is )?(still )?in (the )?(previous|prior|last|old|original|first) owner'?s name\b|\bi never (registered|titled|transferred) it\b|\bsigned (the back|it over|the title)\b[^.!?]{0,40}\b(fill|put|write) (in )?your (own )?name|title (is )?not in my name|title isn'?t in my name|\b(open|jumped|floating) title\b|\bno title\b(?! (issues?|problems?|brands?|damage|history))|title status:? (missing|parts only)|title (is )?(lost|coming|in the mail)/.test(t)) {
     add("curbstoning", "flag", "Title not in seller's name",
       "Unlicensed dealers (\"curbstoners\") pose as private sellers. The name on the title must match the seller's ID.");
   }
@@ -311,8 +322,21 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
       "A lender still owns part of the car. Pay the lender directly at a bank or through escrow, never in cash to the seller.");
   }
 
+  // --- The ad's own loan example ---
+  // "$12,086 amount financed" after "$2,975 down" on a $14,998 car (price and the dealer's fees) leaves $63 the ad doesn't
+  // explain. Not a judgement on what it is (a fee, a rounding, a service contract): only that it should be itemized.
+  if (l.price != null) {
+    const cash = l.price + (l.sellerType === "dealer" && l.docFee ? l.docFee : 0);
+    const ex = financeExample(t, cash);
+    if (ex?.gap != null && ex.financed != null && ex.down != null) {
+      const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+      add("finance-gap", "info", `The ad's loan example has ${usd(Math.abs(ex.gap))} ${ex.gap > 0 ? "more" : "less"} than the price`,
+        `${usd(cash)} minus the ${usd(ex.down)} down is ${usd(cash - ex.down)}, but the ad's example finances ${usd(ex.financed)}: ${usd(Math.abs(ex.gap))} the ad doesn't explain. Listing sites' payment estimates often don't add up exactly (seen on several Autotrader pages), so it says nothing bad about the dealer: if you finance, ask for the itemized worksheet before agreeing to the payment. It isn't part of the cash price.`);
+    }
+  }
+
   // --- Pressure tactics ---
-  if (/\b(must|need to|have to) sell (it )?(today|asap|fast|quickly|this week|immediately)|today only|\b(need|have|got) to decide (today|now|tonight|right now|asap)\b|\bsomeone else is (coming|interested|looking)\b|first (\$|cash|person with)|\bcash only\b.*\btoday\b|meet (only )?(at|in) (a |the )?(parking lot|gas station|walmart)/.test(t)) {
+  if (/\b(must|need to|have to) sell (it )?(today|asap|fast|quickly|this week|immediately)|today only|\b(need|have|got) to decide (today|now|tonight|right now|asap)\b|\bsomeone else is (coming|interested|looking)\b|first (\$|cash|person with)|\bcash only\b[^.!?]*\btoday\b|meet (only )?(at|in) (a |the )?(parking lot|gas station|walmart)/.test(t)) {
     add("rushed", "flag", "Rushed sale",
       "Pressure to decide fast or meet in a random lot leaves no time for checks. Take your time and meet somewhere public and safe.");
   }
@@ -398,8 +422,21 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
       "Too far to see before buying without a trip. Get an independent inspection near the car before paying, and add travel or shipping to the cost. Never pay for a car you haven't had inspected.");
   }
 
+  // --- A price that may not be the whole price ---
+  // "2023 RAV4 XLE, Price $3,200, 18,500 miles" (the review's case D): a car four years old or newer for under $5,000
+  // is rare enough that the number may be a deposit, a payment or a typo. No value is claimed: only the question.
+  const nowYear = (input.now ?? new Date()).getFullYear();
+  if (l.price != null && l.price > 0 && l.price < 5_000 && l.year != null && l.year >= nowYear - 4 && l.year <= nowYear + 1) {
+    add("price-whole", "flag", `Is ${"$" + l.price.toLocaleString("en-US")} the full price?`,
+      `A ${l.year} car for ${"$" + l.price.toLocaleString("en-US")} is rare: the number may be a deposit, a monthly payment, a typo or bait. Ask the seller to confirm the full price in writing, and get the VIN before anything else.`);
+  }
+
   // --- Too good to be true (needs comps, Phase 4) ---
-  if (input.valuePct != null && input.valuePct >= TOO_GOOD_PCT) {
+  if (input.valuePct != null && input.valuePct >= TOO_GOOD_PCT && input.valueBasis) {
+    const pct = Math.round(input.valuePct * 100);
+    add("too-good", "flag", "Far below the value you quoted",
+      `${pct}% below ${input.valueBasis}. That's your reference, not a check of cars for sale, so it proves nothing on its own: ask whether the price is the full price, and see the car, title and seller ID in person first.`);
+  } else if (input.valuePct != null && input.valuePct >= TOO_GOOD_PCT) {
     const others = hits.some((h) => h.action !== "info");
     const pct = Math.round(input.valuePct * 100);
     if (others) {

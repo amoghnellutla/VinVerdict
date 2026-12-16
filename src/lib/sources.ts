@@ -110,6 +110,8 @@ export const ON_PAGE: Record<string, { name: string; anchor: string }> = {
 export const RULE_SOURCE: Record<string, SourceRef> = {
   "title-brand": REF.nmvtis,
   "reviews-title-brand": REF.nmvtis,
+  "finance-gap": REF.ftcFinancing,
+  "price-whole": REF.nicb,
   "accident-reported": REF.nicb,
   "accident-unknown": REF.nicbVincheck,
   "no-vin": REF.nicb,

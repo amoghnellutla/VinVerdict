@@ -18,6 +18,8 @@ export type VerdictInput = {
   listing: ParsedListing;
   decoded: DecodedVin | null;
   valuePct?: number | null;
+  /** Set when valuePct is from a value the buyer quoted, not the market (lib/scam/rules `valueBasis`). */
+  valueBasis?: string | null;
   /** Live listing found for the same VIN (feature 2b), if looked up. */
   live?: LiveListing | null;
   /** Past listings of the same VIN (MarketCheck History), if looked up. */
@@ -39,7 +41,7 @@ export function buildVerdict(a: VerdictInput, sellerAnswers: SellerChecklist, no
     ...sellerAnswers,
     anyAccidents: sellerAnswers.anyAccidents === true ? true : report.damage === "none" ? false : sellerAnswers.anyAccidents,
   };
-  const result = evaluateScamRules({ text: a.text, listing, decoded: a.decoded, valuePct: a.valuePct, checklist, now });
+  const result = evaluateScamRules({ text: a.text, listing, decoded: a.decoded, valuePct: a.valuePct, valueBasis: a.valueBasis, checklist, now });
   const extra = liveRuleHits(a.listing, live);
 
   let hits: RuleHit[] = result.hits;

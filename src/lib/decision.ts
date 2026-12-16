@@ -73,7 +73,7 @@ const STOP = new Set([
   "proof-title-paper-brand",
 ]);
 /** Facts worth knowing that say nothing bad about the seller or the car. */
-const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear", "proof-title-paper-owner-ok", "proof-walk-done"]);
+const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear", "proof-title-paper-owner-ok", "proof-walk-done", "finance-gap"]);
 
 const AREA: Record<string, Area> = {
   // What a web search found for this VIN: the car itself.
@@ -94,9 +94,9 @@ const AREA: Record<string, Area> = {
   "history-dealer-recent": "car", "proof-stolen": "car", "proof-total-loss": "car", "proof-auction": "car",
   "proof-odometer": "car", "proof-open-recalls": "car", "proof-miles-lower": "car", "proof-reports-differ": "car",
   // Is the price right?
-  "history-price-cut": "price",
+  "history-price-cut": "price", "price-whole": "price",
   // Is it safe to hand over money?
-  curbstoning: "deal", lien: "deal", "no-inspection": "deal",
+  curbstoning: "deal", lien: "deal", "no-inspection": "deal", "finance-gap": "deal",
 };
 
 /** Rules that can fire from the ad's words or from the seller's answer to a checklist question. */
@@ -263,7 +263,9 @@ export function decide(d: DecisionInput): Decision {
   const p = d.price;
   let price: AreaRow;
   if (!d.hasPrice && d.priceNotSure && d.kind !== "vin") {
-    price = { area: "price", status: "verify", line: `The ad shows ${d.priceNotSure}: ask the seller which is the price for this car`, unknown: [] };
+    // A price with a condition ("only with $2,995 down") already says what to ask; two prices ask which one it is.
+    const said = /\bAsk\b/.test(d.priceNotSure) ? `The ad's price isn't the cash price: ${d.priceNotSure}` : `The ad shows ${d.priceNotSure}: ask the seller which is the price for this car`;
+    price = { area: "price", status: "verify", line: said, unknown: [] };
   } else if (!d.hasPrice && d.kind !== "vin") {
     price = { area: "price", status: "unchecked", line: "No asking price in the ad", unknown: [] };
   } else if (p?.unpriced) {

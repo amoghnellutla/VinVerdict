@@ -320,6 +320,41 @@ function feesToTotal(text: string, price: number | null): number | null {
   return null;
 }
 
+/**
+ * A price that only holds under a condition the ad states: "Price reflects $2,995 down payment", "price is the remaining
+ * balance after a required down payment of $2,995", "price requires dealer financing" or a trade-in. That price isn't
+ * the cash price, so the ad's price becomes "not sure" with the condition said, and nothing downstream (the fees, the
+ * out-the-door cost, the price check, the dealer message) uses it as the cash price. "Price does not require a down
+ * payment" is no condition. Returns what to say, or null.
+ */
+export function priceTermsOf(text: string, price: number | null, fee: number | null): string | null {
+  if (price == null) return null;
+  const amt = String.raw`\$\s?(\d{1,3}(?:,\d{3})+|\d{3,6})`;
+  const p = usdText(price);
+  if (/\bprice (?:does not|doesn'?t|won'?t) require (?:a |any )?down|\bno down payment (?:is )?(?:required|needed)|\$0 down\b/.test(text)) return null;
+  const after =
+    new RegExp(String.raw`\b(?:remaining )?balance (?:due )?after (?:a |the )?(?:required |mandatory )?(?:down payment|deposit) of ${amt}`).exec(text) ??
+    new RegExp(String.raw`\bprice\b[^.!?]{0,60}\bafter (?:a |the )?(?:required |mandatory )?${amt} (?:down|deposit)`).exec(text);
+  if (after) {
+    const down = parseNumber(after[1]);
+    const car = price + down;
+    const was = [...text.matchAll(new RegExp(String.raw`\b(?:was|previously|originally|reduced from)\s*:?\s*${amt}`, "g"))].map((m) => parseNumber(m[1])).find((n) => n !== car);
+    return `${p} is what's left after a required ${usdText(down)} down: ${usdText(car)} for the car${fee ? `, ${usdText(car + fee)} with the ${usdText(fee)} fee before tax and registration` : ""}${was ? `, more than the ${usdText(was)} it says it was` : ""}. Ask for the cash price in writing`;
+  }
+  const down =
+    new RegExp(String.raw`\bprice (?:reflects|includes|assumes|requires|is with|is based on|based on|with) (?:a |an )?${amt} down\b`).exec(text) ??
+    new RegExp(String.raw`\bprice (?:reflects|includes|assumes|requires|is based on|based on) (?:a |an )?(?:required )?down payment of ${amt}`).exec(text);
+  if (down) return `${p} only with ${usdText(parseNumber(down[1]))} down (the ad doesn't say whether that's part of the price or on top of it). Ask for the cash price in writing`;
+  if (/\bprice (?:reflects|includes|requires|assumes|is with|is based on|based on|available only with|only with|valid only with|contingent on) (?:dealer |in-house |our |approved )?financing\b|\bmust finance (?:with|through) (?:us|the dealer|our)\b/.test(text)) {
+    return `${p} only with the dealer's financing. Ask for the cash price in writing`;
+  }
+  if (/\bprice (?:reflects|includes|requires|assumes|is with|is based on|based on|valid only with|contingent on) (?:a |your )?(?:qualifying )?trade[- ]?in\b/.test(text)) {
+    return `${p} only with a trade-in. Ask for the price without one, in writing`;
+  }
+  return null;
+}
+const usdText = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+
 function findDocFee(text: string): number | null {
   const ok = (n: number) => n > 0 && n <= 3_000;
   // Autotrader's price box lists each fee between the listing price and the total:
@@ -328,7 +363,8 @@ function findDocFee(text: string): number | null {
   // out-the-door cost adds itself (the box's "Dealer fees ($439)" total would count them twice).
   const box = text.match(/\blisting price \$[\d,]+ (.{0,300}?)\btotal price\b/);
   if (box) {
-    const items = [...box[1].matchAll(/([a-z][a-z &-]{0,40}?) fees? \+ \$(\d{1,2},\d{3}|\d{1,4})/g)];
+    // "Document Preparation Charge + $85": some boxes say charge instead of fee.
+    const items = [...box[1].matchAll(/([a-z][a-z &-]{0,40}?) (?:fees?|charges?) \+ \$(\d{1,2},\d{3}|\d{1,4})/g)];
     if (items.length) {
       // "Doc & Title Prep Fees + $784" is the dealer's (doc and prep), even though it names the title.
       const dealer = items.filter((m) => /\b(doc|documentation|dealer|prep|processing|admin)\b/.test(m[1]) || !/\b(title|tags?|registration|licen[cs]e|plates?|tax(es)?|state|dmv|government)\b/.test(m[1]));
@@ -340,8 +376,8 @@ function findDocFee(text: string): number | null {
   // Not "Dealer fees ($439) included": Autotrader's total of every fee, which can include the state's.
   const name = String.raw`(?:dealer )?(?:doc(?:ument(?:ation|ary))?\.?|prep(?:aration)?|processing|admin(?:istrative)?|reconditioning|electronic filing)(?: service)?`;
   const m =
-    text.match(new RegExp(String.raw`\b(?:(?:${name}) fees?|dealer fee(?!s))\b[^$\d]{0,12}\$?\s?(\d{1,4}(?:\.\d{2})?)\b`)) ??
-    text.match(new RegExp(String.raw`\$\s?(\d{1,4}(?:\.\d{2})?)\s+(?:${name}) fees?\b`));
+    text.match(new RegExp(String.raw`\b(?:(?:${name}) (?:fees?|charges?)|dealer fee(?!s))\b[^$\d]{0,12}\$?\s?(\d{1,4}(?:\.\d{2})?)\b`)) ??
+    text.match(new RegExp(String.raw`\$\s?(\d{1,4}(?:\.\d{2})?)\s+(?:${name}) (?:fees?|charges?)\b`));
   if (!m) return null;
   const n = Number(m[1]);
   return ok(n) && n <= 2_000 ? n : null;
@@ -945,7 +981,14 @@ export function parseListing(input: string): ParsedListing {
   const priced = readPrice(text, docFeeSaid, normalizeText(withoutPriceLists(carRaw).replace(URL_RE, " ")), mixed);
   if (priced.unsure) unsure.push({ field: "price", values: priced.unsure });
   // With the price not sure, the fees on top of it aren't either (which stack do they belong to?).
-  const docFee = priced.unsure ? null : feesToTotal(text, priced.price) ?? docFeeSaid ?? priced.docFee ?? null;
+  let docFee = priced.unsure ? null : feesToTotal(text, priced.price) ?? docFeeSaid ?? priced.docFee ?? null;
+  // A price that holds only with money down, the dealer's financing or a trade-in isn't the cash price: not sure, said why.
+  const terms = priceTermsOf(text, priced.price, docFee);
+  if (terms) {
+    unsure.push({ field: "price", values: [terms] });
+    priced.price = null;
+    docFee = null;
+  }
   const odo = readMiles(text);
   if (odo.unsure) unsure.push({ field: "miles", values: odo.unsure });
   const painted = readColor(carRaw, text);

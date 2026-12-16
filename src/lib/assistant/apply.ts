@@ -42,7 +42,16 @@ export function applyTold(a: Analysis, told: Told[]): Analysis {
   for (const t of told) {
     for (const f of t.facts ?? []) {
       if (f.kind === "price") listing.price = f.value;
-      else if (f.kind === "miles") listing.miles = f.value;
+      else if (f.kind === "miles") {
+        // The seller's word against the ad's (124,300 in the ad, "the odometer actually shows 224,300"): neither is
+        // taken as the truth until an odometer photo settles it. Both are kept, the miles are "not sure", and the
+        // price check waits for the real reading (the seller-reply check says why). The buyer's own reading still wins.
+        const ad = a.listing.miles;
+        if (t.reply && ad != null && Math.abs(f.value - ad) > Math.max(3_000, ad * 0.1)) {
+          listing.miles = null;
+          listing.unsure = [...(listing.unsure ?? []).filter((u) => u.field !== "miles"), { field: "miles", values: [ad, f.value] }];
+        } else listing.miles = f.value;
+      }
       // A ZIP is the buyer's (Result saves it for the costs and price check), never the car's location.
       else if (f.kind === "seller") listing.sellerType = f.value;
       else if (f.kind === "owners") listing.ownerCount = f.value;

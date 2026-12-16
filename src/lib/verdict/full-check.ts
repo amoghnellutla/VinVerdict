@@ -118,7 +118,9 @@ export function verdictAndValue(i: VerdictInput) {
     : null;
   // A real market value lets the "far below market" scam rules run: the price check's, or else the Deal finder's.
   const valuePct = valuation?.pctUnder ?? dealPct;
-  const result = valuePct != null ? buildVerdict({ ...verdictInput, valuePct }, checklist) : first;
+  // With no price check, the value is the guide number the buyer quoted: named as theirs, never "the market".
+  const valueBasis = !sources && guide && valuation?.pctUnder != null ? `the ${guide.name} value you quoted` : null;
+  const result = valuePct != null ? buildVerdict({ ...verdictInput, valuePct, valueBasis }, checklist) : first;
   return { result, valuation, sellV };
 }
 

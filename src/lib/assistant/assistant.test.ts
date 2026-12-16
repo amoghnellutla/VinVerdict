@@ -90,6 +90,19 @@ describe("telling VinVerdict changes the car the whole page shows", () => {
     expect(applyTold(base, [])).toBe(base);
   });
 
+  it("S16: the seller's new miles against the ad's keep both (not sure), and Undo restores the ad's", () => {
+    const ad = { text: "2016 Toyota Camry LE $8,900 124,300 miles", listing: parseListing("2016 Toyota Camry LE $8,900 124,300 miles"), vinCheck: null, decoded: null } as unknown as Analysis;
+    const said = "Sorry the ad is wrong, the odometer actually shows 224,300 miles.";
+    const told: Told[] = [{ id: "1", label: "seller said", reply: said, facts: factsFromSentence(said) }];
+    const a = applyTold(ad, told);
+    expect(a.listing.miles).toBeNull();
+    expect(a.listing.unsure).toEqual([{ field: "miles", values: [124300, 224300] }]);
+    expect(applyTold(ad, []).listing.miles).toBe(124300);
+    // The buyer's own reading ("the odometer shows 126,000") still corrects the ad; so does a small difference.
+    expect(applyTold(ad, [{ id: "2", label: "me", facts: factsFromSentence("the odometer shows 224,300") }]).listing.miles).toBe(224300);
+    expect(applyTold(ad, [{ id: "3", label: "seller said", reply: "it has 125,100 miles now", facts: factsFromSentence("it has 125,100 miles now") }]).listing.miles).toBe(125100);
+  });
+
   it("an auction record is kept apart from the asking price, fills unknown miles, and catches miles that went down", () => {
     const record = parseAuctionRecord(SAID.record)!;
     const told: Told[] = [{ id: "1", label: "auction", auction: record, text: SAID.record }, { id: "2", label: "said", facts: factsFromSentence(SAID.auction) }];

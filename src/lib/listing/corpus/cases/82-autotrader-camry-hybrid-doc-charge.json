@@ -1,0 +1,21 @@
+{
+  "note": "Real Autotrader page (vehicle 793226497), relevant lines supplied by Amogh via the Dec 16 outside review; no seller phone. Mercedes-Benz of San Jose selling a 2016 Camry Hybrid XLE. Traps: the price box says 'Listing Price $14,876 / Document Preparation Charge + $85 / Electronic Filing Fee + $37 / Total Price $14,998', and the $85 is a 'charge', not a 'fee' (VinVerdict read only the $37 and showed $14,913 before this case); 'Dealer fees ($122) included' is the same two charges, counted once; 2,517 mi is the distance from the original viewer, not the odometer; the Corolla below it ('78K mi', '14,998') is another car; $214/mo, $2,975 down, $0 trade-in and $3,302 below market are not the price; 'Accident or Damage Reported' is a reported accident; 'Battery warranty for 8 years/100000 miles' is a warranty limit, not miles.",
+  "expect": {
+    "kind": "text",
+    "vin": "4T1BD1FK1GU177442",
+    "year": 2016,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 14876,
+    "docFee": 122,
+    "miles": 107886,
+    "titleStatus": "unknown",
+    "accident": "reported",
+    "sellerType": "dealer",
+    "distanceMiles": 2517
+  },
+  "mustHit": ["accident-reported", "far-away"],
+  "mustNotHit": ["no-price", "no-vin", "vin-invalid", "deposit-first", "pay-app-upfront", "pay-wire", "shipping-only", "seller-remote", "title-brand", "rushed", "lien", "curbstoning", "no-inspection", "auction", "too-good", "price-whole", "finance-gap"],
+  "scam": false,
+  "origin": "real"
+}

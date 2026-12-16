@@ -46,16 +46,53 @@ export type ReplyHit = RuleHit & { quote: string | null; suggest: string | null 
 const sentencesOf = (text: string) =>
   text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
 
-function milesIn(t: string): number | null {
-  const m = /\b(\d{1,3}(?:,\d{3})+|\d{4,6}|\d{1,3}(?:\.\d)?\s?k)\s*(?:miles|mi)\b/.exec(t);
-  if (!m) return null;
-  const raw = m[1].replace(/,/g, "").replace(/\s/g, "");
-  const n = raw.endsWith("k") ? Math.round(parseFloat(raw) * 1000) : Number(raw);
-  return Number.isFinite(n) && n >= 1000 ? n : null;
+const MILES = /\b(\d{1,3}(?:,\d{3})+|\d{4,6}|\d{1,3}(?:\.\d)?\s?k)\s*(?:miles|mi)\b/g;
+// What a number of miles is about, from the words just before and after it. Only "current" readings can contradict
+// the ad: "replaced at 60,000 miles" is a past service, "the ad says 98,000 miles" repeats the ad, "every 5,000 miles"
+// is an interval, "100,000-mile warranty" a limit, "30 miles away" a distance.
+type MilesRole = "current" | "advertised" | "service" | "interval" | "warranty" | "distance";
+const SERVICE_BEFORE = /\b(replaced|rebuilt|swapped|installed|changed|serviced|done|put in|new|fixed|repaired|had|got)\b[^.!?]{0,40}\bat (about |around |roughly )?$/;
+function roleOf(before: string, after: string): MilesRole {
+  if (/^\s*(away|from (you|here|me)|drive|round ?trip|each way|one way)\b/.test(after)) return "distance";
+  if (/\b(every|each|intervals? of)\s*$/.test(before) || /^\s*(intervals?|service intervals?)\b/.test(after)) return "interval";
+  if (/^[\s-]*(\/\s*\d+\s*(years?|yrs?)\s*)?(warranty|powertrain|coverage)\b/.test(after) || /\bwarranty\b[^.!?]{0,30}$/.test(before)) return "warranty";
+  if (SERVICE_BEFORE.test(before) || /\b(ago|back)\b/.test(after.slice(0, 15))) return "service";
+  if (/\b(the )?(ad|listing|post|posting)\b[^.!?]{0,20}\b(says?|said|shows?|listed|lists|had|has|was)\b[^.!?]{0,10}$|\b(listed|advertised) (it )?(at|as|with)\s*$/.test(before)) return "advertised";
+  return "current";
 }
+/** Every reading of the car's miles the message gives as its mileage now (the order of sentences doesn't matter). */
+function currentMiles(t: string): number[] {
+  const out: number[] = [];
+  for (const m of t.matchAll(MILES)) {
+    const raw = m[1].replace(/,/g, "").replace(/\s/g, "");
+    const n = raw.endsWith("k") ? Math.round(parseFloat(raw) * 1000) : Number(raw);
+    if (!Number.isFinite(n) || n < 1000) continue;
+    const before = t.slice(Math.max(0, m.index - 70), m.index);
+    const after = t.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    // Only the same sentence counts.
+    const b = before.split(/[.!?]\s/).pop() ?? before;
+    const a = after.split(/[.!?](\s|$)/)[0];
+    if (roleOf(b, a) === "current") out.push(n);
+  }
+  return out;
+}
+const milesIn = (t: string): number | null => currentMiles(t)[0] ?? null;
+const offFromAd = (said: number, ad: number) => Math.abs(said - ad) > Math.max(3000, ad * 0.1);
+
+// A brand the seller only denies ("never had a salvage title") or a buyer's question repeated back ("you asked if it
+// has a salvage title. It does not.") isn't a disclosure.
+const BRAND = /\b(salvage|rebuilt|reconstructed|flood|branded|junk) title\b|\btitle is (salvage|rebuilt|branded)\b/;
+const ECHOED = /\b(you asked|asked (me )?(if|whether)|asking (if|whether)|wondering (if|whether))\b/;
+const brandSaid = (sentence: string) => {
+  const s = normalizeText(sentence);
+  if (ECHOED.test(s) || /\?\s*$/.test(s)) return false;
+  return hasUnnegated(s, BRAND);
+};
 
 export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[] {
-  const text = replies.trim();
+  // Each line is its own message or statement: "Cash only" and, in another message, "98,000 miles today" aren't one
+  // sentence (the rules read the text with line breaks collapsed, so a line without an end mark gets one).
+  const text = replies.trim().replace(/([^.!?\s])[ \t]*(?=\r?\n)/g, "$1.");
   if (!text) return [];
   const sentences = sentencesOf(text);
   const quoteFor = (id: string): string | null => {
@@ -73,20 +110,22 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
 
   // Stories that change from the ad.
   const t = normalizeText(text);
-  const said = milesIn(t);
-  if (said && listing.miles && Math.abs(said - listing.miles) > Math.max(3000, listing.miles * 0.1)) {
+  const ad = listing.miles;
+  const said = ad ? currentMiles(t).find((n) => offFromAd(n, ad)) : undefined;
+  if (said && ad) {
+    // Both readings are kept: the newer one isn't taken as the truth until there's proof (an odometer photo).
     out.push({
       id: "msg-story-miles", action: "flag", title: "Their miles don't match the ad",
-      reason: `The ad says ${listing.miles.toLocaleString("en-US")} miles; their message says ${said.toLocaleString("en-US")}. Ask for an odometer photo.`,
+      reason: `The ad says ${ad.toLocaleString("en-US")} miles; their message says ${said.toLocaleString("en-US")} (${Math.abs(said - ad).toLocaleString("en-US")} apart). Until an odometer photo settles it, both are possible: the price check uses the ad's miles.`,
       quote: sentences.find((s) => milesIn(normalizeText(s)) === said) ?? null, suggest: REPLY["story-miles"],
     });
   }
-  const brand = /\b(salvage|rebuilt|reconstructed|flood|branded|junk) title\b|\btitle is (salvage|rebuilt|branded)\b/.exec(t);
-  if (brand && listing.titleStatus === "clean") {
+  const brandLine = sentences.find(brandSaid);
+  if (brandLine && listing.titleStatus === "clean") {
     out.push({
       id: "msg-story-title", action: "hide", title: "Title isn't clean after all",
       reason: "The ad says clean title, but their message mentions a branded title. A branded title means major past damage and lower value.",
-      quote: sentences.find((s) => /salvage|rebuilt|reconstructed|flood|branded|junk/i.test(s)) ?? null, suggest: REPLY["story-title"],
+      quote: brandLine, suggest: REPLY["story-title"],
     });
   }
   const ACCIDENT = /\b(accident|fender bender|was hit|got hit|rear[- ]ended|body ?work|front end damage|minor damage)\b/;
