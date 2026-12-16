@@ -553,6 +553,24 @@ describe("priced like a rebuilt or salvage car (Amogh's three branded Accords)",
     expect(yours.flags.some((f) => f.level === "good" && f.text.startsWith("Your history check: clean"))).toBe(true);
   });
 
+  it("a new Facebook account selling far under typical is questioned even when the ad says clean title (run of Dec 15, 7:48 PM)", async () => {
+    const { NEW_ACCOUNT_FLAG, phoneWorthy } = await import("./review");
+    const ad = (joined: number) => ["2022 Toyota Camry Hybrid LE", "$11,300", "Listed 8 hours ago in Princeton, MN", "Driven 42,000 miles", "Fuel type: Hybrid", "Clean title",
+      "Seller's description", "2022 Toyota Camry Hybrid LE, runs great", "Seller information", "Ed", `Joined Facebook in ${joined}`].join("\n");
+    const fb = (joined: number) => cheap(reviewFound(cars({ cleanTitle: true, seller: "private", url: "https://d950.example.com/car", adText: ad(joined) }), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW }));
+    const fresh = fb(2026);
+    const flag = fresh.flags.find((f) => f.text.startsWith(NEW_ACCOUNT_FLAG));
+    expect(flag?.level).toBe("check");
+    expect(flag?.text).toMatch(/about \d+% under\).*seller's ID matching the name on the title.*never pay a deposit/);
+    expect(fresh.stop).toBe(false); // a question, not a verdict: people do join to sell one car
+    const verified = { ...fresh, tier: "great" as const, vin: "1HGCM82633A004352", flags: [...fresh.flags, { level: "good" as const, text: "The VIN matches the ad (NHTSA)" }] };
+    expect(phoneWorthy(verified)).toBe(false);
+    // An older account, or the same new account at a normal price, gets no such question.
+    expect(fb(2015).flags.some((f) => f.text.startsWith(NEW_ACCOUNT_FLAG))).toBe(false);
+    const normal = cheap(reviewFound(cars({ cleanTitle: true, seller: "private", price: 15_100, adText: ad(2026) }), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW }));
+    expect(normal.flags.some((f) => f.text.startsWith(NEW_ACCOUNT_FLAG))).toBe(false);
+  });
+
   it("names where the title stands, and links a web search only for a real VIN", async () => {
     const { titleText, vinSearchLink } = await import("./export");
     const r = reviewFound(cars(), { ...search, maxPrice: 20_000 }, { vins: {}, sightings: [], now: NOW });

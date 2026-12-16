@@ -49,6 +49,7 @@ export { TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 export const PAGE_WORDS_FLAG = "The dealer's own page says";
 export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
 export const DEALER_PATTERN_FLAG = "Every car this dealer lists here is priced well under typical";
+export const NEW_ACCOUNT_FLAG = "A new Facebook account selling well under typical";
 /** A dealer's cars in one search, with a typical price, before its pattern counts (DEALER_PATTERN_FLAG). */
 export const DEALER_PATTERN_MIN = 4;
 
@@ -386,9 +387,11 @@ export function reviewFound(
     }
 
     // The seller's own words (collected listing pages).
+    let newAccount = false;
     if (c.adText) {
       const read = parseListing(c.adText);
       for (const h of evaluateScamRules({ text: c.adText, listing: read, now }).hits) {
+        if (h.id === "new-account") newAccount = true;
         if (SERIOUS.has(h.id)) flags.push({ level: "stop", text: h.title });
         else if (h.id === "accident-reported") flags.push({ level: "check", text: "The listing mentions an accident" });
         else if (h.id === "ebay-checkout") flags.push({ level: "check", text: "Asks you to buy through eBay: open its eBay page yourself (not from a link or an emailed invoice), check the VIN and seller match this ad, and pay only in eBay's own checkout" });
@@ -461,6 +464,12 @@ export function reviewFound(
     const lot = noStop && f.track?.history !== "clean" ? pattern.get(dealerOf(f) ?? "") : undefined;
     if (lot) flags.push({ level: "check", text: `${DEALER_PATTERN_FLAG} (${lot.n} cars, typically ${Math.round(lot.under * 100)}% under): a pattern seen with rebuilt, auction or flood cars. Get the title status in writing and check the VIN free with NICB VINCheck before going further` });
     const titleRisk = priced || learned || !!lot || pageWords?.level === "check";
+    // A Facebook account joined this year or last, selling 15%+ under a typical price: alone each is common (people join
+    // to sell one car; a real bargain happens), together they're how fake listings take a deposit (run of Dec 15, 7:48
+    // PM: a 2017 Camry Hybrid XLE at $9,950 from an account joined in 2026). The ad's "clean title" doesn't settle it.
+    if (newAccount && noStop && gap >= TITLE_RISK_SHARE && f.track?.history !== "clean") {
+      flags.push({ level: "check", text: `${NEW_ACCOUNT_FLAG} (about ${Math.round(gap * 100)}% under): how fake listings take a deposit for a car that isn't theirs. See the car in person and the seller's ID matching the name on the title before any money, and never pay a deposit to hold it` });
+    }
     const first = f.prices[0]?.p;
     const drop = first != null && first > f.price ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });
@@ -573,10 +582,10 @@ export type NewDeal = {
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
   const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
-  const accident = !noAccidentSeen(r) || fraudDoubt(r);
+  const doubt = !noAccidentSeen(r) || fraudDoubt(r) || r.flags.some((f) => f.text.startsWith(NEW_ACCOUNT_FLAG));
   // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
   const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
-  return r.track?.status !== "passed" && (r.tier === "great" || r.tier === "good") && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !accident && !r.stop && r.check?.level !== "stop";
+  return r.track?.status !== "passed" && (r.tier === "great" || r.tier === "good") && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !doubt && !r.stop && r.check?.level !== "stop";
 }
 
 /**
