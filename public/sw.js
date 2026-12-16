@@ -3,11 +3,92 @@
  * number of unread cars on the app's icon, and opens the car when a notification is tapped.
  *
  * It reads only what VinVerdict's server sent (src/lib/push/send.ts → wire), shows it as plain text, and only ever
- * opens a page of this site. It caches nothing.
+ * opens a page of this site.
+ *
+ * With no signal (at a seller's driveway), it keeps VinVerdict usable:
+ *  - a page that can't load opens /offline instead: the at-the-car notes kept on the phone (app/offline). That page
+ *    and its own files are saved when the page asks ("cache-offline", lib/offline.ts);
+ *  - the on-device readers' files (/ocr: the photo reader and the barcode reader) and the site's built files come from
+ *    the network first, and from a saved copy only when the network fails.
+ * It saves only this site's own files and the /offline page (which holds nothing personal: it reads the phone's own
+ * storage when it opens). Nothing else is cached, and nothing is ever served from the cache while the network works.
  */
 
+const OFFLINE_CACHE = "vv-offline-v1";
+const OCR_CACHE = "vv-ocr-v1";
+const OFFLINE_URL = "/offline";
+
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (event) =>
+  event.waitUntil(
+    (async () => {
+      // Caches from an older version of this file.
+      for (const name of await caches.keys()) if (name.startsWith("vv-") && name !== OFFLINE_CACHE && name !== OCR_CACHE) await caches.delete(name);
+      await self.clients.claim();
+    })(),
+  ),
+);
+
+/** Save /offline and the built files it loads, so it opens with no signal. */
+async function cacheOffline() {
+  const res = await fetch(OFFLINE_URL, { cache: "no-store", credentials: "same-origin" });
+  if (!res.ok || res.redirected || new URL(res.url).pathname !== OFFLINE_URL) return false;
+  const html = await res.clone().text();
+  const files = [...new Set([...html.matchAll(/\/_next\/static\/[A-Za-z0-9_\-./~%]+/g)].map((m) => m[0]))].slice(0, 300);
+  const fresh = await caches.open(OFFLINE_CACHE + "-new");
+  await fresh.put(OFFLINE_URL, res);
+  const got = await Promise.all(files.map((f) => fresh.add(f).then(() => true, () => false)));
+  if (got.includes(false)) {
+    await caches.delete(OFFLINE_CACHE + "-new");
+    return false;
+  }
+  // Swap in the complete copy (a half-saved page would open blank).
+  await caches.delete(OFFLINE_CACHE);
+  const done = await caches.open(OFFLINE_CACHE);
+  const ready = await caches.open(OFFLINE_CACHE + "-new");
+  for (const req of await ready.keys()) await done.put(req, await ready.match(req));
+  await caches.delete(OFFLINE_CACHE + "-new");
+  return true;
+}
+
+self.addEventListener("message", (event) => {
+  if (!event.data || event.data.type !== "cache-offline" || !event.ports[0]) return;
+  const port = event.ports[0];
+  event.waitUntil(cacheOffline().then((ok) => port.postMessage({ ok }), () => port.postMessage({ ok: false })));
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (req.mode === "navigate") {
+    event.respondWith(fetch(req).catch(async () => (await caches.match(OFFLINE_URL, { cacheName: OFFLINE_CACHE })) || Response.error()));
+    return;
+  }
+  const isOcr = url.pathname.startsWith("/ocr/");
+  if (!isOcr && !url.pathname.startsWith("/_next/static/")) return;
+  event.respondWith(
+    fetch(req).then(
+      (res) => {
+        // A copy of the readers' files for when there's no signal (kept once; a new copy replaces it when it changes).
+        if (isOcr && res.ok && res.type === "basic") {
+          const copy = res.clone();
+          event.waitUntil(
+            (async () => {
+              const c = await caches.open(OCR_CACHE);
+              const had = await c.match(req);
+              const same = had && had.headers.get("content-length") === copy.headers.get("content-length") && had.headers.get("etag") === copy.headers.get("etag");
+              if (!same) await c.put(req, copy);
+            })().catch(() => {}),
+          );
+        }
+        return res;
+      },
+      async () => (await caches.match(req)) || Response.error(),
+    ),
+  );
+});
 
 /** A path on this site only ("/alerts#n12"); anything else opens the inbox. */
 function samePath(url) {

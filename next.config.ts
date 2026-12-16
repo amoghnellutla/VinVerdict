@@ -20,7 +20,7 @@ const securityHeaders = [
   ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]),
 ];
 
-const PRIVATE_PATHS = ["/checked", "/alerts", "/car/:path*", "/compare", "/search", "/settings", "/login", "/mfa", "/share"];
+const PRIVATE_PATHS = ["/checked", "/alerts", "/car/:path*", "/compare", "/search", "/settings", "/login", "/mfa", "/share", "/offline"];
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -31,13 +31,14 @@ const nextConfig: NextConfig = {
       { source: "/(.*)", headers: securityHeaders },
       // The public pages are for anyone to find; the owner's pages, login and handoff stay out of search engines.
       ...PRIVATE_PATHS.map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] })),
-      // The service worker (notifications on the installed app): always the newest copy, and it may load nothing.
+      // The service worker (notifications on the installed app, and the at-the-car page with no signal): always the
+      // newest copy; it may load nothing, and fetch only from this site.
       {
         source: "/sw.js",
         headers: [
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },
           { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-          { key: "Content-Security-Policy", value: "default-src 'none'" },
+          { key: "Content-Security-Policy", value: "default-src 'none'; connect-src 'self'" },
         ],
       },
       // OCR engine + language data (~7 MB on first use): let phones keep them a week.

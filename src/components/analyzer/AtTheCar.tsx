@@ -14,6 +14,7 @@ import { readVinFile } from "@/lib/vin-file";
 import { shrink } from "./AiHistoryRead";
 import { VinScanner, vinProgress } from "./VinScanner";
 import { BRAND_NAME, readTitlePaper, type TitleRead } from "@/lib/title-read";
+import { getReady, prepareOffline, readyAt, readyText } from "@/lib/offline";
 
 type Place = Exclude<VinPlace, "ad">;
 const PLACES: { place: Place; how: string }[] = [
@@ -131,6 +132,7 @@ export function AtTheCar(props: {
 
   return (
     <div className="space-y-8">
+      <WeakSignal />
       <div>
         <h3 className="font-semibold">VIN match</h3>
         <p className="mt-1 max-w-2xl text-sm text-muted">
@@ -189,6 +191,46 @@ export function AtTheCar(props: {
       </div>
 
       <DashCheck dash={dash} onDash={onDash} hits={dashHits} ai={ai} guest={guest} />
+    </div>
+  );
+}
+
+/**
+ * One bar of signal at the car: the offline page is saved as soon as this tab opens (small), and "Get ready"
+ * downloads the photo and barcode readers ahead (about 8 MB, on the buyer's say-so).
+ */
+function WeakSignal() {
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [since, setSince] = useState<number | null>(null);
+  useEffect(() => {
+    void prepareOffline();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read from this phone's storage once the page is open
+    setSince(readyAt());
+  }, []);
+
+  async function go() {
+    setState("busy");
+    setMsg(null);
+    const r = await getReady();
+    setMsg(readyText(r));
+    setState("done");
+    if (r.offline && r.photo && r.barcode) setSince(Date.now());
+  }
+
+  if (since && state !== "done") {
+    return <p className="text-sm text-muted">Ready for weak signal: the readers are on this phone, and a page that can&apos;t load opens your notes for this car.</p>;
+  }
+  return (
+    <div className="rounded-lg border border-border p-3">
+      <p className="text-sm">
+        <strong>Weak signal where the car is?</strong> Get ready while you have Wi-Fi: the photo and barcode readers download to this phone (about 8 MB, once),
+        and a page that can&apos;t load opens your notes for this car.
+      </p>
+      <button type="button" className="btn btn-secondary mt-2 text-sm" disabled={state === "busy"} onClick={() => void go()}>
+        {state === "busy" ? "Getting ready…" : "Get ready"}
+      </button>
+      {msg && <p role="status" className="mt-2 text-sm">{msg}</p>}
     </div>
   );
 }

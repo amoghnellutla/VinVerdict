@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildChecklist } from "./inspection";
-import { checkMarks, loadWalk, saveWalk, walkHits, walkItems, walkText } from "./walk";
+import { checkItems, checkMarks, keptWalks, loadWalk, saveWalk, walkHits, walkItems, walkText } from "./walk";
 import { areaOf, severityOf } from "./decision";
 
 const list = buildChecklist({ year: 2008, make: "Toyota", model: "Camry", displacementL: 2.4, cvt: false, complaintAreas: ["ELECTRICAL SYSTEM"], breaks: null });
@@ -49,14 +49,23 @@ describe("the walk-around", () => {
 
   it("marks are kept a week on the device", () => {
     const mem = new Map<string, string>();
-    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k), key: (n: number) => [...mem.keys()][n] ?? null, get length() { return mem.size; } };
     const marks = { [items[0].id]: { state: "ok" as const, note: "", photo: false } };
-    saveWalk("vv-told:X", marks, 1_000);
+    saveWalk("vv-told:X", marks, { name: "2008 Toyota Camry", items }, 1_000);
     expect(loadWalk("vv-told:X", 2_000)).toEqual(marks);
+    // The offline page finds it, with its name and checklist.
+    expect(keptWalks(2_000)).toEqual([{ key: "vv-told:X", name: "2008 Toyota Camry", items, marks, at: 1_000 }]);
+    expect(keptWalks(1_000 + 8 * 86_400_000)).toEqual([]);
     expect(loadWalk("vv-told:X", 1_000 + 8 * 86_400_000)).toEqual({});
     saveWalk("vv-told:X", {});
     expect(mem.has("vv-told:X:walk")).toBe(false);
     delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+
+  it("a kept checklist is checked item by item", () => {
+    expect(checkItems([items[0], { id: "BAD", title: "x", check: "y", group: "known" }, { ...items[1], group: "other" }, { ...items[2], title: "t".repeat(300) }]))
+      .toEqual([items[0], { ...items[2], title: "t".repeat(120) }]);
+    expect(checkItems("nope")).toEqual([]);
   });
 
   it("copies as plain text with each item's result", () => {

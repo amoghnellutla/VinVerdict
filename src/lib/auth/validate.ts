@@ -18,7 +18,7 @@ export function isPublicPath(pathname: string): boolean {
  * else (My cars, Compare, Search, Settings, car pages) needs the owner's
  * two-step login.
  */
-export const DEMO_PATHS = ["/", "/mine", "/shortlist", "/security", "/share", "/why", "/accuracy", "/scam-signs", "/deal", "/collect", "/api/collector", "/api/share"] as const;
+export const DEMO_PATHS = ["/", "/mine", "/shortlist", "/security", "/share", "/why", "/accuracy", "/scam-signs", "/deal", "/collect", "/api/collector", "/api/share", "/offline"] as const;
 // /api/collector is the owner's PC collector (no browser login): it refuses anything without the owner's collector key.
 // /api/share is the iPhone Shortcut (no browser login): it refuses anything without the owner's share key, which can
 // only ask his PC to check a listing.

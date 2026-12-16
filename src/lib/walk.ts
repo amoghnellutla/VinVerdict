@@ -81,13 +81,53 @@ export function loadWalk(key: string, now = Date.now()): WalkMarks {
   }
 }
 
-export function saveWalk(key: string, marks: WalkMarks, now = Date.now()): void {
+/** The car's name and checklist kept with the marks, so the offline page (app/offline) can show them without the check. */
+export type WalkMeta = { name: string; items: WalkItem[] };
+
+export function saveWalk(key: string, marks: WalkMarks, meta?: WalkMeta | null, now = Date.now()): void {
   try {
     if (!Object.keys(marks).length) globalThis.localStorage?.removeItem(`${key}:walk`);
-    else globalThis.localStorage?.setItem(`${key}:walk`, JSON.stringify({ at: now, marks }));
+    else globalThis.localStorage?.setItem(`${key}:walk`, JSON.stringify({ at: now, marks, ...(meta ? { name: meta.name.slice(0, 80), items: meta.items.slice(0, 40) } : {}) }));
   } catch {
     // Storage blocked: the marks just aren't kept.
   }
+}
+
+const GROUPS: WalkGroup[] = ["known", "breaks", "complaints", "general"];
+
+/** A kept checklist, checked item by item (it's shown again on the offline page). */
+export function checkItems(v: unknown): WalkItem[] {
+  if (!Array.isArray(v)) return [];
+  const out: WalkItem[] = [];
+  for (const x of v.slice(0, 40)) {
+    if (!x || typeof x !== "object") continue;
+    const i = x as Record<string, unknown>;
+    if (typeof i.id !== "string" || !/^[a-z]+-[a-z0-9-]{1,40}$/.test(i.id) || typeof i.title !== "string" || typeof i.check !== "string") continue;
+    if (!GROUPS.includes(i.group as WalkGroup)) continue;
+    out.push({ id: i.id, title: i.title.slice(0, 120), check: i.check.slice(0, 600), group: i.group as WalkGroup });
+  }
+  return out;
+}
+
+/** Every car with a walk-around kept on this device (for the offline page), newest first. */
+export function keptWalks(now = Date.now()): { key: string; name: string; items: WalkItem[]; marks: WalkMarks; at: number }[] {
+  const out: { key: string; name: string; items: WalkItem[]; marks: WalkMarks; at: number }[] = [];
+  try {
+    const ls = globalThis.localStorage;
+    if (!ls) return out;
+    for (let n = 0; n < ls.length; n++) {
+      const k = ls.key(n);
+      if (!k?.endsWith(":walk")) continue;
+      const v = JSON.parse(ls.getItem(k) ?? "null") as { at?: unknown; marks?: unknown; name?: unknown; items?: unknown } | null;
+      if (!v || typeof v.at !== "number" || now - v.at > KEEP_MS) continue;
+      const items = checkItems(v.items);
+      if (!items.length) continue;
+      out.push({ key: k.slice(0, -":walk".length), name: typeof v.name === "string" ? v.name.slice(0, 80) : "A car", items, marks: checkMarks(v.marks), at: v.at });
+    }
+  } catch {
+    // Storage blocked: nothing to show.
+  }
+  return out.sort((a, b) => b.at - a.at);
 }
 
 /** Plain text of the results, for the mechanic or a note to self. */

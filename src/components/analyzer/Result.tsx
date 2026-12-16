@@ -332,7 +332,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   // The walk-around: this car's checklist, marked at the car (kept on the device like the rest).
   const walkList = useMemo(() => walkItems(checklistFor(m)), [m]);
   const [walkMarks, setWalkMarks] = useState<WalkMarks>(() => loadWalk(toldKeyFor));
-  useEffect(() => saveWalk(toldKeyFor, walkMarks), [toldKeyFor, walkMarks]);
+  const carTitle = m.vehicle ? `${m.vehicle.year} ${m.vehicle.make} ${m.vehicle.model}` : "this car";
+  useEffect(() => saveWalk(toldKeyFor, walkMarks, { name: carTitle, items: walkList }), [toldKeyFor, walkMarks, carTitle, walkList]);
   const walkFound = useMemo(() => walkHits(walkList, walkMarks), [walkList, walkMarks]);
   const atCarHits = useMemo(() => [...vinAtCarHits, ...titleFound, ...dashFound, ...walkFound], [vinAtCarHits, titleFound, dashFound, walkFound]);
 
@@ -818,7 +819,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                       onRecheck(`${original.text}\nVIN: ${vin}`);
                     } : null}
                   />
-                  <WalkAround items={walkList} marks={walkMarks} onMarks={setWalkMarks} hits={walkFound} carKey={toldKeyFor} carName={m.vehicle ? `${m.vehicle.year} ${m.vehicle.make} ${m.vehicle.model}` : "this car"} />
+                  <WalkAround items={walkList} marks={walkMarks} onMarks={setWalkMarks} hits={walkFound} carKey={toldKeyFor} carName={carTitle} />
                   </div>
                 ),
               },
