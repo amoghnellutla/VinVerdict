@@ -161,6 +161,20 @@ describe("the Collect bookmark", () => {
       expect(cardToCar({ u, t }, "facebook.com"), t).toBeNull();
     }
   });
+  it("an opened Facebook listing, its description opened whole, keeps its price field and its salvage words (Dec 15)", () => {
+    // The real page (Princeton, MN), with "See more" opened: the description names another price and a prior salvage title.
+    const page = ["Log In", "Marketplace", "Browse all", "Categories", "Vehicles", "Toys & Games", "2017 Toyota camry hybrid XLE Sedan 4D", "$9,950", "Listed 10 hours ago in Princeton, MN",
+      "Message", "About this vehicle", "Driven 113,800 miles", "Automatic transmission", "Fuel type: Hybrid", "40.0 MPG city · 37.0 MPG highway · 38.0 MPG combined", "2 owners",
+      "Seller's description", "2017 Toyota Camry Hybrid XLE", "Only 113700 highway miles ", "Good tires", "Prior salvage title, inspection is done already ", "Everything works as it should ",
+      "$9750 See less", "Princeton, MN · Location is approximate", "Seller information", "Seller details", "Joined Facebook in 2026", "Message", "Today's picks", "$30", "Drum Dolley"].join("\n");
+    const c = cardToCar({ u: "https://www.facebook.com/marketplace/item/1102997896081306/", t: page }, "facebook.com")!;
+    expect(c).toMatchObject({ year: 2017, model: "Camry", hybrid: true, price: 9_950, miles: 113_800, city: "Princeton", state: "MN" });
+    expect(c.adText).toContain("Prior salvage title");
+    expect(c.titleBranded).toBe(true); // a Stop on Auto search
+    // The price drop's new price stays first on an opened page too.
+    const dropped = "2015 Toyota camry hybrid LE\n$8,900\n$9,600\nListed 2 days ago in Newark, NJ\nDriven 120,000 miles\nSeller's description\nAsking $9,600 firm";
+    expect(cardToCar({ u: "https://www.facebook.com/marketplace/item/2/", t: dropped }, "facebook.com")?.price).toBe(8_900);
+  });
   it("collected cars: newest first, one per link", () => {
     const a = cardToCar({ u: "https://www.facebook.com/marketplace/item/1/", t: "$17,500 2023 Toyota Camry Hybrid 88K miles" }, "f")!;
     const b = { ...a, price: 17_000 };

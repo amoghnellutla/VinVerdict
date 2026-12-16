@@ -226,6 +226,15 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   const craigslist = /craigslist\.org/.test(card.u);
   const head = craigslist ? /^.{6,160}? - \$(\d{1,3}(?:,\d{3})+|\d{3,6})(?:\.\d\d)?(?: \(([^)]{1,60})\))?$/m.exec(text) : null;
   if (head) l.price = Number(head[1].replace(/,/g, ""));
+  // An opened Facebook listing: its price field sits just above "Listed ... in <place>" (the price now first when it
+  // was dropped). The seller's description, opened whole, can name another ("$9750" under a $9,950 listing, Dec 15),
+  // which made the price unsure and dropped the car, so its "Prior salvage title" never reached the check.
+  if (/facebook\.com\/marketplace\/item\//.test(card.u)) {
+    const lines = text.split("\n").map((x) => x.trim());
+    const at = lines.findIndex((x) => /^Listed\b.{1,60}\bin\b/.test(x));
+    const field = at > 0 ? lines.slice(Math.max(0, at - 2), at).map((x) => MONEY_LINE.exec(x)?.[1]).find((x) => x != null) : undefined;
+    if (field) l.price = Number(field.replace(/,/g, ""));
+  }
   // "$1", "$299": a placeholder or a payment, not a car's price.
   if (l.price != null && l.price < 500) return null;
   if (!l.price || !l.year) return null;

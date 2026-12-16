@@ -451,6 +451,31 @@ FB_LOGGED_OUT = ("Facebook is logged out in the collector's browser, so each Fac
 FB_LOGGED_OUT_PAGE = "Facebook logged out: only its first 24 listings"
 
 
+# Facebook cuts a listing's description at "See more" (a span Playwright can't click: "not visible"). The "See more"
+# after "Seller's description" is clicked from the page's own script, so the whole description is read (Dec 15: a
+# $9,950 2017 Camry Hybrid XLE said "Prior salvage title" behind it, and the run never saw it).
+FB_SEE_MORE = """() => {
+  const all = [...document.querySelectorAll('span, div')];
+  const head = all.find((e) => e.textContent.trim() === "Seller's description" && e.children.length <= 1);
+  const more = all.filter((e) => e.textContent.trim() === 'See more' && e.children.length <= 1);
+  const m = head ? more.find((e) => head.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) : null;
+  if (!m) return false;
+  (m.closest('[role=button]') || m).click();
+  return true;
+}"""
+
+
+def expand_fb(page, wait) -> bool:
+    """Opens a Facebook listing's whole description; True when there was a "See more" to open."""
+    try:
+        opened = bool(page.evaluate(FB_SEE_MORE))
+    except Exception:
+        return False
+    if opened:
+        wait(1000)
+    return opened
+
+
 def fb_logged_in(cookies: list[dict]) -> bool:
     """Whether the browser is logged in to Facebook: its session cookie (c_user, the account's number) is set."""
     return any(c.get("name") == "c_user" and c.get("value") for c in cookies or [])
@@ -2007,6 +2032,8 @@ def run(view: str = "hidden") -> int:
                 page.goto(u, wait_until="domcontentloaded", timeout=45000)
                 win.fit(force=True)
                 win.wait(4000)
+                if "facebook.com" in u:
+                    expand_fb(page, win.wait)
                 text = page.evaluate("() => document.body.innerText")[:6000]
                 item = {"u": u, "t": text, "p": 1}
                 # A Craigslist post's map point (its text has no state, so no distance otherwise).
@@ -2162,13 +2189,8 @@ def read_shared(url: str, out: Path) -> int:
                 answer(False, "That link opened a page that isn't a listing site VinVerdict reads.")
                 return 1
             # A Facebook description is cut at "See more": open it, so the check reads all of the seller's words.
-            try:
-                more = page.get_by_text(re.compile(r"^\s*See more\s*$"))
-                if more.count() and more.first.is_visible():
-                    more.first.click(timeout=3000)
-                    win.wait(800)
-            except Exception:
-                pass
+            if "facebook.com" in final:
+                expand_fb(page, win.wait)
             text = page.evaluate("() => document.body.innerText")[:8000]
             g = None
             if "craigslist.org" in final:
