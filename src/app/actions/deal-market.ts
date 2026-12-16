@@ -5,7 +5,8 @@ import { dealerFees, fetchLowMileage, fetchMarket, MAX_MARKET_CALLS, safePublicU
 import { dealerSite, feeFor } from "@/lib/deal/fees";
 import { mergeMarket, type MarketCar } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
-import { quotaBlock, recordUsage } from "@/lib/usage";
+import { paidLookup } from "@/lib/plan/entitlements";
+import { recordUsage } from "@/lib/usage";
 
 export type MarketState =
   | { status: "error"; message: string }
@@ -47,8 +48,8 @@ export async function findMarketAction(input: { vin: string | null; make: string
   const hybrid = input.hybrid === true ? true : input.hybrid === false ? false : null;
   const listingUrl = typeof input.listingUrl === "string" && input.listingUrl.length <= 2_000 && safePublicUrl(input.listingUrl) ? input.listingUrl : null;
 
-  const blocked = await quotaBlock(MAX_MARKET_CALLS);
-  if (blocked) return { status: "error", message: blocked };
+  const gate = await paidLookup(MAX_MARKET_CALLS);
+  if (!gate.ok) return { status: "error", message: gate.message };
   const zip = typeof input.zip === "string" && /^\d{5}$/.test(input.zip) ? input.zip : null;
   const got = await fetchMarket({ make, model, year: input.year, miles: Math.round(input.miles), hybrid, zip });
   await recordUsage(got.calls);
@@ -98,8 +99,8 @@ export async function findLowMileageAction(input: { make: string; model: string;
   if (!Number.isInteger(input.year) || input.year < 1990 || input.year > thisYear + 1) return { status: "error", message: "The car's model year wasn't read." };
   const perYear = [10_000, 12_000, 15_000, 20_000].includes(input.perYear) ? input.perYear : 15_000;
   const hybrid = input.hybrid === true ? true : input.hybrid === false ? false : null;
-  const blocked = await quotaBlock({ marketcheck: 1 });
-  if (blocked) return { status: "error", message: blocked };
+  const gate = await paidLookup({ marketcheck: 1 });
+  if (!gate.ok) return { status: "error", message: gate.message };
   const got = await fetchLowMileage({ make, model, year: input.year, miles: 0, hybrid }, perYear);
   await recordUsage({ marketcheck: 1, autodev: 0 });
   if (got.failed) return { status: "error", message: "MarketCheck didn't answer just now. Try again in a minute." };

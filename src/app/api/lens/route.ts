@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { myRulesAction } from "@/app/actions/rules";
 import { loadBreaks } from "@/lib/breaks/data";
-import { currentUser } from "@/lib/auth/session";
+import { account, privileged } from "@/lib/plan/entitlements";
 import { COLLECT_MAX } from "@/lib/deal/collect";
 import { carOfCard, sentCards } from "@/lib/deal/cards";
 import { LISTING_LINK } from "@/lib/deal/listing-link";
@@ -98,8 +98,10 @@ async function knownOf(urls: string[]): Promise<Map<string, { ids: number[]; tra
 
 export async function POST(request: Request) {
   if (request.headers.get(LENS_HEADER) !== "1") return json({ error: "Lens requests only." }, 400);
-  const user = await currentUser();
+  const user = await account();
   if (!user) return json({ error: "Log in to VinVerdict first.", login: true }, 401);
+  // Lens is the Hunt Pass's tool (docs/BUSINESS.md): the owner's and Pass holders' only.
+  if (!privileged(user)) return json({ error: "Lens is part of the Hunt Pass (coming soon)." }, 403);
   if (!rateLimit(`lens:${user.id}`, 60, 60_000)) return json({ error: "Too many pages in a minute: wait a moment." }, 429);
 
   const raw = await request.text();

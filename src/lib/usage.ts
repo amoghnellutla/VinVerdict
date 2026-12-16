@@ -23,13 +23,10 @@ export async function recordUsage(counts: Partial<Record<Provider, number>>): Pr
     const m = month();
     for (const [provider, n] of Object.entries(counts) as [Provider, number][]) {
       if (!n) continue;
-      // Atomic add (supabase/migrations/20261110_security_hardening.sql); the
-      // read-then-write below is the fallback until that file has been run.
+      // Atomic add, the only way to write the meter (supabase/migrations/20261218_accounts.sql: a login can't
+      // change or delete its own rows).
       const rpc = await db.rpc("add_api_usage", { p_provider: provider, p_calls: n });
-      if (!rpc.error) continue;
-      const cur = await db.from("api_usage").select("calls").eq("month", m).eq("provider", provider).maybeSingle();
-      if (cur.error) return; // table missing or not reachable: the meter is optional
-      await db.from("api_usage").upsert({ month: m, provider, calls: (cur.data?.calls ?? 0) + n }, { onConflict: "user_id,month,provider" });
+      if (rpc.error) console.error("usage meter add failed", provider, rpc.error.code ?? "", m);
     }
   } catch {
     // Optional feature: never let the meter break a check.
@@ -46,14 +43,10 @@ export async function getUsage(o: { strict?: boolean } = {}): Promise<Record<Pro
       for (const r of total.data as { provider: string; calls: number }[]) if ((PROVIDERS as string[]).includes(r.provider)) out[r.provider as Provider] = Number(r.calls) || 0;
       return out;
     }
-    // Without a login (the PC collector), "own rows" would read as nothing used: refuse instead.
-    if (o.strict) return null;
-    // Before that file is run: this login's own rows.
-    const { data, error } = await db.from("api_usage").select("provider, calls").eq("month", month());
-    if (error) return null;
-    const out: Record<Provider, number> = { marketcheck: 0, autodev: 0, tavily: 0 };
-    for (const r of data ?? []) if ((PROVIDERS as string[]).includes(r.provider)) out[r.provider as Provider] = r.calls as number;
-    return out;
+    // No total, no lookup (fails closed). With more than one login, one login's own rows would read as far less than
+    // what was really used; `strict` is kept for callers that say so.
+    void o.strict;
+    return null;
   } catch {
     return null;
   }

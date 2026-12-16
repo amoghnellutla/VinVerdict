@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isDemoPath, isPublicPath, LOGIN_PATH, MFA_PATH, safeNext } from "@/lib/auth/validate";
+import { isDemoPath, isOwnerOnlyPath, isPublicPath, LOGIN_PATH, MFA_PATH, safeNext } from "@/lib/auth/validate";
+import { isOwner } from "@/lib/plan/plan";
 import { buildCsp, newNonce } from "@/lib/csp";
 import { AUTH_COOKIE_OPTIONS, OWNER_HINT_COOKIE, supabaseConfig } from "@/lib/supabase/config";
 
@@ -60,10 +61,12 @@ export async function proxy(request: NextRequest) {
   // Any failure counts as logged out.
   let loggedIn = false;
   let fullLogin = false;
+  let owner = false;
   try {
     const { data, error } = await supabase.auth.getClaims();
     loggedIn = !error && Boolean(data?.claims?.sub);
     fullLogin = loggedIn && data?.claims?.aal === "aal2";
+    owner = fullLogin && isOwner(String(data?.claims?.sub), { open: process.env.OPEN_SIGNUP, owners: process.env.OWNER_USER_IDS, researchers: process.env.RESEARCH_USER_IDS });
   } catch {
     loggedIn = false;
   }
@@ -96,6 +99,9 @@ export async function proxy(request: NextRequest) {
     // Server Actions refuse password-only sessions themselves (currentUser()).
   } else if (fullLogin && (isPublicPath(pathname) || pathname === MFA_PATH) && isRead) {
     result = withCookies(NextResponse.redirect(new URL("/", request.url)), response);
+  } else if (fullLogin && !owner && isOwnerOnlyPath(pathname) && isRead) {
+    // The owner's own tools (Auto search, Alerts, Settings): another login goes to its own cars.
+    result = withCookies(NextResponse.redirect(new URL("/checked", request.url)), response);
   }
 
   // Remember that this browser has been the owner's (see OWNER_HINT_COOKIE): grants nothing.

@@ -6,7 +6,8 @@ import { zipToState } from "@/lib/geo/zip";
 import { rateLimit } from "@/lib/rate-limit";
 import { searchDealers, searchPrivate, type SearchFilters } from "@/lib/search/client";
 import { rankResults, type SearchResult } from "@/lib/search/rank";
-import { quotaBlock, recordUsage } from "@/lib/usage";
+import { paidLookup } from "@/lib/plan/entitlements";
+import { recordUsage } from "@/lib/usage";
 
 export type SearchState =
   | { status: "idle" }
@@ -44,8 +45,8 @@ export async function searchAction(_prev: SearchState, form: FormData): Promise<
   if (!rateLimit(`search:${ip}`, 4, 60_000) || !rateLimit("search:day", 30, 86_400_000)) {
     return { status: "error", message: "Search limit reached for now, to protect the free API quota. Try again later." };
   }
-  const blocked = await quotaBlock({ marketcheck: withPrivate ? 2 : 1 });
-  if (blocked) return { status: "error", message: blocked };
+  const gate = await paidLookup({ marketcheck: withPrivate ? 2 : 1 });
+  if (!gate.ok) return { status: "error", message: gate.message };
 
   const notes: string[] = [];
   const [d, p] = await Promise.allSettled([searchDealers(filters), withPrivate ? searchPrivate(filters) : Promise.resolve([])]);

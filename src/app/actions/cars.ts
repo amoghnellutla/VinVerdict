@@ -11,7 +11,8 @@ import { clientIp } from "@/lib/client-ip";
 import { lookupLiveListing } from "@/lib/live/client";
 import { feedBase } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
-import { quotaBlock, recordUsage } from "@/lib/usage";
+import { paidLookup } from "@/lib/plan/entitlements";
+import { recordUsage } from "@/lib/usage";
 
 export type CarActionState = { status: "idle" } | { status: "error" | "done"; message: string };
 
@@ -42,8 +43,8 @@ export async function recheckPriceAction(_prev: CarActionState, form: FormData):
   if (!rateLimit(`recheck:${ip}`, 5, 60_000) || !rateLimit("recheck:day", 60, 86_400_000)) {
     return { status: "error", message: "Too many price checks for now, to protect the free API quota. Try again later." };
   }
-  const blocked = await quotaBlock({ autodev: 1, marketcheck: 1 });
-  if (blocked) return { status: "error", message: blocked };
+  const gate = await paidLookup({ autodev: 1, marketcheck: 1 });
+  if (!gate.ok) return { status: "error", message: gate.message };
   const found = await getCars([id]);
   if (!found.ok || !found.value[0]) return { status: "error", message: "Couldn't find that car." };
   const car = found.value[0];

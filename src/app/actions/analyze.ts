@@ -5,6 +5,7 @@ import { looksLikeCar, NOT_A_CAR } from "@/lib/listing/looks-like-car";
 import { dealerFee, makeName } from "@/lib/format";
 import { analyzeListing, type Analysis } from "@/lib/analyze";
 import { currentUser } from "@/lib/auth/session";
+import { account, privileged } from "@/lib/plan/entitlements";
 import { draftFields, type PendingSave } from "@/lib/cars/draft";
 import { findCarByVin, findPhoneMatches, type PhoneMatch } from "@/lib/cars/store";
 import { clientIp } from "@/lib/client-ip";
@@ -31,7 +32,7 @@ export type AnalyzeState =
       saveNote: string | null;
       /** Other saved cars whose listing had the same phone number. */
       phoneMatches: PhoneMatch[];
-      /** Demo visitor (no login): nothing is saved, live lookups are rationed. */
+      /** Live lookups and AI are rationed (a visitor, or a login without the owner's or a Hunt Pass's plan). */
       guest: boolean;
     };
 
@@ -131,5 +132,6 @@ export async function analyzeAction(_prev: AnalyzeState, formData: FormData): Pr
       existingId: carId,
     };
   }
-  return { status: "done", id: Date.now(), analysis, carId, pending, saveNote, phoneMatches, guest: false };
+  // A free account saves like the owner, but its live lookups and AI are rationed like a visitor's.
+  return { status: "done", id: Date.now(), analysis, carId, pending, saveNote, phoneMatches, guest: !privileged(await account()) };
 }

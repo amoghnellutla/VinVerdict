@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { Analyzer } from "@/components/analyzer/Analyzer";
 import { cookies } from "next/headers";
-import { currentUser } from "@/lib/auth/session";
+import { account, privileged } from "@/lib/plan/entitlements";
 import { OWNER_HINT_COOKIE } from "@/lib/supabase/config";
 import { playData } from "@/lib/demo/play";
 
@@ -79,12 +79,12 @@ function OwnerIntro() {
   );
 }
 
-/** Owner (two-step login) gets the full app; anyone else gets the demo. */
+/** A login gets the full app (its live lookups rationed unless it's the owner's or a Hunt Pass); anyone else the demo. */
 async function ForViewer() {
   // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
   await connection();
-  const owner = await currentUser();
-  if (owner) return <Analyzer intro={<OwnerIntro />} play={playData()} />;
+  const owner = await account();
+  if (owner) return <Analyzer guest={!privileged(owner)} intro={<OwnerIntro />} play={playData()} />;
   // This browser was the owner's, but the login has ended: say so, instead of quietly showing the visitor version.
   const wasOwner = (await cookies()).has(OWNER_HINT_COOKIE);
   return (

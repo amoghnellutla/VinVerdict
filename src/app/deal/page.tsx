@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { DealStandalone } from "@/components/analyzer/DealStandalone";
 import { PageHeader } from "@/components/PageHeader";
-import { currentUser } from "@/lib/auth/session";
+import { account, privileged } from "@/lib/plan/entitlements";
 
 export const metadata: Metadata = {
   title: "Check a dealer's numbers before you sign",
@@ -29,8 +29,7 @@ export default function DealPage() {
   );
 }
 
-/** The owner (logged in) skips the "I'm human" check for the AI double-check; visitors get it. */
+/** The owner or a Hunt Pass skips the "I'm human" check for the AI double-check; everyone else gets it. */
 async function ForViewer() {
-  const owner = await currentUser();
-  return <DealStandalone guest={!owner} />;
+  return <DealStandalone guest={!privileged(await account())} />;
 }

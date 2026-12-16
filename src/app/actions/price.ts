@@ -1,6 +1,6 @@
 "use server";
 
-import { currentUser } from "@/lib/auth/session";
+import { account, passBlock, privileged } from "@/lib/plan/entitlements";
 import { saveValue } from "@/lib/cars/store";
 import { clientIp } from "@/lib/client-ip";
 import { allowanceMessage, takeGuestAllowance } from "@/lib/guest/allowance";
@@ -50,8 +50,9 @@ const int = (v: FormDataEntryValue | null, min: number, max: number) => {
  * checks login and validates every field itself. Only runs on a click.
  */
 export async function priceCheckAction(_prev: PriceState, form: FormData): Promise<PriceState> {
-  // Owner (two-step login) or demo visitor. Visitors get a lean, rationed check (below).
-  const owner = await currentUser();
+  // Owner or Hunt Pass: the full check. A visitor or a free account: a lean, rationed check (below).
+  const me = await account();
+  const owner = privileged(me) ? me : null;
 
   const vinRaw = normalizeVin(text(form.get("vin"), 40));
   const vin = vinRaw && checkVin(vinRaw).ok ? vinRaw : null;
@@ -76,7 +77,7 @@ export async function priceCheckAction(_prev: PriceState, form: FormData): Promi
   if (!rateLimit(`price:${ip}`, PER_IP_PER_MINUTE, 60_000)) return { status: "error", message: "Too many checks in a minute. Wait a moment and try again." };
   if (!rateLimit("price:day", PER_DAY, DAY_MS)) return { status: "error", message: `Daily limit reached (${PER_DAY} price checks), to protect the free API quota. Try again tomorrow.` };
   if (owner) {
-    const blocked = await quotaBlock({ ...OWNER_CHECK_CALLS });
+    const blocked = (await passBlock(owner, OWNER_CHECK_CALLS)) ?? (await quotaBlock({ ...OWNER_CHECK_CALLS }));
     if (blocked) return { status: "error", message: blocked };
   } else {
     // Demo visitor: prove you're a person, then the shared daily/monthly allowance
@@ -85,12 +86,14 @@ export async function priceCheckAction(_prev: PriceState, form: FormData): Promi
     if (!(await verifyTurnstile(form.get("cf-turnstile-response"), "price"))) {
       return { status: "error", message: "Please complete the \"I'm human\" check below the button, then press it again." };
     }
+    // Keyed by device (not by account), so making accounts adds no lookups.
     const allowed = await takeGuestAllowance("price");
     if (allowed !== "ok") return { status: "error", message: allowanceMessage(allowed, "price") };
   }
 
   const r = await withDeadline(runPriceLookup({ owner: !!owner, vin, year, make, model, trim, miles, zip, hybrid }, owner ? recordUsage : async () => {}));
-  if (r.status !== "done" || !owner || !r.sources || !r.car) return r;
+  // Kept with the car in My cars for any login (row-level security keeps it to their own cars).
+  if (r.status !== "done" || !me || !r.sources || !r.car) return r;
   try {
     await rememberValue(form, r);
   } catch (err) {
@@ -101,7 +104,7 @@ export async function priceCheckAction(_prev: PriceState, form: FormData): Promi
 
 const validZip = (z: string | null | undefined) => (z && /^\d{5}$/.test(z) && zipToState(z) ? z : null);
 
-/** Remember the result in "My cars" (if this check was saved there). Only the owner has a My cars. */
+/** Remember the result in "My cars" (if this check was saved there). Only a login has a My cars. */
 async function rememberValue(form: FormData, r: Extract<PriceRun, { status: "done" }>) {
   const carId = int(form.get("carId"), 1, Number.MAX_SAFE_INTEGER);
   if (!carId || !r.sources || !r.car) return;

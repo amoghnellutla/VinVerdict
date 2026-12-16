@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { currentUser } from "@/lib/auth/session";
+import { ownerAccount } from "@/lib/plan/entitlements";
 import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { readSearchForm, readTrack, type Track } from "@/lib/searches/match";
@@ -20,7 +20,7 @@ const notSetUp = "Saved searches need their tables: run supabase/migrations/2026
 
 /** New saved search (owner only). */
 export async function createSearchAction(_prev: SearchFormState, form: FormData): Promise<SearchFormState> {
-  if (!(await currentUser())) return { status: "error", message: "Your login has expired. Reload the page and log in again." };
+  if (!(await ownerAccount())) return { status: "error", message: "Your login has expired. Reload the page and log in again." };
   const read = readSearchForm((k) => {
     const v = form.get(k);
     return typeof v === "string" ? v : null;
@@ -34,7 +34,7 @@ export async function createSearchAction(_prev: SearchFormState, form: FormData)
 
 /** Change a saved search's filters (owner only); it searches again with them on the next visit. */
 export async function editSearchAction(_prev: SearchFormState, form: FormData): Promise<SearchFormState> {
-  if (!(await currentUser())) return { status: "error", message: "Your login has expired. Reload the page and log in again." };
+  if (!(await ownerAccount())) return { status: "error", message: "Your login has expired. Reload the page and log in again." };
   const id = Number(form.get("id"));
   if (!Number.isInteger(id)) return { status: "error", message: "That search wasn't found." };
   const read = readSearchForm((k) => {
@@ -50,14 +50,14 @@ export async function editSearchAction(_prev: SearchFormState, form: FormData): 
 }
 
 export async function deleteSearchAction(id: number): Promise<{ ok: boolean }> {
-  if (!(await currentUser()) || !Number.isInteger(id)) return { ok: false };
+  if (!(await ownerAccount()) || !Number.isInteger(id)) return { ok: false };
   const r = await deleteSearch(id);
   revalidatePath("/searches");
   return { ok: r.ok };
 }
 
 export async function setSearchActiveAction(id: number, active: boolean): Promise<{ ok: boolean }> {
-  if (!(await currentUser()) || !Number.isInteger(id)) return { ok: false };
+  if (!(await ownerAccount()) || !Number.isInteger(id)) return { ok: false };
   const r = await updateSearch(id, { active: active === true });
   revalidatePath("/searches");
   return { ok: r.ok };
@@ -77,7 +77,7 @@ const EVERY_HOURS = 20;
  * owner's "Search now"), at most a few times a minute.
  */
 export async function runSearchAction(id: number, now = false): Promise<RunState> {
-  const user = await currentUser();
+  const user = await ownerAccount();
   if (!user) return { status: "error", message: "Your login has expired. Reload the page and log in again." };
   if (!Number.isInteger(id)) return { status: "error", message: "That search wasn't found." };
   if (!rateLimit(`saved-search:${user.id}`, 4, 60_000)) return { status: "error", message: "Too many searches in a minute. Wait a moment." };
@@ -107,7 +107,7 @@ export type RulesPlanState =
  * paused (never deleted). `apply` false only says what would change; true does it.
  */
 export async function searchesFromRulesAction(apply: boolean): Promise<RulesPlanState> {
-  const user = await currentUser();
+  const user = await ownerAccount();
   if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
   if (!rateLimit(`rules-searches:${user.id}`, 6, 60_000)) return { ok: false, message: "Too many tries in a minute. Wait a moment." };
   const mine = await myRulesAction();
@@ -129,14 +129,14 @@ export async function searchesFromRulesAction(apply: boolean): Promise<RulesPlan
 
 /** A new private key for the PC collector (shown once; a new one replaces the old). */
 export async function newCollectorKeyAction(): Promise<{ ok: true; key: string } | { ok: false; message: string }> {
-  if (!(await currentUser())) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  if (!(await ownerAccount())) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
   const r = await newCollectorKey();
   return r.ok ? { ok: true, key: r.value } : { ok: false, message: r.reason === "not-set-up" ? notSetUp : "Couldn't make a key just now." };
 }
 
 /** Saves where things stand with one car's seller (owner only; the fields are checked, the note is plain text). */
 export async function trackAction(id: number, raw: { status?: unknown; quote?: unknown; note?: unknown; history?: unknown; nicb?: unknown }):Promise<{ ok: true; track: Track } | { ok: false; message: string }> {
-  const user = await currentUser();
+  const user = await ownerAccount();
   if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
   if (!rateLimit(`track:${user.id}`, 30, 60_000)) return { ok: false, message: "Too many saves in a minute. Wait a moment." };
   if (!Number.isInteger(id)) return { ok: false, message: "That car wasn't found." };
@@ -160,7 +160,7 @@ const NAME = /^[A-Za-z0-9 .&'-]{1,40}$/;
 export async function modelPriceAction(raw: {
   make?: unknown; model?: unknown; hybrid?: unknown; year?: unknown; miles?: unknown; trim?: unknown; state?: unknown; seller?: unknown; cost?: unknown;
 }): Promise<ModelVerdict | null> {
-  if (!(await currentUser())) return null;
+  if (!(await ownerAccount())) return null;
   const make = typeof raw.make === "string" ? raw.make.trim() : "";
   const model = typeof raw.model === "string" ? baseModel(raw.model) : "";
   const year = Number(raw.year), miles = Number(raw.miles), cost = Number(raw.cost);
@@ -180,7 +180,7 @@ export async function modelPriceAction(raw: {
  * seen, price changes, every site it's on. Owner only; the VIN and link are checked; nothing is saved.
  */
 export async function knownCarAction(raw: { vin?: unknown; url?: unknown }): Promise<KnownCar | null> {
-  if (!(await currentUser())) return null;
+  if (!(await ownerAccount())) return null;
   const v = typeof raw.vin === "string" ? normalizeVin(raw.vin) : "";
   const vin = isVinFormat(v) ? v : null;
   const urls = typeof raw.url === "string" && raw.url.length <= 600 ? linkForms(raw.url) : [];
@@ -197,7 +197,7 @@ export async function knownCarAction(raw: { vin?: unknown; url?: unknown }): Pro
 export async function similarFoundAction(raw: {
   make?: unknown; model?: unknown; hybrid?: unknown; year?: unknown; miles?: unknown; cost?: unknown; url?: unknown; vin?: unknown;
 }): Promise<SimilarCar[]> {
-  if (!(await currentUser())) return [];
+  if (!(await ownerAccount())) return [];
   const make = typeof raw.make === "string" ? raw.make.trim() : "";
   const model = typeof raw.model === "string" ? baseModel(raw.model) : "";
   const year = Number(raw.year), miles = Number(raw.miles), cost = Number(raw.cost);

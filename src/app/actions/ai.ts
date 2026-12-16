@@ -10,7 +10,7 @@ import { checkDealRead, DEAL_READ_LIMIT, dealReadMessages, type AiDealRead } fro
 import { redactDealSheet } from "@/lib/dealsheet/redact";
 import { PROVIDER_NAME } from "@/lib/ai/providers";
 import { ANALYST_LIMITS, analystMessages, checkVerdict, parseFacts, type Verdict } from "@/lib/verdict/analyst";
-import { currentUser } from "@/lib/auth/session";
+import { account, privileged } from "@/lib/plan/entitlements";
 import { clientIp } from "@/lib/client-ip";
 import { allowanceMessage, takeGuestAllowance } from "@/lib/guest/allowance";
 import { verifyTurnstile } from "@/lib/guest/turnstile";
@@ -33,12 +33,15 @@ const PER_IP_PER_MINUTE = 6;
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
-/** Who's asking, and whether they may: the owner by login, a visitor by Turnstile + allowance. */
+/**
+ * Who's asking, and whether they may: the owner or a Hunt Pass by login (their own daily allowance), anyone else
+ * (a visitor or a free account) by Turnstile + the visitor allowance, keyed by device so a new account adds nothing.
+ */
 async function gate(token: unknown): Promise<AiError | null> {
   const ip = await clientIp();
   if (!rateLimit(`ai:${ip}`, PER_IP_PER_MINUTE, 60_000)) return { status: "error", message: "Too many AI requests in a minute. Wait a moment and try again." };
-  const owner = await currentUser();
-  if (owner) {
+  const owner = await account();
+  if (privileged(owner)) {
     const a = await takeGuestAllowance("ai_owner", owner.id);
     return a === "ok" ? null : { status: "error", message: allowanceMessage(a, "ai_owner") };
   }

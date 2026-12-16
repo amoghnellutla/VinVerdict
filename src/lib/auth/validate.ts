@@ -23,6 +23,16 @@ export const DEMO_PATHS = ["/", "/mine", "/shortlist", "/security", "/share", "/
 // /api/share is the iPhone Shortcut (no browser login): it refuses anything without the owner's share key, which can
 // only ask his PC to check a listing.
 
+/**
+ * The owner's own tools: Auto search (and its PC collector), Alerts, Settings (collector, agent and share keys), the
+ * research lab and the hidden Search. Other logins are sent to My cars (the proxy); every action there checks again.
+ */
+const OWNER_ONLY = /^\/(?:searches|alerts|settings|lab|search)(?:\/|$)/;
+
+export function isOwnerOnlyPath(pathname: string): boolean {
+  return OWNER_ONLY.test(pathname);
+}
+
 /** The Car guide is public too: /cars, /cars/<make> and /cars/<make>/<model> (not the owner's /car/[id]). */
 const CAR_GUIDE = /^\/cars(?:\/[a-z0-9-]+){0,2}\/?$/;
 

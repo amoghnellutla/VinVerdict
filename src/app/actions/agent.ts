@@ -1,6 +1,6 @@
 "use server";
 
-import { currentUser } from "@/lib/auth/session";
+import { ownerAccount } from "@/lib/plan/entitlements";
 import { parseAsk, type PcCommand, type PcStatus } from "@/lib/agent/status";
 import { askPc, getCommand, getPc } from "@/lib/agent/store";
 import { rateLimit } from "@/lib/rate-limit";
@@ -13,14 +13,14 @@ import { rateLimit } from "@/lib/rate-limit";
 export type PcState = { status: "not-set-up" } | { status: "error" } | { status: "ready"; pc: PcStatus | null; recent: PcCommand[] };
 
 export async function pcStateAction(): Promise<PcState | null> {
-  if (!(await currentUser())) return null;
+  if (!(await ownerAccount())) return null;
   const r = await getPc();
   if (!r.ok) return { status: r.error === "not-set-up" ? "not-set-up" : "error" };
   return { status: "ready", pc: r.value.status, recent: r.value.recent };
 }
 
 export async function askPcAction(raw: unknown): Promise<{ ok: true; id: number } | { ok: false; message: string }> {
-  const user = await currentUser();
+  const user = await ownerAccount();
   if (!user) return { ok: false, message: "Your login has expired. Reload and log in again." };
   const ask = parseAsk(raw);
   if (!ask) return { ok: false, message: "That isn't something the PC can do." };
@@ -32,7 +32,7 @@ export async function askPcAction(raw: unknown): Promise<{ ok: true; id: number 
 
 /** One request's answer (the panel asks every 2 seconds until the PC answers, at most a minute). */
 export async function pcCommandAction(id: unknown): Promise<PcCommand | null> {
-  if (!(await currentUser())) return null;
+  if (!(await ownerAccount())) return null;
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) return null;
   return getCommand(id);
 }

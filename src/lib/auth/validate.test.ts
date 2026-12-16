@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPublicPath, parseCredentials, parseFactorId, parseTotpCode, safeNext } from "./validate";
+import { isOwnerOnlyPath, isPublicPath, parseCredentials, parseFactorId, parseTotpCode, safeNext } from "./validate";
 
 const form = (o: Record<string, string>) => {
   const f = new FormData();
@@ -64,5 +64,12 @@ describe("two-step login input", () => {
   it("never redirects back to the two-step page", () => {
     expect(safeNext("/mfa")).toBe("/");
     expect(safeNext("/mfa?next=/x")).toBe("/");
+  });
+});
+
+describe("isOwnerOnlyPath (the owner's own tools; other logins go to My cars)", () => {
+  it("covers Auto search, Alerts, Settings, the lab and Search, and nothing else", () => {
+    for (const p of ["/searches", "/searches/12", "/searches/market", "/alerts", "/settings", "/lab/research", "/search"]) expect(isOwnerOnlyPath(p)).toBe(true);
+    for (const p of ["/", "/checked", "/car/3", "/shortlist", "/compare", "/deal", "/searchesx", "/mine"]) expect(isOwnerOnlyPath(p)).toBe(false);
   });
 });
