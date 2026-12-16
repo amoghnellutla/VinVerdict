@@ -5,6 +5,7 @@
  * error (private mode, full, blocked) just means nothing is kept.
  */
 
+import { checkTitleRead, type TitleRead } from "@/lib/title-read";
 import { checkDash, type DashRead } from "@/lib/ai/dash-read";
 import { checkVin } from "@/lib/vin";
 import type { Told } from "./apply";
@@ -91,20 +92,26 @@ export function saveThread(key: string, thread: StoredMsg[], now = Date.now()): 
  * phone, opening the camera can unload the page; this brings the results back. Every value is
  * re-checked on load (a VIN must pass its check digit, the reading the dashboard check).
  */
-export type AtCarSaved = { vins: Partial<Record<"plate" | "door" | "title", string | null>>; dash: DashRead | null };
+export type AtCarSaved = {
+  vins: Partial<Record<"plate" | "door" | "title", string | null>>;
+  dash: DashRead | null;
+  /** What the title photo says beyond its VIN (lib/title-read), and the seller's name from their ID. */
+  title?: TitleRead | null;
+  seller?: string;
+};
 
 export function loadAtCar(key: string, now = Date.now()): AtCarSaved {
   try {
     const raw = globalThis.localStorage?.getItem(`${key}:atcar`);
     if (!raw) return { vins: {}, dash: null };
-    const v = JSON.parse(raw) as { at?: number; vins?: Record<string, unknown>; dash?: unknown };
+    const v = JSON.parse(raw) as { at?: number; vins?: Record<string, unknown>; dash?: unknown; title?: unknown; seller?: unknown };
     if (typeof v.at !== "number" || now - v.at > KEEP_MS) return { vins: {}, dash: null };
     const vins: AtCarSaved["vins"] = {};
     for (const place of ["plate", "door", "title"] as const) {
       const x = v.vins?.[place];
       if (typeof x === "string" && checkVin(x).ok) vins[place] = x;
     }
-    return { vins, dash: v.dash ? checkDash(v.dash) : null };
+    return { vins, dash: v.dash ? checkDash(v.dash) : null, title: v.title ? checkTitleRead(v.title) : null, seller: typeof v.seller === "string" ? v.seller.slice(0, 80) : "" };
   } catch {
     return { vins: {}, dash: null };
   }
@@ -112,7 +119,7 @@ export function loadAtCar(key: string, now = Date.now()): AtCarSaved {
 
 export function saveAtCar(key: string, saved: AtCarSaved, now = Date.now()): void {
   try {
-    const empty = !Object.values(saved.vins).some(Boolean) && !saved.dash;
+    const empty = !Object.values(saved.vins).some(Boolean) && !saved.dash && !saved.title && !saved.seller;
     if (empty) globalThis.localStorage?.removeItem(`${key}:atcar`);
     else globalThis.localStorage?.setItem(`${key}:atcar`, JSON.stringify({ at: now, ...saved }));
   } catch {

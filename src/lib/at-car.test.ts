@@ -84,10 +84,14 @@ describe("at-the-car results kept on the device", () => {
     (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
     const { loadAtCar, saveAtCar } = await import("@/lib/assistant/store");
     saveAtCar("vv-told:X", { vins: { plate: VIN, door: VIN }, dash: { readable: true, odometer: 126_410, unit: "mi", lights: ["check_engine"] } }, 1_000);
-    expect(loadAtCar("vv-told:X", 2_000)).toEqual({ vins: { plate: VIN, door: VIN }, dash: { readable: true, odometer: 126_410, unit: "mi", lights: ["check_engine"] } });
+    expect(loadAtCar("vv-told:X", 2_000)).toEqual({ vins: { plate: VIN, door: VIN }, dash: { readable: true, odometer: 126_410, unit: "mi", lights: ["check_engine"] }, title: null, seller: "" });
+    // The title photo's read and the seller's name come back too.
+    const title = { brands: ["rebuilt" as const], brandLine: "REBUILT SALVAGE", brandsNone: false, lienHolder: "ALLY FINANCIAL", lienNone: false, owner: "JOHN A SAMPLE", duplicate: false };
+    saveAtCar("vv-told:X", { vins: {}, dash: null, title, seller: "John Sample" }, 1_000);
+    expect(loadAtCar("vv-told:X", 2_000)).toEqual({ vins: {}, dash: null, title, seller: "John Sample" });
     // Tampered: a VIN that fails its check digit and a made-up light are dropped.
     mem.set("vv-told:X:atcar", JSON.stringify({ at: 1_000, vins: { plate: "4T1B11HK9JU145889", title: VIN }, dash: { readable: true, odometer: 5, lights: ["self_destruct"] } }));
-    expect(loadAtCar("vv-told:X", 2_000)).toEqual({ vins: { title: VIN }, dash: { readable: true, odometer: 5, unit: "mi", lights: [] } });
+    expect(loadAtCar("vv-told:X", 2_000)).toEqual({ vins: { title: VIN }, dash: { readable: true, odometer: 5, unit: "mi", lights: [] }, title: null, seller: "" });
     expect(loadAtCar("vv-told:X", 1_000 + 8 * 86_400_000)).toEqual({ vins: {}, dash: null });
     saveAtCar("vv-told:X", { vins: {}, dash: null });
     expect(mem.has("vv-told:X:atcar")).toBe(false);

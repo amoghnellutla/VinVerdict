@@ -13,6 +13,7 @@
  * A sentence that fails is dropped; a decision that breaks a limit is corrected, and the page says why.
  */
 
+import { cutText } from "@/lib/text-cut";
 import type { ChatMessage } from "@/lib/ai/client";
 import { foreignLinks, inventedNumbers, overclaims, plain } from "@/lib/ai/guard";
 import { TRUST_RANK, type Fact, type Weight } from "./evidence";
@@ -177,9 +178,16 @@ function coveredBy(facts: Fact[]): Set<string> {
   return new Set();
 }
 
+/** The first sentence ("A. B." → "A."), or the whole text cut on a word when it has no sentence end. */
+function firstSentence(t: string): string {
+  const end = /[.!?](?=\s)/.exec(t);
+  return end ? t.slice(0, end.index + 1) : cutText(t, 160);
+}
+
 function codeHeadline(d: Decision, facts: Fact[]): string {
   const lead = facts.find((f) => f.weight === "bad" && f.trust !== "outside");
-  if (d === "skip") return lead ? `Skip it: ${lead.text.replace(/\.$/, "")}.` : "Skip it.";
+  // Just the finding's first sentence (its title): the full reason is the first item listed under the headline.
+  if (d === "skip") return lead ? `Skip it: ${firstSentence(lead.text).replace(/[.…]+$/, "")}.` : "Skip it.";
   const covered = coveredBy(facts);
   const open = facts.filter((f) => f.weight === "warn" && !covered.has(f.id)).length;
   if (d === "closer-look") return `Worth a closer look: ${open} thing${open === 1 ? "" : "s"} to settle before you go further.`;

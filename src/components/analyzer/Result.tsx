@@ -14,6 +14,7 @@ import { milesAgree, type Reading } from "@/lib/assistant/odometer";
 import { dashHits, dashMiles, type DashRead } from "@/lib/ai/dash-read";
 import { matchVins } from "@/lib/vin-read";
 import { AtTheCar } from "./AtTheCar";
+import { titleHits, type TitleRead } from "@/lib/title-read";
 import { SOURCE_NAME } from "@/lib/evidence/parse";
 import { loadAtCar, loadTold, saveAtCar, saveTold, toldKey } from "@/lib/assistant/store";
 import { defaultOtdInput, runningFor } from "@/lib/report/costs";
@@ -309,7 +310,11 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   // Kept on the device per car (a phone can unload the page while the camera is open).
   const [atCarVins, setAtCarVins] = useState<Partial<Record<"plate" | "door" | "title", string | null>>>(() => loadAtCar(toldKeyFor).vins);
   const [dash, setDash] = useState<DashRead | null>(() => loadAtCar(toldKeyFor).dash);
-  useEffect(() => saveAtCar(toldKeyFor, { vins: atCarVins, dash }), [toldKeyFor, atCarVins, dash]);
+  const [titlePaper, setTitlePaper] = useState<TitleRead | null>(() => loadAtCar(toldKeyFor).title ?? null);
+  const [sellerName, setSellerName] = useState(() => loadAtCar(toldKeyFor).seller ?? "");
+  useEffect(() => saveAtCar(toldKeyFor, { vins: atCarVins, dash, title: titlePaper, seller: sellerName }), [toldKeyFor, atCarVins, dash, titlePaper, sellerName]);
+  const adSaysClean = original.listing.titleStatus === "clean";
+  const titleFound = useMemo(() => titleHits(titlePaper, sellerName, adSaysClean), [titlePaper, sellerName, adSaysClean]);
   const vinAtCarHits = useMemo(() => matchVins({ ...atCarVins, ad: goodVin }), [atCarVins, goodVin]);
   const dashFound = useMemo(() => {
     if (!dash) return [];
@@ -321,7 +326,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     ].filter((x): x is { miles: number; source: string } => !!x).sort((x, y) => y.miles - x.miles)[0] ?? null;
     return dashHits(dash, { adMiles: original.listing.miles ?? live?.miles ?? null, earlier });
   }, [dash, history, auction, proofs, original, live]);
-  const atCarHits = useMemo(() => [...vinAtCarHits, ...dashFound], [vinAtCarHits, dashFound]);
+  const atCarHits = useMemo(() => [...vinAtCarHits, ...titleFound, ...dashFound], [vinAtCarHits, titleFound, dashFound]);
 
   // Independent odometer readings (what the person says isn't one): do they agree?
   const milesHit = useMemo(() => {
@@ -696,7 +701,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           onAddVin={onRecheck ? (vin) => {
             // What was told moves with the car: the next check is keyed by its VIN.
             saveTold(toldKey(vin, ""), told);
-      saveAtCar(toldKey(vin, ""), { vins: atCarVins, dash });
+      saveAtCar(toldKey(vin, ""), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
             onRecheck(`${original.text}\nVIN: ${vin}`);
           } : null}
           onProof={(p) => setProofs((x) => [...x, p])}
@@ -788,6 +793,11 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                     vins={atCarVins}
                     setVin={(place, vin) => setAtCarVins((v) => ({ ...v, [place]: vin }))}
                     vinHits={vinAtCarHits}
+                    title={titlePaper}
+                    onTitle={setTitlePaper}
+                    seller={sellerName}
+                    onSeller={setSellerName}
+                    titleHits={titleFound}
                     dash={dash}
                     onDash={setDash}
                     dashHits={dashFound}
@@ -795,7 +805,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                     guest={guest}
                     onCheckWith={!goodVin && onRecheck ? (vin) => {
                       saveTold(toldKey(vin, ""), told);
-      saveAtCar(toldKey(vin, ""), { vins: atCarVins, dash });
+      saveAtCar(toldKey(vin, ""), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
                       onRecheck(`${original.text}\nVIN: ${vin}`);
                     } : null}
                   />

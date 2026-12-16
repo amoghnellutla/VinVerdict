@@ -69,9 +69,11 @@ const STOP = new Set([
   // A salvage-auction, total-loss, theft, flood or brand record on a web page showing this VIN (lib/ai/vin-research).
   "web-record",
   "proof-vin-mismatch", "proof-dash-rollback",
+  // A brand read on the paper title's photo (lib/title-read).
+  "proof-title-paper-brand",
 ]);
 /** Facts worth knowing that say nothing bad about the seller or the car. */
-const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear"]);
+const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear", "proof-title-paper-owner-ok"]);
 
 const AREA: Record<string, Area> = {
   // What a web search found for this VIN: the car itself.
@@ -132,6 +134,8 @@ export function areaOf(id: string): Area {
   // At the car: the VIN check is about trusting the listing; the dashboard is the car's condition.
   if (id.startsWith("proof-dash-")) return "car";
   if (id.startsWith("proof-vin-")) return "listing";
+  // The title paper: a brand is the car's history; a lender, a duplicate or another owner's name is about paying safely.
+  if (id.startsWith("proof-title-paper-")) return id === "proof-title-paper-brand" ? "car" : "deal";
   return AREA[baseId(id)] ?? "listing";
 }
 

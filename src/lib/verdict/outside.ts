@@ -14,6 +14,7 @@
  * - Page text is data. The AI that reads it is told so, and nothing it says is kept without its quote.
  */
 
+import { cutText } from "@/lib/text-cut";
 import type { ChatMessage } from "@/lib/ai/client";
 import { foreignLinks, plain, quoteIn } from "@/lib/ai/guard";
 import type { VinResearch } from "@/lib/ai/vin-research";
@@ -107,7 +108,7 @@ export function checkDealerClaims(raw: unknown, pages: Page[], d: Dealer): Claim
 }
 
 const KIND_TEXT: Record<ClaimKind, string> = { complaint: "A complaint", legal: "A lawsuit or government action", closed: "Closed", rating: "A rating", praise: "Praise" };
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+const clip = (s: string, n: number) => cutText(s, n);
 
 /**
  * The dealer's claims as facts, each in the page's own words with its link. A pattern (see the rules above) is one

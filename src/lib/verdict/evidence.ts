@@ -5,6 +5,7 @@
  * answer. Conflicts between sources are facts too. Pure.
  */
 
+import { cutText } from "@/lib/text-cut";
 import type { Evidence as FindingEvidence, Severity } from "@/lib/decision";
 import type { Fit } from "@/lib/rules/rules";
 import type { PriceAnswer } from "@/lib/value/answer";
@@ -48,7 +49,7 @@ const FINDING_SOURCE: Record<FindingEvidence, string> = {
 const SEVERITY_WEIGHT: Record<Severity, Weight> = { stop: "bad", verify: "warn", note: "info" };
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-const clip = (s: string, n = 320) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+const clip = (s: string, n = 320) => cutText(s, n);
 
 export type EvidenceInput = {
   /** The verdict's findings (rule hits with their severity and evidence). */

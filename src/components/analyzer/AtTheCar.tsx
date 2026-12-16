@@ -13,6 +13,7 @@ import { FILE_ACCEPT, pickFiles } from "@/lib/read-files";
 import { readVinFile } from "@/lib/vin-file";
 import { shrink } from "./AiHistoryRead";
 import { VinScanner, vinProgress } from "./VinScanner";
+import { BRAND_NAME, readTitlePaper, type TitleRead } from "@/lib/title-read";
 
 type Place = Exclude<VinPlace, "ad">;
 const PLACES: { place: Place; how: string }[] = [
@@ -25,6 +26,8 @@ const PLACES: { place: Place; how: string }[] = [
  * "At the car": the checks only possible in person.
  *  - VIN match: the windshield plate, the door sticker and the title, scanned, photographed or
  *    typed, must match each other and the ad (anti-clone). Read on this device.
+ *  - The title photo also reads its brand box, any lender and the owner's name (lib/title-read),
+ *    compared with the seller's name from their ID. Read on this device.
  *  - Dashboard photo: engine running; the free vision AI reads the odometer and any warning
  *    lights (one AI action; visitors pass the "I'm human" check).
  * Results go into the verdict (Result.tsx).
@@ -33,6 +36,11 @@ export function AtTheCar(props: {
   vins: Partial<Record<Place, string | null>>;
   setVin: (place: Place, vin: string | null) => void;
   vinHits: RuleHit[];
+  title: TitleRead | null;
+  onTitle: (t: TitleRead | null) => void;
+  seller: string;
+  onSeller: (name: string) => void;
+  titleHits: RuleHit[];
   dash: DashRead | null;
   onDash: (d: DashRead | null) => void;
   dashHits: RuleHit[];
@@ -41,7 +49,7 @@ export function AtTheCar(props: {
   /** The ad had no VIN: check this car with the one read off it. */
   onCheckWith?: ((vin: string) => void) | null;
 }) {
-  const { vins, setVin, vinHits, dash, onDash, dashHits, ai, guest, onCheckWith } = props;
+  const { vins, setVin, vinHits, title, onTitle, seller, onSeller, titleHits, dash, onDash, dashHits, ai, guest, onCheckWith } = props;
   const [choices, setChoices] = useState<Partial<Record<Place, string[]>>>({});
   const read = [...new Set(Object.values(vins).filter((v): v is string => !!v))];
   const [typed, setTyped] = useState<Partial<Record<Place, string>>>({});
@@ -77,7 +85,14 @@ export function AtTheCar(props: {
     if (!f) return;
     setReading(place);
     try {
-      const found = await readVinFile(f, (pr) => setNote((n) => ({ ...n, [place]: vinProgress(pr) })), vinCandidates);
+      // The title's photo is read once more for its brand box, lender and owner (the first, straight read).
+      let paper = "";
+      const find = (text: string) => {
+        if (place === "title" && !paper) paper = text;
+        return vinCandidates(text);
+      };
+      const found = await readVinFile(f, (pr) => setNote((n) => ({ ...n, [place]: vinProgress(pr) })), find);
+      if (place === "title" && paper.trim()) onTitle(readTitlePaper(paper));
       setChoices((c) => ({ ...c, [place]: [] }));
       if (found.length === 1) await confirmAndSet(place, found[0]);
       else if (found.length > 1) {
@@ -155,6 +170,7 @@ export function AtTheCar(props: {
                   <button type="button" className="btn btn-secondary text-sm" onClick={() => applyTyped(place)}>Use</button>
                 </span>
               </div>
+              {place === "title" && <TitlePaper read={title} seller={seller} onSeller={onSeller} hits={titleHits} onClear={() => onTitle(null)} />}
             </li>
           ))}
         </ul>
@@ -173,6 +189,43 @@ export function AtTheCar(props: {
       </div>
 
       <DashCheck dash={dash} onDash={onDash} hits={dashHits} ai={ai} guest={guest} />
+    </div>
+  );
+}
+
+/** What the title photo said beyond its VIN, and the seller's name to compare with the owner's. */
+function TitlePaper({ read, seller, onSeller, hits, onClear }: { read: TitleRead | null; seller: string; onSeller: (s: string) => void; hits: RuleHit[]; onClear: () => void }) {
+  if (!read) {
+    return <p className="mt-2 text-sm text-muted">A photo of the title&apos;s front also reads its brand box, any lender and the owner&apos;s name.</p>;
+  }
+  const tone = (id: string) => (id === "proof-title-paper-brand" ? "bg-bad-soft text-bad" : id === "proof-title-paper-owner-ok" ? "bg-good-soft text-good" : "bg-warn-soft text-warn");
+  return (
+    <div className="mt-3 space-y-2 border-t border-border pt-3">
+      <p className="font-semibold">Also read on the title</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        <dt className="text-muted">Brand</dt>
+        <dd>{read.brands.length ? <strong className="text-bad">{read.brands.map((b) => BRAND_NAME[b]).join(", ")}</strong> : read.brandsNone ? "The brand box reads NONE" : "No brand read"}</dd>
+        <dt className="text-muted">Lender</dt>
+        <dd>{read.lienHolder ? <strong>{read.lienHolder}</strong> : read.lienNone ? "The lienholder box reads NONE" : "None read"}</dd>
+        <dt className="text-muted">Owner</dt>
+        <dd>{read.owner ?? "Not read"}</dd>
+        {read.duplicate && <><dt className="text-muted">Copy</dt><dd>Duplicate title</dd></>}
+      </dl>
+      <p className="text-xs text-muted">
+        Read by this phone from the photo, so check each on the paper. Nothing read isn&apos;t proof of a clean title: the VIN&apos;s title record is.
+        {" "}<button type="button" className="link" onClick={onClear}>Clear</button>
+      </p>
+      {read.owner && (
+        <div>
+          <label htmlFor="seller-name" className="text-sm">The seller&apos;s name, from their photo ID</label>
+          <input id="seller-name" className="mt-1 block w-full max-w-xs rounded-md border border-border bg-surface px-2 py-1.5 text-sm" maxLength={80} autoComplete="off" value={seller} onChange={(e) => onSeller(e.target.value)} />
+        </div>
+      )}
+      {hits.map((h) => (
+        <p key={h.id} role={h.action === "hide" ? "alert" : "status"} className={`rounded-md px-3 py-2 text-sm ${tone(h.id)}`}>
+          <strong>{h.title}.</strong> {h.reason}
+        </p>
+      ))}
     </div>
   );
 }
