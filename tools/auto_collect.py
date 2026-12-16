@@ -1552,9 +1552,10 @@ def best_opens(cands: list[tuple[dict, str, float]], state: dict, n: int) -> lis
 
 
 def confirm_first(deals: dict, feed: dict, picks: list[tuple[dict, str]], n: int = 5) -> list[tuple[dict, str]]:
-    """The run's good deals from the daily dealer search, opened first on their own page: a feed's miles or price can be
-    wrong (Dec 15: MarketCheck's 2022 Camry Hybrid at $17,000 was a "Good deal"; Queensboro Toyota's own page said
-    131,782 miles, far over the search's miles a year). Then the run's other picks."""
+    """The run's good deals, opened first on their own page: a feed's or a search card's miles or price can be wrong
+    (Dec 14 and 15: the daily dealer search's "Good deals", a 2020 Accord Hybrid at $12,495 and a 2022 Camry Hybrid at
+    $17,000, had 152,248 and 131,782 miles on their dealers' own pages, far over the search's miles a year). Then the
+    run's other picks."""
     first = [(feed[d["url"]], d["url"]) for d in sorted(deals.values(), key=lambda d: d["price"]) if d["url"] in feed][:n]
     urls = {listing_key(u) for _, u in first}
     return first + [(s, u) for s, u in picks if listing_key(u) not in urls]
@@ -1725,16 +1726,18 @@ def run(view: str = "hidden") -> int:
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     deals: dict[str, dict] = {}
     drops: dict[str, dict] = {}
-    # The daily dealer search's good deals (link -> its search): opened on their own page before they're announced.
+    # The run's good deals (link -> its search): opened on their own page before they're announced (confirm_first).
     feed: dict[str, dict] = {}
 
-    def keep(found, dropped=None) -> None:
+    def keep(found, dropped=None, search: dict | None = None) -> None:
         # One entry per car: a reposted Craigslist car has a new address each time but the same VIN (Dec 11: one
         # Las Vegas dealer's Camry Hybrid was listed three times among the run's new deals).
         for d in found or []:
             k = f"vin:{d['vin'].upper()}" if isinstance(d.get("vin"), str) and d["vin"] else d["url"]
             if k not in deals or d["price"] < deals[k]["price"]:
                 deals[k] = d
+            if search is not None and isinstance(d.get("url"), str):
+                feed.setdefault(d["url"], search)
         # Price drops on cars you're working on (the tracker): the biggest drop seen for each car this run.
         for d in dropped or []:
             if d["url"] not in drops or d["drop"] > drops[d["url"]]["drop"]:
@@ -1751,9 +1754,7 @@ def run(view: str = "hidden") -> int:
             r = {"error": f"VinVerdict didn't answer ({str(e)[:60]})"}
         for x in r.get("searches", []):
             print(f"{x['name']}: dealers and private sellers: {x['note'] if x['ran'] else 'skipped (' + x['note'] + ')'}")
-            keep(x.get("deals"), x.get("drops"))
-            for d in x.get("deals") or []:
-                feed[d["url"]] = next((q for q in searches if q.get("id") == x.get("search")), s)
+            keep(x.get("deals"), x.get("drops"), next((q for q in searches if q.get("id") == x.get("search")), s))
             if x.get("ran"):
                 kept = [k for k in x.get("kept") or [] if isinstance(k, dict) and isinstance(k.get("url"), str)]
                 dealer_pages.append({"search": x["name"], "searchId": x["search"], "where": "Dealers MarketCheck", "url": None,
@@ -1836,7 +1837,7 @@ def run(view: str = "hidden") -> int:
             err = None
             for i in range(0, len(items), 80):
                 r = api(cfg, {"op": "add", "search": s["id"], "items": items[i:i + 80], "since": since})
-                keep(r.get("deals"), r.get("drops"))
+                keep(r.get("deals"), r.get("drops"), s)
                 added += r.get("added", 0) if isinstance(r.get("added"), int) else 0
                 matched += r.get("matched", 0) if isinstance(r.get("matched"), int) else 0
                 kept += [u for u in (r.get("kept") or []) if isinstance(u, str)]
