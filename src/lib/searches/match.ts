@@ -163,18 +163,29 @@ export function toRow(c: MarketCar, source: string): { url: string; source: stri
 }
 
 /**
- * The daily dealer search's rows, keeping what a listing's own page said: a car the collector opened has its page's
- * words stored (`adText`), and the feed's next copy mustn't overwrite the page's miles, VIN or words with its own
- * (Dec 15: MarketCheck's 2022 Camry Hybrid at $17,000 was a "Good deal"; Queensboro Toyota's page said 131,782 miles).
- * The feed's price stays: it's the newer one.
+ * The daily dealer search's rows and the collector's cards, keeping what a listing's own page said: a car the
+ * collector opened has its page's words stored (`adText`), and the feed's or the search page's next copy mustn't
+ * overwrite the page's miles, VIN, words, powertrain, seller or bad news with its own (Dec 15: MarketCheck's 2022 Camry
+ * Hybrid at $17,000 was a "Good deal"; Queensboro Toyota's page said 131,782 miles. Overnight brief D1: a Facebook
+ * card saying hybrid, read again on the next run, made the car its opened page called gasoline a hybrid again, and a
+ * card would drop a rebuilt title the page disclosed). The copy's price stays: it's the newer one. A copy that is
+ * itself an opened page (its own words) replaces the older page read.
  */
 export function keepPageReads<R extends { url: string; car: MarketCar; vin: string | null }>(rows: R[], stored: { url: string; car: MarketCar }[]): R[] {
   const read = new Map(stored.filter((s) => s.car.adText).map((s) => [s.url, s.car]));
   return rows.map((r) => {
     const page = read.get(r.url);
-    if (!page) return r;
+    if (!page || r.car.adText) return r;
     const vin = page.vin ?? r.vin;
-    return { ...r, vin, car: { ...r.car, miles: page.miles ?? r.car.miles, vin, adText: page.adText, miss: undefined } };
+    return {
+      ...r,
+      vin,
+      car: {
+        ...r.car, miles: page.miles ?? r.car.miles, vin, adText: page.adText, miss: undefined,
+        hybrid: page.hybrid ?? r.car.hybrid, seller: page.seller ?? r.car.seller, accident: page.accident === "reported" ? "reported" : r.car.accident,
+        ...(page.titleBranded ? { titleBranded: true as const } : {}), ...(page.reviewsBranded ? { reviewsBranded: true as const } : {}), ...(page.dealerSigns ? { dealerSigns: page.dealerSigns } : {}),
+      },
+    };
   });
 }
 

@@ -308,8 +308,13 @@ export async function POST(request: Request) {
   // (it corrects the card read earlier, which looked like a fit, and the review leaves it out: Dec 11).
   const saveCards = async (s: SavedSearch, raw: unknown, run: "collector" | "fast") => {
     const items = Array.isArray(raw) ? raw.slice(0, COLLECT_MAX + 20) : [];
-    const cars = carsOf(items);
-    await toMarket(cars);
+    const read = carsOf(items);
+    await toMarket(read);
+    // A card for a listing already opened keeps what its page said (its powertrain, a branded title, its miles): the
+    // collector never opens a listing twice, so the next run's card mustn't undo the page (lib/searches/match).
+    const had = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+    const stored = had.error || !Array.isArray(had.data) ? [] : (had.data as FoundRow[]).map(foundFrom);
+    const cars = keepPageReads(read.map((c) => ({ url: c.url ?? "", car: c, vin: c.vin })), stored).map((r) => r.car);
     const corrected = new Set<string>();
     // An opened listing whose own page shows it doesn't fit (or is only just outside), with why: the collector drops it
     // from the run's good deals (Dec 15: a feed's 2022 Camry Hybrid was a "Good deal"; its dealer's page said 131,782 miles).

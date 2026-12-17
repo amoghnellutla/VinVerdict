@@ -9,7 +9,7 @@
  * A car the deep check answered for: a Skip is off the board (`ruledOut` lists it), Strong and Closer look rise.
  */
 import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
-import { cleanTitleFrom, freeChecks, fraudDoubt, noAccidentSeen, type Reviewed } from "./review";
+import { cleanTitleFrom, freeChecks, fraudDoubt, noAccidentSeen, onlyVinMissing, type Reviewed } from "./review";
 import type { DeepShown } from "./deep-result";
 import { listingKey } from "./run-view";
 
@@ -46,7 +46,7 @@ export function askFirst(items: { search: { id: number; name: string }; reviewed
     .flatMap(({ search, reviewed }) =>
       reviewed
         .filter((r) => !(r.vin ?? r.car.vin) && r.track?.status !== "passed" && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && (r.below ?? 0) > 0)
-        .filter((r) => r.tier === "great" || r.tier === "good" || r.titleRisk)
+        .filter((r) => (r.tier === "great" || r.tier === "good" || r.titleRisk) && onlyVinMissing(r, true))
         .map((r) => ({ search, r })),
     )
     .sort((a, b) => (b.r.below ?? 0) - (a.r.below ?? 0))
@@ -62,7 +62,9 @@ export function askFirst(items: { search: { id: number; name: string }; reviewed
 export function bestAcross(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], max = 5, deepOf?: DeepOf): BestCar[] {
   const all: BestCar[] = items.flatMap(({ search, reviewed }) =>
     reviewed
-      .filter((r) => !!(r.vin ?? r.car.vin) && r.track?.status !== "passed" && !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good" || r.tier === "fair"))
+      // An accident seen (a record, the ad, a feed) is never on the board, not even as "closest to verified": no check
+      // can make it a car he'd buy (overnight brief L1; the run card already leaves it out).
+      .filter((r) => !!(r.vin ?? r.car.vin) && r.track?.status !== "passed" && !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && noAccidentSeen(r) && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good" || r.tier === "fair"))
       .map((r) => {
         const c = freeChecks(r);
         const deep = deepOf?.(r);

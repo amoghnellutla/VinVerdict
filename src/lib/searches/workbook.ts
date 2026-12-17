@@ -25,8 +25,8 @@ const heavy = (r: Reviewed) => r.perYear != null && r.perYear > HEAVY_USE_PER_YE
 const confirmed = (r: Reviewed) => r.check?.level === "ok" || r.flags.some((f) => f.text === VIN_MATCH_TEXT);
 const title = (r: Reviewed) => carName(r.car);
 
-/** A car worth considering: fits the search, nothing serious, no fraud doubt, still listed, judged, not priced like a rebuilt one. */
-const eligible = (r: Reviewed) => !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && r.tier != null && r.tier !== "overpay";
+/** A car worth considering: fits the search, nothing serious, no fraud doubt, no accident seen, still listed, judged, not priced like a rebuilt one. */
+const eligible = (r: Reviewed) => !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && noAccidentSeen(r) && r.check?.level !== "stop" && r.tier != null && r.tier !== "overpay";
 /**
  * A car that can be recommended also has a clean title on record and no accident seen (Amogh, 2026-12-06, after three
  * recommended Accords turned out salvage, rebuilt and a total loss: "make sure the cars are no-accidents… clean title").

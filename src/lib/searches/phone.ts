@@ -17,7 +17,7 @@
 
 import { carName } from "@/lib/deal/market";
 import type { DeepResult } from "./deep-result";
-import { cleanTitleFrom, newGoodDeals, phoneWorthy, sellerMessage, type Reviewed } from "./review";
+import { cleanTitleFrom, newAccountDoubt, newGoodDeals, phoneWorthy, sellerMessage, type Reviewed } from "./review";
 import type { RunView } from "./run-view";
 
 export type PhoneNote = { title: string; lines: string[]; url: string };
@@ -101,7 +101,8 @@ export function phoneNotes(deep: DeepResult[], view: RunView, since: string): Ph
   }));
   for (const c of view.worth) {
     const r = c.r!;
-    if (!Number.isFinite(t) || Date.parse(r.firstSeen) < t || checked.has(r.url)) continue;
+    // A new account selling well under typical is never a phone alert, not even in the digest (review NEW_ACCOUNT_FLAG).
+    if (!Number.isFinite(t) || Date.parse(r.firstSeen) < t || checked.has(r.url) || newAccountDoubt(r)) continue;
     if (r.tier === "great" && phoneWorthy(r)) urgent.push(dealNote(r));
     else {
       const from = cleanTitleFrom(r);
@@ -122,7 +123,7 @@ export function fastNotes(reviewed: Reviewed[], urls: Set<string>, posted: Recor
   const urgent: PhoneNote[] = [];
   const digest: DigestItem[] = [];
   for (const r of reviewed) {
-    if (!fresh.has(r.url)) continue;
+    if (!fresh.has(r.url) || newAccountDoubt(r)) continue;
     if (r.tier === "great" && phoneWorthy(r)) {
       const n = dealNote(r, "Just listed");
       const at = posted[r.url];

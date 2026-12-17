@@ -50,6 +50,8 @@ export const PAGE_WORDS_FLAG = "The dealer's own page says";
 export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
 export const DEALER_PATTERN_FLAG = "Every car this dealer lists here is priced well under typical";
 export const NEW_ACCOUNT_FLAG = "A new Facebook account selling well under typical";
+/** A new account selling well under typical (NEW_ACCOUNT_FLAG): a check on the page, never a phone alert of any kind. */
+export const newAccountDoubt = (r: Pick<Reviewed, "flags">) => r.flags.some((f) => f.text.startsWith(NEW_ACCOUNT_FLAG));
 /** A dealer's cars in one search, with a typical price, before its pattern counts (DEALER_PATTERN_FLAG). */
 export const DEALER_PATTERN_MIN = 4;
 
@@ -115,6 +117,18 @@ export function openOrder(
     .filter((r) => !r.car.miss && (floor == null || r.price >= floor))
     .map((r) => ({ u: r.url, score: top ? Math.round((r.price / top) * 1_000) / 1_000 : r.price }))
     .sort((a, b) => a.score - b.score);
+}
+
+/**
+ * Nothing to settle but the VIN (and, with `title`, the title): every "check" on the car is the missing VIN, a title
+ * question, or a plain fact (heavy use, days listed). A lien, a title in someone else's name, a payment app, a rushed
+ * sale, a new account, dealer signs or miles not shown are more to settle, so the car isn't "only the VIN missing"
+ * (overnight brief C2: a lien and a relative's title showed as a closest call).
+ */
+export function onlyVinMissing(r: Pick<Reviewed, "flags">, title = false): boolean {
+  const plain = [/^No VIN in the listing/, /^Heavy use/, /^Listed \d+ days/];
+  const titleQ = [new RegExp(`^${TITLE_RISK_FLAG}`), new RegExp(`^${DEALER_PATTERN_FLAG}`), /^Title-risk model/, /^This dealer's researched cars/];
+  return r.flags.every((f) => f.level !== "check" || plain.some((x) => x.test(f.text)) || (title && titleQ.some((x) => x.test(f.text))));
 }
 
 /** No accident mentioned anywhere we can see (the listing, its feed, or a flag). */
@@ -497,11 +511,12 @@ export function reviewFound(
   });
 
   // The same car on several sites (same year and miles, price within $300, or the same VIN): one row, the others as
-  // "also listed on" links. The kept one has the most to go on (a VIN, a photo, a known fee).
-  const score = (r: Reviewed) => (r.vin ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null ? 1 : 0);
+  // "also listed on" links. The kept one fits the search (a listing just outside it doesn't hide one inside it), then
+  // has the most to go on (a VIN, a photo, a known fee). Another seller's listing of it stays its own offer (sameOffer).
+  const score = (r: Reviewed) => (r.car.miss ? 0 : 8) + (r.vin ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null ? 1 : 0);
   const kept: Reviewed[] = [];
   for (const r of [...out].sort((a, b) => score(b) - score(a))) {
-    const twin = kept.find((k) => k.url !== r.url && sameCar(k, r));
+    const twin = kept.find((k) => k.url !== r.url && sameCar(k, r) && sameSeller(k, r));
     if (twin) {
       twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
       // Found before under its other listing: not a new car (a repost isn't a new deal to announce).
@@ -584,7 +599,7 @@ export type NewDeal = {
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
   const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
-  const doubt = !noAccidentSeen(r) || fraudDoubt(r) || r.flags.some((f) => f.text.startsWith(NEW_ACCOUNT_FLAG));
+  const doubt = !noAccidentSeen(r) || fraudDoubt(r) || newAccountDoubt(r);
   // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
   const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
   return r.track?.status !== "passed" && (r.tier === "great" || r.tier === "good") && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !doubt && !r.stop && r.check?.level !== "stop";
@@ -607,6 +622,20 @@ export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car"> & { url?: str
   if (ma === mb) return ma % 1000 !== 0 || Math.abs(a.price - b.price) <= 300;
   const rounded = ma % 1000 === 0 || mb % 1000 === 0;
   return rounded && Math.abs(ma - mb) < 1000 && Math.abs(a.price - b.price) <= 300;
+}
+
+/**
+ * Whether two listings of one car can be the same seller's offer: not when one is a dealer's and the other a private
+ * seller's, nor two dealers by different names. Another seller's listing of the same VIN is a separate offer, judged
+ * on its own (overnight brief A3: a $11,900 Facebook copy asking for a deposit was merged into a dealer's $14,800 row,
+ * its stop lost and its price offered as "ask for the lower price"); the same-VIN flag still names the conflict.
+ * An unknown seller or dealer name never splits (a big site's card often hides the dealer).
+ */
+export function sameSeller(a: Pick<Reviewed, "car">, b: Pick<Reviewed, "car">): boolean {
+  if (a.car.seller && b.car.seller && a.car.seller !== b.car.seller) return false;
+  // Names only: one site names the dealer where another links its website.
+  const n = (r: Pick<Reviewed, "car">) => (r.car.seller === "private" ? "" : (r.car.dealer ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
+  return !n(a) || !n(b) || n(a) === n(b);
 }
 
 /** A Craigslist post's title words, from its address ("/view/d/las-vegas-16-camry-xle-hybrid-lamotors/<id>"). */
