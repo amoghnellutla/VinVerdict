@@ -69,6 +69,8 @@ export function powertrainOf(a: Pick<Analysis, "decoded" | "fuel" | "listing">):
   const words = `${a.listing.model ?? ""} ${a.decoded?.trim ?? ""} ${a.decoded?.model ?? ""}`;
   if (/\bplug-?in\b|\bphev\b|\bprime\b/i.test(words)) return { value: "plug-in hybrid", from: "the listing" };
   if (/\bhybrid\b|\b\d{3}h\b/i.test(words)) return { value: "hybrid", from: "the listing" };
+  // A spec line ("Hybrid: Gas/Electric") on a page whose title doesn't say hybrid.
+  if (a.listing.adHybrid) return { value: "hybrid", from: "the listing" };
   return { value: null, from: null };
 }
 

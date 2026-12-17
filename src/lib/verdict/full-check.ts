@@ -218,7 +218,7 @@ export function evidenceFrom(i: {
     year: a.decoded?.year ?? m.listing.year, make: a.decoded?.make ?? m.listing.make, model: m.listing.model ?? a.decoded?.model ?? null,
     hybrid: pt === "hybrid" || pt === "plug-in hybrid" ? true : pt ? false : original.listing.adHybrid ? true : null,
     price: m.listing.price, fee: m.listing.docFee, color: m.listing.exteriorColor,
-    adTitle: original.listing.titleStatus, adAccident: original.listing.accident,
+    adTitle: original.listing.titleStatus, adAccident: original.listing.accident, adAccidentOrDamage: !!original.listing.accidentOrDamage,
     report: i.answers, sellerSaysAccident: i.checklist.anyAccidents ?? null,
     feed: live ? { name: live.source, accidentCount: live.accidentCount } : null,
   });

@@ -27,6 +27,10 @@ describe("hybrid battery warranty left", () => {
     // Past the 8/100,000 term, but a car first sold in a 10/150,000 state is still covered: both are said.
     expect(batteryText(b)).toMatch(/^Hybrid battery warranty: past Honda's 8-year\/100,000-mile term, but if it was first sold in a state with the 10-year\/150,000-mile term, about \d+ months or 39,393 miles left: ask a Honda dealer to check by VIN$/);
     const old = batteryLeft(batteryTerm("Honda", "Accord", 2017, true)!, 2017, 160_000, NOW);
-    expect(batteryText(old)).toMatch(/^Hybrid battery warranty: over/);
+    // Past both terms: how far past, and what to check, with no claim about who pays (Dec 16 review).
+    expect(batteryText(old)).toBe("Hybrid battery warranty: past Honda's 8-year/100,000-mile term (160,000 miles is 60,000 past its 100,000-mile limit). Other coverage may still apply (a certified or extended warranty): ask the dealer to check by VIN, and get a battery health test before buying");
+    // The review's Camry: 107,886 miles on a 2016 Toyota.
+    expect(batteryText(batteryLeft(batteryTerm("Toyota", "Camry", 2016, true)!, 2016, 107_886, NOW))).toContain("107,886 miles is 7,886 past its 100,000-mile limit");
+    expect(batteryText(old)).not.toMatch(/yours to pay/);
   });
 });

@@ -43,7 +43,7 @@ describe("Autotrader 2016 Camry Hybrid XLE: the price box", () => {
     const l = parseListing(text);
     expect(l.price).toBe(14876);
     const hit = evaluateScamRules({ text, listing: l }).hits.find((h) => h.id === "finance-gap");
-    expect(hit?.title).toBe("The ad's loan example has $63 more than the price");
+    expect(hit?.title).toBe("The ad's loan example finances $63 more than expected after the down payment");
     expect(hit?.reason).toContain("$14,998 minus the $2,975 down is $12,023");
     const ex = financeExample(normalizeText(FINANCE), 14998);
     expect(ex).toMatchObject({ monthly: 214, apr: 8.49, months: 72, down: 2975, financed: 12086, totalPayments: 18441, gap: 63 });

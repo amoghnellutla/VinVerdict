@@ -22,7 +22,7 @@ export function batteryTerm(make: string | null | undefined, model: string | nul
   return null;
 }
 
-export type BatteryLeft = { term: BatteryTerm; over: boolean; monthsLeft: number; milesLeft: number | null; endsBy: "time" | "miles" | null; longerLeft?: BatteryLeft };
+export type BatteryLeft = { term: BatteryTerm; over: boolean; monthsLeft: number; milesLeft: number | null; endsBy: "time" | "miles" | null; longerLeft?: BatteryLeft; miles?: number | null };
 
 /** What's left of the term (the shorter of time and miles). */
 export function batteryLeft(term: BatteryTerm, year: number, miles: number | null | undefined, now = new Date()): BatteryLeft {
@@ -34,7 +34,7 @@ export function batteryLeft(term: BatteryTerm, year: number, miles: number | nul
   // Which runs out first, at the car's own pace so far.
   const monthsUsed = Math.max(1, (now.getTime() - start) / (30.44 * 86_400_000));
   const milesMonthsLeft = miles != null && milesLeft != null ? milesLeft / (miles / monthsUsed || 1) : Infinity;
-  const out: BatteryLeft = { term, over, monthsLeft, milesLeft, endsBy: over ? null : milesMonthsLeft < monthsLeft ? "miles" : "time" };
+  const out: BatteryLeft = { term, over, monthsLeft, milesLeft, endsBy: over ? null : milesMonthsLeft < monthsLeft ? "miles" : "time", miles: miles ?? null };
   if (term.longer) out.longerLeft = batteryLeft({ ...term, ...term.longer, longer: undefined }, year, miles, now);
   return out;
 }
@@ -47,7 +47,10 @@ export function batteryText(b: BatteryLeft): string {
     const l = b.longerLeft;
     return `Hybrid battery warranty: past ${t.maker}'s ${t.years}-year/${t.miles.toLocaleString("en-US")}-mile term, but if it was first sold in a state with the ${t.longer.years}-year/${t.longer.miles.toLocaleString("en-US")}-mile term, about ${l.monthsLeft >= 24 ? `${Math.floor(l.monthsLeft / 12)} years` : `${l.monthsLeft} months`}${l.milesLeft != null ? ` or ${l.milesLeft.toLocaleString("en-US")} miles` : ""} left: ask a ${t.maker} dealer to check by VIN`;
   }
-  if (b.over) return `Hybrid battery warranty: over (${termText}). A replacement would be yours to pay: have the battery's health checked`;
+  if (b.over) {
+    const past = b.miles != null && b.miles > t.miles ? `${b.miles.toLocaleString("en-US")} miles is ${(b.miles - t.miles).toLocaleString("en-US")} past its ${t.miles.toLocaleString("en-US")}-mile limit` : `more than ${t.years} years since first use`;
+    return `Hybrid battery warranty: past ${t.maker}'s ${t.years}-year/${t.miles.toLocaleString("en-US")}-mile term (${past}). Other coverage may still apply (a certified or extended warranty): ask the dealer to check by VIN, and get a battery health test before buying`;
+  }
   const yrs = b.monthsLeft >= 24 ? `about ${Math.floor(b.monthsLeft / 12)} years` : `about ${b.monthsLeft} months`;
   const mls = b.milesLeft != null ? ` or ${b.milesLeft.toLocaleString("en-US")} miles` : "";
   const first = b.endsBy === "miles" ? " (at its pace, the miles run out first)" : "";

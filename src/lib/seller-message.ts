@@ -21,6 +21,8 @@ export type MessageInput = {
   phrase?: string | null;
   /** The hybrid's own most-reported part, with the maker's fix (lib/breaks `breaksQuestion`): replaces `topComplaint`. */
   breaksQuestion?: string | null;
+  /** A hybrid past the maker's battery warranty term: ask for a battery health test. */
+  batteryOver?: boolean | null;
 };
 
 const MAX_QUESTIONS = 8;
@@ -85,7 +87,12 @@ export function sellerMessage(m: MessageInput): string {
   if (has("dealer-auction")) q.push("Why did it go to a dealer auction, and could you send the auction's condition report?");
   if (dealer) q.push("Could you send the Carfax or AutoCheck report, and the out-the-door price with every fee?");
   if (c.anyAccidents == null && !has("accident-reported") && !has("live-accident")) q.push("Has it been in any accident, even a small one?");
-  if (has("accident-reported") || has("live-accident")) q.push("What was damaged in the accident, and do you have the repair invoice?");
+  if (has("accident-reported") || has("live-accident")) {
+    q.push(l.accidentOrDamage
+      ? "The history summary says accident or damage reported: what happened, what was repaired, and do you have the repair invoices?"
+      : "What was damaged in the accident, and do you have the repair invoice?");
+  }
+  if (m.batteryOver) q.push("It's past the hybrid battery warranty term. Do you have a recent hybrid battery health test, or can it be tested before I buy?");
   if (!dealer && c.lienOnTitle == null) q.push("Is there a loan on it? If so, which bank holds the title?");
   if (m.recallCount) q.push(`Have the recalls been done? There ${m.recallCount === 1 ? "is 1" : `are ${m.recallCount}`} for this model and year.`);
   if (m.breaksQuestion) q.push(m.breaksQuestion);

@@ -535,7 +535,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     recallsChecked: proofSum.rating.nhtsa !== "none" || proofSum.rating.maker !== "none",
     crash: a.ratings ? a.ratings.map((r) => ({ version: r.description, overall: r.overall, front: r.front, side: r.side, rollover: r.rollover })) : null,
     recallLookup: goodVin ? (verifyLinks(goodVin, make).find((l) => l.kind === "maker")?.href ?? verifyLinks(goodVin, make)[0]?.href ?? null) : null,
-    sellerMessage: sellerMessage({ carName: carName(m), listing: m.listing, hits, checklist, recallCount: a.recalls?.length ?? null, topComplaint: a.complaints?.topComponents[0]?.component ?? null, knownIssues, phrase, breaksQuestion: breaksQuestion(atMiles(m.breaks ?? a.breaks, m.listing.miles)) }),
+    sellerMessage: sellerMessage({ carName: carName(m), listing: m.listing, hits, checklist, recallCount: a.recalls?.length ?? null, topComplaint: a.complaints?.topComponents[0]?.component ?? null, knownIssues, phrase, breaksQuestion: breaksQuestion(atMiles(m.breaks ?? a.breaks, m.listing.miles)), batteryOver: battery?.over ?? null }),
     dealer: m.listing.sellerType === "dealer",
     // The costs section's own default (your saved ZIP's state); the answer points there for changes.
     otd: (() => {
@@ -709,7 +709,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     a.decoded ? [a.decoded.year, a.decoded.make ? makeName(a.decoded.make) : null, a.decoded.model, a.decoded.trim].filter(Boolean).join(" ") + " by its VIN" : null,
     goodVin ? `VIN ending ${goodVin.slice(-6)}` : "No VIN yet",
     // The EPA figure already says "MPG combined" ("32 MPG combined (28 city / 39 highway)").
-    pageCtx.fuel ? `${pageCtx.fuel.mpg} (EPA)` : null,
+    pageCtx.fuel ? `${pageCtx.fuel.mpg} (EPA)` : m.listing.adMpg ? `${m.listing.adMpg.city} city / ${m.listing.adMpg.hwy} highway MPG (the listing's figure)` : null,
   ].filter(Boolean).join(". ");
   const showFinance = m.listing.sellerType !== "private";
   const financeLine = dealChecked
@@ -745,7 +745,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   const sellerFirst = sellerArea.status === "stop";
   const rows = [
     ...(sellerFirst ? [rowSeller] : []),
-    <ReportRow key="history" id="row-history" title="History & title" line={area("car").line} status={area("car").status} unknown={area("car").unknown} alert={alertOf(carHits)}>
+    <ReportRow key="history" id="row-history" title="History & title" line={m.listing.ownersMultiple && !/owner/i.test(area("car").line) ? `${area("car").line}. More than one owner` : area("car").line} status={area("car").status} unknown={area("car").unknown} alert={alertOf(carHits)}>
       <Findings list={carHits} vin={goodVin} />
       {!guest && goodVin && <AutoResearch vin={goodVin} onResult={setWeb} listing={{ price: m.listing.price ?? null, year: m.decoded?.year ?? m.listing.year ?? null, miles: m.listing.miles ?? null, seller: m.listing.sellerType ?? null, source: "check" }} />}
       {historyReport}
@@ -1178,7 +1178,11 @@ function carName(a: Analysis): string {
   // A VIN that fails its check digit decodes to some other car: the ad names it then (see analyze.ts).
   const d = a.vinCheck?.ok ? a.decoded : null;
   const any = a.decoded;
-  return [d?.year ?? l.year ?? any?.year, d?.make ? makeName(d.make) : l.make ?? (any?.make ? makeName(any.make) : null), d?.model ?? l.model ?? any?.model, d?.trim].filter(Boolean).join(" ") || "car";
+  const model = d?.model ?? l.model ?? any?.model;
+  // Without a decoded trim, the ad's own ("XLE"), and "Hybrid" when only its spec line says so ("Hybrid: Gas/Electric").
+  const trim = d?.trim ?? l.trim ?? null;
+  const hybrid = l.adHybrid && model && !/hybrid/i.test(`${model} ${trim ?? ""}`) ? "Hybrid" : null;
+  return [d?.year ?? l.year ?? any?.year, d?.make ? makeName(d.make) : l.make ?? (any?.make ? makeName(any.make) : null), model, hybrid, trim].filter(Boolean).join(" ") || "car";
 }
 
 /** What the result is about: the car's name as the title, then its asking price and miles. */

@@ -73,7 +73,7 @@ const STOP = new Set([
   "proof-title-paper-brand",
 ]);
 /** Facts worth knowing that say nothing bad about the seller or the car. */
-const NOTE = new Set(["manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear", "proof-title-paper-owner-ok", "proof-walk-done", "finance-gap"]);
+const NOTE = new Set(["owners-multiple", "manual", "far-away", "no-price", "vin-only", "high-miles", "live-ended", "accident-unknown", "miles-near-zero", "new-account", "miles-agree", "proof-vin-match", "proof-dash-clear", "proof-title-paper-owner-ok", "proof-walk-done", "finance-gap"]);
 
 const AREA: Record<string, Area> = {
   // What a web search found for this VIN: the car itself.
@@ -87,7 +87,7 @@ const AREA: Record<string, Area> = {
   "history-two-sellers": "listing", "history-moved": "listing", "vin-only": "listing",
   // What shape is the car in? (story-*: the seller's messages contradict the ad)
   "story-miles": "car", "story-title": "car", "story-accident": "car",
-  "accident-reported": "car", "accident-unknown": "car", "live-accident": "car", "report-damage": "car",
+  "accident-reported": "car", "owners-multiple": "car", "accident-unknown": "car", "live-accident": "car", "report-damage": "car",
   "report-commercial": "car", fleet: "car", "title-brand": "car", "reviews-title-brand": "car", "report-title": "car", "title-washing": "car",
   auction: "car", "odometer-unknown": "car", "miles-near-zero": "car", "seller-problem": "car", "miles-agree": "car", "mileage-low": "car", "high-miles": "car", manual: "car", "vin-decode-warning": "car",
   "history-rollback": "car", "history-miles-lower": "car", "live-miles-lower": "car", "history-turnover": "car",
@@ -214,9 +214,11 @@ export function decide(d: DecisionInput): Decision {
   const carUnknown: string[] = [];
   // When the ad already says something, the "not checked" line says what it claims, so it can't read as if it was missed.
   if (d.report.damage === "unknown") {
-    const adAccident = findings.some((f) => baseId(f.id) === "accident-reported");
+    const adAccident = findings.find((f) => baseId(f.id) === "accident-reported");
     carUnknown.push(
-      adAccident
+      adAccident && /accident or damage/i.test(adAccident.title)
+        ? "Accident or damage details: not checked (the ad reports accident or damage; the history report says which, how bad, and what was repaired)"
+        : adAccident
         ? "Accident details: not checked (the ad reports an accident; the history report says what was damaged)"
         : d.listingStatesHistory
           ? "Accident history: only the listing's own claim; open the history report to confirm"

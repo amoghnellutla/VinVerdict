@@ -47,6 +47,12 @@ export type ParsedListing = {
   accident: AccidentStatus;
   exteriorColor: string | null;
   ownerCount: number | null;
+  /** The ad says more than one owner without a count (Autotrader's "Multiple Owners", Cars.com's "1-owner vehicle: No"). */
+  ownersMultiple?: boolean;
+  /** The ad's history line says "accident or damage" (Autotrader's "Accident or Damage Reported"): which one, and how bad, isn't said. */
+  accidentOrDamage?: boolean;
+  /** The ad's own MPG ("40 City / 38 Highway"): shown, labelled as the listing's, when the EPA figure isn't there. */
+  adMpg?: { city: number; hwy: number } | null;
   sellerType: SellerType;
   usage: Usage;
   zip: string | null;
@@ -689,6 +695,15 @@ function findColor(text: string): string | null {
 
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, first: 1, second: 2, third: 3, fourth: 4, "2nd": 2, "3rd": 3, "4th": 4 };
 
+/** "40 City / 38 Highway", "40 city/38 hwy mpg", "MPG: 40 city, 38 highway": both numbers, each a plausible MPG. */
+function findAdMpg(text: string): { city: number; hwy: number } | null {
+  const m = /\b(\d{2,3})\s*(?:mpg\s*)?city\s*[/,|-]\s*(\d{2,3})\s*(?:mpg\s*)?(?:highway|hwy)\b/.exec(text);
+  if (!m) return null;
+  const city = Number(m[1]);
+  const hwy = Number(m[2]);
+  return city >= 8 && city <= 150 && hwy >= 8 && hwy <= 150 ? { city, hwy } : null;
+}
+
 function findOwners(text: string): number | null {
   // Cars.com "1-owner vehicle: No" says it had more than one, but not how many.
   if (/\b(?:one|single|1)[- ]owner(?: vehicle)?:? no\b/.test(text)) return null;
@@ -1015,6 +1030,9 @@ export function parseListing(input: string): ParsedListing {
     accident: findAccident(text),
     exteriorColor: painted.color,
     ownerCount: findOwners(text),
+    ownersMultiple: findOwners(text) == null && /\bmultiple owners\b|\bmore than one owner\b|\b(?:one|single|1)[- ]owner(?: vehicle)?:? no\b/.test(text),
+    accidentOrDamage: /\baccident or damage reported\b|\baccident\/damage reported\b/.test(text),
+    adMpg: findAdMpg(text),
     sellerType: sellerOf(text, host, raw),
     usage: findUsage(text),
     zip: findZip(carRaw.replace(URL_RE, " ")),

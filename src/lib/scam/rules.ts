@@ -140,11 +140,22 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
       "A buyer's review says a car this seller sold had a salvage or rebuilt title: the seller sells repaired cars, so this one's title may be branded too. Ask to see the title and check the VIN's title history before anything else.");
   }
   if (l.accident === "reported" || c.anyAccidents === true) {
-    add("accident-reported", "hide", "Accident reported",
-      "The listing or seller mentions an accident. A repaired accident isn't a deal-breaker on its own: get the history report and repair records, have the repair inspected, and expect to pay less.");
+    if (l.accidentOrDamage) {
+      add("accident-reported", "hide", "Accident or damage reported",
+        "The listing's history summary says \"Accident or Damage Reported\": it doesn't say which it was, how bad, or how well it was repaired. That isn't a deal-breaker on its own: get the history report and the repair records, have the repair inspected, and expect to pay less.");
+    } else {
+      add("accident-reported", "hide", "Accident reported",
+        "The listing or seller mentions an accident. A repaired accident isn't a deal-breaker on its own: get the history report and repair records, have the repair inspected, and expect to pay less.");
+    }
   } else if (l.accident === "unknown" && c.anyAccidents !== false) {
     add("accident-unknown", "info", "Accident history unknown",
       "Nothing says whether it's been in an accident. Ask the seller, run the free NICB VINCheck, and get a Carfax if a dealer offers one.");
+  }
+
+  // "Multiple Owners" with no count: kept as said, the number left to the history report.
+  if (l.ownersMultiple) {
+    add("owners-multiple", "info", "More than one owner (how many isn't said)",
+      "The listing says the car has had multiple owners but not how many. Several owners isn't a problem on its own; the history report shows how many, for how long, and where it was registered.");
   }
 
   // --- Transmission ---
@@ -330,7 +341,7 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
     const ex = financeExample(t, cash);
     if (ex?.gap != null && ex.financed != null && ex.down != null) {
       const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-      add("finance-gap", "info", `The ad's loan example has ${usd(Math.abs(ex.gap))} ${ex.gap > 0 ? "more" : "less"} than the price`,
+      add("finance-gap", "info", `The ad's loan example finances ${usd(Math.abs(ex.gap))} ${ex.gap > 0 ? "more" : "less"} than expected after the down payment`,
         `${usd(cash)} minus the ${usd(ex.down)} down is ${usd(cash - ex.down)}, but the ad's example finances ${usd(ex.financed)}: ${usd(Math.abs(ex.gap))} the ad doesn't explain. Listing sites' payment estimates often don't add up exactly (seen on several Autotrader pages), so it says nothing bad about the dealer: if you finance, ask for the itemized worksheet before agreeing to the payment. It isn't part of the cash price.`);
     }
   }

@@ -135,7 +135,8 @@ export type FitCar = {
   fee?: number | null;
   color: string | null;
   title: { status: "clean" | "branded" | "unknown"; from: string | null };
-  accident: { status: "none" | "reported" | "unknown"; from: string | null; adSaysNone?: boolean };
+  /** orDamage: the ad says "accident or damage", so which it was isn't known. */
+  accident: { status: "none" | "reported" | "unknown"; from: string | null; adSaysNone?: boolean; orDamage?: boolean };
 };
 
 export type FitStatus = "met" | "unmet" | "unknown";
@@ -182,7 +183,7 @@ export function fitCheck(rules: BuyerRules, car: FitCar): Fit {
       id: "accidents", rule: "No accidents",
       status: a.status === "none" ? "met" : a.status === "reported" ? "unmet" : "unknown",
       detail: a.status === "none" ? `No accidents (${a.from ?? "history report"})`
-        : a.status === "reported" ? `Accident reported (${a.from ?? "on record"})`
+        : a.status === "reported" ? `${a.orDamage ? "Accident or damage reported" : "Accident reported"} (${a.from ?? "on record"})`
           : a.adSaysNone ? "The ad says no accidents, but no history report confirms it yet" : "Not known yet: read a history report (Carfax or AutoCheck)",
     });
   }
@@ -238,6 +239,8 @@ const BRANDED_AD = ["salvage", "rebuilt", "flood", "lemon", "branded"];
 export function fitFacts(f: {
   year: number | null; make: string | null; model: string | null; hybrid: boolean | null; price: number | null; fee?: number | null; color: string | null;
   adTitle: string; adAccident: "none" | "reported" | "unknown";
+  /** The ad says "accident or damage reported". */
+  adAccidentOrDamage?: boolean;
   report: { damage: string; title: string };
   sellerSaysAccident: boolean | null;
   feed: { name: string; accidentCount: number | null } | null;
@@ -252,7 +255,7 @@ export function fitFacts(f: {
   const accident: FitCar["accident"] =
     hurt ? { status: "reported", from: "your history report" }
       : f.feed?.accidentCount ? { status: "reported", from: `${f.feed.name} listing data: ${f.feed.accidentCount} reported` }
-        : f.adAccident === "reported" ? { status: "reported", from: "the ad" }
+        : f.adAccident === "reported" ? { status: "reported", from: "the ad", ...(f.adAccidentOrDamage ? { orDamage: true } : {}) }
           : f.sellerSaysAccident === true ? { status: "reported", from: "the seller's answer" }
             : f.report.damage === "none" ? { status: "none", from: "your history report" }
               : { status: "unknown", from: null, adSaysNone: f.adAccident === "none" };
