@@ -1300,14 +1300,15 @@ class Window:
 
 BOT_WALL = "blocked by the site's bot check"
 # What the sites' bot checks print (seen 2026-12-11: CarMax's Akamai "Access Denied", TrueCar's "Press & Hold",
-# Autotrader's "page unavailable", AutoTempest's Cloudflare "Just a moment").
-BOT_WALL_TEXT = re.compile(r"access denied|access to this page has been denied|press & hold|press and hold|just a moment|performing security verification|verify you are (?:a )?human|are you a robot|page (?:is )?unavailable|site is currently unavailable", re.I)
+# Autotrader's "page unavailable", AutoTempest's Cloudflare "Just a moment"; Dec 17: CarGurus' "Verification Required ...
+# Please wait while we verify your request").
+BOT_WALL_TEXT = re.compile(r"access denied|access to this page has been denied|press & hold|press and hold|just a moment|performing security verification|verify you are (?:a )?human|are you a robot|verification required|while we verify your request|page (?:is )?unavailable|site is currently unavailable", re.I)
 # A block page has nothing to press and doesn't clear while it's watched (Autotrader's "the site is currently
 # unavailable" with an incident number, Dec 15; CarMax's "Access Denied"): the run says so and moves on at once
 # instead of waiting 45 seconds for a Press & Hold that isn't there. A check a person can do, or that clears by
 # itself ("Just a moment"), is still waited for.
 BLOCK_PAGE = re.compile(r"access denied|access to this page has been denied|page (?:is )?unavailable|site is currently unavailable|incident number", re.I)
-CHALLENGE = re.compile(r"press & hold|press and hold|just a moment|performing security verification|verify you are (?:a )?human|are you a robot", re.I)
+CHALLENGE = re.compile(r"press & hold|press and hold|just a moment|performing security verification|verify you are (?:a )?human|are you a robot|verification required|while we verify your request", re.I)
 
 
 def wall_kind(text: str) -> str:
@@ -2040,6 +2041,11 @@ def run(view: str = "hidden") -> int:
                 win.wait(4000)
                 if "facebook.com" in u:
                     expand_fb(page, win.wait)
+                if bot_wall(page):
+                    # A bot check instead of the listing (Dec 17: CarGurus' "Verification Required" to a cold browser):
+                    # nothing of the car was read, so nothing is sent, and the log says a deal on it wasn't confirmed.
+                    print(f"  couldn't read a listing (bot check): {names.get(u) or u}" + (" (a good deal, not confirmed on its page)" if any(listing_key(d["url"]) == listing_key(u) for d in deals.values()) else ""))
+                    continue
                 text = page.evaluate("() => document.body.innerText")[:6000]
                 item = {"u": u, "t": text, "p": 1}
                 # A Craigslist post's map point (its text has no state, so no distance otherwise).
