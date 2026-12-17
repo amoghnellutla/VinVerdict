@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { useReportPart } from "./report-parts";
 import { readDealSheetAction } from "@/app/actions/ai";
 import { Turnstile } from "@/components/Turnstile";
 import { compareReads, type AiDealRead } from "@/lib/ai/dealsheet-read";
 import { EXAMPLES } from "@/lib/dealsheet/example";
-import { diffPapers, forgetPapers, keepPaper, loadPapers, snapshot, type PaperChange, type PaperSnapshot } from "@/lib/dealsheet/diff";
+import { changeWords, compareOffers, diffPapers, forgetPapers, keepPaper, loadPapers, loadSamplePapers, snapshot, type PaperSnapshot } from "@/lib/dealsheet/diff";
+import { isSamplePaper, paperIdentity, relate, type Decision, type RelationKind } from "@/lib/dealsheet/identity";
 import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
 import { readBuyerZip } from "@/lib/buyer-zip";
@@ -27,12 +28,10 @@ const cents = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigi
 
 const subscribeNever = () => () => {};
 
-/** One change between two papers, in words. */
-function changeText(c: PaperChange): string {
-  if (c.type === "added") return `Added: ${c.line.label}, ${cents(c.line.amount)}.`;
-  if (c.type === "removed") return `Gone: ${c.line.label}, ${cents(c.line.amount)}.`;
-  return `${c.label}: ${cents(c.from)} then, ${cents(c.to)} now.`;
-}
+// Which kept paper to compare with first: an updated quote of the same car, then another offer for it, then one to
+// ask about; a different car last (it's only shown to say so).
+const RANK: Record<RelationKind, number> = { revision: 0, offers: 1, ask: 2, different: 3 };
+const carName = (p: PaperSnapshot) => p.car ?? ([p.vehicle?.year, p.vehicle?.make, p.vehicle?.model].filter(Boolean).join(" ") || "a car");
 
 /** The assistant sends a pasted buyer's order here (its text, already on this device). */
 export const DEAL_EVENT = "vinverdict:deal-sheet";
@@ -51,7 +50,7 @@ const BADGE: Record<Verdict, { word: string; cls: string }> = {
  * text), and every line is read and checked on this device, with a negotiation plan that assumes every add-on is
  * refused. Nothing is uploaded; the buyer's own details are taken out before anything is shown.
  */
-export function DealSheet({ ad, terms = null, car = null, modelYear = null, standalone = false, guest = true, ai = false, onChecked = null, onExample = null, defaultCondition = "used" }: {
+export function DealSheet({ ad, terms = null, car = null, modelYear = null, standalone = false, guest = true, ai = false, onChecked = null, onExample = null, onExampleClose = null, defaultCondition = "used" }: {
   ad: AdFacts | null;
   /** The ad's own price arithmetic (and a seller's removal), for the price ledger beside the paperwork. */
   terms?: PriceTerms | null;
@@ -60,7 +59,9 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
   /** On its own page, under the page's own title. */
   standalone?: boolean;
   /** "Try it with an example": the page fills in the example's ad price and fee; the paper is checked here. */
-  onExample?: ((ad: { price: number; docFee: number | null }) => void) | null;
+  onExample?: ((ad: { price: number; docFee: number | null }, putAside: boolean) => void) | null;
+  /** "Back to your paper": the page puts back the ad's price and fee it had before the example. */
+  onExampleClose?: (() => void) | null;
   /** New or used to start with (the buyer's button changes it). VinVerdict's listings are used cars. */
   defaultCondition?: "new" | "used";
   /** A visitor (the AI double-check needs the "I'm human" check). */
@@ -71,12 +72,22 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
   onChecked?: ((s: { summary: string; wrong: number; remove: number } | null) => void) | null;
 }) {
   const [text, setText] = useState("");
-  const [read, setRead] = useState<{ text: string; from: string; removed: number; at: string } | null>(null);
-  // Papers the buyer chose to keep on this device, to compare with the final one.
+  const [read, setRead] = useState<{ text: string; from: string; removed: number; at: string; sample: boolean } | null>(null);
+  // The buyer's own paper, while an example is open over it ("Back to your paper" brings it back unchanged).
+  const [ownRead, setOwnRead] = useState<{ read: { text: string; from: string; removed: number; at: string; sample: boolean }; state: StateCode | "" } | null>(null);
+  // Papers the buyer chose to keep on this device, to compare with the final one. The examples' papers are kept
+  // apart, in this tab only: never compared with the buyer's, never pushing one of theirs out.
   const inBrowser = useSyncExternalStore(subscribeNever, () => true, () => false);
   const [savedState, setSaved] = useState<PaperSnapshot[] | null>(null);
-  const saved = savedState ?? (inBrowser ? loadPapers() : []);
+  const [sampleState, setSamples] = useState<PaperSnapshot[] | null>(null);
+  const savedOwn = savedState ?? (inBrowser ? loadPapers() : []);
+  const savedSamples = sampleState ?? (inBrowser ? loadSamplePapers() : []);
+  const saved = read?.sample ? savedSamples : savedOwn;
   const [compareId, setCompareId] = useState<string>("");
+  // The buyer's answer to "Is this an updated quote for the same car?", for this paper against that kept one only.
+  const [answer, setAnswer] = useState<{ key: string; value: Decision | "separate" | "cancel" } | null>(null);
+  // Which check an AI reading belongs to: a reading that comes back after the paper changed is dropped.
+  const checkedAt = useRef<string | null>(null);
   const [keptMsg, setKeptMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,12 +131,18 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
     setBusy(null);
   }
 
-  function check(raw: string, from: string) {
+  function check(raw: string, from: string, sample = false) {
     const red = redactDealSheet(raw.slice(0, MAX_TEXT));
     // The box shows what was checked: the paper without the buyer's own details.
     setText(red.text);
-    setRead({ text: red.text, from, removed: red.removed, at: new Date().toISOString() });
+    const at = new Date().toISOString();
+    checkedAt.current = at;
+    // An example, or a copy of one edited here, says so on its first line: it stays an example.
+    setRead({ text: red.text, from, removed: red.removed, at, sample: sample || isSamplePaper(red.text) });
     setKeptMsg(null);
+    // A new paper: nothing chosen about the old one carries over.
+    setCompareId("");
+    setAnswer(null);
     // A new paper: an earlier AI reading was of another one.
     setAiRead(null);
     setAiMsg(null);
@@ -147,10 +164,27 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
     () => (terms ? dealLedger(terms, result?.sheet.lines.length ? result.sheet : null, { paperLabel: read ? `The paperwork (${read.from})` : undefined, paperDate: read ? read.at.slice(0, 10) : null }) : null),
     [terms, result, read],
   );
-  const current = useMemo(() => (result && read && result.sheet.lines.length ? snapshot(result.sheet, result.c, { car, from: read.from, at: new Date(read.at) }) : null), [result, read, car]);
-  const others = saved.filter((x) => x.id !== current?.id);
+  const current = useMemo(() => {
+    if (!result || !read || !result.sheet.lines.length) return null;
+    const id = paperIdentity(read.text, car);
+    return snapshot(result.sheet, result.c, { car, from: read.from, at: new Date(read.at), vehicle: id.vehicle, seller: id.seller, sample: read.sample });
+  }, [result, read, car]);
+  // The paper in the box was changed after it was checked: what's shown is the old one's, so nothing is compared
+  // or kept until it's checked again.
+  const edited = !!read && text !== read.text;
+  const others = saved
+    .filter((x) => x.id !== current?.id)
+    .map((x, i) => ({ x, i, rank: current ? RANK[relate(x, current).kind] : 3 }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map((o) => o.x);
   const earlier = others.find((x) => x.id === compareId) ?? others[0] ?? null;
-  const diff = current && earlier ? diffPapers(earlier, current) : null;
+  const pairKey = current && earlier ? `${current.id}|${earlier.id}` : "";
+  const answered = answer && answer.key === pairKey ? answer.value : null;
+  const relation = current && earlier ? relate(earlier, current, answered === "revision" || answered === "offers" ? answered : null) : null;
+  const diff = current && earlier && relation?.kind === "revision" ? diffPapers(earlier, current) : null;
+  const offers = current && earlier && relation?.kind === "offers" ? compareOffers(earlier, current) : null;
+  // Kept with the link the buyer made, so the update is still matched to its quote after a reload.
+  const toKeep = current && relation?.kind === "revision" && earlier && answered === "revision" ? { ...current, parent: earlier.id } : current;
 
   // A buyer's order pasted into the assistant is checked here.
   useEffect(() => {
@@ -175,6 +209,8 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
               hiddenTotal: result.c.hiddenTotal,
               target: result.plan.target,
               plusTax: result.plan.plusTax,
+              targetLabel: result.plan.label,
+              unknowns: result.plan.unknowns,
               rows: result.c.rows.map((r) => ({ label: r.line.label, amount: r.line.amount, verdict: BADGE[r.verdict].word, note: r.note })),
               loan: result.c.loan?.note ?? null,
               message: result.plan.message,
@@ -198,17 +234,37 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
     if (!read || aiBusy || (guest && !token)) return;
     setAiBusy(true);
     setAiMsg(null);
+    const asked = read.at;
     try {
       const r = await readDealSheetAction({ text: read.text, token });
+      // Another paper was checked while the AI was reading this one: its reading isn't of the paper shown.
+      if (checkedAt.current !== asked) return;
       if (r.status === "error") setAiMsg(r.message);
       else if (!r.read) setAiMsg(`${r.provider} couldn't read a line it could quote from the paper, so nothing changed.`);
       else setAiRead({ read: r.read, provider: r.provider });
     } catch {
-      setAiMsg("Couldn't reach VinVerdict. Check your connection and try again.");
+      if (checkedAt.current === asked) setAiMsg("Couldn't reach VinVerdict. Check your connection and try again.");
+    } finally {
+      setAiBusy(false);
+      setToken(null);
+      setAttempt((n) => n + 1);
     }
-    setAiBusy(false);
-    setToken(null);
-    setAttempt((n) => n + 1);
+  }
+
+  /** Back from an example to the buyer's own paper, exactly as it was checked. */
+  function backToOwn() {
+    if (!ownRead) return;
+    checkedAt.current = ownRead.read.at;
+    setRead(ownRead.read);
+    setText(ownRead.read.text);
+    setState(ownRead.state);
+    setOwnRead(null);
+    setKeptMsg(null);
+    setCompareId("");
+    setAnswer(null);
+    setAiRead(null);
+    setAiMsg(null);
+    onExampleClose?.();
   }
 
   return (
@@ -253,13 +309,19 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
             disabled={!!busy}
             onClick={() => {
               const ex = EXAMPLES[condition];
-              onExample({ price: ex.ad.price, docFee: ex.ad.docFee });
+              // The buyer's own paper is put aside, unchanged, while the example is open.
+              const putAside = !!read && !read.sample;
+              if (putAside) setOwnRead({ read, state });
+              onExample({ price: ex.ad.price, docFee: ex.ad.docFee }, putAside);
               setState(ex.state);
               check(ex.paper, `the made-up ${condition}-car example`);
             }}
           >
             No paper yet? Try it with an example
           </button>
+        )}
+        {read?.sample && ownRead && (
+          <button type="button" className="link text-sm font-semibold" onClick={backToOwn}>Back to your paper</button>
         )}
       </div>
       <div className="print:hidden">
@@ -295,9 +357,11 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
         <div className="space-y-5">
           <div className={`rounded-md px-4 py-3 ${result.c.hiddenTotal > 0 ? "bg-warn-soft" : "bg-good-soft"}`}>
             <p className="text-lg font-semibold">
-              {result.c.hiddenTotal > 0
-                ? `Up to ${usd(result.c.hiddenTotal)} you can ask them to take off`
-                : !result.sheet.lines.length
+              {result.c.takeOff.upTo > 0
+                ? `Up to ${usd(result.c.takeOff.upTo)} you can ask them to take off the price`
+                : result.c.takeOff.finance > 0
+                  ? `${usd(result.c.takeOff.finance)} on the loan to ask about`
+                  : !result.sheet.lines.length
                   ? "No lines read"
                   : result.c.rows.some((r) => r.verdict === "check" || r.verdict === "wrong") || result.c.loan?.verdict === "check"
                     ? "Nothing to take off, but some lines to ask about"
@@ -305,9 +369,17 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
             </p>
             <p className="text-sm">
               {result.sheet.lines.length
-                ? `${result.c.summary.replace(/^Dealer's numbers: /, "").replace(/; up to \$[\d,]+ to take off\.$/, ".")} Read from ${read.from}${read.removed ? `; ${read.removed} personal ${read.removed === 1 ? "detail" : "details"} taken out` : ""}.`
+                ? `${result.c.summary.replace(/^Dealer's numbers: /, "").replace(/; [^;]*\.$/, ".")} Read from ${read.from}${read.removed ? `; ${read.removed} personal ${read.removed === 1 ? "detail" : "details"} taken out` : ""}.`
                 : "Couldn't find lines with amounts. Paste the numbers as text, or attach a clearer photo."}
             </p>
+            {result.c.takeOff.upTo > 0 && result.c.takeOff.math.includes("+") && <p className="nums mt-1 text-sm">{result.c.takeOff.math} = {usd(result.c.takeOff.upTo)}.</p>}
+            {result.c.takeOff.finance > 0 && (
+              <p className="mt-1 text-sm">
+                {result.c.takeOff.upTo > 0 ? "Separately, on the loan: " : "On the loan: "}
+                {result.c.hidden.filter((h) => h.group === "finance").map((h) => `${h.what.charAt(0).toLowerCase()}${h.what.slice(1)} (${usd(h.amount)})`).join(" and ")}, over its whole term.
+                {result.c.takeOff.upTo > 0 ? " It isn't added to the figure above: it's spread over the payments, not taken off the price." : ""}
+              </p>
+            )}
             {!result.c.confirmed && result.c.reconcile.totals.length > 0 && result.sheet.lines.length > 0 && (
               <p className="mt-1 text-sm">
                 The lines read don&apos;t add up to a total on the paper yet, so nothing is called wrong: lines that look off say &quot;Check this&quot;.
@@ -449,33 +521,89 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
             </div>
           )}
 
-          <div className="rounded-md border border-border px-4 py-3 text-sm print:hidden">
+          <div className="rounded-md border border-border px-4 py-3 text-sm print:hidden" aria-live="polite">
             <p className="font-semibold">Compare with the final paper</p>
-            {diff && earlier ? (
+            {edited ? (
+              <p className="mt-1">You&apos;ve changed the paper since it was checked. Check the numbers again to compare it with a kept paper.</p>
+            ) : current && earlier && relation ? (
               <>
                 <label className="mt-1 block">
                   Compared with{" "}
-                  <select className="field ml-1 inline-block w-auto py-1" value={earlier.id} onChange={(e) => setCompareId(e.target.value)}>
+                  <select className="field ml-1 inline-block w-auto py-1" value={earlier.id} onChange={(e) => { setCompareId(e.target.value); setAnswer(null); }}>
                     {others.map((o) => (
-                      <option key={o.id} value={o.id}>{new Date(o.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}, {o.car ?? "a car"}, {o.from}</option>
+                      <option key={o.id} value={o.id}>{new Date(o.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}, {carName(o)}, {o.from}</option>
                     ))}
                   </select>
                 </label>
-                {diff.changes.length === 0 ? (
-                  <p className="mt-2">Same lines and amounts as that paper.</p>
+                {relation.kind === "different" && (
+                  <div className="mt-2">
+                    <p className="font-semibold">Different vehicle. Start a separate quote?</p>
+                    <p className="mt-1">{relation.why} Nothing is compared, and the earlier paper stays as it was.</p>
+                  </div>
+                )}
+                {relation.kind === "ask" && (answered === "separate" || answered === "cancel" ? (
+                  <p className="mt-2">
+                    {answered === "separate" ? "Kept apart: this paper isn't compared with that one." : "Not compared."}{" "}
+                    <button type="button" className="link" onClick={() => setAnswer(null)}>Choose again</button>
+                  </p>
                 ) : (
-                  <ul className="mt-2 space-y-1">
-                    {diff.changes.map((c, i) => {
-                      const bad = diff.worse.includes(c);
-                      return <li key={i} className={bad ? "font-semibold text-bad" : ""}>{changeText(c)}{bad ? " Ask why: it wasn't agreed on the earlier paper." : ""}</li>;
-                    })}
-                  </ul>
+                  <div className="mt-2" role="group" aria-labelledby="same-car-q">
+                    <p id="same-car-q" className="font-semibold">Is this an updated quote for the same car?</p>
+                    <p className="mt-1 text-muted">{relation.why} Nothing is compared until you say.</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" className="btn btn-secondary" onClick={() => setAnswer({ key: pairKey, value: "revision" })}>Yes, an updated quote</button>
+                      <button type="button" className="btn btn-secondary" onClick={() => setAnswer({ key: pairKey, value: "offers" })}>Compare as separate offers</button>
+                      <button type="button" className="btn btn-secondary" onClick={() => setAnswer({ key: pairKey, value: "separate" })}>No, a separate quote</button>
+                      <button type="button" className="link" onClick={() => setAnswer({ key: pairKey, value: "cancel" })}>Cancel</button>
+                    </div>
+                  </div>
+                ))}
+                {diff && (
+                  <>
+                    <p className="mt-2 text-muted">{relation.why} Line by line:</p>
+                    {diff.changes.length === 0 ? (
+                      <p className="mt-1">Same lines and amounts as that paper.</p>
+                    ) : (
+                      <ul className="mt-1 space-y-1">
+                        {diff.changes.map((c, i) => {
+                          const bad = diff.worse.includes(c);
+                          return <li key={i} className={bad ? "font-semibold text-bad" : ""}>{changeWords(c, bad)}</li>;
+                        })}
+                      </ul>
+                    )}
+                    {diff.total.from != null && diff.total.to != null && diff.total.from !== diff.total.to && (
+                      <p className="mt-1">Printed total: {cents(diff.total.from)} then, {cents(diff.total.to)} now ({diff.total.to > diff.total.from ? "+" : "-"}{cents(Math.abs(diff.total.to - diff.total.from))}).</p>
+                    )}
+                    {diff.payment.from != null && diff.payment.to != null && diff.payment.from !== diff.payment.to && (
+                      <p className="mt-1">Monthly payment: {cents(diff.payment.from)} then, {cents(diff.payment.to)} now.</p>
+                    )}
+                    {answered === "revision" && <button type="button" className="link mt-1" onClick={() => setAnswer(null)}>Not the same car? Undo</button>}
+                  </>
                 )}
-                {diff.total.from != null && diff.total.to != null && diff.total.from !== diff.total.to && (
-                  <p className="mt-1">Total: {cents(diff.total.from)} then, {cents(diff.total.to)} now ({diff.total.to > diff.total.from ? "+" : "-"}{cents(Math.abs(diff.total.to - diff.total.from))}).</p>
-                )}
-                {diff.payment.from != null && diff.payment.to != null && diff.payment.from !== diff.payment.to && (
-                  <p className="mt-1">Monthly payment: {cents(diff.payment.from)} then, {cents(diff.payment.to)} now.</p>
+                {offers && (
+                  <>
+                    <p className="mt-2 text-muted">{relation.why} A blank means the line isn&apos;t itemized on that paper.</p>
+                    <table className="mt-1 w-full text-left">
+                      <caption className="sr-only">The two offers, line by line</caption>
+                      <thead className="text-muted"><tr><th className="py-1 pr-3 font-medium">Line</th><th className="py-1 pr-3 text-right font-medium">Earlier quote</th><th className="py-1 text-right font-medium">This quote</th></tr></thead>
+                      <tbody className="nums divide-y divide-border">
+                        {offers.rows.map((r, i) => (
+                          <tr key={i}>
+                            <td className="py-1 pr-3">{r.label}</td>
+                            <td className="py-1 pr-3 text-right">{r.earlier != null ? cents(r.earlier) : <span aria-label="not itemized">—</span>}</td>
+                            <td className="py-1 text-right">{r.later != null ? cents(r.later) : <span aria-label="not itemized">—</span>}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {offers.total.earlier != null && offers.total.later != null && offers.total.earlier !== offers.total.later && (
+                      <p className="mt-1">
+                        Printed totals: {cents(offers.total.earlier)} and {cents(offers.total.later)}. This quote&apos;s is {cents(Math.abs(offers.total.later - offers.total.earlier))}{" "}
+                        {offers.total.later < offers.total.earlier ? "lower" : "higher"}; compare what each includes before choosing.
+                      </p>
+                    )}
+                    {answered === "offers" && <button type="button" className="link mt-1" onClick={() => setAnswer(null)}>Undo</button>}
+                  </>
                 )}
               </>
             ) : (
@@ -484,21 +612,41 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
                 often added in the finance office after the price is agreed.
               </p>
             )}
+            {read?.sample && !edited && (
+              <p className="mt-2 text-muted">This is VinVerdict&apos;s made-up example: what you keep from it stays in this tab, apart from your own papers.</p>
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={!current || saved.some((x) => x.id === current?.id)}
+                disabled={!toKeep || edited || saved.some((x) => x.id === toKeep?.id)}
                 onClick={() => {
-                  if (!current) return;
-                  setKeptMsg(keepPaper(current) ? "Kept on this device (its lines only; your details were already taken out)." : "This browser won't keep it (private mode or storage blocked).");
-                  setSaved(loadPapers());
+                  if (!toKeep) return;
+                  setKeptMsg(keepPaper(toKeep) ? (toKeep.sample ? "Kept in this tab, apart from your own papers." : "Kept on this device (its lines only; your details were already taken out).") : "This browser won't keep it (private mode or storage blocked).");
+                  if (toKeep.sample) setSamples(loadSamplePapers());
+                  else setSaved(loadPapers());
                 }}
               >
-                {current && saved.some((x) => x.id === current.id) ? "Kept" : "Keep this paper to compare"}
+                {current && saved.some((x) => x.id === current.id) ? "Kept" : relation?.kind === "different" || answered === "separate" ? "Keep as a separate quote" : "Keep this paper to compare"}
               </button>
               {saved.length > 0 && (
-                <button type="button" className="link text-sm" onClick={() => { forgetPapers(); setSaved([]); setKeptMsg("Forgotten."); }}>Forget kept papers</button>
+                <button
+                  type="button"
+                  className="link text-sm"
+                  onClick={() => {
+                    if (read?.sample) {
+                      forgetPapers("sample");
+                      setSamples([]);
+                      setKeptMsg("The example's papers are reset. Your own kept papers are untouched.");
+                    } else {
+                      forgetPapers();
+                      setSaved([]);
+                      setKeptMsg("Forgotten.");
+                    }
+                  }}
+                >
+                  {read?.sample ? "Reset the example's papers" : "Forget kept papers"}
+                </button>
               )}
               {keptMsg && <span role="status" className="text-muted">{keptMsg}</span>}
             </div>
@@ -508,13 +656,35 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
             <h3 className="text-lg font-semibold">Your negotiation plan</h3>
             {result.plan.target != null && (
               <div className="rounded-md bg-surface-muted px-4 py-3">
-                <p className="text-sm text-muted">Out-the-door price to ask for, with every add-on refused</p>
-                <p className="nums text-2xl font-bold">{usd(result.plan.target)}{result.plan.plusTax ? " plus tax" : ""}</p>
+                <p className="text-sm text-muted">{result.plan.label}</p>
+                <p className="nums text-2xl font-bold">{usd(result.plan.target)}</p>
                 <ul className="mt-1 text-sm">
                   {result.plan.parts.map((p) => (
-                    <li key={p.label}>{p.label}: {p.amount != null ? usd(p.amount) : "—"}{p.note ? <span className="text-muted"> ({p.note})</span> : null}</li>
+                    <li key={p.label}>{p.label}: {p.amount != null ? usd(p.amount) : "not known"}{p.note ? <span className="text-muted"> ({p.note})</span> : null}</li>
                   ))}
                 </ul>
+                {result.plan.unknowns.length > 0 && (
+                  <div className="mt-2 text-sm">
+                    <p className="font-semibold">Still unknown, not in this figure</p>
+                    <ul className="list-disc pl-5">
+                      {result.plan.unknowns.map((u) => <li key={u}>{u}</li>)}
+                    </ul>
+                  </div>
+                )}
+                {/* The paper's own figures, kept apart from the target: printed, what the lines give, and without the charges to refuse. */}
+                <dl className="nums mt-2 grid grid-cols-[auto_auto] justify-start gap-x-4 text-sm">
+                  {result.plan.paper.printed != null && (<><dt className="text-muted">Total printed on the paper</dt><dd>{cents(result.plan.paper.printed)}</dd></>)}
+                  <dt className="text-muted">Its lines add up to</dt>
+                  <dd>
+                    {cents(result.plan.paper.calculated)}
+                    {result.plan.paper.printed != null && Math.abs(result.plan.paper.printed - result.plan.paper.calculated) >= 0.01
+                      ? <span className="text-muted"> ({cents(Math.abs(result.plan.paper.printed - result.plan.paper.calculated))} {result.plan.paper.printed > result.plan.paper.calculated ? "less than" : "more than"} printed: ask what it&apos;s for)</span>
+                      : null}
+                  </dd>
+                  {result.plan.paper.refused > 0 && (
+                    <><dt className="text-muted">Without the charges to refuse, before tax</dt><dd>{cents(result.plan.paper.withoutRefusedBeforeTax)}</dd></>
+                  )}
+                </dl>
               </div>
             )}
             <ol className="list-decimal space-y-1 pl-5 text-sm">

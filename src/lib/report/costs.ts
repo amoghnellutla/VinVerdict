@@ -104,6 +104,9 @@ export type DealSheetPart = {
   hiddenTotal: number;
   target: number | null;
   plusTax: boolean;
+  /** What the target is ("Target before tax, ..."), and what it leaves out; absent on parts made before NIGHT-02. */
+  targetLabel?: string;
+  unknowns?: string[];
   rows: { label: string; amount: number; verdict: string; note: string }[];
   loan: string | null;
   message: string;

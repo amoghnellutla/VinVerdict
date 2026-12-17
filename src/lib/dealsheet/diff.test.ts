@@ -40,7 +40,7 @@ describe("what changed since the earlier paper", () => {
     expect(d.changes).toEqual([{ type: "added", line: { label: "Window Tint", kind: "addOn", amount: 499, declined: false } }]);
     // Renamed and repriced: still one line that changed, not one removed and one added.
     const raised = diffPapers(before, snap("Vehicle Price $22,000.00\nTheft Etch $599.00\nNitrogen $199.00\nDoc Fee $699.00\nTotal Price $23,497.00", "2026-11-14T12:00:00Z"));
-    expect(raised.changes).toEqual([{ type: "changed", label: "Theft Etch", kind: "addOn", from: 399, to: 599 }]);
+    expect(raised.changes).toEqual([{ type: "changed", label: "Theft Etch", kind: "addOn", from: 399, to: 599, was: "VIN Etch" }]);
   });
 
   it("a paper kept before a wording was learned still lines up (an old dealer-fee reading of a government fee)", () => {

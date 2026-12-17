@@ -7,18 +7,30 @@
  */
 
 import { vehicleTax } from "@/lib/costs/stateTax";
-import type { StateCode } from "@/lib/geo/zip";
+import { STATES, type StateCode } from "@/lib/geo/zip";
 import { REF, type SourceRef } from "@/lib/sources";
 import type { AdFacts, DealCheck } from "./check";
-import type { DealSheet } from "./parse";
+import { CHARGE_KINDS, type DealSheet } from "./parse";
 
 export type Plan = {
   /** The out-the-door price to ask for, or null without a price line. */
   target: number | null;
   /** How the target is made up, line by line. */
   parts: { label: string; amount: number | null; note?: string }[];
-  /** Tax left out of the target because it couldn't be checked ("plus tax"). */
+  /** Tax isn't in the target (not on the paper, or not checked against the state's rate): "plus tax". */
   plusTax: boolean;
+  /** The target includes a tax VinVerdict worked out from the state's rule (the paper's own tax matched it). */
+  taxKnown: boolean;
+  /** What the target is: an out-the-door price only when nothing in it is unknown. */
+  label: string;
+  /** What the target leaves out, in words ("Sales tax: not on this paper."). */
+  unknowns: string[];
+  /**
+   * The paper's own figures, kept apart from the target (whole-cent sums): the total it prints, what its lines add up
+   * to (every charge less discounts and rebates; never less the down payment or trade-in), its tax, the charges to
+   * refuse, and the lines without those charges and before tax.
+   */
+  paper: { printed: number | null; calculated: number; tax: number | null; refused: number; withoutRefusedBeforeTax: number };
   steps: string[];
   message: string;
   scripts: { they: string; you: string; source?: SourceRef }[];
@@ -78,16 +90,37 @@ export function negotiationPlan(input: { sheet: DealSheet; check: DealCheck; ad:
     const t = vehicleTax(input.state, { taxable: Math.max(0, taxable), price: carPrice, seller: "dealer", modelYear: input.modelYear, localPct: 0, now: input.now ?? new Date() });
     tax = r2(t.lines.reduce((s, l) => s + l.amount, 0));
   }
-  const plusTax = tax == null && !!taxRow;
   // A lease has no out-the-door price to pay: what's negotiated is the selling price (the capitalized cost).
   const target = carPrice == null || sheet.lease ? null : r2(carPrice + docFee + gov + asked + (tax ?? 0));
+  const plusTax = tax == null && target != null;
+  const stateName = input.state ? STATES[input.state] : null;
+  // The paper's tax is never carried over to a different price: it's unknown until the dealer works it out again.
+  const unknowns = target == null ? [] : [
+    ...(tax != null ? [] : !taxRow ? ["Sales tax: not on this paper."]
+      : !input.state ? [`Sales tax: the paper's ${cents(taxRow.line.amount)} can't be checked without where you'll register the car. Choose the state above.`]
+      : [`Sales tax: the paper's ${cents(taxRow.line.amount)} didn't match ${stateName}'s rate on its lines, so it isn't reused on the lower price. Ask them to work it out again.`]),
+    ...(gov ? [] : ["Title and registration: not on this paper."]),
+  ];
+  const label = tax == null ? "Target before tax, with every add-on refused"
+    : unknowns.length ? "Target before title and registration, with every add-on refused"
+      : "Out-the-door price to ask for, with every add-on refused";
+  const otd = target == null ? "" : tax == null ? `${usd(target)} before tax` : unknowns.length ? `${usd(target)} before title and registration` : `${usd(target)} out the door`;
+
+  // The paper's own figures, in whole cents (a sum of dollars and cents in floating point drifts).
+  const c = (n: number) => Math.round(n * 100);
+  const liveC = (kinds: readonly string[]) => live.filter((l) => kinds.includes(l.kind) && !l.inPrice).reduce((s, l) => s + c(l.amount), 0);
+  const calculated = liveC(CHARGE_KINDS) - liveC(["discount", "rebate"]);
+  const paperTax = live.some((l) => l.kind === "tax") ? liveC(["tax"]) : null;
+  const refused = check.rows.filter((r) => r.verdict === "remove" && !r.line.declined && !r.line.fromAi).reduce((s, r) => s + c(r.line.amount), 0);
+  const printed = live.find((l) => l.kind === "total")?.amount ?? null;
+  const paper = { printed, calculated: calculated / 100, tax: paperTax != null ? paperTax / 100 : null, refused: refused / 100, withoutRefusedBeforeTax: (calculated - (paperTax ?? 0) - refused) / 100 };
 
   const parts: Plan["parts"] = [
     { label: "The car", amount: carPrice, note: isNew && destination ? `with the ${usd(destination)} destination charge${adPrice != null && paperPrice != null && paperPrice > adPrice ? ", at the sticker or advertised price" : ""}` : adPrice != null && paperPrice != null && paperPrice > adPrice ? "the advertised price" : undefined },
     ...(docFee ? [{ label: "Doc fee", amount: docFee, note: adFee != null ? "as the ad showed" : "ask for it to be lowered" }] : []),
     ...(gov ? [{ label: "Government fees", amount: gov, note: "title, registration, plates" }] : []),
     ...(asked ? [{ label: "Fees to ask about", amount: asked, note: "keep them only if they're the state's" }] : []),
-    ...(tax != null ? [{ label: "Tax", amount: tax, note: "on the lower price" }] : plusTax ? [{ label: "Tax", amount: null, note: "plus tax: ask them to recompute it on the lower price" }] : []),
+    ...(tax != null ? [{ label: "Tax", amount: tax, note: "on the lower price" }] : plusTax ? [{ label: "Tax", amount: null, note: "not in the figure: ask them to work it out on the lower price" }] : []),
   ];
 
   const removes = check.rows.filter((r) => r.verdict === "remove").map((r) => `${r.line.name ?? r.line.label} (${usd(r.line.amount)})`);
@@ -115,14 +148,15 @@ export function negotiationPlan(input: { sheet: DealSheet; check: DealCheck; ad:
     ...(sheet.lines.some((l) => l.kind === "tradeIn" && !l.declined) ? ["Then the trade-in, as a separate number. Bring a written offer from CarMax, Carvana or another dealer."] : []),
     "Then the financing: bring a bank or credit union pre-approval and ask the dealer to beat it.",
     "Before you sign, check the final paper again here: every line should match what you agreed.",
-    target != null ? `Walk away if they won't come to ${usd(target)}${plusTax ? " plus tax" : ""} out the door. Other cars like this one exist.` : "Walk away if they won't put an itemized out-the-door price in writing.",
+    target != null ? `Walk away if they won't come to ${otd}${unknowns.length ? ` (${unknowns.map((u) => u.split(":")[0].toLowerCase()).join(" and ")} still to add)` : ""}. Other cars like this one exist.` : "Walk away if they won't put an itemized out-the-door price in writing.",
   ];
 
   const car = input.car ? `the ${input.car}` : "the car";
   const lines: string[] = [];
   if (target != null) {
     const made = parts.filter((p) => p.amount != null).map((p) => `${usd(p.amount!)} ${p.label === "The car" ? "for the car" : p.label === "Doc fee" ? "doc fee" : p.label === "Government fees" ? "in government fees" : p.label === "Fees to ask about" ? "in other fees" : "tax"}`);
-    lines.push(`Hi, I'm ready to buy ${car} at ${usd(target)}${plusTax ? " plus tax" : ""} out the door: ${made.join(", ")}.`);
+    const extra = tax == null ? `, plus tax worked out on that price${gov ? "" : ", and title and registration"}` : gov ? "" : ", plus title and registration";
+    lines.push(`Hi, I'm ready to buy ${car} at ${otd}${extra}: ${made.join(", ")}.`);
   } else {
     lines.push(sheet.lease && carPrice != null
       ? `Hi, I'd like to lease ${car} at a selling price of ${usd(carPrice)}.`
@@ -137,5 +171,5 @@ export function negotiationPlan(input: { sheet: DealSheet; check: DealCheck; ad:
   if (options.length >= 2 && !sheet.lease) lines.push("Please send the out-the-door price and the interest rate in writing, not only monthly payments.");
   lines.push("Please send an updated, itemized buyer's order. Thank you.");
 
-  return { target, parts, plusTax, steps, message: lines.join(" "), scripts: SCRIPTS };
+  return { target, parts, plusTax, taxKnown: tax != null, label, unknowns, paper, steps, message: lines.join(" "), scripts: SCRIPTS };
 }

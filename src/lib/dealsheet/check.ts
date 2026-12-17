@@ -34,7 +34,12 @@ export type CheckInput = {
 
 export type Verdict = "right" | "wrong" | "remove" | "check" | "credit" | "info";
 export type LineResult = { line: DealLine; verdict: Verdict; note: string; source?: SourceRef };
-export type Hidden = { what: string; amount: number; why: string };
+/**
+ * Where money to take off sits: the car's cash price (a price over the ad, a fee over the cap, padding), an optional
+ * product the buyer can refuse, or the loan (dollars over its whole term). The three are never added together.
+ */
+export type HiddenGroup = "price" | "optional" | "finance";
+export type Hidden = { what: string; amount: number; why: string; group?: HiddenGroup };
 
 export type DealCheck = {
   rows: LineResult[];
@@ -51,7 +56,13 @@ export type DealCheck = {
   }) | null;
   /** Money the buyer can save by saying no and asking for what's right, each with its reason. */
   hidden: Hidden[];
+  /** Every item in `hidden` added up, all groups (the accuracy suite's figure; never shown as one "up to"). */
   hiddenTotal: number;
+  /**
+   * The "up to" shown to the buyer: off the cash price and in optional products (`upTo`, with its `math`), and
+   * apart from it the loan's (over its whole term). Each line counts once: one item per line on the paper.
+   */
+  takeOff: { price: number; optional: number; finance: number; upTo: number; math: string };
   /** One-line summary for the verdict's "Ready to pay" row. */
   summary: string;
   /** New or used, as checked. */
@@ -242,7 +253,7 @@ export function checkDealSheet(input: CheckInput): DealCheck {
         const over = r2(compared - adPrice);
         if (over <= 1) return { line, verdict: "right", note: over < -1 ? `${usd(-over)} below the ${adWord} (${usd(adPrice)})${afterText}.` : `Matches the ${adWord} (${usd(adPrice)})${afterText}.` };
         // Counted as money to take off only once the line's reading is confirmed.
-        if (sure(i)) hidden.push({ what: isNew ? "Price above the sticker or advertised price" : "Price above the ad", amount: over, why: `The ${adWord} was ${usd(adPrice)}; this paper says ${usd(compared)}${credits ? " after its discounts" : ""}.` });
+        if (sure(i)) hidden.push({ what: isNew ? "Price above the sticker or advertised price" : "Price above the ad", amount: over, why: `The ${adWord} was ${usd(adPrice)}; this paper says ${usd(compared)}${credits ? " after its discounts" : ""}.`, group: "price" });
         return sure(i)
           ? { line, verdict: "wrong", note: `${usd(over)} more than the ${adWord} (${usd(adPrice)})${afterText}. Ask them to honor it.` }
           : { line, verdict: "check", note: `Reads as ${usd(over)} more than the ${adWord} (${usd(adPrice)})${afterText}. Check this line on the paper, then ask them to honor it.` };
@@ -271,7 +282,7 @@ export function checkDealSheet(input: CheckInput): DealCheck {
         if (cap && line.amount > cap.max + 0.5) {
           const over = r2(line.amount - cap.max);
           const limit = cap.how === usd(cap.max) ? usd(cap.max) : `${usd(cap.max)} (${cap.how})`;
-          if (sure(i)) hidden.push({ what: `Doc fee above ${STATES[state!]}'s legal maximum`, amount: over, why: `${STATES[state!]} caps it at ${limit}.` });
+          if (sure(i)) hidden.push({ what: `Doc fee above ${STATES[state!]}'s legal maximum`, amount: over, why: `${STATES[state!]} caps it at ${limit}.`, group: "price" });
           return sure(i)
             ? { line, verdict: "wrong", note: `${usd(over)} more than ${STATES[state!]}'s legal maximum of ${limit}.${cap.extra ? ` ${cap.extra}` : ""}`, source: cap.source }
             : { line, verdict: "check", note: `Reads as ${usd(over)} more than ${STATES[state!]}'s legal maximum of ${limit}. Check this line.`, source: cap.source };
@@ -279,7 +290,7 @@ export function checkDealSheet(input: CheckInput): DealCheck {
         if (adFee != null) {
           const over = r2(line.amount - adFee);
           if (over <= 1) return { line, verdict: "right", note: `Matches the dealer fee the ad showed (${usd(adFee)}).` };
-          if (sure(i)) hidden.push({ what: "Doc fee above the ad's", amount: over, why: `The ad showed a ${usd(adFee)} dealer fee.` });
+          if (sure(i)) hidden.push({ what: "Doc fee above the ad's", amount: over, why: `The ad showed a ${usd(adFee)} dealer fee.`, group: "price" });
           return sure(i)
             ? { line, verdict: "wrong", note: `${usd(over)} more than the dealer fee the ad showed (${usd(adFee)}).` }
             : { line, verdict: "check", note: `Reads as ${usd(over)} more than the ad's dealer fee (${usd(adFee)}). Check this line.` };
@@ -294,7 +305,7 @@ export function checkDealSheet(input: CheckInput): DealCheck {
           if (isNew) return { line, verdict: "check", note: "The maker's charge for shipping the car to the dealer. Federal law puts it on the window sticker: it should match the sticker exactly and appear only once. A second delivery or freight line is extra.", source: REF.monroney };
           // Checked as used, but the paper says new: never call a real destination charge padding.
           if (sheet.looksNew) return { line, verdict: "check", note: "This paper says the car is new. If it is, choose New car above: a new car's destination charge is real and should match its window sticker. On a used car it's padding.", source: REF.monroney };
-          hidden.push({ what: line.label, amount: line.amount, why: "A destination charge belongs to a new car's sticker." });
+          hidden.push({ what: line.label, amount: line.amount, why: "A destination charge belongs to a new car's sticker.", group: "price" });
           return { line, verdict: "remove", note: "A destination or freight charge is part of a new car's window sticker. On a used car it was paid when the car was first sold: ask them to remove it." };
         }
         if (line.name === "Certification fee" && !isNew) {
@@ -312,19 +323,19 @@ export function checkDealSheet(input: CheckInput): DealCheck {
         if (line.name === "Other fee") {
           return { line, verdict: "check", note: "A fee VinVerdict can't place. Ask what it's for: if it's a government fee it should be on your DMV's fee list; if it's the dealer's own, ask for it to be removed." };
         }
-        hidden.push({ what: line.label, amount: line.amount, why: "A dealer charge on top of the car's price (preparation, reconditioning or delivery)." });
+        hidden.push({ what: line.label, amount: line.amount, why: "A dealer charge on top of the car's price (preparation, reconditioning or delivery).", group: "price" });
         return { line, verdict: "remove", note: "A dealer charge on top of the price. Ask them to remove it or include it in the advertised price.", source: REF.ftcAddOns };
       case "addOn":
         if (isNew && line.name === "Accessories") {
           return { line, verdict: "check", note: "If it's printed on the window sticker, it's a factory or port option already in the sticker price; if not, it's a dealer add-on you can refuse.", source: REF.monroney };
         }
-        hidden.push({ what: line.name ?? line.label, amount: line.amount, why: "An optional add-on." });
+        hidden.push({ what: line.name ?? line.label, amount: line.amount, why: "An optional add-on.", group: "optional" });
         return { line, verdict: "remove", note: `Optional add-on${line.name && line.name !== line.label ? ` (${line.name})` : ""}. You're saying no to it: ask them to take it off. If they say it's already installed, ask them to remove the charge anyway.`, source: REF.ftcAddOns };
       case "loanProduct":
         if (line.name === "Car insurance") {
           return { line, verdict: "check", note: "Insurance on the car. A lender can require you to insure it, but you choose the insurer: compare quotes before buying it here." };
         }
-        hidden.push({ what: line.name ?? line.label, amount: line.amount, why: "An optional product sold with the loan." });
+        hidden.push({ what: line.name ?? line.label, amount: line.amount, why: "An optional product sold with the loan.", group: "optional" });
         return { line, verdict: "remove", note: `Optional: ${line.name ? (/^[A-Z][a-z]/.test(line.name) ? line.name.charAt(0).toLowerCase() + line.name.slice(1) : line.name) : "a loan product"}. A lender generally can't require it to give you the loan. You're saying no to it.`, source: REF.cfpbAddOns };
       case "tax": {
         if (sheet.lease && /\bmonthly\b|\bper month\b|\bpayment\b/i.test(line.label)) {
@@ -399,7 +410,7 @@ export function checkDealSheet(input: CheckInput): DealCheck {
           return { line, verdict: "check", note: `${msg} The paper doesn't list its tax and government fees as numbers, so the difference may be those: ask for every charge in writing.` };
         }
         if (aiAll && diff > 1) {
-          hidden.push({ what: "Total more than the lines", amount: diff, why: msg });
+          hidden.push({ what: "Total more than the lines", amount: diff, why: msg, group: "price" });
           return { line, verdict: "wrong", note: `${msg} Ask what the difference is for.` };
         }
         return { line, verdict: "check", note: `${msg} A line may not have been read: compare with the paper, or ask what the difference is for.` };
@@ -449,7 +460,7 @@ export function checkDealSheet(input: CheckInput): DealCheck {
     } else if (!c.ok && c.diff > 0) {
       verdict = tilaOk ? "wrong" : "check";
       note = `${cents(principal)} at ${L.aprPct}% for ${n} months${finalWords} is ${cents(c.expected)} a month; the paper says ${cents(L.payment)}. That's ${cents(c.diff)} a month (${usd(c.overLoan)} over the loan) for something not shown. Ask for every product in the payment.`;
-      if (verdict === "wrong") hidden.push({ what: "Payment above the loan math", amount: c.overLoan, why: note });
+      if (verdict === "wrong") hidden.push({ what: "Payment above the loan math", amount: c.overLoan, why: note, group: "finance" });
     } else if (!c.ok) {
       verdict = "check";
       note = `The loan math gives ${cents(c.expected)} a month; the paper says ${cents(L.payment)}. Check the amount financed, rate and term on the paper.`;
@@ -468,7 +479,7 @@ export function checkDealSheet(input: CheckInput): DealCheck {
       : null;
     const my = input.myAprPct;
     const atMyRate = my != null && my >= 0 && my < L.aprPct ? savingAtRate(principal, L.aprPct, n, my) : null;
-    if (atMyRate && atMyRate > 0) hidden.push({ what: `Interest at ${L.aprPct}% instead of your ${my}%`, amount: atMyRate, why: "The dealer's rate usually includes an amount for the dealer, and it's negotiable (FTC)." });
+    if (atMyRate && atMyRate > 0) hidden.push({ what: `Interest at ${L.aprPct}% instead of your ${my}%`, amount: atMyRate, why: "The dealer's rate usually includes an amount for the dealer, and it's negotiable (FTC).", group: "finance" });
     loan = { ...c, verdict, note, longTerm, atMyRate, without };
   }
 
@@ -496,6 +507,7 @@ export function checkDealSheet(input: CheckInput): DealCheck {
   }
 
   const hiddenTotal = r2(hidden.reduce((s, h) => s + h.amount, 0));
+  const takeOff = takeOffOf(hidden, isNew);
   const removes = rows.filter((r) => r.verdict === "remove").length;
   const wrongs = rows.filter((r) => r.verdict === "wrong").length + (loan?.verdict === "wrong" ? 1 : 0);
   const checks = rows.filter((r) => r.verdict === "check").length + (loan?.verdict === "check" ? 1 : 0);
@@ -504,7 +516,28 @@ export function checkDealSheet(input: CheckInput): DealCheck {
     wrongs ? `${wrongs} wrong` : null,
     checks ? `${checks} to ask about` : null,
   ].filter(Boolean);
-  const summary = parts.length ? `Dealer's numbers: ${parts.join(", ")}${hiddenTotal > 0 ? `; up to ${usd(hiddenTotal)} to take off` : ""}.` : "Dealer's numbers: every line checks out.";
+  // Off the price and over the loan are different money (a loan's is spread over its term): said apart, never added.
+  const tail = takeOff.upTo > 0
+    ? `; up to ${usd(takeOff.upTo)} to take off the price${takeOff.finance > 0 ? `, and ${usd(takeOff.finance)} more over the loan` : ""}`
+    : takeOff.finance > 0 ? `; ${usd(takeOff.finance)} over the loan to ask about` : "";
+  const summary = parts.length ? `Dealer's numbers: ${parts.join(", ")}${tail}.` : "Dealer's numbers: every line checks out.";
   const paymentOptions = (sheet.paymentOptions ?? []).map((o) => ({ ...o, total: r2(o.months * o.payment) }));
-  return { rows, reconcile: rec, confirmed, loan, hidden, hiddenTotal, summary, condition, lease: !!sheet.lease, negativeEquity, paymentOptions, leaseMath, taxRule, looksNew: !isNew && !!sheet.looksNew };
+  return { rows, reconcile: rec, confirmed, loan, hidden, hiddenTotal, takeOff, summary, condition, lease: !!sheet.lease, negativeEquity, paymentOptions, leaseMath, taxRule, looksNew: !isNew && !!sheet.looksNew };
+}
+
+/** The "up to" figure from the items to take off, in whole cents, with the sum written out. */
+function takeOffOf(hidden: Hidden[], isNew: boolean): DealCheck["takeOff"] {
+  const c = (n: number) => Math.round(n * 100);
+  const sum = (g: HiddenGroup) => hidden.filter((h) => (h.group ?? "price") === g).reduce((s, h) => s + c(h.amount), 0);
+  const price = sum("price");
+  const optional = sum("optional");
+  const finance = sum("finance");
+  const priceItems = hidden.filter((h) => (h.group ?? "price") === "price");
+  const priceWords = priceItems.length === 1 ? priceItems[0].what.replace(/^Price above the sticker or advertised price$/, "price above the sticker").replace(/^Price above the ad$/, "price above the ad") : "in price and dealer charges";
+  const usdC = (n: number) => `$${(n / 100).toLocaleString("en-US", { maximumFractionDigits: n % 100 ? 2 : 0, minimumFractionDigits: n % 100 ? 2 : 0 })}`;
+  const terms = [
+    price ? `${usdC(price)} ${priceWords.charAt(0).toLowerCase()}${priceWords.slice(1)}` : null,
+    optional ? `${usdC(optional)} in ${isNew ? "add-ons and products" : "add-ons"} to refuse` : null,
+  ].filter((t): t is string => !!t);
+  return { price: price / 100, optional: optional / 100, finance: finance / 100, upTo: (price + optional) / 100, math: terms.join(" + ") };
 }

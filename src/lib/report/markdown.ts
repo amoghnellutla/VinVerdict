@@ -512,7 +512,10 @@ export function buildReport(r: ReportInput, opts: ReportOptions = {}): string {
     push(table(["Line", "Amount", "Verdict", "Why"], // (table() escapes plain-text cells itself.)
       ds.rows.map((x) => [x.label, cents(x.amount), x.verdict, x.note])), "");
     if (ds.loan) push(`**The loan:** ${esc(ds.loan)}`, "");
-    if (ds.target != null) push(`**Out-the-door price to ask for, with every add-on refused:** ${money(ds.target)}${ds.plusTax ? " plus tax" : ""}`, "");
+    if (ds.target != null) {
+      push(`**${esc(ds.targetLabel ?? "Out-the-door price to ask for, with every add-on refused")}:** ${money(ds.target)}${ds.plusTax && !ds.targetLabel ? " plus tax" : ""}`, "");
+      if (ds.unknowns?.length) push(`Still unknown: ${ds.unknowns.map(esc).join(" ")}`, "");
+    }
     push("**Message to the dealer:**", "", `> ${esc(ds.message)}`, "");
   }
 

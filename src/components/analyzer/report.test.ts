@@ -386,6 +386,14 @@ describe("The dealer's numbers in the report", () => {
     expect(md).not.toContain("\\\\\\[");
     expect(report(a, null)).not.toContain("## The dealer's numbers");
   });
+
+  it("a target without tax is called a target before tax, with what it leaves out (NIGHT-02)", () => {
+    const before = { ...parts.dealSheet!, target: 21107, plusTax: true, targetLabel: "Target before tax, with every add-on refused", unknowns: ["Sales tax: not on this paper."] };
+    const md = report(a, null, { parts: { dealSheet: before } });
+    expect(md).toContain("**Target before tax, with every add-on refused:** $21,107");
+    expect(md).not.toContain("**Out-the-door price to ask for");
+    expect(md).toContain("Still unknown: Sales tax: not on this paper.");
+  });
 });
 
 describe("the Deal finder's answer in the report", () => {
