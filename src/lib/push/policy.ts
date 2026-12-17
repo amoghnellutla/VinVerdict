@@ -103,6 +103,14 @@ export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> 
   ];
 }
 
+/**
+ * The due notes not to send any more: a car note (urgent, digest, fresh) whose car `why` says is no longer worth it.
+ * A shared listing's answer is what he asked for: always sent.
+ */
+export function withdrawnIds(due: DueRow[], why: (url: string) => string | null | undefined): number[] {
+  return due.filter((r) => r.kind !== "shared" && !!r.url && !!why(r.url)).map((r) => r.id);
+}
+
 const linesOf = (x: unknown): string[] => (Array.isArray(x) ? x.filter((l): l is string => typeof l === "string") : []);
 
 /**

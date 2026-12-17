@@ -15,9 +15,9 @@ import { deepSummary, headlineBody } from "@/lib/searches/deep-result";
 import { fastNotes, messagesFor, phoneNotes } from "@/lib/searches/phone";
 import { fastPlan, isClListing } from "@/lib/searches/fast-lane";
 import { pushItems, pushNotes, pushRun, rpcOf } from "@/lib/push/run";
-import { DEFAULT_TZ } from "@/lib/push/policy";
+import { DEFAULT_TZ, withdrawnIds, type DueRow } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
-import { deepCandidates, listingKey, runView, worthSummary } from "@/lib/searches/run-view";
+import { deepCandidates, listingKey, runView, withdrawn, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { marketRow } from "@/lib/market/rows";
 import { deepBudget, quotaBlock, type Provider } from "@/lib/usage";
@@ -175,6 +175,15 @@ export async function POST(request: Request) {
     ).flat();
   };
 
+  // Queued phone notes checked again when they're due (lib/searches/run-view `withdrawn`): a car that has since been
+  // passed, found branded or in an accident, priced past the limits or gone is never sent as good news.
+  const withdrawStale = async (due: DueRow[]) => {
+    const urls = [...new Set(due.filter((d) => d.kind !== "shared" && d.url).map((d) => d.url!))].slice(0, 60);
+    if (!urls.length) return [];
+    const why = withdrawn(urls, await reviewRun(urls.map((url) => ({ url, label: "", where: "", search: "" })), 5_000));
+    return withdrawnIds(due, (url) => why.get(url));
+  };
+
   // The deep check (Auto search plan, step 4): one car per request (each request must finish inside the server's
   // limit), chosen here, never by the collector: the run's next car worth a look (clean title on record, best deal
   // first) not deep-checked in the last week at this price or lower (`done`, from the collector's own list). Only
@@ -227,13 +236,13 @@ export async function POST(request: Request) {
     const phone = phoneNotes(run.deep ?? [], view, since);
     // To the installed VinVerdict app on his phone (Web Push), when he has turned it on: the notes go in his inbox, due
     // now or at 7 AM / 12 PM (lib/push/policy), and what's due is sent. Then the collector sends no ntfy note.
-    const pushed = await pushRun(db, hash, phone, view);
+    const pushed = await pushRun(db, hash, phone, view, withdrawStale);
     return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, phone, notDeals, pushed });
   }
 
   // The 7 AM and 12 PM deliveries (night notes, the digest): the PC asks at those times (`--flush`).
   if (body.op === "flush") {
-    return NextResponse.json(await flushDue(rpcOf(db), hash));
+    return NextResponse.json(await flushDue(rpcOf(db), hash, undefined, withdrawStale));
   }
 
   // Every Camry Hybrid and Accord Hybrid read, at any price, kept as comparison data (supabase 20261209b). A failure
@@ -434,7 +443,7 @@ export async function POST(request: Request) {
     const pushed = await pushNotes(db, hash, (tz) => {
       const notes = fastNotes(reviewed, urls, posted, tz);
       return { notes, messages: messagesFor([...notes.urgent.map((n) => n.url), ...notes.digest.map((d) => d.url)], reviewed), kind: "fresh" };
-    });
+    }, withdrawStale);
     return NextResponse.json({ read: saved.read, matched: urls.size, added: saved.added, now: plain.urgent.length, later: plain.digest.length, pushed });
   }
   return bad("Unknown request.");

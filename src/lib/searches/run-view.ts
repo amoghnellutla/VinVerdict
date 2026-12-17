@@ -178,6 +178,24 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
  */
 export const deepCandidates = (view: RunView): RunCar[] => view.worth.filter((c) => c.r!.tier === "great" || c.r!.tier === "good");
 
+/** Why a car the run card would now leave out can't be sent as good news: what changed since its note was queued. */
+export const WITHDRAW: LeftReason[] = ["passed", "cheap", "accident", "warning", "title-risk", "bad-vin", "outside", "overpay", "sold"];
+
+/**
+ * The queued notes whose car is no longer worth a look, by listing address, with why: a note waits for 7 AM or the
+ * 12 PM digest, and by then a record may say rebuilt, he may have passed, the price may have gone past his limit
+ * (overnight brief AS-08: "a queued bargain that is now rebuilt must never send"). Each address is judged on today's
+ * rows exactly as the run card would; a car that can't be judged (not found, VIN not confirmed yet) isn't withdrawn.
+ */
+export function withdrawn(urls: string[], reviewed: Reviewed[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const url of urls) {
+    const left = runView([{ url, label: "", where: "", search: "" }], reviewed).left.find((g) => WITHDRAW.includes(g.reason));
+    if (left) out.set(url, left.cars[0].why);
+  }
+  return out;
+}
+
 /** A listing in words: the checked car ("2021 Toyota Camry Hybrid LE, $14,500, 61,000 mi, Miami, FL"), else the run's label. */
 export function runCarText(c: RunCar): string {
   const r = c.r;
