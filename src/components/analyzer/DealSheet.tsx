@@ -209,6 +209,8 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
               hiddenTotal: result.c.hiddenTotal,
               target: result.plan.target,
               plusTax: result.plan.plusTax,
+              targetLabel: result.plan.label,
+              unknowns: result.plan.unknowns,
               rows: result.c.rows.map((r) => ({ label: r.line.label, amount: r.line.amount, verdict: BADGE[r.verdict].word, note: r.note })),
               loan: result.c.loan?.note ?? null,
               message: result.plan.message,
@@ -355,9 +357,11 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
         <div className="space-y-5">
           <div className={`rounded-md px-4 py-3 ${result.c.hiddenTotal > 0 ? "bg-warn-soft" : "bg-good-soft"}`}>
             <p className="text-lg font-semibold">
-              {result.c.hiddenTotal > 0
-                ? `Up to ${usd(result.c.hiddenTotal)} you can ask them to take off`
-                : !result.sheet.lines.length
+              {result.c.takeOff.upTo > 0
+                ? `Up to ${usd(result.c.takeOff.upTo)} you can ask them to take off the price`
+                : result.c.takeOff.finance > 0
+                  ? `${usd(result.c.takeOff.finance)} on the loan to ask about`
+                  : !result.sheet.lines.length
                   ? "No lines read"
                   : result.c.rows.some((r) => r.verdict === "check" || r.verdict === "wrong") || result.c.loan?.verdict === "check"
                     ? "Nothing to take off, but some lines to ask about"
@@ -365,9 +369,17 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
             </p>
             <p className="text-sm">
               {result.sheet.lines.length
-                ? `${result.c.summary.replace(/^Dealer's numbers: /, "").replace(/; up to \$[\d,]+ to take off\.$/, ".")} Read from ${read.from}${read.removed ? `; ${read.removed} personal ${read.removed === 1 ? "detail" : "details"} taken out` : ""}.`
+                ? `${result.c.summary.replace(/^Dealer's numbers: /, "").replace(/; [^;]*\.$/, ".")} Read from ${read.from}${read.removed ? `; ${read.removed} personal ${read.removed === 1 ? "detail" : "details"} taken out` : ""}.`
                 : "Couldn't find lines with amounts. Paste the numbers as text, or attach a clearer photo."}
             </p>
+            {result.c.takeOff.upTo > 0 && result.c.takeOff.math.includes("+") && <p className="nums mt-1 text-sm">{result.c.takeOff.math} = {usd(result.c.takeOff.upTo)}.</p>}
+            {result.c.takeOff.finance > 0 && (
+              <p className="mt-1 text-sm">
+                {result.c.takeOff.upTo > 0 ? "Separately, on the loan: " : "On the loan: "}
+                {result.c.hidden.filter((h) => h.group === "finance").map((h) => `${h.what.charAt(0).toLowerCase()}${h.what.slice(1)} (${usd(h.amount)})`).join(" and ")}, over its whole term.
+                {result.c.takeOff.upTo > 0 ? " It isn't added to the figure above: it's spread over the payments, not taken off the price." : ""}
+              </p>
+            )}
             {!result.c.confirmed && result.c.reconcile.totals.length > 0 && result.sheet.lines.length > 0 && (
               <p className="mt-1 text-sm">
                 The lines read don&apos;t add up to a total on the paper yet, so nothing is called wrong: lines that look off say &quot;Check this&quot;.
@@ -644,13 +656,35 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
             <h3 className="text-lg font-semibold">Your negotiation plan</h3>
             {result.plan.target != null && (
               <div className="rounded-md bg-surface-muted px-4 py-3">
-                <p className="text-sm text-muted">Out-the-door price to ask for, with every add-on refused</p>
-                <p className="nums text-2xl font-bold">{usd(result.plan.target)}{result.plan.plusTax ? " plus tax" : ""}</p>
+                <p className="text-sm text-muted">{result.plan.label}</p>
+                <p className="nums text-2xl font-bold">{usd(result.plan.target)}</p>
                 <ul className="mt-1 text-sm">
                   {result.plan.parts.map((p) => (
-                    <li key={p.label}>{p.label}: {p.amount != null ? usd(p.amount) : "—"}{p.note ? <span className="text-muted"> ({p.note})</span> : null}</li>
+                    <li key={p.label}>{p.label}: {p.amount != null ? usd(p.amount) : "not known"}{p.note ? <span className="text-muted"> ({p.note})</span> : null}</li>
                   ))}
                 </ul>
+                {result.plan.unknowns.length > 0 && (
+                  <div className="mt-2 text-sm">
+                    <p className="font-semibold">Still unknown, not in this figure</p>
+                    <ul className="list-disc pl-5">
+                      {result.plan.unknowns.map((u) => <li key={u}>{u}</li>)}
+                    </ul>
+                  </div>
+                )}
+                {/* The paper's own figures, kept apart from the target: printed, what the lines give, and without the charges to refuse. */}
+                <dl className="nums mt-2 grid grid-cols-[auto_auto] justify-start gap-x-4 text-sm">
+                  {result.plan.paper.printed != null && (<><dt className="text-muted">Total printed on the paper</dt><dd>{cents(result.plan.paper.printed)}</dd></>)}
+                  <dt className="text-muted">Its lines add up to</dt>
+                  <dd>
+                    {cents(result.plan.paper.calculated)}
+                    {result.plan.paper.printed != null && Math.abs(result.plan.paper.printed - result.plan.paper.calculated) >= 0.01
+                      ? <span className="text-muted"> ({cents(Math.abs(result.plan.paper.printed - result.plan.paper.calculated))} {result.plan.paper.printed > result.plan.paper.calculated ? "less than" : "more than"} printed: ask what it&apos;s for)</span>
+                      : null}
+                  </dd>
+                  {result.plan.paper.refused > 0 && (
+                    <><dt className="text-muted">Without the charges to refuse, before tax</dt><dd>{cents(result.plan.paper.withoutRefusedBeforeTax)}</dd></>
+                  )}
+                </dl>
               </div>
             )}
             <ol className="list-decimal space-y-1 pl-5 text-sm">
