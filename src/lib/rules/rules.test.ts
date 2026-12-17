@@ -98,3 +98,23 @@ describe("price limits by model year (Amogh 2026-12-10)", () => {
     expect(maxAskingFor(r, { make: "Toyota", model: "Camry", year: 2022 }).max).toBe(15_000);
   });
 });
+
+describe("a conditional price still answers the price rule when every reading is over (Dec 17 owner check)", () => {
+  // The Civic: $16,995 is the balance after a required $2,995 down, $799 doc fee, a required $1,495 package.
+  const base = { year: 2020, make: "Honda", model: "Civic", hybrid: false, price: null, fee: null, color: null, adTitle: "unknown", adAccident: "unknown" as const, report: { damage: "unknown", title: "unknown" }, sellerSaysAccident: null, feed: null };
+  const terms = { advertised: 16_995, down: 2_995, fee: 799, addons: [{ label: "protection package", amount: 1_495, status: "required" as const }], was: null };
+  const rules: BuyerRules = { ...DEFAULT_RULES, maxAsking: 15_000, models: [] };
+  it("is over the cap by the ad's own numbers: unmet, with the total and how far over", () => {
+    const item = fitCheck(rules, fitFacts({ ...base, terms })).items.find((x) => x.id === "price")!;
+    expect(item.status).toBe("unmet");
+    expect(item.detail).toBe("$22,284 before tax and registration by the ad's own numbers, $7,284 over");
+  });
+  it("a seller-reported lower total that fits keeps it not known (the ad and the seller disagree)", () => {
+    const item = fitCheck({ ...rules, maxAsking: 21_000 }, fitFacts({ ...base, terms: { ...terms, removed: [1_495] } })).items.find((x) => x.id === "price")!;
+    expect(item.status).toBe("unknown");
+  });
+  it("negative control: no terms and no price stays not known", () => {
+    const item = fitCheck(rules, fitFacts(base)).items.find((x) => x.id === "price")!;
+    expect(item).toMatchObject({ status: "unknown", detail: "The ad's price isn't known" });
+  });
+});

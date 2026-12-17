@@ -8,6 +8,7 @@
  * no-accident rule; only a history report read on the page does. A clean title is met by a history report, or by
  * the ad saying so (named as the ad's word).
  */
+import { termsTotals, type PriceTerms } from "../listing/parse";
 
 /** A price limit for some model years of one car (to: null = and newer), in place of the main one. */
 export type PriceLimit = { from: number; to: number | null; max: number };
@@ -133,6 +134,9 @@ export type FitCar = {
   price: number | null;
   /** The dealer's own fee on top of the price (doc/processing), counted in the price rule: what you'd pay. */
   fee?: number | null;
+  /** When the price is conditional (a balance after a required down payment, required products): the ad's total before
+   * tax and registration, and the seller-reported one when the seller removed a required charge. */
+  terms?: { total: number; revised: number | null } | null;
   color: string | null;
   title: { status: "clean" | "branded" | "unknown"; from: string | null };
   /** orDamage: the ad says "accident or damage", so which it was isn't known. */
@@ -161,8 +165,15 @@ export function fitCheck(rules: BuyerRules, car: FitCar): Fit {
     const fee = car.fee ?? 0;
     const total = car.price == null ? null : car.price + fee;
     const asking = total == null ? "" : fee > 0 ? `Asking ${usd(total)} with the ${usd(fee)} dealer fee` : `Asking ${usd(total)}`;
+    // A conditional price: broken only when even the lowest total (the ad's or the seller-reported one) is over.
+    const t = total == null ? car.terms ?? null : null;
+    const least = t ? Math.min(t.total, t.revised ?? t.total) : null;
     items.push(
-      total == null
+      total == null && t && least! > max
+        ? { id: "price", rule, status: "unmet", detail: `${usd(least!)} before tax and registration by ${t.revised != null && t.revised < t.total ? "the seller's word" : "the ad's own numbers"}, ${usd(least! - max)} over` }
+      : total == null && t
+        ? { id: "price", rule, status: "unknown", detail: `The ad's price depends on its conditions: ${usd(t.total)} before tax and registration by the ad${t.revised != null ? `, ${usd(t.revised)} by the seller's word` : ""}` }
+      : total == null
         ? { id: "price", rule, status: "unknown", detail: "The ad's price isn't known" }
         : total <= max
           ? { id: "price", rule, status: "met", detail: asking }
@@ -238,6 +249,8 @@ const BRANDED_AD = ["salvage", "rebuilt", "flood", "lemon", "branded"];
  */
 export function fitFacts(f: {
   year: number | null; make: string | null; model: string | null; hybrid: boolean | null; price: number | null; fee?: number | null; color: string | null;
+  /** The ad's conditional price terms (listing/parse.ts), used only when there's no plain price. */
+  terms?: PriceTerms | null;
   adTitle: string; adAccident: "none" | "reported" | "unknown";
   /** The ad says "accident or damage reported". */
   adAccidentOrDamage?: boolean;
@@ -259,5 +272,6 @@ export function fitFacts(f: {
           : f.sellerSaysAccident === true ? { status: "reported", from: "the seller's answer" }
             : f.report.damage === "none" ? { status: "none", from: "your history report" }
               : { status: "unknown", from: null, adSaysNone: f.adAccident === "none" };
-  return { year: f.year, make: f.make, model: f.model, hybrid: f.hybrid, price: f.price, fee: f.fee ?? null, color: f.color, title, accident };
+  const terms = f.terms ? termsTotals(f.terms) : null;
+  return { year: f.year, make: f.make, model: f.model, hybrid: f.hybrid, price: f.price, fee: f.fee ?? null, color: f.color, title, accident, ...(terms ? { terms: { total: terms.total, revised: terms.revised } } : {}) };
 }
