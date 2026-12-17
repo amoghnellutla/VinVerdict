@@ -120,7 +120,7 @@ export function negotiationPlan(input: { sheet: DealSheet; check: DealCheck; ad:
     ...(docFee ? [{ label: "Doc fee", amount: docFee, note: adFee != null ? "as the ad showed" : "ask for it to be lowered" }] : []),
     ...(gov ? [{ label: "Government fees", amount: gov, note: "title, registration, plates" }] : []),
     ...(asked ? [{ label: "Fees to ask about", amount: asked, note: "keep them only if they're the state's" }] : []),
-    ...(tax != null ? [{ label: "Tax", amount: tax, note: "on the lower price" }] : plusTax ? [{ label: "Tax", amount: null, note: "plus tax: ask them to recompute it on the lower price" }] : []),
+    ...(tax != null ? [{ label: "Tax", amount: tax, note: "on the lower price" }] : plusTax ? [{ label: "Tax", amount: null, note: "not in the figure: ask them to work it out on the lower price" }] : []),
   ];
 
   const removes = check.rows.filter((r) => r.verdict === "remove").map((r) => `${r.line.name ?? r.line.label} (${usd(r.line.amount)})`);
