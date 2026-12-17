@@ -44,4 +44,4 @@ df.groupby(["set", "label"]).size()
 
 ## License
 
-MIT, like the rest of the repository. The synthetic rows were written for this project. The real rows are public listings with personal details removed.
+Proprietary, like the rest of the repository (see LICENSE): not for reuse without written permission. The synthetic rows were written for this project. The real rows are public listings with personal details removed.

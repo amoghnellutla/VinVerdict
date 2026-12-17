@@ -1,11 +1,11 @@
 <p align="center">
-  <a href="https://vinverdict.vercel.app"><img src="docs/images/banner.png" alt="VinVerdict: is this used car worth it? A real 2021 Toyota Camry checked (VIN decoded, verdict: verify before going further) next to a scam ad on a phone (verdict: stop)" width="100%"></a>
+  <a href="https://vinverdict.vercel.app"><img src="docs/images/banner.png" alt="VinVerdict: is this used car worth it? A real 2021 Toyota Camry checked (verdict: Verify before visiting, with three reasons and one next step) next to a scam ad on a phone (verdict: Stop before proceeding)" width="100%"></a>
 </p>
 
 <p align="center">
-  <b>VinVerdict is a free used car checker for US buyers.</b><br>
+  <b>VinVerdict tells you whether a used car is worth your time, before you drive out or pay a cent.</b><br>
   Paste a listing from Facebook Marketplace, Craigslist, Autotrader, Cars.com or a dealer's site, a few screenshots, or just the VIN.<br>
-  See scam warning signs, a fair price, the car's past listings and recalls, and what to check next. Every fact links to its source.
+  You get one clear answer, the reasons behind it, and the one thing to do next. Every fact links to its source.
 </p>
 
 <p align="center">
@@ -15,196 +15,166 @@
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="https://vinverdict.vercel.app/accuracy">How accurate is it?</a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
-  <a href="#run-it-yourself">Run it yourself</a>
+  <a href="https://vinverdict.vercel.app/deal">Check a dealer's numbers</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/amoghnellutla/VinVerdict/actions/workflows/ci.yml"><img src="https://github.com/amoghnellutla/VinVerdict/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/amoghnellutla/VinVerdict/actions/workflows/codeql.yml"><img src="https://github.com/amoghnellutla/VinVerdict/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/cost-%240%2C%20no%20sign--up-2ea44f" alt="Free, no sign-up">
+  <img src="https://img.shields.io/badge/cost-free%2C%20no%20sign--up-2ea44f" alt="Free, no sign-up">
+  <img src="https://img.shields.io/badge/US%20used%20cars-Toyota%20%C2%B7%20Honda%20%C2%B7%20more-4f7fd8" alt="US used cars">
+  <img src="https://img.shields.io/badge/scam%20test%20set-39%2F39%20caught%2C%200%20false%20alarms-2ea44f" alt="Scam test set: 39 of 39 caught, 0 false alarms">
 </p>
 
 ## See it work
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="Walkthrough on the live site: the home page, a real 2021 Toyota Camry listing checked (VIN decoded, verdict, what's known, fair price and offer, every past listing of the VIN), the seller's new price typed in and applied to the page, then a scam ad that gets Stop" width="100%">
+  <img src="docs/images/demo.gif" alt="Walkthrough on the live site: a real 2021 Toyota Camry dealer listing gets Verify before visiting with three reasons and one next step, the report rows open to the price, the seller's new price is typed in and the page updates, then a scam ad gets Stop before proceeding" width="100%">
 </p>
 
-<p align="center"><sub>Recorded on the live site with the built-in examples: a real Camry dealer listing, then a typical Facebook scam ad.</sub></p>
+<p align="center"><sub>Recorded on the live site with its built-in examples: a real Camry dealer listing, then a typical Facebook scam ad.</sub></p>
 
-## Why VinVerdict
+## Why people use it
 
-**Facts about this exact car.** The VIN is decoded by NHTSA and compared with the ad. Every past listing of the VIN shows who sold it, when, for how much and at what miles. Recalls and owner complaints come for its model year.
+**One answer, not a wall of data.** Every check ends in one of four answers with up to three reasons and a single next step. The evidence sits underneath, one tap away.
 
-**Rules you can check, not a guess.** The same listing always gets the same answer, from more than 50 checks tied to FBI, FTC and NICB guidance. In the [test set](#accuracy-measured-not-claimed) it caught 50 of 50 scam ads with 0 false alarms on 108 honest ones.
+**Facts about this exact car.** The VIN is decoded by NHTSA and compared with the ad. Every past listing of the VIN shows who sold it, when, for how much and at what miles. Recalls, owner complaints and crash ratings come for its model year.
 
-**Free and private.** No sign-up. Screenshots are read on your phone, nothing you paste is saved, and the code refuses anything that would cost money. It never says a car is "safe"; it says what's still unknown.
+**It never pretends.** A listing feed's "0 accidents" never clears a car, a price is always labelled as an estimate with what it rests on, and when the ad gives two answers VinVerdict says "not sure" and shows both. It never calls a car "safe".
 
-## What it checks
+**Free and private.** No sign-up. Screenshots are read on your phone, nothing you paste is saved, and the service is built to never run up a bill.
 
-Each answer names its source and links the code or test behind it.
-
-| Question | What you see |
-| --- | --- |
-| **Is this ad a scam?** | Deposits before viewing, gift cards, wire transfers, "the car is with a shipping company", a seller who's away, title washing, an email hidden from the site's filters, a price too good to be true. Context-aware: "send $200 by Zelle to hold it" is a warning, "I don't take Zelle, cash in person" isn't.<br><sub>FBI, FTC and NICB guidance ([each sign](https://vinverdict.vercel.app/scam-signs)) · [`rules.ts`](src/lib/scam/rules.ts), [tests](src/lib/scam/rules.test.ts)</sub> |
-| **Is the VIN real, and is it this car?** | The check digit, then year, make, model and engine compared with the ad. A typo like the letter O for zero is caught and corrected.<br><sub>NHTSA vPIC · [`vin.ts`](src/lib/vin.ts), [tests](src/lib/vin.test.ts)</sub> |
-| **What is it worth?** | A fair-price range for your ZIP, adjusted for miles, seller type and damage, with an opening offer and a walk-away price. Always labelled an estimate.<br><sub>Similar cars listed near you (MarketCheck) · [`value/`](src/lib/value/)</sub> |
-| **Where has it been before?** | Every listing of the VIN since 2015 with dealer, dates, prices and miles. Flags odometer drops, price cuts, quick resales and two sellers at once.<br><sub>MarketCheck, Auto.dev · [`history/`](src/lib/history/)</sub> |
-| **Recalls and safety** | Model-year recalls ("don't drive" and "park outside" marked), crash-test stars, owner complaints, and a link to check this VIN's open recalls.<br><sub>NHTSA · [`nhtsa/`](src/lib/nhtsa/)</sub> |
-| **Is this a good year of the model?** | For each saved car, its model year against the same model's other years: owner complaints to NHTSA per year on the road, recalls ("don't drive" and "park outside" marked), open NHTSA defect investigations and crash stars, and the better years to look at instead. About 300 models.<br><sub>NHTSA's complete complaint, recall and investigation files · [`shortlist/`](src/lib/shortlist/), [builder](tools/build_shortlist.py)</sub> |
-| **Known problems** | A short, hand-checked list for popular Honda and Toyota years, each citing the maker's own service bulletin.<br><sub>Bulletins on nhtsa.gov · [`inspection.ts`](src/lib/inspection.ts)</sub> |
-| **The real total** | Out-the-door price with your state's tax and fees, plus fuel and upkeep per year.<br><sub>State tax tables, EPA · [`costs/`](src/lib/costs/)</sub> |
-| **Are the dealer's numbers right?** | Attach the buyer's order, contract or emailed quote (PDF, photo or text, any layout, in English or Spanish). Every line is marked right, wrong, remove or "check this": add-ons to refuse, a price above the ad, a payment above the loan math, tax that doesn't match your state. Leases, payment-option worksheets and trade-ins that owe more than they're worth are recognised, and a doc fee above the legal cap in New York, Washington, Maryland, Minnesota, California, Oregon or Iowa is flagged. It shows what the extras cost inside the loan, checks a lease's payment, and compares the final contract with the paper you agreed, so a product slipped in at signing stands out. A Used car / New car button switches the rules: a new car is checked against its window sticker and destination charge, a used car against the FTC Buyers Guide, where a destination charge is padding. Then a target out-the-door price with every add-on refused, and a message to send. "Wrong" only when two checks agree; an optional free-AI second reader must quote the paper. Read on your device, your details removed first.<br><sub>FTC, CFPB · [`dealsheet/`](src/lib/dealsheet/), [31 test papers](src/lib/dealsheet/corpus/) plus [2,000 generated ones](src/lib/dealsheet/fuzz.test.ts) with 0 false alarms on the clean ones · also at [/deal](https://vinverdict.vercel.app/deal)</sub> |
-| **Is the seller's story changing?** | Paste their replies or chat screenshots: deposit requests, shipping stories, refused inspections and changed miles, title or accident claims, each with a safe reply to copy.<br><sub>Read on your device · [`seller-replies.ts`](src/lib/seller-replies.ts), [tests](src/lib/seller-replies.test.ts)</sub> |
-| **Are the photos really this car?** | One-tap reverse image search to find them in an older or faraway ad.<br><sub>Google Lens, Bing · [`PhotoCheck.tsx`](src/components/analyzer/PhotoCheck.tsx)</sub> |
-| **Stolen or a total loss?** | The free NICB VINCheck, one click away. Its result counts as proof once you paste it.<br><sub>NICB · [`evidence/`](src/lib/evidence/)</sub> |
-
-## A closer look
+## The answer
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/verdict-real.png" alt="A real 2021 Toyota Camry: VIN decoded part by part, verdict Verify before going further"></td>
+<td width="50%"><img src="docs/images/verdict-real.png" alt="A real 2021 Toyota Camry: Verify before visiting, three numbered reasons, a Message the dealer button"></td>
 <td width="50%" valign="middle">
 
-### One clear answer, never "safe"
+### Four answers, each with one next step
 
-Every check ends in one of four answers, from fixed rules ([`decision.ts`](src/lib/decision.ts)), not an AI:
+- **Stop before proceeding:** a known scam pattern or a serious problem (a branded title, a rolled-back odometer, a VIN that isn't this car, a deposit demanded before you see it)
+- **Verify before visiting:** settle these points with the seller before you travel or pay
+- **Worth investigating:** nothing wrong found yet, and here's what's still unknown
+- **More information needed:** no VIN and no price to check
 
-- **Stop:** a known scam pattern or a serious problem (branded title, odometer rollback, VIN mismatch)
-- **Verify before going further:** something to check with the seller or in person
-- **Worth investigating:** nothing wrong found, with what's still unknown
-- **Not enough information:** no VIN and no price
-
-Every finding says where its evidence came from: *in the ad*, *official record*, *listing data*, *estimate*, *the seller's messages* or *proof you attached*.
+The answer comes from fixed rules, not a chatbot, so the same listing always gets the same answer. Every serious finding is named on top, even past the first three reasons.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="middle">
 
-### What's known, and what's missing
+### The evidence, folded away
 
-A checklist shows how much is known about the car, with a button for each missing piece: the history report, the free NICB check, the seller's answers, your mechanic's inspection.
-
-</td>
-<td width="50%"><img src="docs/images/knows.png" alt="What VinVerdict knows: 5 of 11 known, with a link for each missing piece"></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/images/price.png" alt="Fair price $8,700 to $12,000, offer $9,300 to start, don't go above $9,900, with reasons to give the seller"></td>
-<td width="50%" valign="middle">
-
-### A fair price and what to offer
-
-A range from similar cars near your ZIP, an opening offer, a walk-away price, and the reasons to give the seller (a past accident, fleet use, an earlier price cut, high miles).
+Under the answer, the report is a short list of rows: History & title, Price & fees, the dealer's numbers, safety and reliability (with the hybrid battery on a hybrid), the car and its VIN, the seller or dealer, Before you buy, and Sources. Each shows its finding in one line and opens to the evidence. A serious seller warning moves its row to the top and opens it. Print opens everything.
 
 </td>
+<td width="50%"><img src="docs/images/rows.png" alt="The report rows, closed: History & title (Check), Price & fees (OK so far), Dealer's numbers & financing, Safety & reliability, The car & its VIN, Dealer & delivery, Before you buy, Sources"></td>
 </tr>
 <tr>
-<td width="50%" valign="middle">
-
-### Every past listing of the VIN
-
-Who sold it, when, at what price and with how many miles. Here the same Camry is listed by two dealers at once after a $1,000 cut, and its miles went from 83,318 to 183,086.
-
-</td>
-<td width="50%"><img src="docs/images/listing-history.png" alt="Listing history: two dealers listing the car now after a price cut, and earlier listings since 2021"></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/images/assistant.png" alt="He said he'd take 9,400 cash: the asking price and out-the-door cost update"></td>
+<td width="50%"><img src="docs/images/assistant.png" alt="He'd take 9,400 cash: the asking price and the out-the-door total update across the page, with Undo"></td>
 <td width="50%" valign="middle">
 
 ### Tell it what you learn
 
-Type what the seller said, or paste their messages or a Carfax, and the whole result updates, with Undo. A new price changes the offer and the total; a deposit request turns the verdict to Stop. Questions like "what should I offer?" are answered from the page. Only open questions use a free AI, and an answer with a number or link that isn't on the page is thrown away ([`guard.ts`](src/lib/ai/guard.ts)).
+Type what the seller said, or paste their messages, a Carfax or the dealer's paperwork, and the whole report updates, with Undo. A new price changes the offer and the total; "Seller: I need a $500 deposit on Zelle first" turns the answer to Stop, and it stays that way when you come back. What you add is kept for that ad and that seller on your device, so another seller's ad for the same car starts clean.
 
 </td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Made for the phone, too
-
-Screenshot a listing and tap **Read screenshots**: the text is read on your phone ([tesseract.js](https://github.com/naptha/tesseract.js)), and the images never leave it. At the car, **Scan a VIN** reads the door-sticker barcode, and **At the car** checks that the windshield plate, door sticker and title all match the ad.
-
-</td>
-<td width="50%" align="center"><img src="docs/images/phone.png" alt="VinVerdict home page on a phone" width="46%">&nbsp;<img src="docs/images/phone-verdict.png" alt="A Stop verdict on a phone" width="46%"></td>
 </tr>
 </table>
 
-**Also on a result:** a ready-to-send message for the seller, an inspection list for your mechanic, buying-day steps, a full report to download (Markdown) or print (PDF), and **My list** to save and compare cars on your device. Selling your own car? Switch to **It's mine** for its value, a draft ad and checks on buyers' messages for overpayment and fake-shipper scams.
+## What it checks
+
+| Question | What you see |
+| --- | --- |
+| **Is this ad a scam?** | Deposits before viewing, gift cards, wire transfers, "the car is with a shipping company", a seller who's away, curbstoners posing as owners, a title in someone else's name, an email hidden from the site's filters, a price too good to be true. It reads context: "send $200 by Zelle to hold it" is a warning, "no deposit needed, pay at the bank" isn't. English and Spanish.<br><sub>Based on FBI, FTC and NICB guidance ([each sign](https://vinverdict.vercel.app/scam-signs))</sub> |
+| **Is the VIN real, and is it this car?** | The check digit, then year, make, model and engine compared with the ad. A typo like the letter O for zero is caught and corrected.<br><sub>NHTSA vPIC</sub> |
+| **What will I really pay?** | The price with the dealer's own fees counted once (doc, e-filing, processing), and a warning when the price only holds with money down, the dealer's financing or a trade-in. Then the out-the-door total with your state's tax and fees.<br><sub>The ad's own price box · state tax tables</sub> |
+| **Is the price fair?** | A fair range adjusted for miles, seller type and this car's history, an opening offer and a walk-away price, with what the number rests on. A hybrid is priced only against hybrids. Ranked against similar cars for sale across the US in the **Deal finder**.<br><sub>Similar cars for sale (MarketCheck, Auto.dev)</sub> |
+| **Where has it been before?** | Every listing of the VIN with dealer, dates, prices and miles. Flags odometer drops, quick resales and two sellers at once.<br><sub>MarketCheck, Auto.dev</sub> |
+| **Are the dealer's numbers right?** | Attach the buyer's order, contract or a texted quote (PDF, photo or text, English or Spanish). Every line is marked right, wrong, remove or "check this": add-ons to refuse, a price above the ad, a payment above the loan math, a doc fee over the state cap. Then a target out-the-door price and a message to send. Also at [/deal](https://vinverdict.vercel.app/deal).<br><sub>FTC, CFPB, state doc-fee laws</sub> |
+| **Recalls and safety** | Model-year recalls ("don't drive" and "park outside" marked), crash-test stars, owner complaints, and a link to check this VIN's open recalls.<br><sub>NHTSA</sub> |
+| **What breaks next at these miles?** | For a Camry Hybrid or Accord Hybrid: what owners of that model year report to NHTSA around this car's miles, and the maker's own service bulletins, as a list for your mechanic.<br><sub>NHTSA complaint and bulletin files</sub> |
+| **Hybrid battery** | How much of the maker's hybrid battery warranty is left, from the published terms, and what to have checked when it's over.<br><sub>Toyota and Honda warranty terms</sub> |
+| **Is the seller's story changing?** | Paste their replies or chat screenshots: deposit requests, shipping stories, refused inspections, changed miles, title or accident claims, each with a safe reply to copy. Two different mileages are both kept until an odometer photo settles it.<br><sub>Read on your device</sub> |
+| **At the car** | Scan the door-sticker barcode, photograph the windshield plate and the title: VinVerdict checks that all three match the ad and reads the title for brands (salvage, rebuilt, flood, "not actual mileage"). A walk-around list for this exact car works even with weak signal in a driveway.<br><sub>Read on your phone</sub> |
+| **Are the photos really this car?** | One-tap reverse image search to find them in an older or faraway ad.<br><sub>Google Lens, Bing</sub> |
+| **Stolen or a total loss?** | The free NICB VINCheck, one click away. Its result counts as proof once you paste it.<br><sub>NICB</sub> |
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/price.png" alt="Price & fees, open: fair range, opening offer, walk-away price and the similar cars behind it"></td>
+<td width="50%"><img src="docs/images/listing-history.png" alt="Listing history of the VIN: dealers, dates, prices and miles since 2021"></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/knows.png" alt="Before you buy: what's known about the car and a button for each missing piece"></td>
+<td width="50%" align="center"><img src="docs/images/phone.png" alt="VinVerdict home page on a phone" width="46%">&nbsp;<img src="docs/images/phone-verdict.png" alt="Stop before proceeding on a phone" width="46%"></td>
+</tr>
+</table>
+
+**Also on a result:** a ready-to-send message for the seller, an inspection list for your mechanic, buying-day steps, a full report to download or print, and **My list** to save and compare cars on your device. Selling your own car? Switch to **It's mine** for its value and checks on buyers' messages for overpayment and fake-shipper scams.
 
 ## Honest by design
 
 > [!IMPORTANT]
 > A tool that sounds sure when it isn't does more harm than one that says "not checked". So VinVerdict:
 > - **never says a car is safe.** The best answer is "worth investigating", with what's still unknown;
-> - **never clears a car's history from listing data.** A feed's "0 accidents" never counts as a clean history ([`history-report.ts`](src/lib/history-report.ts)); only a report you attach can;
-> - **labels prices as estimates** from advertised prices, never as what buyers paid;
+> - **never clears a car's history from listing data.** Only a history report you attach can;
+> - **names what every number rests on:** a price check by VIN, one by year, model and miles, or a value you typed in yourself;
+> - **says "not sure" instead of guessing** when an ad gives two prices or two mileages;
 > - **doesn't replace a mechanic** or seeing the title in person;
-> - **doesn't scrape Facebook or Craigslist** and never opens a link you paste.
+> - **never opens a link you paste** and never logs in to anyone's Facebook.
 
 ## Accuracy: measured, not claimed
 
-Every ad below is labelled by hand as a scam or as an honest ad that uses the same words innocently ("no deposits", "I don't take Zelle", "I'm stationed at the base, come see it"). A warning counts when VinVerdict says **Stop**. The numbers come from [`scorecard.json`](src/lib/scam/eval/scorecard.json), which the tests regenerate on every push; the [accuracy page](https://vinverdict.vercel.app/accuracy) has the full write-up.
+Every ad is labelled by hand as a scam or as an honest ad that uses the same words innocently ("no deposits", "I don't take Zelle", "I'm stationed at the base, come see it"). A warning counts when VinVerdict says **Stop before proceeding**. The tests regenerate these numbers on every change; the [accuracy page](https://vinverdict.vercel.app/accuracy) has the full write-up.
 
 | Checked by | Scams caught | False alarms on honest ads | Warnings that were right |
 | --- | :-: | :-: | :-: |
 | VinVerdict, **held-out ads** (never used to tune the rules) | 12 / 12 | 0 / 13 | 100% |
-| VinVerdict, tuning ads | 38 / 38 | 0 / 95 | 100% |
-| A keyword filter (payment app, shipping, deposit, away) | 33 / 38 | **29 / 95** | 53% |
+| VinVerdict, tuning ads | 39 / 39 | 0 / 99 | 100% |
+| A keyword filter (payment app, shipping, deposit, away) | 34 / 39 | **30 / 99** | 53% |
 | VinVerdict, **seller replies** | 12 / 12 | 0 / 13 | 100% |
 | The keyword filter, same replies | 10 / 12 | **7 / 13** | 59% |
 
-A keyword filter catches most scams but warns on half the honest ads. VinVerdict reads the context ("I *don't* take Zelle"), which is where those false alarms go.
+A keyword filter catches most scams but warns on about a third of honest ads. VinVerdict reads the context, which is where those false alarms go.
+
+**Reading listings:** 82 listing pages are checked fact by fact (real pages from Facebook, Craigslist, Autotrader, Cars.com and dealer sites, plus stress-test layouts with other cars' prices, crossed-out prices, fee stacks and payments shown first): **647 facts right, 0 wrong.** Every page is also pasted ten other ways (lines joined, other cars around it, screenshot misreads like "$1O,995"): **5,216 the same, 444 "not sure", 0 wrong.**
 
 > [!NOTE]
-> Most test ads are written from published scam patterns. The real listings collected so far are all honest, and none got a false alarm. Real-world numbers will be lower, and they're reported separately as real listings are added. A trained model (naive Bayes) is scored next to the rules on every change ([`learned.ts`](src/lib/scam/eval/learned.ts)); it misses 12 of the 38 tuning scams, so it changes no answer.
-
-**Listing parser:** 70 listing pages are tested field by field in [`listing/corpus/`](src/lib/listing/corpus/): 34 pasted pages, plus 36 stress-test layouts written from other sites' formats (TrueCar, Edmunds, KBB, eBay Motors, OfferUp, Vroom, dealer sites) with the traps that break readers: other cars' prices, crossed-out prices, fee stacks, payments shown first. They're marked as written, not real ads. When an ad gives two answers (two prices nothing explains), the reader says "not sure" and shows both instead of picking one. Every page is also pasted ten other ways ([`mutations.test.ts`](src/lib/listing/corpus/mutations.test.ts)): with its lines joined, with other cars listed before or after it (including their own "1 accident reported" and "Salvage title" badges), and as screenshot text that misreads "48,211" as "48.211" or "$10,995" as "$1O,995". A fact may become "not sure", never a different value, and another car's badges never add a warning to this one ([`warnings-stable.test.ts`](src/lib/listing/corpus/warnings-stable.test.ts)). From the `npm test` output:
-
-```
-Listing corpus scorecard (70 cases)
-  price        70/70    docFee       12/12    miles        67/67
-  year         62/62    make         61/61    model        61/61
-  vin          16/16    exteriorColor 43/43   accident     27/27
-  titleStatus  28/28    sellerType   34/34    transmission 19/19
-  ownerCount   20/20    verdict      28/28    rules fired  38/38
-  not sure when the ad disagrees  5/5
-  false alarms avoided  225/225
-  facts: 552 right, 0 not sure, 0 wrong
-Pasted differently (67 cases x 10 ways): 4456 same, 374 not sure, 0 wrong
-Warnings with other cars on the page: 0 added; lines joined: 0 serious lost
-```
-
-**The assistant:** 170+ labelled messages and every real listing page must route correctly ([`eval.test.ts`](src/lib/assistant/eval.test.ts)). **The dataset:** all 186 labelled rows are in [`dataset/vinverdict-labelled.jsonl`](dataset/), with a [description](dataset/README.md) of how they were labelled.
+> Most scam test ads are written from published scam patterns. Real-world numbers will be lower, and real listings are scored separately as they're added.
 
 ## Free, private and secure
 
 | Promise | How it's kept |
 | --- | --- |
-| **Never costs money** | A paid lookup is refused unless the meter confirms it's inside the free quota ([`usage.ts`](src/lib/usage.ts)). The AI calls only models on a free list, and a test fails otherwise ([`providers.ts`](src/lib/ai/providers.ts)). Visitors get a daily allowance enforced in the database, behind Cloudflare's "I'm human" check. |
-| **Private by default** | Visitors' checks aren't stored. Screenshots, chat messages and My list stay on the device. Visitor IPs are kept only as a salted one-way hash, for rate limits. |
-| **Secured** | A strict nonce-based Content-Security-Policy ([`csp.ts`](src/lib/csp.ts)), API keys only on the server, input validation on every server action, two-step login and row-level security on every table. |
-| **Attacked on purpose** | A rerunnable kit in [`security-tests/`](security-tests/): script injection, malicious image files, CSRF, login brute force, request bursts and inputs built to freeze the parser. CodeQL, Dependabot and secret scanning run on the repo. Threat model and OWASP ASVS 5.0 self-assessment: [SECURITY.md](SECURITY.md). |
+| **Never costs you money** | No sign-up, no card. Paid data lookups are metered and refused before a free quota runs out; the AI uses only free models and only for open questions, and an answer with a number or link that isn't on the page is thrown away. |
+| **Private by default** | Visitors' checks aren't stored. Screenshots, chat messages and My list stay on your device. Visitor IPs are kept only as a salted one-way hash, for rate limits. |
+| **Secured** | A strict Content-Security-Policy, API keys only on the server, every input validated, two-step login and row-level security on every table. Attacked on purpose before release (script injection, malicious files, forged requests, brute force, inputs built to freeze the reader). See [SECURITY.md](SECURITY.md). |
 
 ## How it works
 
 <p align="center">
-  <img src="docs/images/how-it-works.png" alt="How it works: the listing is parsed, then checked by scam rules, NHTSA and listing data; what you learn later (seller replies, a Carfax, your mechanic's findings) also goes in; fixed rules, not an AI, decide the verdict: Stop, Verify first, Worth investigating or Not enough info" width="100%">
+  <img src="docs/images/how-it-works.png" alt="How it works: the listing is read, then checked by scam rules, NHTSA and market data; what you learn later also goes in; fixed rules decide one answer: Stop before proceeding, Verify before visiting, Worth investigating or More information needed, with up to three reasons, one action and every source" width="100%">
 </p>
 
-**Why rules and not a chatbot?** A chatbot asked "is this a scam?" can answer differently each time, rarely shows its evidence and can't be measured. Every VinVerdict warning is a deterministic rule with a named source, so it's repeatable, scored against labelled ads and free to run. AI is used only where it helps (open questions, reading a pasted history report), and its output is checked against the page.
+**Why rules and not a chatbot?** A chatbot asked "is this a scam?" can answer differently each time, rarely shows its evidence and can't be measured. Every VinVerdict warning is a deterministic rule with a named source, so it's repeatable, scored against labelled ads and free to run.
 
-**Stack:** Next.js 16 (App Router, React 19, TypeScript, Tailwind CSS 4) on Vercel, Supabase (Postgres with row-level security, Auth with TOTP), Cloudflare Turnstile, tesseract.js and Vitest. Details: [ARCHITECTURE.md](docs/ARCHITECTURE.md). Scope and change log: [PLAN.md](docs/PLAN.md).
+## Coming next
 
-## Run it yourself
+In private testing now: **Lens**, a browser extension that checks listings as you browse Facebook Marketplace, Craigslist, Autotrader, CarGurus, Cars.com and more; and **Auto search**, which hunts for the car you want and only alerts you to clean-title deals worth your time.
+
+## For the team (private repository only)
+
+> [!CAUTION]
+> This section exists only in the private code repository. The public page (github.com/amoghnellutla/VinVerdict) is built from the same README without it: never copy it there.
+
+Project rules: [CLAUDE.md](CLAUDE.md). Scope and phases: [docs/PLAN.md](docs/PLAN.md). How the parts fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Accounts and keys: [docs/SETUP.md](docs/SETUP.md).
 
 You need Node.js 20.9+ (22 recommended) and a free [Supabase](https://supabase.com) project.
 
 ```bash
-git clone https://github.com/amoghnellutla/VinVerdict.git
-cd VinVerdict
+git clone https://github.com/amoghnellutla/VinVerdict-app.git   # private
+cd VinVerdict-app
 npm install
 cp .env.example .env.local     # fill in what you have (see below)
 npm run dev                    # http://localhost:3000
@@ -240,11 +210,10 @@ The most useful thing you can send is a listing VinVerdict got wrong.
 
 - **[It got a listing wrong](https://github.com/amoghnellutla/VinVerdict/issues/new?template=wrong-answer.yml):** a wrong price, miles or year, a missed scam sign or a false alarm. It becomes a test case, so the mistake can't come back.
 - **[Suggest an improvement](https://github.com/amoghnellutla/VinVerdict/issues/new?template=idea.yml):** a check it should do, something confusing, or a free official data source it should use.
-- **Pull requests:** open an issue first for anything big, keep `npm test` and `npm run lint` green, add a test case for a rule or parser fix, and link a source for any new fact.
 - **Security problem?** Please [report it privately](https://github.com/amoghnellutla/VinVerdict/security/advisories/new).
 
 ## License
 
-[MIT](LICENSE). Data from NHTSA, FuelEconomy.gov, MarketCheck and Auto.dev stays under its providers' own terms.
+Copyright (c) 2026 Amogh Nellutla. **All rights reserved.** VinVerdict's code, rules, data and designs are proprietary and aren't licensed for copying, reuse or building a competing service; see [LICENSE](LICENSE). This is the private code repository; the public page is github.com/amoghnellutla/VinVerdict.
 
 <sub>VinVerdict is an independent project, not affiliated with NHTSA, the FBI, the FTC, NICB, Carfax, AutoCheck, MarketCheck, Auto.dev or any carmaker. It gives information, not legal or financial advice. Always see the car, the title and the seller in person, and have an independent mechanic inspect it before you pay.</sub>

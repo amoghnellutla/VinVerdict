@@ -65,8 +65,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <p>
               Got a wrong answer, or an idea?{" "}
               <ExternalLink href="https://github.com/amoghnellutla/VinVerdict/issues/new/choose" className="link">Tell us on GitHub</ExternalLink>{" "}
-              (every wrong answer becomes a test case). The{" "}
-              <ExternalLink href="https://github.com/amoghnellutla/VinVerdict" className="link">source code</ExternalLink> is public.
+              (every wrong answer becomes a test case).
             </p>
           </div>
         </footer>

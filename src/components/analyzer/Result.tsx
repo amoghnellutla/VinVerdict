@@ -703,7 +703,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   const vehicleLine = [
     a.decoded ? [a.decoded.year, a.decoded.make ? makeName(a.decoded.make) : null, a.decoded.model, a.decoded.trim].filter(Boolean).join(" ") + " by its VIN" : null,
     goodVin ? `VIN ending ${goodVin.slice(-6)}` : "No VIN yet",
-    pageCtx.fuel ? `${pageCtx.fuel.mpg} mpg combined (EPA)` : null,
+    // The EPA figure already says "MPG combined" ("32 MPG combined (28 city / 39 highway)").
+    pageCtx.fuel ? `${pageCtx.fuel.mpg} (EPA)` : null,
   ].filter(Boolean).join(". ");
   const showFinance = m.listing.sellerType !== "private";
   const financeLine = dealChecked
