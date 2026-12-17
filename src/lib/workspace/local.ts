@@ -12,6 +12,7 @@ import { parseDealSummary, type DealSummary } from "@/lib/deal/summary";
 import { ACCIDENTS, cleanUrl, POWERTRAINS, TITLES, type Powertrain } from "@/lib/cars/draft";
 import type { AreaStatus, Level } from "@/lib/decision";
 import type { AccidentStatus, TitleStatus } from "@/lib/listing/parse";
+import { parseSnapshot, type CompareSnapshot } from "./snapshot";
 
 export const WORKSPACE_KEY = "vv-workspace-v1";
 export const MAX_CARS = 20;
@@ -45,6 +46,8 @@ export type SavedCar = {
   note: string;
   /** What the visitor reviewed and confirmed on the Save card (cars saved before it have none). */
   details?: CarDetails;
+  /** What "Compare finalists" needs (lib/workspace/compare.ts); cars saved before it are read again from `text`. */
+  compare?: CompareSnapshot;
 };
 
 /** The listing link, MPG, hybrid or not, title and accidents, and the car's year/make/model (for the Shortlist). */
@@ -118,6 +121,7 @@ export function parseCar(raw: unknown): SavedCar | null {
     warnings: Array.isArray(r.warnings) ? r.warnings.flatMap((w) => (typeof w === "string" ? [w.slice(0, MAX_LINE)] : [])).slice(0, 5) : [],
     note: str(r.note, 2000) ?? "",
     ...(parseDetails(r.details) ? { details: parseDetails(r.details) } : {}),
+    ...(parseSnapshot(r.compare) ? { compare: parseSnapshot(r.compare) } : {}),
   };
 }
 

@@ -427,8 +427,20 @@ html {
   }
 }
 
+/* The mechanic brief's printable copy (components/analyzer/MechanicBrief.tsx): only shown when it's the one printing. */
+.brief-print {
+  display: none;
+}
+
 /* Print / "Save as PDF": just the report, with the source links written out. */
 @media print {
+  html.print-brief body > :not(.brief-print) {
+    display: none !important;
+  }
+  html.print-brief .brief-print {
+    display: block !important;
+    padding: 0.5in 0.6in;
+  }
   :root {
     --background: #ffffff;
     --surface: #ffffff;
