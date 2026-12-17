@@ -13,6 +13,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE}/mine`, changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE}/shortlist`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE}/why`, changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE}/examples`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE}/security`, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE}/cars`, changeFrequency: "monthly", priority: 0.8 },
     ...CATALOG.makes.flatMap((m) => [

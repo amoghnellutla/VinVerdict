@@ -142,8 +142,14 @@ export function answerFor(i: { selling: boolean; m: Analysis; valuation: Valuati
   const check = i.priced
     ? { checkBasis: "similar cars", checkName: byVin ? "the VIN price check" : "the price check by year, model and miles" }
     : { checkName: `the ${i.guide?.name ?? "price guide"} value you quoted` };
-  return priceAnswer({ price: i.m.listing.price, privateSeller: i.m.listing.sellerType === "private", valuation: i.valuation, cohort: i.cohort, ...check });
+  const ans = priceAnswer({ price: i.m.listing.price, privateSeller: i.m.listing.sellerType === "private", valuation: i.valuation, cohort: i.cohort, ...check });
+  // Money asked for before the car is seen: the market range stays as information, but no offer or walk-away
+  // (negotiating isn't the next step while that warning stands).
+  return ans && i.hits && paymentWarning(i.hits) ? { ...ans, open: null, walkAway: null, openWhy: null } : ans;
 }
+/** A serious warning about paying (money before viewing, an inspection only after paying): no negotiation advice. */
+const PAYMENT_WARNING = /^(?:msg-)?(?:pay-gift-card|pay-wire|pay-app-upfront|deposit-first|inspection-after-payment)$/;
+export const paymentWarning = (hits: readonly { id: string }[]) => hits.some((h) => PAYMENT_WARNING.test(h.id));
 
 /** What the web research found for this VIN, as findings in the verdict itself. */
 export function webHits(web: WebFind | null): RuleHit[] {

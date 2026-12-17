@@ -45,6 +45,10 @@ export const notSure = (l: { unsure?: Unsure[] }, field: UnsureField) => {
   const said = adSays(l, field);
   return said ? `Not sure: the ad shows ${said}` : null;
 };
+/** The fuel economy shown: the EPA's when the lookup answered, else the listing's own figure, said to be the listing's. */
+export function mpgLine(fuel: { mpg: string } | null, l: { adMpg?: { city: number; hwy: number } | null }): string | null {
+  return fuel ? `${fuel.mpg} (EPA)` : l.adMpg ? `${l.adMpg.city} city / ${l.adMpg.hwy} highway MPG (the listing's figure)` : null;
+}
 export const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 

@@ -4,7 +4,7 @@ import { SaveCard } from "@/components/cars/SaveCard";
 import type { PendingSave } from "@/lib/cars/draft";
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveProofAction } from "@/app/actions/cars";
-import { adSays, dealerFee, disputeLine, makeName, notSure } from "@/lib/format";
+import { adSays, dealerFee, disputeLine, makeName, mpgLine, notSure } from "@/lib/format";
 import type { ListingRead } from "@/lib/ai/listing-read";
 import type { ListingFixes } from "@/lib/listing/fixes";
 import { toldGuide, toldInspection, toldReplies, applyTold, auctionHits, toldAuction, type Told } from "@/lib/assistant/apply";
@@ -716,7 +716,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     a.decoded ? [a.decoded.year, a.decoded.make ? makeName(a.decoded.make) : null, a.decoded.model, a.decoded.trim].filter(Boolean).join(" ") + " by its VIN" : null,
     goodVin ? `VIN ending ${goodVin.slice(-6)}` : "No VIN yet",
     // The EPA figure already says "MPG combined" ("32 MPG combined (28 city / 39 highway)").
-    pageCtx.fuel ? `${pageCtx.fuel.mpg} (EPA)` : m.listing.adMpg ? `${m.listing.adMpg.city} city / ${m.listing.adMpg.hwy} highway MPG (the listing's figure)` : null,
+    mpgLine(pageCtx.fuel, m.listing),
   ].filter(Boolean).join(". ");
   const showFinance = m.listing.sellerType !== "private";
   const financeLine = dealChecked

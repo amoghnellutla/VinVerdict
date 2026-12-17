@@ -333,8 +333,9 @@ function ValueSummary({ v, price, fee = 0, answer = null, hold = null }: { v: Va
       </div>
     );
   }
-  const open = answer?.open ?? v.offer?.open ?? null;
-  const walk = answer?.walkAway ?? v.offer?.max ?? null;
+  // The page's answer decides (it withholds the offer during a payment warning); the price check's own only without one.
+  const open = answer ? answer.open : v.offer?.open ?? null;
+  const walk = answer ? answer.walkAway : v.offer?.max ?? null;
   return (
     <div className="space-y-5">
       <div>
