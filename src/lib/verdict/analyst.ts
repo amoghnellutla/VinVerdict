@@ -167,6 +167,8 @@ export function enforce(v: Verdict, facts: Fact[]): Verdict {
 }
 
 const WEIGHT_RANK: Record<Weight, number> = { bad: 0, warn: 1, good: 2, info: 3 };
+/** Among equal weights: the buyer's own rules, then what happened to the car (history), then everything else. */
+const TOPIC_RANK = (f: Fact) => (f.topic === "rules" ? 0 : f.topic === "history" ? 1 : 2);
 
 /** One fact per point: a conflict between sources already says what the single finding says. */
 function coveredBy(facts: Fact[]): Set<string> {
@@ -202,7 +204,7 @@ export function codeVerdict(facts: Fact[]): Verdict {
   const ranked = [...facts]
     .filter((f) => !covered.has(f.id))
     .filter((f) => f.weight === "bad" || f.weight === "warn" || (decision === "strong" && f.weight === "good"))
-    .sort((x, y) => WEIGHT_RANK[x.weight] - WEIGHT_RANK[y.weight] || (x.topic === "rules" ? 0 : 1) - (y.topic === "rules" ? 0 : 1) || TRUST_RANK[x.trust] - TRUST_RANK[y.trust]);
+    .sort((x, y) => WEIGHT_RANK[x.weight] - WEIGHT_RANK[y.weight] || TOPIC_RANK(x) - TOPIC_RANK(y) || TRUST_RANK[x.trust] - TRUST_RANK[y.trust]);
   const reasons = (ranked.length ? ranked : facts.slice(0, 3)).slice(0, 7).map((f) => ({ text: f.trust === "outside" ? `Found elsewhere, not confirmed: ${f.text}` : f.text, cites: [f.id] }));
   const changeMind = facts.filter((f) => f.id.startsWith("rule:") && f.weight === "warn").map((f) => f.text).slice(0, 4);
   return { decision, headline: codeHeadline(decision, facts), reasons, answer: null, changeMind, by: "code", corrected: null, dropped: 0 };

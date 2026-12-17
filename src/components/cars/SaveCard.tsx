@@ -64,9 +64,12 @@ export function SaveCard({ draft, report, badNews = { accident: null, branded: n
   const src = (k: keyof typeof from) => (from[k] ? <span className="text-sm text-muted"> {from[k]}</span> : <span className="text-sm text-muted"> not read: fill it in or leave it</span>);
 
   return (
-    <section id="save" className="card">
-      <h2 className="text-xl">{update ? `Update this car in ${where}` : `Save to ${where}`}</h2>
-      <p className="mt-1 text-muted">
+    <details id="save" className="card">
+      <summary className="cursor-pointer">
+        <h2 className="inline text-xl">{update ? `Update this car in ${where}` : `Save to ${where}`}</h2>
+        <span className="block text-sm text-muted">{existing && !saved ? `Already in ${where}: open to update it.` : "Open to check what will be stored, then save."}</span>
+      </summary>
+      <p className="mt-3 text-muted">
         {existing && !saved ? `This car is already in ${where}. ` : ""}
         Check what will be stored and correct anything that&apos;s wrong. Nothing is saved until you press {update ? "Update" : "Save"}.
         {where === "My list" ? " My list is kept in this browser only: nothing is uploaded." : ""}
@@ -140,6 +143,6 @@ export function SaveCard({ draft, report, badNews = { accident: null, branded: n
           </p>
         )}
       </div>
-    </section>
+    </details>
   );
 }

@@ -17,6 +17,17 @@ const TONE: Record<Level, { box: string; title: string }> = {
 /** The analyst's call agrees with the rules' level: only then does its one-line headline lead the decision. */
 const AGREES: Record<Level, Decision[]> = { stop: ["skip"], verify: ["closer-look"], thin: ["closer-look"], investigate: ["closer-look", "strong"] };
 const MAX_REASONS = 3;
+/**
+ * A reason's line when closed: short ones whole, long ones to their first sentence without its aside ("Hybrid battery
+ * warranty: past Toyota's 8-year/100,000-mile term"). The full text is the first thing inside.
+ */
+export function headOf(text: string): string {
+  if (text.length <= 110) return text;
+  const end = /[.!?](?=\s)/.exec(text);
+  const first = end ? text.slice(0, end.index) : text;
+  const plain = first.replace(/\s*\([^()]*\)\s*$/, "").trim();
+  return plain.length >= 4 && plain.length <= 140 ? plain : text;
+}
 /** Wait this long for the lookups to settle before asking the AI, and ask by itself at most this often per page. */
 const SETTLE_MS = 6_000;
 const AUTO_RUNS = 3;
@@ -88,7 +99,8 @@ export function VerdictSummary({ facts, ai, d, action, rulesBelow = false }: { f
           <li key={`${i}-${r.cites.join()}`} className="flex gap-3">
             <span className="nums w-5 shrink-0 font-bold" aria-hidden>{i + 1}.</span>
             <details className="min-w-0 grow">
-              <summary className="cursor-pointer [overflow-wrap:anywhere]">{r.text}</summary>
+              <summary className="cursor-pointer font-semibold [overflow-wrap:anywhere]">{headOf(r.text)}</summary>
+              {headOf(r.text) !== r.text && <p className="mt-1 [overflow-wrap:anywhere]">{r.text}</p>}
               <ul className="mt-1 space-y-1 border-l border-border pl-3 text-sm">
                 {r.cites.map((c) => byId.get(c)).filter((f): f is Fact => !!f).map((f) => (
                   <li key={f.id} className="[overflow-wrap:anywhere]">

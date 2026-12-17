@@ -669,7 +669,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   // Who sells it and where, as the ad or its live listing says (never a feed name that doesn't match its own link).
   const sellerPlace = [
     pageCtx.seller.name ?? (isDealer ? "Dealer" : m.listing.sellerType === "private" ? "Private seller" : null),
-    pageCtx.seller.place ?? (m.listing.dealerCard ? `${m.listing.dealerCard.city}, ${m.listing.dealerCard.state}` : null),
+    pageCtx.seller.place ?? (m.listing.dealerCard ? `${m.listing.dealerCard.city}, ${m.listing.dealerCard.state}` : m.listing.place ?? null),
   ].filter(Boolean).join(", ");
   const sellerTitle = isDealer ? "Dealer & delivery" : "Seller & listing";
   const knows = knowsList({
@@ -878,7 +878,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 text-sm print:hidden">
             {!selling && (pending || guest) && (
-              <a href="#save" className="link">{pending ? "Save to My cars" : "Save to My list"}</a>
+              <a href="#save" className="link" onClick={(e) => { e.preventDefault(); revealAndScroll("save"); }}>{pending ? "Save to My cars" : "Save to My list"}</a>
             )}
             <MoreMenu>
               {!selling && (

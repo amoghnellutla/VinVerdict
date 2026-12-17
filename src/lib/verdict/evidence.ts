@@ -53,7 +53,7 @@ const clip = (s: string, n = 320) => cutText(s, n);
 
 export type EvidenceInput = {
   /** The verdict's findings (rule hits with their severity and evidence). */
-  findings: { id: string; title: string; reason: string; severity: Severity; evidence: FindingEvidence }[];
+  findings: { id: string; title: string; reason: string; severity: Severity; evidence: FindingEvidence; area?: string }[];
   asking: number | null;
   fee: number;
   miles: number | null;
@@ -112,7 +112,7 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
       text: clip(`${f.title}. ${f.reason}`),
       trust: confirmed ? "web" : FINDING_TRUST[f.evidence],
       weight: SEVERITY_WEIGHT[f.severity],
-      topic: f.evidence === "web" ? (confirmed ? "history" : "outside") : f.id.startsWith("history-") || f.id.startsWith("live-") || f.id.startsWith("report-") ? "history" : "listing",
+      topic: f.evidence === "web" ? (confirmed ? "history" : "outside") : f.area === "car" || f.id.startsWith("history-") || f.id.startsWith("live-") || f.id.startsWith("report-") ? "history" : "listing",
       source: web ? `Web research: ${web.sites} site${web.sites === 1 ? "" : "s"} carrying this VIN` : FINDING_SOURCE[f.evidence],
       ...(web?.href ? { href: web.href } : {}),
     });

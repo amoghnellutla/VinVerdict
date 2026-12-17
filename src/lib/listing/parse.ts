@@ -56,6 +56,8 @@ export type ParsedListing = {
   sellerType: SellerType;
   usage: Usage;
   zip: string | null;
+  /** Where the car is, as the ad's own "City, ST" line near its top says ("San Jose, CA"); null when it doesn't. */
+  place?: string | null;
   /** "969 mi away" on sites that show distance from the buyer. */
   distanceMiles: number | null;
   /** US phone numbers in the text, as 10 digits (for the "same phone on several listings" check). */
@@ -704,6 +706,17 @@ function findAdMpg(text: string): { city: number; hwy: number } | null {
   return city >= 8 && city <= 150 && hwy >= 8 && hwy <= 150 ? { city, hwy } : null;
 }
 
+const US_STATES = "AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY";
+const PLACE_LINE = new RegExp(String.raw`^(?:(?:listed .{0,30}? )?in )?([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,3}), (${US_STATES})$`);
+/** A line that is only a place ("San Jose, CA", "Listed 2 weeks ago in Edison, NJ") among the ad's first 15 lines. */
+function findPlace(raw: string): string | null {
+  for (const line of raw.split(/\r?\n/).slice(0, 15)) {
+    const m = PLACE_LINE.exec(line.trim().replace(/^listed/i, "listed"));
+    if (m) return `${m[1]}, ${m[2]}`;
+  }
+  return null;
+}
+
 function findOwners(text: string): number | null {
   // Cars.com "1-owner vehicle: No" says it had more than one, but not how many.
   if (/\b(?:one|single|1)[- ]owner(?: vehicle)?:? no\b/.test(text)) return null;
@@ -1030,6 +1043,7 @@ export function parseListing(input: string): ParsedListing {
     accident: findAccident(text),
     exteriorColor: painted.color,
     ownerCount: findOwners(text),
+    place: findPlace(carRaw),
     ownersMultiple: findOwners(text) == null && /\bmultiple owners\b|\bmore than one owner\b|\b(?:one|single|1)[- ]owner(?: vehicle)?:? no\b/.test(text),
     accidentOrDamage: /\baccident or damage reported\b|\baccident\/damage reported\b/.test(text),
     adMpg: findAdMpg(text),

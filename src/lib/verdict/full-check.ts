@@ -229,7 +229,7 @@ export function evidenceFrom(i: {
   // One name per business: the feed spells the same dealer differently ("GMC" / "Gmc").
   const historySellers = history ? history.stints.map((x) => x.seller).filter((n, k, all) => all.findIndex((o) => o.toLowerCase() === n.toLowerCase() || sameSeller(o, n)) === k) : [];
   const facts = buildEvidence({
-    findings: i.decision.findings.map((f) => ({ id: f.id, title: f.title, reason: f.reason, severity: f.severity, evidence: f.evidence })),
+    findings: i.decision.findings.map((f) => ({ id: f.id, title: f.title, reason: f.reason, severity: f.severity, evidence: f.evidence, area: f.area })),
     asking: m.listing.price, fee: dealerFee(m.listing), miles: m.listing.miles,
     milesPerYear: m.listing.miles != null && carYear != null ? milesPerYear(m.listing.miles, carYear) : null,
     answer: i.answer, fit,
