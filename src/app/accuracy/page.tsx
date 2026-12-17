@@ -21,6 +21,7 @@ const ROWS: { name: string; note: string; m: Metrics }[] = [
 const REPLY_ROWS: { name: string; note: string; m: Metrics }[] = [
   { name: "VinVerdict, seller replies", note: `${s.messages.cases} replies, written before the first measurement`, m: s.messages },
   { name: "A keyword filter", note: "The same scary-word filter, on the same replies", m: s.messagesBaseline },
+  { name: "VinVerdict, review regression replies", note: `${s.messagesRegression.cases} replies from an outside review's regression list, written after the fixes: shows they hold, not a fair test`, m: s.messagesRegression },
 ];
 
 const LEARNED_ROWS: { name: string; note: string; m: Metrics }[] = [

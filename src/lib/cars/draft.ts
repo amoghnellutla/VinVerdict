@@ -12,6 +12,7 @@ import type { CarFacts, SaveInput } from "@/lib/cars/store";
 import type { Analysis } from "@/lib/analyze";
 import type { AccidentStatus, TitleStatus } from "@/lib/listing/parse";
 import type { Verdict } from "@/lib/scam/rules";
+import { CHECK_RULES } from "@/lib/verdict/rules-version";
 
 export type Powertrain = "gas" | "diesel" | "hybrid" | "plug-in hybrid" | "electric";
 
@@ -180,6 +181,8 @@ export function parseBase(raw: unknown): SaveBase | null {
     phones: strList(f.phones, 5, 10).filter((p) => /^\d{10}$/.test(p)),
     findings: strList(f.findings, 5, 200),
     ...(parseDealSummary(f.deal) ? { deal: parseDealSummary(f.deal) } : {}),
+    // Stamped here (server side), never taken from the browser.
+    checked: { on: new Date().toISOString(), rules: CHECK_RULES },
   };
   return { vin, title, sourceHost, verdict, risk, facts, listingText };
 }

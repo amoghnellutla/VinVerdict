@@ -72,4 +72,18 @@ describe("the walk-around", () => {
     const t = walkText("2008 Toyota Camry", items.slice(0, 2), { [items[0].id]: { state: "problem", note: "smoke", photo: true } });
     expect(t).toBe(`Walk-around: 2008 Toyota Camry\n\n- ${items[0].title}: PROBLEM (smoke)\n- ${items[1].title}: not checked`);
   });
+  it("couldn't check is done but never OK, and doesn't apply leaves the list (the review's At the car states)", () => {
+    const three = items.slice(0, 3);
+    const marks = {
+      [three[0].id]: { state: "ok" as const, note: "", photo: false },
+      [three[1].id]: { state: "unsure" as const, note: "no lift", photo: false },
+      [three[2].id]: { state: "na" as const, note: "", photo: false },
+    };
+    const done = walkHits(three, marks).find((h) => h.id === "proof-walk-done")!;
+    expect(done.title).toBe("Walk-around done: 1 of 2 checks looked OK to you, 1 you couldn't check");
+    expect(done.reason).toContain(`Couldn't check: ${three[1].title}.`);
+    expect(walkHits(three, { [three[0].id]: marks[three[0].id], [three[2].id]: marks[three[2].id] }).find((h) => h.id === "proof-walk-done")).toBeUndefined();
+    expect(checkMarks(marks)).toEqual(marks);
+    expect(walkText("Car", three, marks)).toContain(`${three[1].title}: COULDN'T CHECK (no lift)`);
+  });
 });

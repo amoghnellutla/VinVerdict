@@ -4,7 +4,7 @@ import { historyReportLink, RATING_TEXT } from "@/lib/report/checks";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
-import type { CheckRating, Proof, ProofSummary } from "@/lib/evidence/combine";
+import { newProofs, type CheckRating, type Proof, type ProofSummary } from "@/lib/evidence/combine";
 import { readProof, SOURCE_NAME, type ProofKind } from "@/lib/evidence/parse";
 import type { LiveListing } from "@/lib/live/parse";
 import type { OcrProgress } from "@/lib/ocr";
@@ -107,11 +107,15 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
   }
 
   function add(items: (Attached | null)[], skipped = 0) {
-    const ok = items.filter((x): x is Attached => x !== null);
-    const lost = items.length - ok.length;
+    const read = items.filter((x): x is Attached => x !== null);
+    const lost = items.length - read.length;
+    // The same report or screenshot twice counts once.
+    const { added: ok, repeats } = newProofs(latest.current, read);
+    repeats.forEach((p) => p.thumb && URL.revokeObjectURL(p.thumb));
     onProofs([...latest.current, ...ok]);
     const moved = ok.filter((x) => x.movedFrom);
     const parts = [
+      repeats.length ? `${repeats.length === 1 ? `"${repeats[0].label}" is` : `${repeats.length} items are`} already attached, so ${repeats.length === 1 ? "it's" : "they're"} counted once.` : "",
       moved.length ? `Moved ${moved.map((x) => `"${x.label}" to ${ROW_NAME[x.kind]}`).join(", ")}: that's what it shows.` : "",
       lost ? `Couldn't tell what ${lost === 1 ? "one item" : `${lost} items`} showed. Add ${lost === 1 ? "it" : "them"} to a check below instead.` : "",
       skipped ? `Skipped ${skipped} file${skipped > 1 ? "s" : ""} (${FILE_TYPES_TEXT}; up to 6 at a time).` : "",
@@ -163,7 +167,15 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
           No valid VIN yet. Ask the seller for it: with the VIN you can check open recalls, theft and insurance write-offs, and title
           brands for free or a few dollars. A seller who won&apos;t share it is a reason to stop.
         </p>
-      ) : (
+      ) : null}
+      {/* Reports added from the follow-up box count in the verdict even before there's a VIN: shown here, removable. */}
+      {!vin && proofs.length > 0 && (
+        <div className="mt-4 max-w-2xl">
+          <p className="text-sm text-muted">Attached so far, counted in the verdict:</p>
+          {proofs.map((p) => <ProofCard key={p.id} p={p} vin={null} onRemove={() => remove(p.id)} />)}
+        </div>
+      )}
+      {!vin ? null : (
         <>
           <p className="max-w-2xl">
             Don&apos;t take our word for it. Run these checks, then add a screenshot or the page&apos;s text to each one: VinVerdict reads it,
@@ -394,10 +406,10 @@ function Row(props: {
   );
 }
 
-function ProofCard({ p, vin, onRemove }: { p: Attached; vin: string; onRemove: () => void }): ReactNode {
+function ProofCard({ p, vin, onRemove }: { p: Attached; vin: string | null; onRemove: () => void }): ReactNode {
   const icon = { good: "✓", bad: "✕", warn: "!", info: "·" } as const;
   const tone = { good: "text-good", bad: "text-bad", warn: "text-warn", info: "text-muted" } as const;
-  const otherCar = p.read.vins.length > 0 && !p.read.vins.includes(vin);
+  const otherCar = !!vin && p.read.vins.length > 0 && !p.read.vins.includes(vin);
   return (
     <div className={`proof-in mt-3 flex gap-3 rounded-md border p-3 ${otherCar ? "border-warn/40 bg-warn-soft" : "border-border bg-surface"}`}>
       {p.thumb ? (
@@ -430,7 +442,9 @@ function ProofCard({ p, vin, onRemove }: { p: Attached; vin: string; onRemove: (
         ) : (
           <p className="mt-1 text-muted">Nothing VinVerdict could read for sure. Set what it says under the history report, or attach a clearer shot.</p>
         )}
-        {p.read.vins.length > 0 && !otherCar && <p className="mt-1 text-xs text-muted">VIN on it matches this car.</p>}
+        {p.read.vins.length > 0 && !otherCar && (
+          <p className="mt-1 text-xs text-muted">{vin ? "VIN on it matches this car." : `VIN on it: ${p.read.vins.join(", ")}. The ad gives none: check it matches the car's VIN plate.`}</p>
+        )}
       </div>
     </div>
   );

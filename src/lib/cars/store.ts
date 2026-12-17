@@ -45,6 +45,8 @@ export type CarFacts = {
   powertrain?: "gas" | "diesel" | "hybrid" | "plug-in hybrid" | "electric" | null;
   /** The Deal finder's answer when the car was saved (label, rank among similar cars, out-the-door offers). */
   deal?: DealSummary;
+  /** When the verdict and findings were made, and with which version of the checks (set by the server on save). */
+  checked?: { on: string; rules: string };
 };
 
 export type PhoneMatch = { id: number; title: string; price: number | null };

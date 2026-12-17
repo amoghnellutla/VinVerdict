@@ -126,6 +126,7 @@ export const RULE_SOURCE: Record<string, SourceRef> = {
   "seller-remote": REF.ic3,
   auction: REF.nicb,
   "no-inspection": REF.ftcDealer,
+  "inspection-agreed": REF.ftcDealer,
   curbstoning: REF.curbstoning,
   "same-phone": REF.curbstoning,
   "title-washing": REF.nicb,

@@ -38,6 +38,8 @@ export type PageContext = {
   /** The owner's rules (Settings → My rules), and the car's facts to check them against. */
   rules?: BuyerRules | null;
   fitCar?: FitCar | null;
+  /** Why every price figure waits (the miles are disputed), or null: the asking price stays, nothing else is priced. */
+  priceHold?: string | null;
   /** Price estimate, when the price check ran. */
   estimate: { low: number; high: number; label: string | null; open: number | null; walk: number | null; basis?: string } | null;
   auctionSold: number | null;
@@ -212,6 +214,17 @@ export function factsForQuestion(c: PageContext, question: string): Fact[] {
 
 function answerFromPage(intent: string, c: PageContext, question = ""): Reply {
   const steps = nextSteps(c);
+  // Disputed miles: no estimate, offer or walk-away from any source until they're proven (the page's price row says the same).
+  if ((intent === "offer" || intent === "price") && c.priceHold) {
+    return {
+      text: `Price on hold. ${c.priceHold.replace(/^./, (x) => x.toUpperCase())}.`,
+      points: [
+        ...(c.price ? [c.dealerFee ? `Asking price: ${$(c.price + c.dealerFee)} (${$(c.price)} + ${$(c.dealerFee)} dealer fee).` : `Asking price: ${$(c.price)}.`] : []),
+        "Ask the seller for a photo of the dashboard with the car running; once the miles are settled, the estimate and an offer come back.",
+      ],
+      actions: [{ kind: "go", label: "See the verdict", target: "#verdict" }],
+    };
+  }
   switch (intent) {
     case "offer": {
       const d = dealAnswer({

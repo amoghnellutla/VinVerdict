@@ -73,6 +73,8 @@ export type Scorecard = {
   messages: Metrics;
   /** The keyword filter on the same replies. */
   messagesBaseline: Metrics;
+  /** Replies from the Dec 16 review's regression list (replies-regression.json), written after the fixes: shows they hold, not a fair test. */
+  messagesRegression: Metrics;
   /** A naive Bayes model retrained on the tuning ads every run (learned.ts). It changes no answer. */
   learned: {
     trainedOn: number;
@@ -88,7 +90,11 @@ export type Scorecard = {
 
 export type ReplyCase = { id: string; scam: boolean; text: string };
 
-export function score(cases: EvalCase[], heldOut: EvalCase[], generated: string, replies: { ad: string; cases: ReplyCase[] } = { ad: "", cases: [] }): Scorecard {
+export function score(
+  cases: EvalCase[], heldOut: EvalCase[], generated: string,
+  replies: { ad: string; cases: ReplyCase[] } = { ad: "", cases: [] },
+  regression: { ad: string; cases: ReplyCase[] } = { ad: "", cases: [] },
+): Scorecard {
   const rows = cases.map((c) => ({ ...c, ...vinverdictFlags(c.text) }));
   const held = heldOut.map((c) => ({ ...c, ...vinverdictFlags(c.text) }));
   return {
@@ -100,6 +106,7 @@ export function score(cases: EvalCase[], heldOut: EvalCase[], generated: string,
     heldOut: metrics(held),
     messages: metrics(replies.cases.map((c) => ({ scam: c.scam, flagged: replyFlags(replies.ad, c.text) }))),
     messagesBaseline: metrics(replies.cases.map((c) => ({ scam: c.scam, flagged: baselineFlags(c.text) }))),
+    messagesRegression: metrics(regression.cases.map((c) => ({ scam: c.scam, flagged: replyFlags(regression.ad, c.text) }))),
     learned: (() => {
       const model = train(cases);
       return {

@@ -40,7 +40,7 @@ const uid = () => crypto.randomUUID();
 function changedSections(before: PageContext, after: PageContext): string[] {
   const s = new Set<string>();
   if (before.verdict.title !== after.verdict.title || before.stops.join() !== after.stops.join() || before.checks.join() !== after.checks.join()) s.add("#verdict");
-  if (before.price !== after.price || before.auctionSold !== after.auctionSold || before.estimate?.low !== after.estimate?.low) s.add("#price-check");
+  if (before.price !== after.price || before.auctionSold !== after.auctionSold || before.estimate?.low !== after.estimate?.low || !!before.priceHold !== !!after.priceHold) s.add("#price-check");
   if (before.price !== after.price || before.otd?.total !== after.otd?.total) s.add("#costs");
   if (before.historyRead !== after.historyRead) s.add("#history-report");
   if (s.size) s.add("#knows");
@@ -72,6 +72,8 @@ function changes(before: PageContext, after: PageContext): string[] {
   if (newChecks.length) out.push(`new to check: ${newChecks.join("; ")}`);
   const gone = [...added(after.stops, before.stops), ...added(after.checks, before.checks)];
   if (gone.length) out.push(`no longer flagged: ${gone.join("; ")}`);
+  if (!before.priceHold && after.priceHold) out.push("price figures on hold until the miles are proven (the asking price stays)");
+  if (before.priceHold && !after.priceHold) out.push("price figures back (the miles are no longer disputed)");
   if (!before.historyRead && after.historyRead) out.push("history report answers filled in");
   if (after.otd && (before.otd?.total !== after.otd.total || before.otd?.state !== after.otd.state)) out.push(`out the door: about ${$(Math.round(after.otd.total))} in ${after.otd.state}`);
   if (after.sell) {
@@ -79,7 +81,7 @@ function changes(before: PageContext, after: PageContext): string[] {
     const b = before.sell?.private;
     const a = after.sell.private;
     if (a && (b?.fair !== a.fair || b?.low !== a.low)) out.push(`worth to a private buyer: ${$(a.low)}–${$(a.high)}, list at about ${$(a.listAt)}`);
-  } else if (before.estimate?.low !== after.estimate?.low || before.estimate?.high !== after.estimate?.high) {
+  } else if (!after.priceHold && (before.estimate?.low !== after.estimate?.low || before.estimate?.high !== after.estimate?.high)) {
     if (after.estimate) out.push(`price estimate: ${$(after.estimate.low)}–${$(after.estimate.high)}`);
   }
   return out;
@@ -111,7 +113,8 @@ export function Assistant(props: {
   onTell: (t: Told) => void;
   onUndo: (id: string) => void;
   onClear: () => void;
-  onProof: (p: Attached) => void;
+  /** Adds the card; false when the same one is already attached (it's counted once). */
+  onProof: (p: Attached) => boolean;
   onCheckVin: ((vin: string) => void) | null;
   /** The short report, for AI questions (built when asked). */
   build: () => string;
@@ -313,7 +316,7 @@ export function Assistant(props: {
     setBusy(null);
     if (!r || r.status === "error") return say({ text: r?.message ?? "Couldn't read it closely right now." });
     const card = aiReadAttached(label, r);
-    onProof(card);
+    if (!onProof(card)) return say({ text: "That report's close reading is already attached, so it's counted once.", actions: [{ kind: "go", label: "See it in Check it yourself", target: "#check-yourself" }] }, before);
     say({ text: `Read closely by ${r.provider}:`, points: card.read.findings.map((f) => f.label), actions: [{ kind: "go", label: "See it in Check it yourself", target: "#check-yourself" }] }, before);
   }
 
@@ -339,7 +342,7 @@ export function Assistant(props: {
       case "proof": {
         const card = proofFromText(text, null, label, thumb);
         if (!card) return reply(SMALL_TALK);
-        onProof(card);
+        if (!onProof(card)) return say({ text: "That's already attached, so it's counted once (nothing changed).", actions: [{ kind: "go", label: "See it", target: "#check-yourself" }] }, before);
         say({ text: `Added to Check it yourself as ${PROOF_NAME[route.source] ?? "proof"}:`, points: card.read.findings.map((f) => f.label), actions: [{ kind: "go", label: "See it", target: "#check-yourself" }] }, before);
         if ((route.source === "carfax" || route.source === "autocheck") && card.text) await closeRead(card.text, label, thumb);
         return;
@@ -387,7 +390,9 @@ export function Assistant(props: {
         }, before, true);
       }
       case "said": {
-        const short = text.length > 60 ? `${text.slice(0, 57)}…` : text;
+        // The chip already says "Seller said": the person's own "Seller said:" isn't repeated in it.
+        const body = text.replace(/^\s*(?:the\s+)?(?:seller|dealer)\s+(?:said|says|wrote|texted|replied)\s*[:,-]?\s*/i, "") || text;
+        const short = body.length > 60 ? `${body.slice(0, 57)}…` : body;
         const id = uid();
         onTell({ id, label: `Seller said: "${short}"`, reply: text, facts: route.facts.length ? route.facts : undefined });
         // Pasted without "the seller said", asking for money before the car is seen: warned at once, never reassured,
@@ -439,10 +444,11 @@ export function Assistant(props: {
         return reply({ text: t.text, points: t.points ?? [], actions: [], next: followUps("next", ctx) });
       }
       case "intent":
-        if (analyst) return askAnalyst(text, route.intent);
+        // Price and offer questions while the miles are disputed get the page's own hold, never an AI's take.
+        if (analyst && !held(route.intent)) return askAnalyst(text, route.intent);
         return reply({ ...answerIntent(route.intent, ctx, text), next: followUps(route.intent, ctx) });
       case "intents": {
-        if (analyst) return askAnalyst(text, route.intents[0]);
+        if (analyst && !route.intents.some(held)) return askAnalyst(text, route.intents[0]);
         // One reply per question; the follow-ups go under the last one.
         route.intents.forEach((i, n) => reply({ ...answerIntent(i, ctx, text), next: n === route.intents.length - 1 ? followUps(i, ctx) : undefined }));
         return;
@@ -457,6 +463,10 @@ export function Assistant(props: {
       case "ai":
         return analyst ? askAnalyst(text, null) : askAi(text);
     }
+  }
+
+  function held(intent: string): boolean {
+    return !!ctx.priceHold && (intent === "price" || intent === "offer");
   }
 
   async function send() {
@@ -533,7 +543,7 @@ export function Assistant(props: {
       if (a.as === "report") {
         const card = proofFromText(a.text, "history", a.name, null);
         if (!card) return say({ text: "Couldn't find report details in it. Try a clearer screenshot of the report's summary." });
-        onProof(card);
+        if (!onProof(card)) return say({ text: "That report is already attached, so it's counted once (nothing changed).", actions: [{ kind: "go", label: "See it", target: "#check-yourself" }] }, before);
         return say({ text: "Added to Check it yourself as a history report:", points: card.read.findings.map((f) => f.label), actions: [{ kind: "go", label: "See it", target: "#check-yourself" }] }, before);
       }
       const l = parseListing(a.text);

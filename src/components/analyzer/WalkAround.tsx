@@ -96,8 +96,10 @@ export function WalkAround({ items, marks, onMarks, hits, carKey, carName }: {
   }
 
   if (!items.length) return null;
-  const done = items.filter((i) => marks[i.id]).length;
-  const problems = items.filter((i) => marks[i.id]?.state === "problem").length;
+  const live = items.filter((i) => marks[i.id]?.state !== "na");
+  const done = live.filter((i) => marks[i.id]).length;
+  const problems = live.filter((i) => marks[i.id]?.state === "problem").length;
+  const unsure = live.filter((i) => marks[i.id]?.state === "unsure").length;
   const groups = (Object.keys(GROUP_TITLE) as WalkGroup[]).filter((g) => items.some((i) => i.group === g));
 
   return (
@@ -105,7 +107,7 @@ export function WalkAround({ items, marks, onMarks, hits, carKey, carName }: {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-semibold">Walk-around</h3>
         <p className="nums text-sm text-muted" aria-live="polite">
-          {done} of {items.length} checked{problems ? <>, <strong className="text-bad">{problems} {problems === 1 ? "problem" : "problems"}</strong></> : null}
+          {done} of {live.length} checked{unsure ? `, ${unsure} couldn't check` : ""}{problems ? <>, <strong className="text-bad">{problems} {problems === 1 ? "problem" : "problems"}</strong></> : null}
         </p>
       </div>
       <p className="mt-1 max-w-2xl text-sm text-muted">
@@ -127,17 +129,19 @@ export function WalkAround({ items, marks, onMarks, hits, carKey, carName }: {
                   <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={`${i.title}: how it looked`}>
                     <button type="button" aria-pressed={m?.state === "ok"} className={`btn text-sm ${m?.state === "ok" ? "btn-primary" : "btn-secondary"}`} onClick={() => (m?.state === "ok" ? clear(i.id) : set(i.id, { state: "ok" }))}>OK</button>
                     <button type="button" aria-pressed={m?.state === "problem"} className={`btn text-sm ${m?.state === "problem" ? "btn-secondary border-bad bg-bad-soft text-bad" : "btn-secondary"}`} onClick={() => (m?.state === "problem" ? clear(i.id) : set(i.id, { state: "problem" }))}>Problem</button>
-                    {m && !thumbs[i.id] && (
+                    <button type="button" aria-pressed={m?.state === "unsure"} className={`btn text-sm ${m?.state === "unsure" ? "btn-secondary border-warn bg-warn-soft text-warn" : "btn-secondary"}`} onClick={() => (m?.state === "unsure" ? clear(i.id) : set(i.id, { state: "unsure" }))}>Couldn&apos;t check</button>
+                    <button type="button" aria-pressed={m?.state === "na"} className={`btn text-sm ${m?.state === "na" ? "btn-secondary bg-surface-muted text-muted" : "btn-secondary"}`} onClick={() => (m?.state === "na" ? clear(i.id) : set(i.id, { state: "na" }))}>Doesn&apos;t apply</button>
+                    {m && m.state !== "na" && !thumbs[i.id] && (
                       <label className={`btn btn-secondary cursor-pointer text-sm ${busy === i.id ? "pointer-events-none opacity-60" : ""}`}>
                         {busy === i.id ? "Saving…" : "Add a photo"}
                         <input type="file" accept="image/*" capture="environment" className="sr-only" aria-label={`A photo for ${i.title}`} onChange={(e) => { void addPhoto(i.id, e.target.files); e.target.value = ""; }} />
                       </label>
                     )}
                   </div>
-                  {m?.state === "problem" && (
+                  {(m?.state === "problem" || m?.state === "unsure") && (
                     <div className="mt-2">
-                      <label htmlFor={`walk-note-${i.id}`} className="sr-only">What you found: {i.title}</label>
-                      <input id={`walk-note-${i.id}`} className="block w-full max-w-md rounded-md border border-border bg-surface px-2 py-1.5 text-sm" maxLength={200} placeholder="What you found (optional)" value={m.note} onChange={(e) => set(i.id, { note: e.target.value })} />
+                      <label htmlFor={`walk-note-${i.id}`} className="sr-only">{m.state === "problem" ? "What you found" : "Why you couldn't check it"}: {i.title}</label>
+                      <input id={`walk-note-${i.id}`} className="block w-full max-w-md rounded-md border border-border bg-surface px-2 py-1.5 text-sm" maxLength={200} placeholder={m.state === "problem" ? "What you found (optional)" : "Why (optional): no lift, raining, seller said no…"} value={m.note} onChange={(e) => set(i.id, { note: e.target.value })} />
                     </div>
                   )}
                   {thumbs[i.id] && (

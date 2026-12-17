@@ -9,7 +9,10 @@ import type { Checklist } from "@/lib/inspection";
 
 export type WalkGroup = "known" | "breaks" | "complaints" | "general";
 export type WalkItem = { id: string; title: string; check: string; group: WalkGroup };
-export type WalkMark = { state: "ok" | "problem"; note: string; photo: boolean };
+/** OK, a problem, couldn't check it there (no lift, rain, the seller wouldn't), or it doesn't apply to this car. */
+export type WalkState = "ok" | "problem" | "unsure" | "na";
+const STATES: readonly WalkState[] = ["ok", "problem", "unsure", "na"];
+export type WalkMark = { state: WalkState; note: string; photo: boolean };
 export type WalkMarks = Record<string, WalkMark>;
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
@@ -42,14 +45,24 @@ export function walkHits(items: WalkItem[], marks: WalkMarks): RuleHit[] {
       reason: `${m.note.trim() ? `Your note: "${m.note.trim()}". ` : ""}What to check: ${i.check} Get it looked at or quoted before you agree a price (take the repair off the price), or walk away.`,
     });
   }
-  const done = items.filter((i) => marks[i.id]).length;
-  if (items.length && done === items.length && !hits.length) {
-    hits.push({
-      id: "proof-walk-done",
-      action: "info",
-      title: `Walk-around done: all ${items.length} checks looked OK to you`,
-      reason: "Your own look, not a mechanic's: a pre-purchase inspection still finds what a walk-around can't.",
-    });
+  // "Doesn't apply" leaves the list; "couldn't check" is done but never counted as OK.
+  const live = items.filter((i) => marks[i.id]?.state !== "na");
+  const done = live.filter((i) => marks[i.id]).length;
+  const unsure = live.filter((i) => marks[i.id]?.state === "unsure");
+  if (live.length && done === live.length && !hits.length) {
+    hits.push(unsure.length
+      ? {
+          id: "proof-walk-done",
+          action: "info",
+          title: `Walk-around done: ${live.length - unsure.length} of ${live.length} checks looked OK to you, ${unsure.length} you couldn't check`,
+          reason: `Couldn't check: ${unsure.map((i) => i.title).join("; ")}. Ask the mechanic to look at ${unsure.length === 1 ? "it" : "those"} in the pre-purchase inspection.`,
+        }
+      : {
+          id: "proof-walk-done",
+          action: "info",
+          title: `Walk-around done: all ${live.length} checks looked OK to you`,
+          reason: "Your own look, not a mechanic's: a pre-purchase inspection still finds what a walk-around can't.",
+        });
   }
   return hits;
 }
@@ -61,8 +74,8 @@ export function checkMarks(v: unknown): WalkMarks {
   for (const [id, m] of Object.entries(v as Record<string, unknown>).slice(0, 60)) {
     if (!/^[a-z]+-[a-z0-9-]{1,40}$/.test(id) || !m || typeof m !== "object") continue;
     const x = m as Record<string, unknown>;
-    if (x.state !== "ok" && x.state !== "problem") continue;
-    out[id] = { state: x.state, note: typeof x.note === "string" ? x.note.slice(0, 200) : "", photo: x.photo === true };
+    if (!STATES.includes(x.state as WalkState)) continue;
+    out[id] = { state: x.state as WalkState, note: typeof x.note === "string" ? x.note.slice(0, 200) : "", photo: x.photo === true };
   }
   return out;
 }
@@ -134,7 +147,7 @@ export function keptWalks(now = Date.now()): { key: string; name: string; items:
 export function walkText(carName: string, items: WalkItem[], marks: WalkMarks): string {
   const line = (i: WalkItem) => {
     const m = marks[i.id];
-    const state = m ? (m.state === "ok" ? "OK" : "PROBLEM") : "not checked";
+    const state = m ? { ok: "OK", problem: "PROBLEM", unsure: "COULDN'T CHECK", na: "doesn't apply" }[m.state] : "not checked";
     return `- ${i.title}: ${state}${m?.note.trim() ? ` (${m.note.trim()})` : ""}`;
   };
   return [`Walk-around: ${carName}`, "", ...items.map(line)].join("\n");

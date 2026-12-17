@@ -77,6 +77,8 @@ function currentMiles(t: string): number[] {
   }
   return out;
 }
+// A seller letting the buyer's mechanic look at the car ("ok fine, bring your mechanic", "an inspection is fine").
+const INSPECT_OK = /\b(bring|take|have)\b[^.!?]{0,30}\b(mechanic|inspection|shop)\b|\b(inspection|inspect(ed|ing)?)\b[^.!?]{0,20}\b(is |are )?(fine|ok|okay|no problem|welcome|allowed)\b|\byou can (have it |get it )?inspect/;
 const offFromAd = (said: number, ad: number) => Math.abs(said - ad) > Math.max(3000, ad * 0.1);
 
 // A brand the seller only denies ("never had a salvage title") or a buyer's question repeated back ("you asked if it
@@ -131,14 +133,36 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
   // Stories that change from the ad.
   const t = normalizeText(text);
   const ad = listing.miles;
-  const said = ad ? currentMiles(t).find((n) => offFromAd(n, ad)) : undefined;
-  if (said && ad) {
-    // Both readings are kept: the newer one isn't taken as the truth until there's proof (an odometer photo).
+  // Every reading they gave, in the order they gave it: a correction ("sorry, typo: 121,000") is another claim,
+  // not proof, so the whole sequence is kept and the newest is quoted.
+  const said = ad ? [...new Set(currentMiles(t))] : [];
+  if (ad && said.some((n) => offFromAd(n, ad))) {
+    const fmt = (n: number) => `${n.toLocaleString("en-US")}${offFromAd(n, ad) ? "" : " (the ad's figure)"}`;
+    const last = said[said.length - 1];
+    const wait = "Until an odometer photo settles it, every figure is possible, so the price figures wait for it (the asking price stays).";
     out.push({
-      id: "msg-story-miles", action: "flag", title: "Their miles don't match the ad",
-      reason: `The ad says ${ad.toLocaleString("en-US")} miles; their message says ${said.toLocaleString("en-US")} (${Math.abs(said - ad).toLocaleString("en-US")} apart). Until an odometer photo settles it, both are possible: the price check uses the ad's miles.`,
-      quote: sentences.find((s) => currentMiles(normalizeText(s)).includes(said)) ?? null, suggest: REPLY["story-miles"],
+      id: "msg-story-miles", action: "flag",
+      title: said.length > 1 ? "Their miles keep changing" : "Their miles don't match the ad",
+      reason: said.length > 1
+        ? `The ad says ${ad.toLocaleString("en-US")} miles; their messages say ${said.map(fmt).join(", then ")}. A seller's correction is another claim, not proof. ${wait}`
+        : `The ad says ${ad.toLocaleString("en-US")} miles; their message says ${last.toLocaleString("en-US")} (${Math.abs(last - ad).toLocaleString("en-US")} apart). ${wait}`,
+      quote: [...sentences].reverse().find((s) => currentMiles(normalizeText(s)).includes(last)) ?? null, suggest: REPLY["story-miles"],
     });
+  }
+  // An inspection refused and then allowed later in the conversation: no longer a Stop, but the refusal stays on
+  // record next to the agreement (it's the inspection actually happening that settles it).
+  const refused = out.findIndex((h) => h.id === "msg-no-inspection");
+  if (refused >= 0) {
+    const q = out[refused].quote;
+    const from = q ? sentences.findIndex((s) => q.startsWith(s)) : -1;
+    const agreed = from >= 0 ? sentences.slice(from + 1).find((s) => !/\?\s*$/.test(s) && hasUnnegated(normalizeText(s), INSPECT_OK)) : undefined;
+    if (agreed) {
+      out[refused] = {
+        id: "msg-inspection-agreed", action: "flag", title: "They refused an inspection, then agreed",
+        reason: `First they wrote "${q}", later "${agreed}". Book the inspection at a shop you choose before any money changes hands, and walk away if it's refused again.`,
+        quote: agreed, suggest: "Great, thanks. Which day works for my mechanic to look at it?",
+      };
+    }
   }
   const brandLine = sentences.find(brandSaid);
   if (brandLine && listing.titleStatus === "clean") {

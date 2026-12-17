@@ -36,7 +36,7 @@ import { ReportPartsContext, type SetReportPart } from "./report-parts";
 import { priceCheckAction, type PriceState } from "@/app/actions/price";
 import { ExternalLink } from "@/components/ExternalLink";
 import type { Analysis } from "@/lib/analyze";
-import { savedProof, summarizeProof } from "@/lib/evidence/combine";
+import { newProofs, savedProof, summarizeProof } from "@/lib/evidence/combine";
 import { DAMAGE_LABEL, EMPTY_REPORT, mergeAnswers, TITLE_LABEL, type ReportAnswers } from "@/lib/history-report";
 import { sameSeller, summarizeHistory, type HistorySummary } from "@/lib/history/summary";
 import { liveSeller, type LiveListing as Live } from "@/lib/live/parse";
@@ -470,6 +470,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     unknowns: decision.areas.flatMap((x) => x.unknown),
     price: m.listing.price,
     dealerFee: dealerFee(m.listing),
+    priceHold: selling ? null : milesHold,
     estimate: answer
       ? { low: answer.low, high: answer.high, label: answer.labelText, open: answer.open, walk: answer.walkAway, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` }
       : null,
@@ -493,7 +494,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       // A feed name that doesn't match its own link isn't shown (it may be another business).
       name: m.listing.dealerName ?? (live && !liveSeller(live).mismatch ? liveSeller(live).name : null),
       type: m.listing.sellerType === "dealer" || m.listing.sellerType === "private" ? m.listing.sellerType : "unknown",
-      place: live ? [live.city, live.state].filter(Boolean).join(", ") || null : null,
+      place: (live ? [live.city, live.state].filter(Boolean).join(", ") || null : null) ?? m.listing.place ?? null,
       listings: history ? history.stints.length : null,
       sellers: historySellers,
     },
@@ -943,7 +944,11 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                 saveAtCar(keyFor(vin), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
                 onRecheck(`${original.text}\nVIN: ${vin}`);
               } : null}
-              onProof={(p) => setProofs((x) => [...x, p])}
+              onProof={(p) => {
+                if (!newProofs(proofs, [p]).added.length) return false;
+                setProofs((x) => [...x, p]);
+                return true;
+              }}
               onCheckVin={onCheckVin}
               build={() => reportText(m.listing.url ?? null, true)}
               guest={guest}

@@ -12,6 +12,30 @@ import { SOURCE_NAME, type FindingStatus, type ProofKind, type ProofRead } from 
 
 export type Proof = { id: string; kind: ProofKind; read: ProofRead };
 
+/**
+ * The same report, page or screenshot attached twice is one piece of evidence: this names it, so a repeat is dropped
+ * instead of shown (and counted) again. A free AI's reading is named by the text it read.
+ */
+export function proofKey(p: Proof & { text?: string; ai?: { sentText: string } }): string {
+  return p.ai ? `ai:${p.ai.sentText}` : `${p.kind}:${p.text ?? JSON.stringify(p.read)}`;
+}
+
+/** The new items that aren't already attached (or repeated within the batch), and the repeats. */
+export function newProofs<T extends Proof & { text?: string; ai?: { sentText: string } }>(have: T[], add: T[]): { added: T[]; repeats: T[] } {
+  const seen = new Set(have.map(proofKey));
+  const added: T[] = [];
+  const repeats: T[] = [];
+  for (const p of add) {
+    const k = proofKey(p);
+    if (seen.has(k)) repeats.push(p);
+    else {
+      seen.add(k);
+      added.push(p);
+    }
+  }
+  return { added, repeats };
+}
+
 export type CheckRating = "clear" | "problem" | "check" | "read" | "none";
 
 export type ProofSummary = {

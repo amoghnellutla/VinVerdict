@@ -14,6 +14,7 @@ import { score, type EvalCase } from "./evaluate";
 import data from "./cases.json";
 import holdout from "./holdout.json";
 import messages from "./messages.json";
+import regression from "./replies-regression.json";
 import published from "./scorecard.json";
 
 const CORPUS = join(__dirname, "../../listing/corpus/cases");
@@ -42,7 +43,7 @@ const held = holdout.cases as EvalCase[];
 const dataset = toJsonl(buildDataset({ tuning: data.cases as EvalCase[], heldOut: held, replies: messages, corpus: corpusRows() }));
 
 describe("scam scorecard", () => {
-  const card = score(all, held, published.generated, messages);
+  const card = score(all, held, published.generated, messages, regression);
 
   it("prints the scorecard", () => {
     const pct = (x: number) => `${Math.round(x * 100)}%`.padStart(5);
@@ -52,6 +53,7 @@ describe("scam scorecard", () => {
 ${line("Held out", card.heldOut)}
 ${line("Replies", card.messages)}
 ${line("Replies (kw)", card.messagesBaseline)}
+${line("Replies (reg)", card.messagesRegression)}
 ${line("Model (LOO)", card.learned.crossValidated)}
 ${line("Model (held)", card.learned.heldOut)}
 ${line("Model (rep.)", card.learned.replies)}\n${card.misses.map((m) => `    ${m.kind}: ${m.id}${m.why.length ? ` [${m.why.join(", ")}]` : ""}`).join("\n")}\n`);
@@ -59,7 +61,7 @@ ${line("Model (rep.)", card.learned.replies)}\n${card.misses.map((m) => `    ${m
 
   it("the published scorecard matches the code (refresh with UPDATE_SCORECARD=1)", () => {
     if (process.env.UPDATE_SCORECARD) {
-      const fresh = score(all, held, new Date().toISOString().slice(0, 10), messages);
+      const fresh = score(all, held, new Date().toISOString().slice(0, 10), messages, regression);
       writeFileSync(join(__dirname, "scorecard.json"), JSON.stringify(fresh, null, 2) + "\n");
       mkdirSync(join(DATASET, ".."), { recursive: true });
       writeFileSync(DATASET, dataset);

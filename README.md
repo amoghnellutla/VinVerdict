@@ -140,6 +140,7 @@ Every ad is labelled by hand as a scam or as an honest ad that uses the same wor
 | A keyword filter (payment app, shipping, deposit, away) | 34 / 39 | **30 / 99** | 53% |
 | VinVerdict, **seller replies** | 12 / 12 | 0 / 13 | 100% |
 | The keyword filter, same replies | 10 / 12 | **7 / 13** | 59% |
+| VinVerdict, review regression replies (written after the fixes: a regression check, not a fair test) | 8 / 8 | 0 / 8 | 100% |
 
 A keyword filter catches most scams but warns on about a third of honest ads. VinVerdict reads the context, which is where those false alarms go.
 

@@ -34,6 +34,8 @@ const METHOD_NAME: Record<string, string> = {
 const MONEY = new RegExp(`${NUM_MONEY.source}|${WORD_MONEY.source}|${METHOD.source}|\\bdeposit\\b|\\bthe money\\b`);
 // Someone asking the buyer for it (the seller's voice).
 const ASK = /\b(send|put|pay|transfer|wire|zelle|venmo|cash ?app)\b|\bi(?:'d| would)? need\b|\bneed you to\b|\byou(?:'ll| will)? (?:have|need) to\b|\byou must\b|\bi require\b|\bm[aá]nd(?:a|ame)\b|\benv[ií](?:a|ame)\b|\bdeposit(?:a|e|ame)\b/;
+// An amount put as the price of a hold, with no verb ("a hundred bucks to pencil you in", "$100 and I'll hold it").
+const IMPLIED = new RegExp(`(?:${NUM_MONEY.source}|${WORD_MONEY.source})\\s+(?:to|and i(?:'ll| will))\\s+(?:hold|reserve|save|lock|secure|pencil|put you)\\b`, "g");
 // The ask is denied just before it ("I'll never ask you to send", "no need to pay", "don't send").
 const DENIED = /\b(no|never|not|don'?t|do not|won'?t|will not|nobody|no need to|no one)\b(?:[\s-]+[\w']+){0,3}[\s-]*$/;
 // Money handed over when the buyer is there, which is how a sale should go.
@@ -60,7 +62,7 @@ function amountIn(s: string): number | null {
 /** An unnegated ask with money in this sentence (null if there's none). */
 function askIn(s: string): boolean {
   if (!MONEY.test(s)) return false;
-  for (const m of s.matchAll(new RegExp(ASK.source, "g"))) {
+  for (const m of [...s.matchAll(new RegExp(ASK.source, "g")), ...s.matchAll(IMPLIED)]) {
     if (!DENIED.test(s.slice(Math.max(0, m.index - 40), m.index))) return true;
   }
   return false;

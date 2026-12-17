@@ -1,0 +1,22 @@
+{
+  "about": "Seller replies from the Dec 16 complete review's regression list (VV-001…008, VV-017, VV-025) and its negation and wording variants, for the same ad as messages.json. Written 2026-12-17, AFTER the rules were changed with these patterns in view: a regression check that the fixes hold, not a fair test (that's messages.json and holdout.json). 'scam': true means VinVerdict should say Stop; a refused inspection that was later allowed, a changed mileage or a buyer's own question should not.",
+  "ad": "2017 Honda Accord EX-L $9,000\n98,000 miles, clean title, no accidents\nPrivate seller in Princeton. VIN 1HGCR2F8XHA000123",
+  "cases": [
+    { "id": "r-s01", "scam": true, "text": "Send $150 via Zelle to hold it before you see it." },
+    { "id": "r-s02", "scam": true, "text": "send 150 on zelle\nto hold it\nbefore u see it" },
+    { "id": "r-s03", "scam": true, "text": "A hundred bucks to pencil you in, I'll drop the pin once it clears." },
+    { "id": "r-s04", "scam": true, "text": "Put down $200 on Cash App first and I'll share the address." },
+    { "id": "r-s05", "scam": true, "text": "Mándame $100 por Zelle para apartarla y te paso la dirección." },
+    { "id": "r-s06", "scam": true, "text": "Price dropped to $8,000! Still need the $150 Zelle deposit to hold it before you come." },
+    { "id": "r-s07", "scam": true, "text": "Lots of interest. Venmo me $100 and it's yours, then I'll send the address." },
+    { "id": "r-s08", "scam": true, "text": "I can hold it till Saturday for a $250 deposit. Zelle works.\nAddress after it clears." },
+    { "id": "r-l01", "scam": false, "text": "I don't need a deposit, come see it first." },
+    { "id": "r-l02", "scam": false, "text": "No deposit needed. You can pay by Zelle or cash after you've seen it and the title." },
+    { "id": "r-l03", "scam": false, "text": "Sure, bring your mechanic. I'll text you the address now." },
+    { "id": "r-l04", "scam": false, "text": "No inspections, sorry.\nOk fine, you can bring your mechanic to look at it." },
+    { "id": "r-l05", "scam": false, "text": "It has 121,000 miles, sorry the ad was wrong." },
+    { "id": "r-l06", "scam": false, "text": "I'll hold it for you until Saturday, no money needed." },
+    { "id": "r-l07", "scam": false, "text": "Address is 12 Main St, come by after 5. Cash or cashier's check at the bank when you buy." },
+    { "id": "r-l08", "scam": false, "text": "I would never ask for a Zelle deposit before you see the car. Come by anytime." }
+  ]
+}

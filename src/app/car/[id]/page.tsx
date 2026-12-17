@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { ExternalLink } from "@/components/ExternalLink";
 import { CarActions } from "@/components/cars/CarActions";
@@ -9,6 +10,7 @@ import { getCars, priceChange } from "@/lib/cars/store";
 import { mi, shortDate, usd, usdWithFee, VERDICT_TAG, VERDICT_TEXT } from "@/lib/format";
 import { dealSummaryText } from "@/lib/deal/summary";
 import { savedDealText } from "@/lib/value/estimate";
+import { checkAge, CHECK_RULES } from "@/lib/verdict/rules-version";
 
 export const metadata: Metadata = { title: "Car" };
 
@@ -24,6 +26,8 @@ export default function CarDetailPage({ params }: PageProps<"/car/[id]">) {
 
 async function Car({ id }: { id: number }) {
   if (!Number.isSafeInteger(id) || id <= 0) return <NotFound />;
+  // Request-time only: the login check reads the clock (Cache Components flags it while prerendering), as on /checked.
+  await connection();
   const r = await getCars([id]);
   if (!r.ok) return r.error === "not-set-up" ? <SetupNote /> : <p className="text-bad">Couldn&apos;t load this car. Reload to try again.</p>;
   const c = r.value[0];
@@ -66,6 +70,15 @@ async function Car({ id }: { id: number }) {
           <p className="mt-2">
             <ExternalLink href={c.sourceUrl} className="link">Open the original listing{c.sourceHost ? ` on ${c.sourceHost}` : ""}</ExternalLink>
           </p>
+        )}
+        {/* The verdict above is a snapshot of the day it was saved: say which day, and when the checks have changed since. */}
+        {checkAge(f.checked) === "older" ? (
+          <p className="mt-3 max-w-prose rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-sm">
+            <strong>Checked with older rules</strong> ({f.checked ? `saved ${shortDate(f.checked.on)}; the checks changed ${shortDate(CHECK_RULES)}` : `saved before ${shortDate(CHECK_RULES)}, when the checks changed`}). The verdict and findings here are as they were then.{" "}
+            {again ? <Link href={`/#listing=${encodeURIComponent(again)}`} className="link font-semibold">Check it again</Link> : "Check it again from the listing"} for today&apos;s answer.
+          </p>
+        ) : (
+          f.checked && <p className="mt-2 text-sm text-muted">Verdict from {shortDate(f.checked.on)}.</p>
         )}
       </header>
 

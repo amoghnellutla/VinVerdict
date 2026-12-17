@@ -216,7 +216,7 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
   const dealer = l.sellerType === "dealer";
   // "No deposit required", "no need for a deposit": the seller says there's no money up front ("no holds without deposit" still asks for one).
   // ("Non-refundable deposit" is still a deposit.)
-  const tUp = t.replace(/\b(?:no|don'?t need(?: a| any)?|no need for(?: a| any)?|not (?:asking for|requiring|taking)(?: a| any)?)\s+(?:deposit|money up ?front|payment up ?front|upfront payment)s?(?: (?:is |are )?(?:required|needed|necessary))?/g, " ");
+  const tUp = t.replace(/\b(?:no|don'?t need(?: a| any)?|no need for(?: a| any)?|not (?:asking for|requiring|taking)(?: a| any)?|(?:would |will )?never (?:ask|asking|need|require)(?: you)?(?: for)?(?: a| any)?(?: (?:zelle|cash ?app|venmo|paypal|chime))?)\s+(?:deposit|money up ?front|payment up ?front|upfront payment)s?(?: (?:is |are )?(?:required|needed|necessary))?/g, " ");
   // Money before seeing the car, however it's named: a deposit, a "refundable viewing fee", "send it first".
   // Also money in exchange for where the car is ("put 150 on my cash app and i'll drop the pin", "te paso la dirección"),
   // or money that "comes off the price when you get here": a deposit by another name.

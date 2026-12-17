@@ -96,7 +96,7 @@ const AREA: Record<string, Area> = {
   // Is the price right?
   "history-price-cut": "price", "price-whole": "price",
   // Is it safe to hand over money?
-  curbstoning: "deal", lien: "deal", "no-inspection": "deal", "finance-gap": "deal",
+  curbstoning: "deal", lien: "deal", "no-inspection": "deal", "inspection-agreed": "deal", "finance-gap": "deal",
 };
 
 /** Rules that can fire from the ad's words or from the seller's answer to a checklist question. */
