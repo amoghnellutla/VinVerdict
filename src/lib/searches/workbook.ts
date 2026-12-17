@@ -11,7 +11,7 @@ import type { Cell, Sheet, Style } from "@/lib/xlsx";
 import { checkLink, FEE_FROM, NICB_VINCHECK, titleText, vinSearchLink, type ExportRow } from "./export";
 import { HISTORY_TEXT, TRACK_TEXT } from "./match";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
-import { cleanTitleFrom, freeChecks, fraudDoubt, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, titleSearched, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { cleanTitleFrom, freeChecks, fraudDoubt, isPassed, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, titleSearched, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 type Tier = NonNullable<Reviewed["tier"]>;
 const TIER_STYLE: Record<Tier, Style> = { great: "great", good: "good", fair: "fair", overpay: "overpay" };
@@ -26,7 +26,7 @@ const confirmed = (r: Reviewed) => r.check?.level === "ok" || r.flags.some((f) =
 const title = (r: Reviewed) => carName(r.car);
 
 /** A car worth considering: fits the search, nothing serious, no fraud doubt, no accident seen, still listed, judged, not priced like a rebuilt one. */
-const eligible = (r: Reviewed) => !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && noAccidentSeen(r) && r.check?.level !== "stop" && r.tier != null && r.tier !== "overpay";
+const eligible = (r: Reviewed) => !isPassed(r) && !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && noAccidentSeen(r) && r.check?.level !== "stop" && r.tier != null && r.tier !== "overpay";
 /**
  * A car that can be recommended also has a clean title on record and no accident seen (Amogh, 2026-12-06, after three
  * recommended Accords turned out salvage, rebuilt and a total loss: "make sure the cars are no-accidents… clean title").

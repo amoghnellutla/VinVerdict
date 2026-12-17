@@ -159,9 +159,9 @@ export async function listRecent(make: string, model: string): Promise<Result<Fo
 export async function vinSightings(vins: string[]): Promise<Result<Sighting[]>> {
   if (!vins.length) return { ok: true, value: [] };
   const db = await createSupabase();
-  const { data, error } = await db.from("found_listings").select("vin, url, price, source, miles:car->miles, firstSeen:first_seen").in("vin", vins.slice(0, 300));
+  const { data, error } = await db.from("found_listings").select("vin, url, price, source, miles:car->miles, firstSeen:first_seen, track").in("vin", vins.slice(0, 300));
   if (error) return fail(error);
-  return { ok: true, value: (data as Sighting[]).map((s) => ({ ...s, miles: typeof s.miles === "number" && Number.isFinite(s.miles) ? s.miles : null })) };
+  return { ok: true, value: (data as Sighting[]).map((s) => ({ ...s, miles: typeof s.miles === "number" && Number.isFinite(s.miles) ? s.miles : null, track: s.track ? { history: s.track.history ?? null, nicb: s.track.nicb ?? null, status: s.track.status ?? null } : null })) };
 }
 
 /** Every stored listing of one exact car: by its VIN, or by its link (the owner's own rows only: row-level security). */

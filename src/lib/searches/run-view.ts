@@ -17,7 +17,7 @@ import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import { MISS_TEXT } from "./match";
 import type { RunFit } from "./collector-run";
-import { cleanTitleFrom, fraudDoubt, newAccountDoubt, noAccidentSeen, onlyVinMissing, sameSeller, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { cleanTitleFrom, fraudDoubt, isPassed, newAccountDoubt, noAccidentSeen, onlyVinMissing, sameSeller, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 export type RunCar = { fit: RunFit; r: Reviewed | null };
 export type LeftReason = "passed" | "cheap" | "accident" | "warning" | "title-risk" | "no-vin" | "bad-vin" | "vin-unconfirmed" | "outside" | "overpay" | "sold" | "unchecked";
@@ -91,7 +91,7 @@ const vinOf = (r: Reviewed) => {
 
 /** Why a checked car is left out, or null when it passes (the title is judged apart). */
 export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null {
-  if (r.track?.status === "passed") return { reason: "passed", why: LEFT_TEXT.passed };
+  if (isPassed(r)) return { reason: "passed", why: LEFT_TEXT.passed };
   const stop = r.flags.find((f) => f.level === "stop");
   if (stop && /too cheap to trust/i.test(stop.text)) return { reason: "cheap", why: stop.text };
   const accident = r.flags.find((f) => f.level !== "good" && /accident|record of damage|odometer|A dealer lists this same VIN/i.test(f.text));
@@ -135,8 +135,11 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
   const askTitle: RunCar[] = [];
   const left = new Map<LeftReason, (RunCar & { why: string })[]>();
   const add = (reason: LeftReason, c: RunCar & { why: string }) => left.set(reason, [...(left.get(reason) ?? []), c]);
+  // A car he said Not interested to anywhere is shown as that listing (so its Undo reaches the row passed).
+  const passedRow = new Map(reviewed.filter((r) => r.track?.status === "passed" && vinOf(r)).map((r) => [vinOf(r)!, r]));
   for (const fit of fits) {
-    const r = byKey.get(listingKey(fit.url)) ?? null;
+    const own = byKey.get(listingKey(fit.url)) ?? null;
+    const r = own && own.track?.status !== "passed" && vinOf(own) ? passedRow.get(vinOf(own)!) ?? own : own;
     // One row per car: the same listing on several search pages, the same car on two sites, the same VIN anywhere.
     // Another seller's listing of the same VIN is its own offer (review `sameSeller`): its own row, so a suspect copy
     // never hides the real one, whichever the run read first.

@@ -186,7 +186,7 @@ export function surfaces(st: Store, o: { now: Date; since?: string; state?: Sear
   const s = (k: SearchName): SavedSearch => ({ ...SEARCHES[k], ...o.state?.[k] });
   const all = (Object.keys(SEARCHES) as SearchName[]).map(s);
   const rowsOf = (x: SavedSearch) => [...st.rows.get(x.id)!.values()].map((r) => foundFrom(r));
-  const sightings: Sighting[] = all.flatMap(rowsOf).filter((f) => f.vin).map((f) => ({ vin: f.vin!, url: f.url, price: f.price, source: f.source, miles: f.car.miles, firstSeen: f.firstSeen }));
+  const sightings: Sighting[] = all.flatMap(rowsOf).filter((f) => f.vin).map((f) => ({ vin: f.vin!, url: f.url, price: f.price, source: f.source, miles: f.car.miles, firstSeen: f.firstSeen, track: f.track }));
   const vins = fakeDecode([...new Set(all.flatMap(rowsOf).map((f) => f.vin ?? f.car.vin).filter((v): v is string => !!v))]);
   const review = (x: SavedSearch, found: FoundListing[]) => reviewFound(found, x, { vins, sightings, now: o.now, lastDealerRun: x.lastDealerRun, model: REFERENCE, research: st.research });
   const reviewed = Object.fromEntries(all.map((x) => [NAME_OF.get(x.id)!, review(x, rowsOf(x))])) as Record<SearchName, Reviewed[]>;

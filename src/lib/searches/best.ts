@@ -9,7 +9,7 @@
  * A car the deep check answered for: a Skip is off the board (`ruledOut` lists it), Strong and Closer look rise.
  */
 import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
-import { cleanTitleFrom, freeChecks, fraudDoubt, noAccidentSeen, onlyVinMissing, type Reviewed } from "./review";
+import { cleanTitleFrom, freeChecks, fraudDoubt, isPassed, noAccidentSeen, onlyVinMissing, type Reviewed } from "./review";
 import type { DeepShown } from "./deep-result";
 import { listingKey } from "./run-view";
 
@@ -40,12 +40,19 @@ export function ruledOut(items: { search: { id: number; name: string }; reviewed
  * their generation, or far enough under a typical price that the title has to be checked first. Biggest saving first,
  * each car once.
  */
+/** The cars he said Not interested to in any search (by VIN, else by listing): not interested means the car, wherever it's listed. */
+export function passedCars(items: { reviewed: Reviewed[] }[]): Set<string> {
+  return new Set(items.flatMap((i) => i.reviewed).filter((r) => r.track?.status === "passed").flatMap((r) => [carKey(r), ...r.alsoOn.map((o) => listingKey(o.url).toUpperCase())]));
+}
+const carKey = (r: Reviewed) => (r.vin ?? r.car.vin ?? listingKey(r.url)).toUpperCase();
+
 export function askFirst(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], max = 4): { search: { id: number; name: string }; r: Reviewed }[] {
   const shown = new Set<string>();
+  const passed = passedCars(items);
   return items
     .flatMap(({ search, reviewed }) =>
       reviewed
-        .filter((r) => !(r.vin ?? r.car.vin) && r.track?.status !== "passed" && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && (r.below ?? 0) > 0)
+        .filter((r) => !(r.vin ?? r.car.vin) && !isPassed(r) && !passed.has(carKey(r)) && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && r.check?.level !== "stop" && (r.below ?? 0) > 0)
         .filter((r) => (r.tier === "great" || r.tier === "good" || r.titleRisk) && onlyVinMissing(r, true))
         .map((r) => ({ search, r })),
     )
@@ -60,11 +67,15 @@ export function askFirst(items: { search: { id: number; name: string }; reviewed
 }
 
 export function bestAcross(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], max = 5, deepOf?: DeepOf): BestCar[] {
+  // Passed in one search is passed in the overlapping one too (overnight brief AS-02: no resurrection through another
+  // search's copy of the car).
+  const passed = passedCars(items);
   const all: BestCar[] = items.flatMap(({ search, reviewed }) =>
     reviewed
+      .filter((r) => !passed.has(carKey(r)))
       // An accident seen (a record, the ad, a feed) is never on the board, not even as "closest to verified": no check
       // can make it a car he'd buy (overnight brief L1; the run card already leaves it out).
-      .filter((r) => !!(r.vin ?? r.car.vin) && r.track?.status !== "passed" && !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && noAccidentSeen(r) && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good" || r.tier === "fair"))
+      .filter((r) => !!(r.vin ?? r.car.vin) && !isPassed(r) && !r.stop && !r.titleRisk && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && noAccidentSeen(r) && r.check?.level !== "stop" && (r.tier === "great" || r.tier === "good" || r.tier === "fair"))
       .map((r) => {
         const c = freeChecks(r);
         const deep = deepOf?.(r);
@@ -82,7 +93,6 @@ export function bestAcross(items: { search: { id: number; name: string }; review
   const taken = new Map<number, number>();
   // One car once, whichever searches found it (two searches can overlap, and one car is listed on several sites).
   const shown = new Set<string>();
-  const carKey = (r: Reviewed) => (r.vin ?? r.car.vin ?? listingKey(r.url)).toUpperCase();
   return all
     .sort(
       (a, b) =>
