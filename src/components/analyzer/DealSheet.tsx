@@ -529,7 +529,7 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
               <>
                 <label className="mt-1 block">
                   Compared with{" "}
-                  <select className="field ml-1 inline-block w-auto py-1" value={earlier.id} onChange={(e) => { setCompareId(e.target.value); setAnswer(null); }}>
+                  <select className="field ml-1 inline-block w-auto max-w-full py-1" value={earlier.id} onChange={(e) => { setCompareId(e.target.value); setAnswer(null); }}>
                     {others.map((o) => (
                       <option key={o.id} value={o.id}>{new Date(o.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}, {carName(o)}, {o.from}</option>
                     ))}
