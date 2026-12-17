@@ -16,7 +16,7 @@
 import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import { MISS_TEXT } from "./match";
-import type { RunFit } from "./collector-run";
+import type { CollectorRun, RunFit } from "./collector-run";
 import { cleanTitleFrom, fraudDoubt, isPassed, newAccountDoubt, noAccidentSeen, onlyVinMissing, sameSeller, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 export type RunCar = { fit: RunFit; r: Reviewed | null };
@@ -177,6 +177,58 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
  * good deal found later that day isn't kept waiting a day for its answer.
  */
 export const deepCandidates = (view: RunView): RunCar[] => view.worth.filter((c) => c.r!.tier === "great" || c.r!.tier === "good");
+
+/** Each car's one outcome on the run card (overnight brief AS-04): the four never overlap. */
+const NEEDS_EVIDENCE: LeftReason[] = ["no-vin", "vin-unconfirmed", "title-risk", "unchecked"];
+export type RunCounts = {
+  /** Search pages the run read, and how many of them couldn't be read at all (an error and nothing read). */
+  pages: number;
+  failed: number;
+  /** Listing cards read on those pages (the pages' own counts). */
+  cards: number;
+  /** Listings that fit (each address once), and the different cars they are (one car can be several listings). */
+  offers: number;
+  cars: number;
+  /** Listings that were a car already counted (the same car on another page, site or search). */
+  repeats: number;
+  /** Per car, one each: fits (worth a look), needs evidence (a VIN, the title, NHTSA's answer), outside his limits or a serious finding, passed by him. */
+  fit: number;
+  evidence: number;
+  out: number;
+  passed: number;
+};
+
+export function runCounts(run: Pick<CollectorRun, "pages" | "fits">, view: RunView): RunCounts {
+  const n = (reasons: LeftReason[]) => view.left.filter((g) => reasons.includes(g.reason)).reduce((k, g) => k + g.cars.length, 0);
+  const all = view.left.reduce((k, g) => k + g.cars.length, 0);
+  const evidence = view.askTitle.length + n(NEEDS_EVIDENCE);
+  const passed = n(["passed"]);
+  return {
+    pages: run.pages.length,
+    failed: run.pages.filter((p) => !!p.error && p.read === 0).length,
+    cards: run.pages.reduce((k, p) => k + p.read, 0),
+    offers: new Set(run.fits.map((f) => listingKey(f.url))).size,
+    cars: view.worth.length + view.askTitle.length + all,
+    repeats: view.repeats,
+    fit: view.worth.length,
+    evidence,
+    out: all - n(NEEDS_EVIDENCE) - passed,
+    passed,
+  };
+}
+
+/**
+ * The run in one sentence, from what it actually read: "Search incomplete" when no page could be read (a failed read
+ * is never an empty market), nothing invented when nothing was read, else the cars checked, how many fit, and the pages
+ * that couldn't be read.
+ */
+export function runSentence(c: RunCounts): string {
+  const s = (k: number, one: string, many = `${one}s`) => `${k.toLocaleString("en-US")} ${k === 1 ? one : many}`;
+  if (c.pages > 0 && c.failed === c.pages) return `Search incomplete: none of the ${s(c.pages, "page")} could be read, so this run says nothing about what's for sale.`;
+  if (c.cars === 0 && c.cards === 0) return "Nothing was read in this run.";
+  const lost = c.failed ? ` ${s(c.failed, "page")} of ${c.pages} couldn't be read.` : "";
+  return `${s(c.cars, "different car")} checked. ${c.fit.toLocaleString("en-US")} fit.${lost}`;
+}
 
 /** Why a car the run card would now leave out can't be sent as good news: what changed since its note was queued. */
 export const WITHDRAW: LeftReason[] = ["passed", "cheap", "accident", "warning", "title-risk", "bad-vin", "outside", "overpay", "sold"];
