@@ -32,6 +32,16 @@ export function walkItems(c: Checklist): WalkItem[] {
   return out;
 }
 
+/**
+ * The walk-around's counts. "Couldn't check" and "Doesn't apply" are never a pass: `checked` is only what was looked at
+ * (OK or a problem), `marked` adds "couldn't check", and "doesn't apply" leaves the list (`live`).
+ */
+export function walkCounts(items: WalkItem[], marks: WalkMarks): { live: number; marked: number; checked: number; ok: number; problems: number; unsure: number; na: number } {
+  const st = (s: WalkState) => items.filter((i) => marks[i.id]?.state === s).length;
+  const [ok, problems, unsure, na] = [st("ok"), st("problem"), st("unsure"), st("na")];
+  return { live: items.length - na, marked: ok + problems + unsure, checked: ok + problems, ok, problems, unsure, na };
+}
+
 /** A problem the buyer marked is a finding to settle; all marked and none a problem is a note. */
 export function walkHits(items: WalkItem[], marks: WalkMarks): RuleHit[] {
   const hits: RuleHit[] = [];
@@ -46,21 +56,22 @@ export function walkHits(items: WalkItem[], marks: WalkMarks): RuleHit[] {
     });
   }
   // "Doesn't apply" leaves the list; "couldn't check" is done but never counted as OK.
-  const live = items.filter((i) => marks[i.id]?.state !== "na");
-  const done = live.filter((i) => marks[i.id]).length;
-  const unsure = live.filter((i) => marks[i.id]?.state === "unsure");
-  if (live.length && done === live.length && !hits.length) {
+  const n = walkCounts(items, marks);
+  const unsure = items.filter((i) => marks[i.id]?.state === "unsure");
+  if (n.live && n.marked === n.live && !hits.length) {
     hits.push(unsure.length
       ? {
           id: "proof-walk-done",
           action: "info",
-          title: `Walk-around done: ${live.length - unsure.length} of ${live.length} checks looked OK to you, ${unsure.length} you couldn't check`,
+          title: n.ok
+            ? `Walk-around done: ${n.ok} of ${n.live} checks looked OK to you, ${unsure.length} you couldn't check`
+            : `Walk-around: none of the ${n.live} checks could be done there`,
           reason: `Couldn't check: ${unsure.map((i) => i.title).join("; ")}. Ask the mechanic to look at ${unsure.length === 1 ? "it" : "those"} in the pre-purchase inspection.`,
         }
       : {
           id: "proof-walk-done",
           action: "info",
-          title: `Walk-around done: all ${live.length} checks looked OK to you`,
+          title: `Walk-around done: all ${n.live} checks looked OK to you`,
           reason: "Your own look, not a mechanic's: a pre-purchase inspection still finds what a walk-around can't.",
         });
   }

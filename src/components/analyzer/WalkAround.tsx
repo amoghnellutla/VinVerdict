@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { RuleHit } from "@/lib/scam/rules";
-import { walkText, type WalkGroup, type WalkItem, type WalkMark, type WalkMarks } from "@/lib/walk";
+import { walkCounts, walkText, type WalkGroup, type WalkItem, type WalkMark, type WalkMarks } from "@/lib/walk";
 import { deletePhoto, getPhoto, photoKey, prunePhotos, putPhoto, shrinkPhoto } from "@/lib/walk-photos";
 
 const GROUP_TITLE: Record<WalkGroup, string> = {
@@ -96,10 +96,8 @@ export function WalkAround({ items, marks, onMarks, hits, carKey, carName }: {
   }
 
   if (!items.length) return null;
-  const live = items.filter((i) => marks[i.id]?.state !== "na");
-  const done = live.filter((i) => marks[i.id]).length;
-  const problems = live.filter((i) => marks[i.id]?.state === "problem").length;
-  const unsure = live.filter((i) => marks[i.id]?.state === "unsure").length;
+  // "Couldn't check" isn't checked, and "Doesn't apply" leaves the count (lib/walk walkCounts).
+  const { live, checked, problems, unsure, marked, na } = walkCounts(items, marks);
   const groups = (Object.keys(GROUP_TITLE) as WalkGroup[]).filter((g) => items.some((i) => i.group === g));
 
   return (
@@ -107,7 +105,7 @@ export function WalkAround({ items, marks, onMarks, hits, carKey, carName }: {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-semibold">Walk-around</h3>
         <p className="nums text-sm text-muted" aria-live="polite">
-          {done} of {live.length} checked{unsure ? `, ${unsure} couldn't check` : ""}{problems ? <>, <strong className="text-bad">{problems} {problems === 1 ? "problem" : "problems"}</strong></> : null}
+          {checked} of {live} checked{unsure ? `, ${unsure} couldn't check` : ""}{problems ? <>, <strong className="text-bad">{problems} {problems === 1 ? "problem" : "problems"}</strong></> : null}
         </p>
       </div>
       <p className="mt-1 max-w-2xl text-sm text-muted">
@@ -159,11 +157,11 @@ export function WalkAround({ items, marks, onMarks, hits, carKey, carName }: {
       ))}
 
       {hits.filter((h) => h.id === "proof-walk-done").map((h) => (
-        <p key={h.id} role="status" className="mt-3 rounded-md bg-good-soft px-3 py-2 text-sm text-good"><strong>{h.title}.</strong> {h.reason}</p>
+        <p key={h.id} role="status" className={`mt-3 rounded-md px-3 py-2 text-sm ${unsure ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}><strong>{h.title}.</strong> {h.reason}</p>
       ))}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-secondary text-sm" onClick={() => void copy()}>{copied === "done" ? "Copied" : "Copy the results"}</button>
-        {done > 0 && <button type="button" className="link text-sm" onClick={() => { items.forEach((i) => { if (marks[i.id]?.photo) void deletePhoto(photoKey(carKey, i.id)); }); setThumbs({}); onMarks({}); }}>Start over</button>}
+        {marked + na > 0 && <button type="button" className="link text-sm" onClick={() => { items.forEach((i) => { if (marks[i.id]?.photo) void deletePhoto(photoKey(carKey, i.id)); }); setThumbs({}); onMarks({}); }}>Start over</button>}
         {copied === "failed" && <span className="text-sm text-bad">Couldn&apos;t copy here.</span>}
       </div>
     </div>

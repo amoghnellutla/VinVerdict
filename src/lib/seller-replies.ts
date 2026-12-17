@@ -21,7 +21,8 @@ const MESSAGE_RULES = new Set([
 export const NO_DEPOSIT = "I don't send money before I've seen the car and the title in person. Can we meet so I can see it first? I'll pay at a bank once everything checks out.";
 const IN_PERSON = "I only buy a car I can see in person with the title. Can we meet locally?";
 
-const REPLY: Record<string, string> = {
+/** The safe reply to each warning, also the lines of the short seller draft (lib/evidence/requests). */
+export const REPLY: Record<string, string> = {
   "pay-gift-card": NO_DEPOSIT,
   "pay-wire": NO_DEPOSIT,
   "pay-app-upfront": NO_DEPOSIT,

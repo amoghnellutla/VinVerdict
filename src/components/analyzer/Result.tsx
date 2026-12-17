@@ -36,7 +36,8 @@ import { ReportPartsContext, type SetReportPart } from "./report-parts";
 import { priceCheckAction, type PriceState } from "@/app/actions/price";
 import { ExternalLink } from "@/components/ExternalLink";
 import type { Analysis } from "@/lib/analyze";
-import { newProofs, savedProof, summarizeProof } from "@/lib/evidence/combine";
+import { forThisCar, newProofs, savedProof, summarizeProof } from "@/lib/evidence/combine";
+import { evidenceRequests, sellerDraft, sellerWord, type Received } from "@/lib/evidence/requests";
 import { DAMAGE_LABEL, EMPTY_REPORT, mergeAnswers, TITLE_LABEL, type ReportAnswers } from "@/lib/history-report";
 import { sameSeller, summarizeHistory, type HistorySummary } from "@/lib/history/summary";
 import { liveSeller, type LiveListing as Live } from "@/lib/live/parse";
@@ -94,7 +95,7 @@ import { DealSheet } from "./DealSheet";
 import { KnowsPanel } from "./KnowsPanel";
 import { DealerCheck } from "./DealerCheck";
 import { DealerCheckAi } from "./DealerCheckAi";
-import { checkReplies } from "@/lib/seller-replies";
+import { checkReplies, milesReadings } from "@/lib/seller-replies";
 import { proofPhrase, sellerMessage } from "@/lib/seller-message";
 import { atMiles, breaksQuestion } from "@/lib/breaks/breaks";
 import { knownIssuesFor } from "@/lib/inspection";
@@ -425,6 +426,38 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   // With what the web research found for this VIN (owners with research on) as findings in the verdict itself.
   const decision = decisionFrom({ a, m, hits: result.hits, web, answers, checklist, priced: !!sources, valuation, dealChecked });
   const hits: Finding[] = decision.findings;
+  // What would change the verdict: one request per open finding, its state from the proof attached since, and a short
+  // message to the seller from the open ones (lib/evidence/requests).
+  const requests = selling ? [] : evidenceRequests({
+    findings: decision.findings,
+    miles: {
+      claims: (() => {
+        const u = original.listing.unsure?.find((x) => x.field === "miles");
+        // What the seller said through the assistant, and the current readings in the replies pasted below.
+        const said = [...(a.listing.unsure?.find((x) => x.field === "miles")?.said ?? []), ...milesReadings(replies).filter((r) => r.role === "current").map((r) => r.value)];
+        const ad = original.listing.miles ?? live?.miles ?? (typeof u?.values[0] === "number" ? u.values[0] : null);
+        return [...(ad ? [{ label: "the ad", miles: ad }] : []), ...[...new Set(said)].filter((n) => n !== ad).map((n) => ({ label: "the seller", miles: n }))];
+      })(),
+      proofs: [
+        ...(dash && dashMiles(dash) ? [{ source: "Dashboard photo", miles: dashMiles(dash)!, kind: "odometer-photo" as const }] : []),
+        ...proofs.filter((p) => forThisCar(p, goodVin) && p.read.odometer?.date).map((p) => ({ source: SOURCE_NAME[p.read.source], miles: p.read.odometer!.miles, date: p.read.odometer!.date, kind: "dated-record" as const })),
+      ],
+    },
+    received: [
+      ...vinAtCarHits.filter((h) => h.id === "proof-vin-match" || h.id === "proof-vin-mismatch").map((h): Received => ({ request: "vin", kind: "vin-photo", source: "The VIN read at the car", outcome: h.id === "proof-vin-match" ? "supports" : "contradicts", note: h.title })),
+      ...(titlePaper ? [{ request: "title" as const, kind: "title-photo" as const, source: "The title photo", outcome: "supports" as const, note: titlePaper.brands.length ? `The title photo shows a brand: ${titlePaper.brands.join(", ")}.` : "The title photo was read." }] : []),
+      ...(answers.title !== "unknown" ? [{
+        request: "title" as const, kind: "title-record" as const, source: proofSum.from.title ?? "Your history report",
+        // The paper title and the record must agree on whether there's a brand.
+        outcome: titlePaper && titlePaper.brands.length > 0 !== (answers.title === "branded") ? "contradicts" as const : "supports" as const,
+        note: `${proofSum.from.title ?? "Your history report"}: ${answers.title === "branded" ? "a branded title" : "a clean title"}.`,
+      }] : []),
+      ...(inspection ? [{ request: "inspection" as const, kind: "inspection" as const, source: "Your mechanic", outcome: "supports" as const, note: `You said the inspection ${inspection.status === "passed" ? "passed" : "found issues"}.` }] : []),
+      ...(inspection?.status === "passed" ? [{ request: "accident" as const, kind: "inspection" as const, source: "Your mechanic", outcome: "supports" as const, note: "You said the inspection passed; a repair invoice is still the proof of what was fixed." }] : []),
+      ...sellerWord(allReplies),
+    ],
+  });
+  const draft = sellerDraft(requests, { car: carName(m), level: decision.level });
   const make = a.decoded?.make ?? a.listing.make;
   const recordedAt = recorded?.recordedAt ?? null;
 
@@ -782,7 +815,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           <ReportRow key="finance" id="row-finance" title="Dealer's numbers & financing" line={financeLine} status={dealChecked && (dealChecked.wrong || dealChecked.remove) ? "verify" : null}>
             <Findings list={financeHits} vin={goodVin} />
             {/* The dealer's paperwork: only dealers have a buyer's order. */}
-            <DealSheet ad={{ price: m.listing.price, docFee: m.listing.docFee, sellerType: m.listing.sellerType }} car={carName(m)} modelYear={m.decoded?.year ?? m.listing.year} guest={guest} ai={AI_MODE} onChecked={setDealChecked} />
+            <DealSheet ad={{ price: m.listing.price, docFee: m.listing.docFee, sellerType: m.listing.sellerType }} terms={m.listing.priceTerms ?? null} car={carName(m)} modelYear={m.decoded?.year ?? m.listing.year} guest={guest} ai={AI_MODE} onChecked={setDealChecked} />
           </ReportRow>,
         ]
       : []),
@@ -924,6 +957,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
             facts={facts}
             ai={AI_MODE && !guest}
             d={decision}
+            requests={requests}
+            draft={draft}
             rulesBelow={!!fit}
             action={
               <>
