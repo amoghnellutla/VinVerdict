@@ -1041,7 +1041,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           where="My list"
           openHref="/mine"
           existing={inList}
-          onSave={async (fields) => {
+          onSave={async (fields, from) => {
             const car: ListCar = {
               ...listCar(),
               price: fields.price,
@@ -1052,6 +1052,9 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                 powertrain: fields.powertrain,
                 titleStatus: fields.titleStatus,
                 accident: fields.accident,
+                // Where they came from, so the ad's "clean title" stays the seller's word in My list.
+                ...(fields.titleStatus !== "unknown" && from.titleStatus ? { titleFrom: from.titleStatus } : {}),
+                ...(fields.accident !== "unknown" && from.accident ? { accidentFrom: from.accident } : {}),
                 year: m.decoded?.year ?? m.listing.year ?? null,
                 make: m.decoded?.make ? makeName(m.decoded.make) : m.listing.make ?? null,
                 model: m.decoded?.model ?? m.listing.model ?? null,

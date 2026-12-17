@@ -35,7 +35,8 @@ export function SaveCard({ draft, report, badNews = { accident: null, branded: n
   openHref: string;
   /** Already saved there (same VIN, or saved once on this page): saving updates it. */
   existing: boolean;
-  onSave: (fields: SaveFields) => Promise<{ ok: true } | { ok: false; message: string }>;
+  /** from: where each saved value came from ("you" for what the buyer changed), so a claim stays a claim. */
+  onSave: (fields: SaveFields, from: FieldSource) => Promise<{ ok: true } | { ok: false; message: string }>;
 }) {
   const start = withBadNews(withReport({ fields: draft.fields, from: draft.from }, report), badNews);
   // Only what the buyer changed is kept as typed; everything else follows the page as more is learned (the live
@@ -54,7 +55,8 @@ export function SaveCard({ draft, report, badNews = { accident: null, branded: n
   const save = () =>
     startSaving(async () => {
       setMessage(null);
-      const r = await onSave(f);
+      const changed = (Object.keys(edits) as (keyof SaveFields)[]).filter((k) => edits[k] !== start.fields[k]);
+      const r = await onSave(f, { ...from, ...Object.fromEntries(changed.map((k) => [k, "you"])) });
       if (r.ok) {
         setMessage({ ok: true, text: update ? `Updated in ${where}.` : `Saved to ${where}.` });
         setSaved(true);

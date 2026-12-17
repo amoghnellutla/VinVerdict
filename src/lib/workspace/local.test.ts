@@ -81,4 +81,11 @@ describe("My list keeps the details the visitor confirmed", () => {
     const d = parseCar({ ...car(), details: { ...details, sourceUrl: "javascript:alert(1)", mpg: { comb: 900, city: "x", hwy: null }, powertrain: "rocket", titleStatus: "great", accident: 7, year: 1800 } })!.details!;
     expect(d).toMatchObject({ sourceUrl: null, mpg: null, powertrain: null, titleStatus: "unknown", accident: "unknown", year: null, make: "Honda" });
   });
+  it("keeps where the title and accidents came from (a claim stays a claim after reload); odd values are dropped", () => {
+    const withFrom = { ...details, titleFrom: "the listing says", accidentFrom: "your history report" };
+    expect(parseCar(car({ details: withFrom }))?.details).toEqual(withFrom);
+    const odd = parseCar({ ...car(), details: { ...details, titleFrom: 7, accidentFrom: "x".repeat(500) } })!.details!;
+    expect(odd.titleFrom).toBeUndefined();
+    expect(odd.accidentFrom).toHaveLength(80);
+  });
 });

@@ -122,6 +122,22 @@ describe("full report: the recorded demo examples", () => {
     });
   }
 
+  it("camry: At a glance names the accident once, with its two sources; section 2 still has each finding (NIGHT-04)", async () => {
+    const d = await loadExample("camry");
+    const md = report(d.analysis, d.price);
+    const row = md.split("\n").find((x) => x.startsWith("| Check these |"))!;
+    expect(row).toContain("Accident reported (2 sources)");
+    expect(row).not.toContain("History shows 1 accident");
+    expect(md).toContain("### Accident reported");
+    expect(md).toContain("### History shows 1 accident");
+  });
+
+  it("civic: At a glance keeps its separate questions apart (negative control)", async () => {
+    const d = await loadExample("civic");
+    const row = report(d.analysis, d.price).split("\n").find((x) => x.startsWith("| Check these |"))!;
+    expect(row).toContain("Title not in seller's name; Lien on the title; Rushed sale");
+  });
+
   it("camry: the price, the listing history and the recalls are all there", async () => {
     const d = await loadExample("camry");
     const md = report(d.analysis, d.price);

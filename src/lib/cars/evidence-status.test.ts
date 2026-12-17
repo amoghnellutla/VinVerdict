@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evidenceStatus, type Fact } from "./evidence-status";
+import { evidenceStatus, groupedTitles, type Fact } from "./evidence-status";
 
 // What the recorded Craigslist Civic and AutoTrader Camry examples save (decision findings by title, the Save card's
 // title and accidents with where each came from). Synthetic copies: no VIN, no seller details.
@@ -106,5 +106,23 @@ describe("evidenceStatus: one status per fact, each with its sources (NIGHT-04)"
   it("a seller's message is named as such", () => {
     const e = evidenceStatus({ warnings: ["In their reply: Lien on the title"] });
     expect(fact(e.facts, "lien").sources).toEqual([{ from: "The seller's messages", said: "In their reply: Lien on the title" }]);
+  });
+});
+
+describe("groupedTitles: a list of findings with one label per fact (the report's summary rows)", () => {
+  it("the ad's accident and the history data's count are one item, saying how many sources", () => {
+    expect(groupedTitles(["Accident reported", "Former fleet or commercial car", "History shows 1 accident", "Listed by 2 sellers at once"])).toEqual([
+      "Accident reported (2 sources)", "Former fleet or commercial car", "Listed by 2 sellers at once",
+    ]);
+  });
+  it("keeps a higher count, separates different dates, and drops exact repeats", () => {
+    expect(groupedTitles(["Accident reported", "History shows 2 accidents"])).toEqual(["2 accidents reported (2 sources)"]);
+    expect(groupedTitles(["Accident reported on 2021-03-04", "Accident reported on 2023-07-01"])).toEqual(["2 accidents reported (2 sources)"]);
+    expect(groupedTitles(["Lien on the title", "Lien on the title", "Rushed sale"])).toEqual(["Lien on the title", "Rushed sale"]);
+  });
+  it("a negative control: unrelated findings pass through unchanged and in order", () => {
+    const xs = ["Title not in seller's name", "Lien on the title", "Rushed sale"];
+    expect(groupedTitles(xs)).toEqual(xs);
+    expect(groupedTitles([])).toEqual([]);
   });
 });

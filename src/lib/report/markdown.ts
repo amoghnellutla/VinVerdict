@@ -10,6 +10,7 @@
  * removed. Only https links are written as links.
  */
 
+import { groupedTitles } from "@/lib/cars/evidence-status";
 import { dealSummaryText, type DealSummary } from "@/lib/deal/summary";
 import type { PriceAnswer } from "@/lib/value/answer";
 import type { Analysis } from "@/lib/analyze";
@@ -210,8 +211,9 @@ export function buildReport(r: ReportInput, opts: ReportOptions = {}): string {
         ["Seller", sellerLine],
         ["Out the door", r.otd ? `${cents(r.otd.result.total)} registering in ${STATES[r.otd.input.state]}${r.otd.fromPage || r.stateSaved ? "" : " (the default state: no ZIP entered)"}${inspectionNote(r.otd.result)}` : "not worked out (no price)"],
         ["Do this first", open.find(([done]) => !done)?.[1] ?? "Everything on the list is done"],
-        ["Serious warnings", stops.length ? stops.map((f) => f.title).join("; ") : "None found"],
-        ["Check these", verifies.length ? verifies.map((f) => f.title).join("; ") : "Nothing flagged"],
+        // One item per fact: the ad's "Accident reported" and the listing data's "History shows 1 accident" are one line here (section 2 keeps each).
+        ["Serious warnings", stops.length ? groupedTitles(stops.map((f) => f.title)).join("; ") : "None found"],
+        ["Check these", verifies.length ? groupedTitles(verifies.map((f) => f.title)).join("; ") : "Nothing flagged"],
         ["Biggest unknowns", unknowns.length ? unknowns.slice(0, 3).join("; ") : "None listed"],
       ],
     ),

@@ -82,19 +82,38 @@ function withSources(said: string[], extra: FactSource | null): FactSource[] {
   return out;
 }
 
+const isAccident = (w: string) => RE.accident.test(w) && !/unknown|not known|no accidents/i.test(w);
+
+/** "Accident reported" or "2 accidents reported": dated mentions on different dates are different accidents;
+ * undated ones may all be the same one, so the count is the largest any of them gives, never a sum. */
+function accidentWords(said: string[]): string {
+  const dates = new Set(said.flatMap((w) => w.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []));
+  const counts = said.map((w) => Number(/(\d+) accidents?/i.exec(w)?.[1] ?? 1));
+  const n = Math.max(1, dates.size, ...counts);
+  return n > 1 ? `${n} accidents reported` : "Accident reported";
+}
+
+/** A list of finding titles with one item per fact: accident mentions become one item naming how many sources
+ * said it; exact repeats are dropped; everything else keeps its place. */
+export function groupedTitles(titles: string[]): string[] {
+  const xs = uniq(titles);
+  const acc = xs.filter(isAccident);
+  if (acc.length < 2) return xs;
+  const at = xs.indexOf(acc[0]);
+  const rest = xs.filter((x) => !isAccident(x));
+  rest.splice(at, 0, `${accidentWords(acc)} (${acc.length} sources)`);
+  return rest;
+}
+
 function accidentFact(warnings: string[], status: AccidentStatus | undefined, from: string | null | undefined): Fact {
-  const said = warnings.filter((w) => RE.accident.test(w) && !/unknown|not known|no accidents/i.test(w));
+  const said = warnings.filter(isAccident);
   const saved = savedSource(from);
   const record = from === "your history report";
   if (said.length || status === "reported") {
-    // Dated mentions on different dates are different accidents; undated ones may all be the same one.
-    const dates = new Set(said.flatMap((w) => w.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []));
-    const counts = said.map((w) => Number(/(\d+) accidents?/i.exec(w)?.[1] ?? 1));
-    const n = Math.max(1, dates.size, ...counts);
     const extra = status === "reported" && saved ? { from: saved, said: "Accident reported" } : null;
     return {
       key: "accident", label: LABEL.accident, state: "check",
-      text: `${n > 1 ? `${n} accidents reported` : "Accident reported"} · Details unchecked`,
+      text: `${accidentWords(said)} · Details unchecked`,
       sources: withSources(said, extra),
     };
   }
