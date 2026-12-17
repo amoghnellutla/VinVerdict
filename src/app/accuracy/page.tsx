@@ -127,7 +127,8 @@ export default function AccuracyPage() {
             &quot;short means scam&quot;. The version shown was chosen after seeing that, so its held-out number is less clean than the rules&apos;.
           </li>
           <li>
-            It would only be used in the app if it beats the rules on real held-out listings, and then only to add a warning, never to clear a car.
+            It would only be used in the app if it beats the rules on real held-out listings, and then only to add a warning, never to clear a car.{" "}
+            <ExternalLink href={`${REPO}/tree/main/dataset`} className="link">The labelled dataset</ExternalLink> is public.
           </li>
         </ul>
       </section>
@@ -165,7 +166,10 @@ export default function AccuracyPage() {
         <ul className="max-w-2xl list-disc space-y-2 pl-5">
           <li>Listings in their real page layouts (Facebook, Craigslist, Autotrader, Cars.com, CarGurus, CarMax, Carvana, dealer sites): price, miles, title, accidents and seller type must be read exactly.</li>
           <li>Every known model-year problem cites the maker&apos;s bulletin it was checked against, and a test fails if a bulletin number or year range changes.</li>
-          <li>All of it runs on every change: a wrong answer, or any of these numbers moving without being reviewed, fails the tests.</li>
+          <li>
+            All of it is public and runs on every change: the <ExternalLink href={`${REPO}/tree/main/src/lib/scam/eval`} className="link">labelled ads</ExternalLink> and the{" "}
+            <ExternalLink href={`${REPO}/actions`} className="link">test runs</ExternalLink>.
+          </li>
         </ul>
       </section>
 

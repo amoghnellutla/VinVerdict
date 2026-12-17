@@ -1,17 +1,21 @@
-Copyright (c) 2026 Amogh Nellutla. All rights reserved.
+MIT License
 
-VinVerdict, including its source code, rules, data, labelled datasets, models,
-documentation, designs and images, is proprietary. No license is granted to copy,
-modify, run, host, distribute, sublicense or sell any part of it, or to use it to
-build a competing product or service, without the copyright holder's prior
-written permission.
+Copyright (c) 2026 Amogh Nellutla
 
-Using the public website at https://vinverdict.vercel.app is governed by its own
-terms and does not grant any rights in the software.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-Earlier versions of this repository were published under the MIT License. Copies
-made under that license before this notice keep their MIT terms; this notice
-applies to everything after it.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-Data from NHTSA, FuelEconomy.gov, MarketCheck and Auto.dev stays under its
-providers' own terms.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

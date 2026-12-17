@@ -16,9 +16,14 @@
   <a href="https://vinverdict.vercel.app/accuracy">How accurate is it?</a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="https://vinverdict.vercel.app/deal">Check a dealer's numbers</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="#run-it-yourself">Run it yourself</a>
 </p>
 
 <p align="center">
+  <a href="https://github.com/amoghnellutla/VinVerdict/actions/workflows/ci.yml"><img src="https://github.com/amoghnellutla/VinVerdict/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/amoghnellutla/VinVerdict/actions/workflows/codeql.yml"><img src="https://github.com/amoghnellutla/VinVerdict/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/cost-free%2C%20no%20sign--up-2ea44f" alt="Free, no sign-up">
   <img src="https://img.shields.io/badge/US%20used%20cars-Toyota%20%C2%B7%20Honda%20%C2%B7%20more-4f7fd8" alt="US used cars">
   <img src="https://img.shields.io/badge/scam%20test%20set-39%2F39%20caught%2C%200%20false%20alarms-2ea44f" alt="Scam test set: 39 of 39 caught, 0 false alarms">
@@ -27,10 +32,10 @@
 ## See it work
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="Walkthrough on the live site: a real 2021 Toyota Camry dealer listing gets Verify before visiting with three reasons and one next step, the report rows open to the price, the seller's new price is typed in and the page updates, then a scam ad gets Stop before proceeding" width="100%">
+  <img src="docs/images/demo.gif" alt="Walkthrough on the live site in 10 captioned steps: paste a listing or try an example; a real 2021 Toyota Camry dealer ad gets Verify before visiting with three reasons; the report rows; the VIN's past listings; the price range and offer; the seller's new price typed in and the report updating; a scam ad gets Stop before proceeding; and the result on a phone" width="100%">
 </p>
 
-<p align="center"><sub>Recorded on the live site with its built-in examples: a real Camry dealer listing, then a typical Facebook scam ad.</sub></p>
+<p align="center"><sub>Recorded on the live site with its built-in examples: a real Camry dealer listing, a typical Facebook scam ad and a private-seller Accord on a phone.</sub></p>
 
 ## Why people use it
 
@@ -161,20 +166,28 @@ A keyword filter catches most scams but warns on about a third of honest ads. Vi
 
 ## Coming next
 
-In private testing now: **Lens**, a browser extension that checks listings as you browse Facebook Marketplace, Craigslist, Autotrader, CarGurus, Cars.com and more; and **Auto search**, which hunts for the car you want and only alerts you to clean-title deals worth your time.
+Being tested on the owner account now: **Lens**, a browser extension that checks listings as you browse Facebook Marketplace, Craigslist, Autotrader, CarGurus, Cars.com and more; and **Auto search**, which hunts for the car you want and only alerts you to clean-title deals worth your time.
 
-## For the team (private repository only)
+## Under the hood
 
-> [!CAUTION]
-> This section exists only in the private code repository. The public page (github.com/amoghnellutla/VinVerdict) is built from the same README without it: never copy it there.
+**Where AI fits.** AI is used only where it helps (open questions, reading a pasted history report or a dealer's paperwork), only free models, and its answer is checked against the page: one with a number or link that isn't there is thrown away.
 
-Project rules: [CLAUDE.md](CLAUDE.md). Scope and phases: [docs/PLAN.md](docs/PLAN.md). How the parts fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Accounts and keys: [docs/SETUP.md](docs/SETUP.md).
+**How it's built**
+
+- **Stack:** Next.js 16 (App Router, Cache Components, React 19, TypeScript, Tailwind CSS 4) on Vercel; Supabase (Postgres with row-level security on every table, Auth with TOTP two-step login); Cloudflare Turnstile; tesseract.js and zxing-wasm self-hosted for on-device screenshot and barcode reading; a Go engine for "What breaks next".
+- **Deterministic decision engine:** listing parser, scam rules and price check feed one pure `decide()` function that runs in the browser, so anything the buyer adds updates the answer instantly. Details: [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Tested like a product:** 2,100+ Vitest tests, a hand-labelled listing corpus scored fact by fact on every run, mutation tests that paste each listing ten other ways, and labelled scam/honest datasets with a held-out set.
+- **Secure by default:** strict CSP, server-only keys, validated inputs, rate limits, quota meters that fail closed, CI with CodeQL and Dependabot, and an attack test suite in [security-tests/](security-tests/). See [SECURITY.md](SECURITY.md).
+
+Scope and change log: [PLAN.md](docs/PLAN.md).
+
+## Run it yourself
 
 You need Node.js 20.9+ (22 recommended) and a free [Supabase](https://supabase.com) project.
 
 ```bash
-git clone https://github.com/amoghnellutla/VinVerdict-app.git   # private
-cd VinVerdict-app
+git clone https://github.com/amoghnellutla/VinVerdict.git
+cd VinVerdict
 npm install
 cp .env.example .env.local     # fill in what you have (see below)
 npm run dev                    # http://localhost:3000
@@ -210,10 +223,11 @@ The most useful thing you can send is a listing VinVerdict got wrong.
 
 - **[It got a listing wrong](https://github.com/amoghnellutla/VinVerdict/issues/new?template=wrong-answer.yml):** a wrong price, miles or year, a missed scam sign or a false alarm. It becomes a test case, so the mistake can't come back.
 - **[Suggest an improvement](https://github.com/amoghnellutla/VinVerdict/issues/new?template=idea.yml):** a check it should do, something confusing, or a free official data source it should use.
+- **Pull requests:** open an issue first for anything big, keep `npm test` and `npm run lint` green, add a test case for a rule or parser fix, and link a source for any new fact.
 - **Security problem?** Please [report it privately](https://github.com/amoghnellutla/VinVerdict/security/advisories/new).
 
 ## License
 
-Copyright (c) 2026 Amogh Nellutla. **All rights reserved.** VinVerdict's code, rules, data and designs are proprietary and aren't licensed for copying, reuse or building a competing service; see [LICENSE](LICENSE). This is the private code repository; the public page is github.com/amoghnellutla/VinVerdict.
+[MIT](LICENSE). Data from NHTSA, FuelEconomy.gov, MarketCheck and Auto.dev stays under its providers' own terms.
 
 <sub>VinVerdict is an independent project, not affiliated with NHTSA, the FBI, the FTC, NICB, Carfax, AutoCheck, MarketCheck, Auto.dev or any carmaker. It gives information, not legal or financial advice. Always see the car, the title and the seller in person, and have an independent mechanic inspect it before you pay.</sub>
