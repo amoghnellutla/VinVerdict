@@ -14,6 +14,7 @@ import { TERMS } from "@/lib/assistant/glossary";
 import { isChat, sellerSide } from "@/lib/assistant/chat";
 import { routeMessage, screenshotFit } from "@/lib/assistant/route";
 import { paymentAsk } from "@/lib/seller-demand";
+import { milesReadings } from "@/lib/seller-replies";
 import { buyerMessageReply, SELL_STARTERS, sellAnswer, sellFollowUps } from "@/lib/assistant/sell";
 import { parseListing } from "@/lib/listing/parse";
 import type { OcrProgress } from "@/lib/ocr";
@@ -435,8 +436,10 @@ export function Assistant(props: {
         const offAd = ad != null && claimed.some((n) => Math.abs(n - ad) > Math.max(3_000, ad * 0.1));
         if (offAd || (route.miles && claimed.length > 1)) {
           const fmt = (n: number) => `${n.toLocaleString("en-US")} miles`;
+          // "198k, not 98k": the seller denies the ad's figure; that denial is evidence, not another reading.
+          const denies = ad != null && milesReadings(text).some((r) => r.role === "rejected" && Math.abs(r.value - ad) <= Math.max(3_000, ad * 0.1));
           return say({
-            text: `Mileage disputed: ${ad != null ? `the ad says ${fmt(ad)}, ` : ""}this says ${claimed.map(fmt).join(", then ")}. Neither is taken as the car's until an odometer photo or a dated record settles it, so the fair price, offer and walk-away are paused (the asking price stays). ${route.miles ? "Read as a claim to check, not your own reading (undo it below if it was)." : "Checked as the seller's words."}`,
+            text: `${ad != null ? `The ad says ${fmt(ad)}. ` : ""}${route.miles ? "This message says" : "The seller says"} ${claimed.map(fmt).join(", then ")}${denies ? " and disputes the advertised mileage" : ""}. Pricing is paused until you confirm the odometer reading: no fair price, offer or walk-away (the asking price stays). ${route.miles ? "Read as a claim to check, not your own reading (undo it below if it was)." : "Checked as the seller's words."}`,
             points: ["Ask for a photo of the odometer today, with the car running.", "Get a history report: its dated readings show which figure is real."],
             actions: [{ kind: "go", label: "See the seller checks", target: "#before-you-buy" }],
           }, before, true);

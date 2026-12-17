@@ -10,7 +10,7 @@
 
 import type { Analysis } from "@/lib/analyze";
 import type { AuctionRecord } from "@/lib/listing/auction";
-import type { ParsedListing } from "@/lib/listing/parse";
+import { removedCharges, termsText, type ParsedListing } from "@/lib/listing/parse";
 import type { RuleHit } from "@/lib/scam/rules";
 import type { PriceGuide } from "@/lib/value/estimate";
 import type { Fact } from "./facts";
@@ -73,6 +73,18 @@ export function applyTold(a: Analysis, told: Told[]): Analysis {
       else if (f.kind === "usage") listing.usage = f.value;
     }
     if (t.auction?.odometer && listing.miles === null) listing.miles = t.auction.odometer;
+  }
+  // A required dealer product the seller says was removed: the ad's figure stays, and the seller-reported total is shown
+  // next to it (each product once, however often it's said; Undo drops the message and the scenario with it).
+  const terms = a.listing.priceTerms;
+  if (terms) {
+    const removed = new Set<number>();
+    for (const t of told) if (t.reply) for (const n of removedCharges(t.reply, terms)) removed.add(n);
+    if (removed.size) {
+      const next = { ...terms, removed: [...removed] };
+      listing.priceTerms = next;
+      listing.unsure = [...(listing.unsure ?? []).filter((u) => u.field !== "price"), { field: "price", values: [termsText(next)] }];
+    }
   }
   const extra = told.map((t) => t.text).filter((x): x is string => !!x);
   return { ...a, listing, text: extra.length ? `${a.text}\n\n${extra.join("\n\n")}` : a.text };

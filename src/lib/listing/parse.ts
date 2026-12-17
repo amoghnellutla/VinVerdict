@@ -75,6 +75,8 @@ export type ParsedListing = {
    * Only present when there is at least one.
    */
   unsure?: Unsure[];
+  /** The ad's arithmetic when its price isn't the cash price (balance after a required down, required products). */
+  priceTerms?: PriceTerms;
   /** Facts the buyer entered or picked on the result ("What we read from the ad"), shown as "you entered". */
   fixed?: FixField[];
   /** The free AI's second reading, when the buyer asked for one: what it agreed on, added (with its quote) or disagreed on. */
@@ -339,10 +341,35 @@ function feesToTotal(text: string, price: number | null): number | null {
  * out-the-door cost, the price check, the dealer message) uses it as the cash price. "Price does not require a down
  * payment" is no condition. Returns what to say, or null.
  */
-export function priceTermsOf(text: string, price: number | null, fee: number | null): string | null {
+/**
+ * The ad's own arithmetic behind a price that isn't the cash price: a balance left after a required down payment,
+ * and dealer products the ad says are required and not in the price. Kept as data so a later seller message ("we
+ * removed the package") gives a separate scenario next to the ad's figure, and the header can show one total.
+ */
+export type PriceTerms = {
+  advertised: number;
+  /** The required down payment when the advertised price is the balance after it. */
+  down: number | null;
+  fee: number | null;
+  addons: Addon[];
+  /** The "was" price the ad gives, when it isn't the total itself. */
+  was: number | null;
+  /** Amounts of required products the seller later said were removed (seller-reported, not the ad's). */
+  removed?: number[];
+};
+
+/** The ad's implied total before tax and registration (every required product the ad lists), and the seller-reported one. */
+export function termsTotals(t: PriceTerms): { total: number; over: number; revised: number | null } {
+  const base = t.advertised + (t.down ?? 0) + (t.fee ?? 0);
+  const req = t.addons.filter((x) => x.status === "required");
+  const total = base + req.reduce((s, x) => s + x.amount, 0);
+  const left = req.filter((x) => !t.removed?.includes(x.amount));
+  return { total, over: total - t.advertised, revised: left.length < req.length ? base + left.reduce((s, x) => s + x.amount, 0) : null };
+}
+
+export function priceTermsData(text: string, price: number | null, fee: number | null): PriceTerms | null {
   if (price == null) return null;
   const amt = String.raw`\$\s?(\d{1,3}(?:,\d{3})+|\d{3,6})`;
-  const p = usdText(price);
   if (/\bprice (?:does not|doesn'?t|won'?t) require (?:a |any )?down|\bno down payment (?:is )?(?:required|needed)|\$0 down\b/.test(text)) return null;
   const after =
     new RegExp(String.raw`\b(?:remaining )?balance (?:due )?after (?:a |the )?(?:required |mandatory )?(?:down payment|deposit) of ${amt}`).exec(text) ??
@@ -350,29 +377,66 @@ export function priceTermsOf(text: string, price: number | null, fee: number | n
   // Dealer products the ad itself says are required and not in the price are added; optional ones and ones already in
   // the price aren't; one whose status the ad doesn't give is asked about, never added (a name isn't a requirement).
   const addons = addonsOf(text);
-  const required = addons.filter((x) => x.status === "required");
-  const extra = required.reduce((s, x) => s + x.amount, 0);
-  const addonNotes = addons
+  if (!after && !addons.some((x) => x.status === "required")) return null;
+  const down = after ? parseNumber(after[1]) : null;
+  const extra = addons.filter((x) => x.status === "required").reduce((s, x) => s + x.amount, 0);
+  const car = price + (down ?? 0);
+  const was = down != null ? [...text.matchAll(new RegExp(String.raw`\b(?:was|previously|originally|reduced from)\s*:?\s*${amt}`, "g"))].map((m) => parseNumber(m[1])).find((n) => n !== car && n !== car + extra) ?? null : null;
+  return { advertised: price, down, fee, addons, was };
+}
+
+/** The terms in words, the ad's figure first, then any seller-reported change. */
+export function termsText(t: PriceTerms): string {
+  const p = usdText(t.advertised);
+  const required = t.addons.filter((x) => x.status === "required");
+  const addonNotes = t.addons
     .filter((x) => x.status === "optional" || x.status === "unclear")
     .map((x) => (x.status === "optional" ? ` The ${usdText(x.amount)} ${x.label} is optional: you can decline it.` : ` Ask whether the ${usdText(x.amount)} ${x.label} is required, and whether it's in the price.`))
     .join("");
-  const withAddons = (base: number) =>
-    required.map((x, i) => `${usdText(base + required.slice(0, i + 1).reduce((s, y) => s + y.amount, 0))} with the required ${usdText(x.amount)} ${x.label}`).join(", ");
-  if (after) {
-    const down = parseNumber(after[1]);
-    const car = price + down;
-    const was = [...text.matchAll(new RegExp(String.raw`\b(?:was|previously|originally|reduced from)\s*:?\s*${amt}`, "g"))].map((m) => parseNumber(m[1])).find((n) => n !== car && n !== car + extra);
+  const { over, revised } = termsTotals(t);
+  const gone = required.filter((x) => t.removed?.includes(x.amount));
+  const scenario = revised != null
+    ? ` The seller says the ${gone.map((x) => `${usdText(x.amount)} ${x.label}`).join(" and the ")} ${gone.length > 1 ? "were" : "was"} removed: ${usdText(revised)} before tax and registration in that case. Get that in writing; the ad's figure stays until then.`
+    : "";
+  const base = t.advertised + (t.down ?? 0) + (t.fee ?? 0);
+  const withAddons = required.map((x, i) => `${usdText(base + required.slice(0, i + 1).reduce((s, y) => s + y.amount, 0))} with the required ${usdText(x.amount)} ${x.label}`).join(", ");
+  const was = t.was ? `, more than the ${usdText(t.was)} it says it was` : "";
+  if (t.down != null) {
+    const car = t.advertised + t.down;
     if (required.length) {
-      const base = car + (fee ?? 0);
-      return `${p} is what's left after a required ${usdText(down)} down: ${usdText(car)} for the car${fee ? `, ${usdText(car + fee)} with the ${usdText(fee)} fee` : ""}, ${withAddons(base)}, before tax and registration (${usdText(base + extra - price)} more than the advertised ${p})${was ? `, more than the ${usdText(was)} it says it was` : ""}. Ask for the cash price in writing.${addonNotes}`.replace(/\.$/, "");
+      return `${p} is what's left after a required ${usdText(t.down)} down: ${usdText(car)} for the car${t.fee ? `, ${usdText(car + t.fee)} with the ${usdText(t.fee)} fee` : ""}, ${withAddons}, before tax and registration (${usdText(over)} more than the advertised ${p})${was}. Ask for the cash price in writing.${addonNotes}${scenario}`.replace(/\.$/, "");
     }
-    return `${p} is what's left after a required ${usdText(down)} down: ${usdText(car)} for the car${fee ? `, ${usdText(car + fee)} with the ${usdText(fee)} fee before tax and registration` : ""}${was ? `, more than the ${usdText(was)} it says it was` : ""}. Ask for the cash price in writing${addonNotes ? `.${addonNotes}`.replace(/\.$/, "") : ""}`;
+    return `${p} is what's left after a required ${usdText(t.down)} down: ${usdText(car)} for the car${t.fee ? `, ${usdText(car + t.fee)} with the ${usdText(t.fee)} fee before tax and registration` : ""}${was}. Ask for the cash price in writing${addonNotes ? `.${addonNotes}`.replace(/\.$/, "") : ""}`;
   }
-  // No condition on the price, but a product the ad says is required and not in it: the price isn't what you'd pay.
-  if (required.length) {
-    const base = price + (fee ?? 0);
-    return `${p} plus required dealer products: ${fee ? `${usdText(base)} with the ${usdText(fee)} fee, ` : ""}${withAddons(base)}, before tax and registration (${usdText(base + extra - price)} more than the advertised ${p}). Ask for the price without them, in writing${addonNotes ? `.${addonNotes}`.replace(/\.$/, "") : ""}`;
+  return `${p} plus required dealer products: ${t.fee ? `${usdText(base)} with the ${usdText(t.fee)} fee, ` : ""}${withAddons}, before tax and registration (${usdText(over)} more than the advertised ${p}). Ask for the price without them, in writing.${addonNotes}${scenario}`.replace(/\.$/, "");
+}
+
+/**
+ * Required products a seller's message says were removed ("We removed the $1,495 protection package"): the amounts of
+ * the ad's required products it names, by amount or by the product's name. A denial or a question removes nothing.
+ */
+export function removedCharges(reply: string, t: PriceTerms): number[] {
+  const out: number[] = [];
+  for (const s of reply.split(/(?<=[.!?])\s+|\n+/)) {
+    const n = normalizeText(s);
+    if (/\?\s*$/.test(s) || !/\b(?:removed?|took (?:it |that |the \S+ )?off|taken off|dropped|waived|no longer (?:required|mandatory|needed))\b/.test(n)) continue;
+    if (/\b(?:not|haven'?t|hasn'?t|didn'?t|can'?t|cannot|won'?t|couldn'?t|never|unable to)\b[^.!?]{0,15}\b(?:remove|removed|take|waive|drop)/.test(n)) continue;
+    const amounts = [...n.matchAll(/\$\s?(\d{1,3}(?:,\d{3})+|\d{2,5})\b/g)].map((m) => parseNumber(m[1]));
+    for (const x of t.addons) {
+      if (x.status !== "required" || out.includes(x.amount)) continue;
+      if (amounts.length ? amounts.includes(x.amount) : n.includes(x.label.split(" ")[0])) out.push(x.amount);
+    }
   }
+  return out;
+}
+
+export function priceTermsOf(text: string, price: number | null, fee: number | null): string | null {
+  if (price == null) return null;
+  const terms = priceTermsData(text, price, fee);
+  if (terms) return termsText(terms);
+  const amt = String.raw`\$\s?(\d{1,3}(?:,\d{3})+|\d{3,6})`;
+  const p = usdText(price);
+  if (/\bprice (?:does not|doesn'?t|won'?t) require (?:a |any )?down|\bno down payment (?:is )?(?:required|needed)|\$0 down\b/.test(text)) return null;
   const down =
     new RegExp(String.raw`\bprice (?:reflects|includes|assumes|requires|is with|is based on|based on|with) (?:a |an )?${amt} down\b`).exec(text) ??
     new RegExp(String.raw`\bprice (?:reflects|includes|assumes|requires|is based on|based on) (?:a |an )?(?:required )?down payment of ${amt}`).exec(text);
@@ -1056,6 +1120,7 @@ export function parseListing(input: string): ParsedListing {
   // With the price not sure, the fees on top of it aren't either (which stack do they belong to?).
   let docFee = priced.unsure ? null : feesToTotal(text, priced.price) ?? docFeeSaid ?? priced.docFee ?? null;
   // A price that holds only with money down, the dealer's financing or a trade-in isn't the cash price: not sure, said why.
+  const termsData = priceTermsData(text, priced.price, docFee);
   const terms = priceTermsOf(text, priced.price, docFee);
   if (terms) {
     unsure.push({ field: "price", values: [terms] });
@@ -1100,6 +1165,7 @@ export function parseListing(input: string): ParsedListing {
     dealerName: findDealerName(carRaw) ?? card?.name ?? null,
     dealerCard: card,
     ...(unsure.length ? { unsure } : {}),
+    ...(termsData ? { priceTerms: termsData } : {}),
   };
 }
 

@@ -9,7 +9,8 @@ import { milesReadings } from "@/lib/seller-replies";
 export type Fact =
   | { kind: "auctionSold"; value: number; quote: string }
   | { kind: "price"; value: number; quote: string }
-  | { kind: "miles"; value: number; quote: string }
+  /** In miles; `km` keeps a reading given in kilometers. */
+  | { kind: "miles"; value: number; quote: string; km?: number }
   | { kind: "zip"; value: string; quote: string }
   | { kind: "seller"; value: "dealer" | "private"; quote: string }
   | { kind: "owners"; value: number; quote: string }
@@ -62,7 +63,7 @@ export function factsFromSentence(raw: string): Fact[] {
   // an amount off, or anything under $1,000 ("take $500 off" isn't a price).
   const NOT_PRICE = String.raw`(?!\s*(?:off|less|discount|more|deposit|down\b|to hold|for (?:a |the )?deposit|doc|fee|out the door|otd))`;
   const prices = [
-    ...text.matchAll(new RegExp(String.raw`\b(?:asking(?: price)?(?: is)?|price is|priced (?:at|for)|listed (?:at|for)|they want|wants|selling (?:it )?for|offered (?:at|for)|(?:would|will|'d|'ll|could|can) (?:take|do|accept|let it go for)|(?:came|come|coming|go|goes|went|dropped|dropping|drop|lowered|lowering|reduced|cut|knocked|knock|brought|bring) (?:it |the price |(?:his|her|their) price )?(?:down )?to|(?:won'?t|will not|can'?t|cannot|wouldn'?t) (?:go |come |take )?(?:any )?(?:below|under|lower than|less than)|(?:lowest|bottom line|bottom dollar|least|final offer|best offer)(?: price)?(?: (?:he|she|they)(?:'ll| will| would| can| could)?(?: go| take| do| accept)?)? is|counter(?:ed|s)?(?: (?:my|our) \S+)? (?:at|with)|came back (?:at|with)|accepted (?:my |our )?offer (?:of|at)|price (?:dropped|went down|was (?:lowered|reduced|cut)|is now|now) (?:to )?|(?:best|final|lowest|new|cash) price(?: is| of)?|agreed (?:to|on))\s*:?\s*${AMOUNT}${NOT_PRICE}`, "gi")),
+    ...text.matchAll(new RegExp(String.raw`\b(?:asking(?: price)?(?: is)?|(?:i|we|he|she|they) meant|price is|priced (?:at|for)|listed (?:at|for)|they want|wants|selling (?:it )?for|offered (?:at|for)|(?:would|will|'d|'ll|could|can) (?:take|do|accept|let it go for)|(?:came|come|coming|go|goes|went|dropped|dropping|drop|lowered|lowering|reduced|cut|knocked|knock|brought|bring) (?:it |the price |(?:his|her|their) price )?(?:down )?to|(?:won'?t|will not|can'?t|cannot|wouldn'?t) (?:go |come |take )?(?:any )?(?:below|under|lower than|less than)|(?:lowest|bottom line|bottom dollar|least|final offer|best offer)(?: price)?(?: (?:he|she|they)(?:'ll| will| would| can| could)?(?: go| take| do| accept)?)? is|counter(?:ed|s)?(?: (?:my|our) \S+)? (?:at|with)|came back (?:at|with)|accepted (?:my |our )?offer (?:of|at)|price (?:dropped|went down|was (?:lowered|reduced|cut)|is now|now) (?:to )?|(?:best|final|lowest|new|cash) price(?: is| of)?|agreed (?:to|on))\s*:?\s*${AMOUNT}${NOT_PRICE}`, "gi")),
     ...text.matchAll(new RegExp(String.raw`\b(?:said|says|for)\s+${AMOUNT}\s+(?:cash|firm|obo|or best offer|plus (?:tax|fees|tax and fees|doc)|before (?:tax|fees))\b`, "gi")),
     // "13k is his lowest", "12,500 is the lowest she'll go", "14,000 is my final price" (said by the seller)
     ...text.matchAll(new RegExp(String.raw`(?<![\w$,.])${AMOUNT}\s+is\s+(?:his|her|their|the|my)\s+(?:lowest|bottom(?: line)?|final|best|last)\b`, "gi")),
@@ -74,7 +75,10 @@ export function factsFromSentence(raw: string): Fact[] {
   // Miles. A reading of another car ("my last car had 198,000 miles"), a part ("the replacement engine has 60,000") or
   // the ad's own figure ("the ad says 98,000 miles, but…") isn't this car's mileage now.
   const readings = milesReadings(text);
-  const notNow = new Set(readings.filter((r) => r.role === "other-car" || r.role === "part" || r.role === "advertised").map((r) => r.value));
+  // The first reading given as this car's mileage now ("198k, not 98k" → 198,000; "198k km" → kept in km too).
+  const now = readings.find((r) => r.role === "current");
+  if (now) out.push({ kind: "miles", value: now.value, quote: now.sentence, ...(now.km ? { km: now.km } : {}) });
+  const notNow = new Set(readings.filter((r) => r.role !== "current").map((r) => r.value));
   for (const r of readings) if (r.role === "current") notNow.delete(r.value);
   const mi = [...text.matchAll(/\b(\d{1,3}(?:,\d{3})+|\d{4,6}|\d{1,3}(?:\.\d)?\s?k)\s*(?:miles|mi)\b|\bodometer(?: reads| shows| says| is| at| reading)?:?\s*(\d{1,3}(?:,\d{3})+|\d{4,6})/gi)].find((m) => {
     if (m[2]) return true;
@@ -89,7 +93,7 @@ export function factsFromSentence(raw: string): Fact[] {
     if (/\b(?:replaced|done|changed|serviced|rebuilt|installed|fixed|put on|swapped|due|needs?|recommended)\b[^.;,]{0,30}\bat\s*$/i.test(before)) return false;
     return true;
   });
-  if (mi) {
+  if (mi && !now && !readings.length) {
     const s = (mi[1] ?? mi[2]).replace(/,/g, "").replace(/\s/g, "");
     const v = /k$/i.test(s) ? Math.round(parseFloat(s) * 1_000) : Number(s);
     if (v > 0 && v < 1_000_000) out.push({ kind: "miles", value: v, quote: quote(mi) });
@@ -172,7 +176,7 @@ export function factText(f: Fact): string {
   switch (f.kind) {
     case "auctionSold": return `Sold at auction for $${f.value.toLocaleString("en-US")}`;
     case "price": return `Asking price $${f.value.toLocaleString("en-US")}`;
-    case "miles": return `${f.value.toLocaleString("en-US")} miles`;
+    case "miles": return f.km ? `${f.km.toLocaleString("en-US")} km (about ${f.value.toLocaleString("en-US")} miles)` : `${f.value.toLocaleString("en-US")} miles`;
     case "zip": return `Your ZIP ${f.value}`;
     case "seller": return f.value === "dealer" ? "Seller is a dealer" : "Private seller";
     case "owners": return `${f.value} owner${f.value > 1 ? "s" : ""}`;

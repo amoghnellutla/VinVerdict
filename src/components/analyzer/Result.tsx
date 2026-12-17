@@ -86,6 +86,8 @@ import { type BuyerRules } from "@/lib/rules/rules";
 import { RulesFit } from "./RulesFit";
 import { VerdictSummary } from "./VerdictSummary";
 import { answerFor, decisionFrom, evidenceFrom, knownFrom, milesDispute, milesHoldText, verdictAndValue } from "@/lib/verdict/full-check";
+import { changeNote, nextStep, type Snapshot } from "@/lib/verdict/next-step";
+import { termsTotals } from "@/lib/listing/parse";
 import { Assistant } from "./Assistant";
 import { ReadPanel } from "./ReadPanel";
 import { DealSheet } from "./DealSheet";
@@ -412,6 +414,9 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       window.removeEventListener("afterprint", restore);
     };
   }, []);
+
+  // What changed since the last told message (set below, once the decision is known).
+  const [changed, setChanged] = useState<{ told: number; key: string; snap: Snapshot; note: { title: string; text: string } | null } | null>(null);
 
   if (a.listing.kind === "url") {
     return <LinkOnly host={a.listing.sourceHost} />;
@@ -849,14 +854,24 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     </ReportRow>,
   ];
   // The decision's one action: what to do next, for this verdict.
-  const primary =
-    decision.level === "investigate"
-      ? { label: "Get the history report", to: "history-report" }
-      : decision.level === "thin"
-        ? { label: `Ask the ${isDealer ? "dealer" : "seller"} for the VIN and price`, to: "ask-seller" }
-        : decision.level === "stop" && sellerArea.status === "stop"
-          ? { label: "What to tell the seller", to: "ask-seller" }
-          : { label: `Message the ${isDealer ? "dealer" : "seller"}`, to: "ask-seller" };
+  // One primary action from the current state, highest stakes first (lib/verdict/next-step.ts).
+  const primary = nextStep({
+    level: decision.level,
+    hitIds: hits.map((h) => h.id),
+    priceUnclear: m.listing.price == null && !!m.listing.unsure?.some((u) => u.field === "price"),
+    priceMissing: m.listing.price == null && !m.listing.unsure?.some((u) => u.field === "price"),
+    dealer: isDealer,
+    sellerStop: sellerArea.status === "stop",
+    historyRead: answers.damage !== "unknown" || answers.title !== "unknown",
+  });
+  // What changed since the last message told (lib/verdict/next-step `changeNote`): set when a told item is added or
+  // undone, and only for a consequential change (a level, a mileage hold, a seller-reported price).
+  const priceTotals = m.listing.priceTerms && m.listing.price == null ? termsTotals(m.listing.priceTerms) : null;
+  const snap: Snapshot = { level: decision.level, title: decision.title, dispute: selling ? null : disputeLine(m.listing, "miles"), revised: priceTotals?.revised ?? null, total: priceTotals?.total ?? null };
+  const snapKey = JSON.stringify(snap);
+  if (!changed) setChanged({ told: told.length, key: snapKey, snap, note: null });
+  else if (changed.told !== told.length) setChanged({ told: told.length, key: snapKey, snap, note: changeNote(changed.snap, snap) });
+  else if (changed.key !== snapKey) setChanged({ ...changed, key: snapKey, snap });
 
   return (
     <ReportPartsContext.Provider value={setPart}>
@@ -913,12 +928,23 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
             action={
               <>
                 <button type="button" className="btn btn-primary" onClick={() => revealAndScroll(primary.to)}>{primary.label}</button>
-                {m.listing.price != null && (
-                  <button type="button" className="link text-sm" onClick={() => revealAndScroll("row-price")}>See the price and fees</button>
+                {primary.why && <span className="text-sm text-muted">{primary.why}</span>}
+                {(m.listing.price != null || priceTotals) && (
+                  <button type="button" className="link text-sm" onClick={() => revealAndScroll("row-price")}>{priceTotals ? "Show the breakdown" : "See the price and fees"}</button>
                 )}
               </>
             }
           />
+          {changed?.note && told.length > 0 && (
+            <div role="status" className="rounded-lg border border-border bg-surface px-4 py-3 print:hidden">
+              <p className="font-semibold">{changed.note.title}</p>
+              <p className="mt-1 text-sm">{changed.note.text}</p>
+              <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                <button type="button" className="link" onClick={() => revealAndScroll(primary.to)}>{primary.label}</button>
+                <button type="button" className="link" onClick={() => setTold((x) => x.slice(0, -1))}>Undo the last message</button>
+              </p>
+            </div>
+          )}
           {fit && <RulesFit fit={fit} />}
           </>
         )}
@@ -1199,13 +1225,16 @@ function CarLine({ a }: { a: Analysis }) {
   const fee = dealerFee(l);
   // What the buyer corrected is theirs, not the ad's.
   const entered = (f: "price" | "miles") => (l.fixed?.includes(f) ? " (you entered)" : "");
+  const totals = l.priceTerms && l.price == null ? termsTotals(l.priceTerms) : null;
   const facts = [
     l.price != null &&
       (fee
         ? { value: money(l.price + fee), label: `asking with the ${money(fee)} dealer fee (${money(l.price)} before it)${entered("price")}` }
         : { value: money(l.price), label: `asking${entered("price")}` }),
     // The ad gives two prices or two mileages: say so instead of picking one.
-    l.price == null && adSays(l, "price") && { value: "Price not sure", label: `the ad shows ${adSays(l, "price")}` },
+    // The ad's own arithmetic, in one total: the breakdown is in the price row.
+    l.price == null && totals && { value: `${money(totals.total)} before tax and registration`, label: `${money(totals.over)} above the advertised ${l.priceTerms!.down != null ? "balance" : "price"} of ${money(l.priceTerms!.advertised)}${totals.revised != null ? `; ${money(totals.revised)} if the seller's removal is confirmed in writing` : ""}` },
+    l.price == null && !totals && adSays(l, "price") && { value: "Price not sure", label: `the ad shows ${adSays(l, "price")}` },
     l.miles != null && { value: miles(l.miles)?.replace(" mi", ""), label: `${l.miles === 1 ? "mile" : "miles"}${entered("miles")}` },
     // The seller's readings against the ad's: neither is the car's yet, and every price figure waits.
     l.miles == null && disputeLine(l, "miles") && { value: "Mileage disputed · pricing paused", label: disputeLine(l, "miles")! },

@@ -47,13 +47,18 @@ export type ReplyHit = RuleHit & { quote: string | null; suggest: string | null 
 const sentencesOf = (text: string) =>
   text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
 
-const MILES = /\b(\d{1,3}(?:,\d{3})+|\d{4,6}|\d{1,3}(?:\.\d)?\s?k)\s*(?:miles|mi)\b/g;
+// A reading with its unit ("198,000 miles", "98k mi", "198k km"), or without one ("198k", "198,000") when the sentence
+// is about the odometer or mileage. Never a dollar amount, and never a bare 4-6 digit number without a unit (a year).
+const MILES = /(?<![$\d.,])(\d{1,3}(?:,\d{3})+|\d{4,6}|\d{1,3}(?:\.\d)?\s?k)\b(?:\s*(miles|mi|km|kms|kilomet(?:er|re)s?)\b)?/g;
+const ODO_CONTEXT = /\b(odometer|odo|mileage|miles|mi|km)\b/;
+const KM_TO_MI = 0.621371;
 // What a number of miles is about, from the words just before and after it. Only "current" readings can contradict
 // the ad: "replaced at 60,000 miles" is a past service, "the ad says 98,000 miles" repeats the ad, "every 5,000 miles"
 // is an interval, "100,000-mile warranty" a limit, "30 miles away" a distance.
 // "my last car had 198,000 miles" is another car; "the replacement engine has 60,000 miles" is a part; "I drive 15,000
 // miles a year" is use.
-export type MilesRole = "current" | "advertised" | "service" | "interval" | "warranty" | "distance" | "annual" | "part" | "other-car";
+// "rejected": a reading the message denies ("198k, not 98k", "it's not 98k"): kept as evidence, never a claim.
+export type MilesRole = "current" | "advertised" | "service" | "interval" | "warranty" | "distance" | "annual" | "part" | "other-car" | "rejected";
 const SERVICE_BEFORE = /\b(replaced|rebuilt|swapped|installed|changed|serviced|done|put in|new|fixed|repaired|had|got)\b[^.!?]{0,40}\bat (about |around |roughly )?$/;
 const OTHER_CAR = /\b(my|our|his|her|their|the) (last|old|previous|other|first|former|second|wife'?s|husband'?s|son'?s|daughter'?s|dad'?s|mom'?s|brother'?s|sister'?s)\b/;
 const PART_BEFORE = /\b(replacement|replaced|swapped|rebuilt|remanufactured|reman|new|newer|used|different)\s+(engine|motor|transmission|trans|gearbox|battery|hybrid battery)\b[^.!?]{0,30}$/;
@@ -62,13 +67,15 @@ function roleOf(before: string, after: string): MilesRole {
   if (/^\s*(a|per|each|every|\/)\s?(year|yr|month|mo|week|day)\b/.test(after) || /\b(i|we|you)\s+(drive|commute|put on|do)\b[^.!?]{0,20}$/.test(before)) return "annual";
   if (PART_BEFORE.test(before)) return "part";
   if (OTHER_CAR.test(before) && !/\b(this|the) (car|one|vehicle|accord|camry|civic|corolla)\b[^.!?]*$/.test(before.replace(OTHER_CAR, ""))) return "other-car";
-  if (/\b(every|each|intervals? of)\s*$/.test(before) || /^\s*(intervals?|service intervals?)\b/.test(after)) return "interval";
+  if (/\b(every|each|intervals? of|after|until|within|up to)\s*$/.test(before) || /^\s*(intervals?|service intervals?)\b/.test(after)) return "interval";
+  if (/\b(due|needs?|recommended)\b[^.;,]{0,30}\bat\s*$/.test(before) || /^\s*(?:of )?(?:warranty|left on)\b/.test(after)) return "service";
   if (/^[\s-]*(\/\s*\d+\s*(years?|yrs?)\s*)?(warranty|powertrain|coverage)\b/.test(after) || /\bwarranty\b[^.!?]{0,30}$/.test(before)) return "warranty";
   if (SERVICE_BEFORE.test(before) || /\b(ago|back)\b/.test(after.slice(0, 15))) return "service";
   if (/\b(the )?(ad|listing|post|posting)\b[^.!?]{0,20}\b(says?|said|shows?|listed|lists|had|has|was)\b[^.!?]{0,10}$|\b(listed|advertised) (it )?(at|as|with)\s*$/.test(before)) return "advertised";
   return "current";
 }
-export type MilesReading = { value: number; role: MilesRole; sentence: string };
+/** `value` is in miles; `km` is the reading as given when it was in kilometers. */
+export type MilesReading = { value: number; role: MilesRole; sentence: string; km?: number };
 /**
  * Every mileage a message gives, in the order given, with what it's about. Read sentence by sentence: a sentence about
  * another car ("My last car was a Civic.") carries over to the next one that only says "it" ("It had 198,000 miles"),
@@ -81,14 +88,19 @@ export function milesReadings(raw: string): MilesReading[] {
     const t = normalizeText(sentence);
     if (/^(this|the) (car|one|vehicle|accord|camry|civic|corolla|odometer)\b|\bthis (car|one|vehicle|accord|camry|civic|corolla)\b/.test(t)) otherSubject = false;
     const carriesOther = otherSubject && /^(it|that one|that car|that|she)\b/.test(t);
+    const odo = ODO_CONTEXT.test(t);
     for (const m of t.matchAll(MILES)) {
       const rawN = m[1].replace(/,/g, "").replace(/\s/g, "");
+      if (!m[2] && (!odo || /^\d{4,6}$/.test(rawN))) continue;
       const n = rawN.endsWith("k") ? Math.round(parseFloat(rawN) * 1000) : Number(rawN);
       if (!Number.isFinite(n) || n < 1000) continue;
+      const km = !!m[2] && /^k/.test(m[2]);
       const before = t.slice(Math.max(0, m.index - 70), m.index);
       const after = t.slice(m.index + m[0].length, m.index + m[0].length + 40);
-      const role = roleOf(before, after);
-      out.push({ value: n, role: role === "current" && carriesOther ? "other-car" : role, sentence });
+      let role = roleOf(before, after);
+      if (role === "current" && carriesOther) role = "other-car";
+      if ((role === "current" || role === "advertised") && /\b(?:not|isn'?t|never|no longer)\s*(?:even\s*)?$/.test(before)) role = "rejected";
+      out.push({ value: km ? Math.round(n * KM_TO_MI) : n, role, sentence, ...(km ? { km: n } : {}) });
     }
     if (OTHER_CAR.test(t) && /\b(car|truck|vehicle|suv|van|one|accord|camry|civic|corolla|honda|toyota)\b/.test(t)) otherSubject = true;
   }
@@ -164,9 +176,13 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
   // Every reading they gave, in the order they gave it: a correction ("sorry, typo: 121,000") is another claim, not
   // proof, so the whole sequence is kept (198,000 → 148,000 → 198,000 stays three claims) and the newest is quoted.
   // The same figure twice in a row is one claim said twice.
-  const said = ad ? currentMiles(t).filter((n, i, all) => i === 0 || all[i - 1] !== n) : [];
+  const readings = ad ? milesReadings(t) : [];
+  const said = readings.filter((r) => r.role === "current").map((r) => r.value).filter((n, i, all) => i === 0 || all[i - 1] !== n);
   if (ad && said.some((n) => offFromAd(n, ad))) {
-    const fmt = (n: number) => `${n.toLocaleString("en-US")}${offFromAd(n, ad) ? "" : " (the ad's figure)"}`;
+    const kmOf = (n: number) => readings.find((r) => r.value === n && r.km)?.km;
+    const fmt = (n: number) => `${kmOf(n) ? `${kmOf(n)!.toLocaleString("en-US")} km (about ${n.toLocaleString("en-US")} miles)` : n.toLocaleString("en-US")}${offFromAd(n, ad) ? "" : " (the ad's figure)"}`;
+    // "198k, not 98k": the seller denies the ad's figure (kept as evidence, not as one of their readings).
+    const disputes = readings.some((r) => r.role === "rejected" && !offFromAd(r.value, ad)) ? ` and disputes the ad's ${ad.toLocaleString("en-US")}` : "";
     const last = said[said.length - 1];
     const wait = "Until an odometer photo settles it, every figure is possible, so the price figures wait for it (the asking price stays).";
     out.push({
@@ -174,7 +190,7 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
       title: said.length > 1 ? "Their miles keep changing" : "Their miles don't match the ad",
       reason: said.length > 1
         ? `The ad says ${ad.toLocaleString("en-US")} miles; their messages say ${said.map(fmt).join(", then ")}. A seller's correction is another claim, not proof. ${wait}`
-        : `The ad says ${ad.toLocaleString("en-US")} miles; their message says ${last.toLocaleString("en-US")} (${Math.abs(last - ad).toLocaleString("en-US")} apart). ${wait}`,
+        : `The ad says ${ad.toLocaleString("en-US")} miles; their message says ${fmt(last)}${disputes} (${Math.abs(last - ad).toLocaleString("en-US")} apart). ${wait}`,
       quote: [...sentences].reverse().find((s) => currentMiles(normalizeText(s)).includes(last)) ?? null, suggest: REPLY["story-miles"],
     });
   }
