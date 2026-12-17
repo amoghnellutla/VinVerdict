@@ -11,7 +11,10 @@ import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
 import { readBuyerZip } from "@/lib/buyer-zip";
 import { checkDealSheet, type AdFacts, type Verdict } from "@/lib/dealsheet/check";
+import { dealLedger } from "@/lib/dealsheet/ledger";
 import { negotiationPlan } from "@/lib/dealsheet/negotiate";
+import type { PriceTerms } from "@/lib/listing/parse";
+import { PriceLedger } from "./PriceLedger";
 import { parseDealSheet } from "@/lib/dealsheet/parse";
 import { redactDealSheet } from "@/lib/dealsheet/redact";
 import { isStateCode, STATES, type StateCode } from "@/lib/geo/zip";
@@ -48,8 +51,10 @@ const BADGE: Record<Verdict, { word: string; cls: string }> = {
  * text), and every line is read and checked on this device, with a negotiation plan that assumes every add-on is
  * refused. Nothing is uploaded; the buyer's own details are taken out before anything is shown.
  */
-export function DealSheet({ ad, car = null, modelYear = null, standalone = false, guest = true, ai = false, onChecked = null, onExample = null, defaultCondition = "used" }: {
+export function DealSheet({ ad, terms = null, car = null, modelYear = null, standalone = false, guest = true, ai = false, onChecked = null, onExample = null, defaultCondition = "used" }: {
   ad: AdFacts | null;
+  /** The ad's own price arithmetic (and a seller's removal), for the price ledger beside the paperwork. */
+  terms?: PriceTerms | null;
   car?: string | null;
   modelYear?: number | null;
   /** On its own page, under the page's own title. */
@@ -137,6 +142,11 @@ export function DealSheet({ ad, car = null, modelYear = null, standalone = false
     return { sheet, c, plan, both };
   }, [read, ad, st, modelYear, car, apr, aiRead, condition]);
 
+  // The ad, the seller's quote and this paper, kept apart (lib/dealsheet/ledger).
+  const ledger = useMemo(
+    () => (terms ? dealLedger(terms, result?.sheet.lines.length ? result.sheet : null, { paperLabel: read ? `The paperwork (${read.from})` : undefined, paperDate: read ? read.at.slice(0, 10) : null }) : null),
+    [terms, result, read],
+  );
   const current = useMemo(() => (result && read && result.sheet.lines.length ? snapshot(result.sheet, result.c, { car, from: read.from, at: new Date(read.at) }) : null), [result, read, car]);
   const others = saved.filter((x) => x.id !== current?.id);
   const earlier = others.find((x) => x.id === compareId) ?? others[0] ?? null;
@@ -278,6 +288,8 @@ export function DealSheet({ ad, car = null, modelYear = null, standalone = false
         {busy && <p role="status" className="mt-2 text-sm">{busy}</p>}
         {error && <p role="alert" className="mt-2 rounded-md bg-bad-soft px-3 py-2 text-sm text-bad">{error}</p>}
       </div>
+
+      {ledger && <PriceLedger ledger={ledger} />}
 
       {result && read && (
         <div className="space-y-5">

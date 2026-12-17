@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { analyzeCarAction } from "@/app/actions/ai";
+import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
+import { STATE_LABEL, type EvidenceRequest, type RequestState } from "@/lib/evidence/requests";
 import type { Decision as Report, Level } from "@/lib/decision";
 import { codeVerdict, type Decision, type Verdict } from "@/lib/verdict/analyst";
 import { TRUST_TEXT, type Fact } from "@/lib/verdict/evidence";
@@ -17,6 +19,13 @@ const TONE: Record<Level, { box: string; title: string }> = {
 /** The analyst's call agrees with the rules' level: only then does its one-line headline lead the decision. */
 const AGREES: Record<Level, Decision[]> = { stop: ["skip"], verify: ["closer-look"], thin: ["closer-look"], investigate: ["closer-look", "strong"] };
 const MAX_REASONS = 3;
+const STATE_TONE: Record<RequestState, string> = {
+  requested: "bg-surface-muted text-foreground",
+  received: "bg-surface-muted text-foreground",
+  reviewed: "bg-warn-soft text-warn",
+  conflicting: "bg-bad-soft text-bad",
+  resolved: "bg-good-soft text-good",
+};
 /**
  * A reason's line when closed: short ones whole, long ones to their first sentence without its aside ("Hybrid battery
  * warranty: past Toyota's 8-year/100,000-mile term"). The full text is the first thing inside.
@@ -37,7 +46,17 @@ const AUTO_RUNS = 3;
  * on, with how far each can be trusted), and what would change it. Built by code from the evidence straight away; for
  * the owner, a free AI analyst then writes it from the same evidence, fact-checked by code (lib/verdict/analyst.ts).
  */
-export function VerdictSummary({ facts, ai, d, action, rulesBelow = false }: { facts: Fact[]; ai: boolean; d: Report; action?: ReactNode; rulesBelow?: boolean }) {
+export function VerdictSummary({ facts, ai, d, action, rulesBelow = false, requests = [], draft = null }: {
+  facts: Fact[];
+  ai: boolean;
+  d: Report;
+  action?: ReactNode;
+  rulesBelow?: boolean;
+  /** What would settle each open finding, and its state (lib/evidence/requests). */
+  requests?: EvidenceRequest[];
+  /** A short message to the seller from the open requests: copied by the buyer, never sent. */
+  draft?: string | null;
+}) {
   const key = useMemo(() => JSON.stringify(facts.map((f) => [f.id, f.weight, f.text])), [facts]);
   const code = useMemo(() => codeVerdict(facts), [facts]);
   const [got, setGot] = useState<{ key: string; verdict: Verdict; provider: string } | null>(null);
@@ -120,12 +139,37 @@ export function VerdictSummary({ facts, ai, d, action, rulesBelow = false }: { f
         </p>
       )}
       {action && <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 print:hidden">{action}</div>}
-      {facts.length > 0 && v.changeMind.length > 0 && (
+      {facts.length > 0 && (v.changeMind.length > 0 || requests.length > 0) && (
         <details className="mt-3">
           <summary className="cursor-pointer font-semibold">What would change this</summary>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-            {v.changeMind.map((c) => <li key={c}>{c}</li>)}
-          </ul>
+          {v.changeMind.length > 0 && (
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
+              {v.changeMind.map((c) => <li key={c}>{c}</li>)}
+            </ul>
+          )}
+          {requests.length > 0 && (
+            <ul className="mt-2 space-y-2 text-sm" aria-label="What to get, and what settles it">
+              {requests.map((r) => (
+                <li key={r.id} className="border-l border-border pl-3 [overflow-wrap:anywhere]">
+                  <span className={`mr-2 inline-block rounded px-2 py-0.5 text-xs font-semibold ${STATE_TONE[r.state]}`}>{STATE_LABEL[r.state]}</span>
+                  <span className="font-semibold">{r.ask}</span>
+                  <span className="mt-0.5 block"><span className="text-muted">Settled when:</span> {r.resolvesWhen}</span>
+                  <span className="block"><span className="text-muted">Not enough:</span> {r.notEnough}</span>
+                  {r.notes.map((n) => <span key={n} className="block text-muted">{n}</span>)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {draft && (
+            <div className="mt-3 print:hidden">
+              <p className="text-sm font-semibold">Short message to the seller</p>
+              <p className="mt-1 whitespace-pre-wrap rounded-md border border-border px-3 py-2 text-sm">{draft}</p>
+              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <CopyButton text={draft} label="Copy message" className="btn btn-secondary" />
+                <span className="text-muted">Only copied: VinVerdict never sends it.</span>
+              </p>
+            </div>
+          )}
         </details>
       )}
       {facts.length > 0 && elsewhere.length > 0 && (
