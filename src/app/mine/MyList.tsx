@@ -4,24 +4,11 @@ import { dealSummaryText } from "@/lib/deal/summary";
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { ExternalLink } from "@/components/ExternalLink";
-import { accidentText, cleanRecord, mpgText, powertrainText, titleText } from "@/lib/cars/display";
-import type { CarFacts } from "@/lib/cars/store";
-import { AREA_LABEL, type AreaStatus, type Level } from "@/lib/decision";
+import { mpgText, powertrainText } from "@/lib/cars/display";
 import { usdWithFee } from "@/lib/format";
-import { importFile, load, maybeSameCar, merge, parseWorkspace, remove, save, setNote, WORKSPACE_KEY, type SavedCar } from "@/lib/workspace/local";
-
-const LEVEL_TAG: Record<Level, string> = {
-  stop: "bg-bad-soft text-bad",
-  verify: "bg-warn-soft text-warn",
-  investigate: "bg-surface-muted text-foreground",
-  thin: "bg-surface-muted text-muted",
-};
-const STATUS: Record<AreaStatus, { word: string; text: string }> = {
-  stop: { word: "Warning", text: "text-bad" },
-  verify: { word: "Check", text: "text-warn" },
-  ok: { word: "OK so far", text: "text-good" },
-  unchecked: { word: "Not checked", text: "text-muted" },
-};
+import { MAX_FINALISTS } from "@/lib/workspace/compare";
+import { importFile, load, maybeSameCar, merge, parseWorkspace, remove, save, setNote, WORKSPACE_KEY } from "@/lib/workspace/local";
+import { CompareFinalists, factsOf, LEVEL_TAG, recordOf } from "./CompareFinalists";
 
 // The saved list lives in localStorage; re-read it when this or another tab changes it.
 function subscribe(onChange: () => void) {
@@ -44,13 +31,6 @@ const usd = (n: number | null) => (n == null ? "–" : `$${n.toLocaleString("en-
 const mi = (n: number | null) => (n == null ? "–" : `${n.toLocaleString("en-US")} mi`);
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-/** The confirmed details in the shape My cars uses, so both read the same. */
-const factsOf = (c: SavedCar): CarFacts => ({ mpg: c.details?.mpg ?? null, powertrain: c.details?.powertrain ?? null, title: c.details?.titleStatus, accident: c.details?.accident });
-const recordOf = (c: SavedCar) => {
-  if (!c.details) return null;
-  const f = factsOf(c);
-  return { text: cleanRecord(f) ? "Clean title, no accidents reported" : `${titleText(f)}, ${accidentText(f).toLowerCase()}`, tone: cleanRecord(f) ? "text-good" : (f.title && !["clean", "unknown"].includes(f.title)) || f.accident === "reported" ? "text-bad" : "text-muted" };
-};
 const host = (u: string) => {
   try {
     return new URL(u).hostname.replace(/^www\./, "");
@@ -74,7 +54,7 @@ export function MyList() {
 
   if (cars === null) return <p className="text-muted">Loading your list…</p>;
 
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 5 ? p : [...p, id]));
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= MAX_FINALISTS ? p : [...p, id]));
   const comparing = cars.filter((c) => picked.includes(c.id));
 
   function exportList() {
@@ -113,6 +93,7 @@ export function MyList() {
         </p>
         <ImportButton onChange={importList} />
         {message && <p className="text-sm text-warn">{message}</p>}
+        <CompareFinalists saved={[]} listed={false} />
       </div>
     );
   }
@@ -134,8 +115,7 @@ export function MyList() {
           price, seller or story for the same car is worth asking about. Compare the photos and the VINs.
         </p>
       ))}
-      {comparing.length >= 2 && <Compare cars={comparing} />}
-      {cars.length >= 2 && comparing.length < 2 && <p className="mt-6 text-sm text-muted">Tick two to five cars to compare them side by side.</p>}
+      <CompareFinalists saved={comparing} listed />
 
       <ul className="mt-6 divide-y divide-border border-y border-border">
         {cars.map((c) => (
@@ -146,7 +126,7 @@ export function MyList() {
               checked={picked.includes(c.id)}
               onChange={() => toggle(c.id)}
               aria-label={`Compare ${c.title}`}
-              disabled={!picked.includes(c.id) && picked.length >= 5}
+              disabled={!picked.includes(c.id) && picked.length >= MAX_FINALISTS}
             />
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -207,50 +187,5 @@ function ImportButton({ onChange }: { onChange: (e: ChangeEvent<HTMLInputElement
       Import a list
       <input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => void onChange(e)} />
     </label>
-  );
-}
-
-function Compare({ cars }: { cars: SavedCar[] }) {
-  const rows: { label: string; cell: (c: SavedCar) => React.ReactNode }[] = [
-    { label: "Asking price", cell: (c) => usdWithFee(c.price, c.dealerFee) },
-    { label: "Miles", cell: (c) => mi(c.miles) },
-    { label: "MPG", cell: (c) => mpgText(factsOf(c)) ?? "–" },
-    { label: "Deal finder", cell: (c) => (c.details?.deal ? dealSummaryText(c.details.deal) : "Not run") },
-    { label: "Hybrid or not", cell: (c) => powertrainText(factsOf(c)) ?? "–" },
-    { label: "Title and accidents", cell: (c) => recordOf(c)?.text ?? "–" },
-    { label: "Next step", cell: (c) => <span className={`tag ${LEVEL_TAG[c.level]}`}>{c.verdict}</span> },
-    ...(["listing", "car", "price", "deal"] as const).map((area) => ({
-      label: AREA_LABEL[area],
-      cell: (c: SavedCar) => {
-        const r = c.areas.find((x) => x.area === area);
-        return r ? <><span className={`font-semibold ${STATUS[r.status].text}`}>{STATUS[r.status].word}</span><span className="block text-sm text-muted">{r.line}</span></> : "–";
-      },
-    })),
-    { label: "Still unknown", cell: (c) => `${c.unknown} item${c.unknown === 1 ? "" : "s"}` },
-    { label: "Your notes", cell: (c) => <span className="text-sm">{c.note || "–"}</span> },
-  ];
-  return (
-    <section className="mt-8" aria-label="Compare saved cars">
-      <h2 className="section-title">Side by side</h2>
-      {/* Focusable so keyboard users can scroll it sideways on small screens. */}
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Saved cars compared (scrolls sideways on small screens)">
-        <table className="w-full min-w-[36rem] text-left align-top">
-          <thead>
-            <tr className="border-b border-border-strong">
-              <th className="w-36 py-2 pr-4" />
-              {cars.map((c) => <th key={c.id} className="py-2 pr-4 font-semibold">{c.title}</th>)}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {rows.map((r) => (
-              <tr key={r.label} className="align-top">
-                <th scope="row" className="py-2.5 pr-4 text-sm font-medium text-muted">{r.label}</th>
-                {cars.map((c) => <td key={c.id} className="nums py-2.5 pr-4">{r.cell(c)}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }

@@ -4,7 +4,7 @@ import { SaveCard } from "@/components/cars/SaveCard";
 import type { PendingSave } from "@/lib/cars/draft";
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveProofAction } from "@/app/actions/cars";
-import { adSays, dealerFee, disputeLine, makeName, notSure } from "@/lib/format";
+import { adSays, dealerFee, disputeLine, makeName, notSure, priceWithFee } from "@/lib/format";
 import type { ListingRead } from "@/lib/ai/listing-read";
 import type { ListingFixes } from "@/lib/listing/fixes";
 import { toldGuide, toldInspection, toldReplies, applyTold, auctionHits, toldAuction, type Told } from "@/lib/assistant/apply";
@@ -32,6 +32,7 @@ import { sellReport } from "@/lib/report/sell-report";
 import { readBuyerZip, saveBuyerZip } from "@/lib/buyer-zip";
 import { reportInput } from "./report-input";
 import { ReportDownload } from "./ReportDownload";
+import { MechanicBrief } from "./MechanicBrief";
 import { ReportPartsContext, type SetReportPart } from "./report-parts";
 import { priceCheckAction, type PriceState } from "@/app/actions/price";
 import { ExternalLink } from "@/components/ExternalLink";
@@ -80,7 +81,9 @@ import { shareSummary } from "@/lib/share-summary";
 import { PhotoCheck } from "./PhotoCheck";
 import { carId as listCarId, load as loadList, save as saveList, upsert as upsertList, type SavedCar as ListCar } from "@/lib/workspace/local";
 import { saveCheckedCarAction } from "@/app/actions/cars";
-import { draftFields } from "@/lib/cars/draft";
+import { draftFields, POWERTRAIN_TEXT } from "@/lib/cars/draft";
+import type { BriefInput } from "@/lib/report/brief";
+import { snapshotFrom } from "@/lib/workspace/compare";
 import { myRulesAction } from "@/app/actions/rules";
 import { type BuyerRules } from "@/lib/rules/rules";
 import { RulesFit } from "./RulesFit";
@@ -555,6 +558,56 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     })(),
   };
 
+  /** The mechanic / friend brief's facts, from what's on the page now (lib/report/brief.ts redacts and trims them). */
+  const briefInput = (): BriefInput => {
+    const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+    const today = day(localDate());
+    const totals = m.listing.priceTerms && m.listing.price == null ? termsTotals(m.listing.priceTerms) : null;
+    const dispute = disputeLine(m.listing, "miles");
+    const pt = deviceDraft.fields.powertrain;
+    return {
+      generated: today,
+      car: {
+        name: carName(m),
+        vin: goodVin,
+        miles: dispute ? null : m.listing.miles,
+        milesDispute: dispute,
+        milesNote: dispute ? null : notSure(m.listing, "miles"),
+        color: m.listing.exteriorColor,
+        powertrain: pt ? POWERTRAIN_TEXT[pt] : null,
+        sellerType: m.listing.sellerType,
+        place: pageCtx.seller.place,
+        url: m.listing.url ?? live?.url ?? null,
+      },
+      issues: hits
+        .filter((f) => f.severity !== "note")
+        .map((f) => ({ title: f.title, reason: f.reason, severity: f.severity as "stop" | "verify", fromMessages: f.evidence === "messages" || f.evidence === "told" || f.evidence === "ad-or-seller" })),
+      known: knownIssues.map((k) => ({ title: k.title, source: k.label })),
+      recalls: a.recalls?.length ?? null,
+      questions: decision.areas.flatMap((r) => r.unknown),
+      amounts: [
+        m.listing.price != null ? { label: "Asking price", value: priceWithFee(m.listing) ?? money(m.listing.price)! } : null,
+        totals ? { label: "The ad's total before tax and registration", value: `${money(totals.total)} (${money(totals.over)} more than the advertised ${money(m.listing.priceTerms!.advertised)})` } : null,
+        totals?.revised != null ? { label: "Seller-reported total, not in writing yet", value: money(totals.revised)! } : null,
+        m.listing.price == null && !totals && notSure(m.listing, "price") ? { label: "Price", value: notSure(m.listing, "price")! } : null,
+        milesHold ? { label: "Price estimate", value: "Paused: the mileage is disputed" } : pageCtx.estimate ? { label: "Price estimate", value: `${money(pageCtx.estimate.low)}–${money(pageCtx.estimate.high)} (from ${pageCtx.estimate.basis}; an estimate)` } : null,
+        pageCtx.otd ? { label: "Out-the-door estimate", value: `${money(Math.round(pageCtx.otd.total))} in ${pageCtx.otd.state} (an estimate)` } : null,
+        pageCtx.fuel ? { label: "Fuel and upkeep", value: `about ${money(pageCtx.fuel.perYear)} a year at ${DEFAULT_MILES_PER_YEAR.toLocaleString("en-US")} miles (an estimate)` } : null,
+      ].filter((x): x is { label: string; value: string } => !!x),
+      evidence: [
+        a.checkedAt ? { what: "NHTSA records read (VIN decode, recalls, complaints)", date: day(a.checkedAt) } : null,
+        sources ? { what: "Price check against similar cars for sale", date: recordedAt ? day(recordedAt) : today } : null,
+        ...proofs.map((p) => ({
+          what: `${SOURCE_NAME[p.read.source]} you attached${p.read.odometer ? `, last odometer reading ${p.read.odometer.miles.toLocaleString("en-US")}` : ""}`,
+          date: p.read.odometer?.date ?? null,
+        })),
+        answers.damage !== "unknown" || answers.title !== "unknown" ? { what: `History report answers you recorded: ${DAMAGE_LABEL[answers.damage].toLowerCase()}, ${TITLE_LABEL[answers.title].toLowerCase()}`, date: null } : null,
+        allReplies.trim() ? { what: "The seller's messages, checked on this device (their words aren't included unless you add them)", date: null } : null,
+      ].filter((x): x is { what: string; date: string | null } => !!x),
+      sellerWords: allReplies,
+    };
+  };
+
   const reportFile = (short: boolean) =>
     `vinverdict-${carName(m).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "car"}-${localDate()}${short ? "-short" : ""}.md`;
 
@@ -659,6 +712,15 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       unknown: decision.areas.reduce((n, r) => n + r.unknown.length, 0),
       warnings: decision.findings.filter((f) => f.severity !== "note").slice(0, 5).map((f) => f.title),
       note: "",
+      // For Compare finalists: the price and what it covers, the miles or their dispute, the open concerns, the running cost.
+      compare: snapshotFrom({
+        listing: m.listing,
+        text: a.text,
+        findings: decision.findings,
+        running: pageCtx.fuel ? { perYear: pageCtx.fuel.perYear, label: pageCtx.fuel.label } : null,
+        historyRead: answers.damage !== "unknown" || answers.title !== "unknown",
+        sellerAnswered: !decision.areas.find((r) => r.area === "deal")?.unknown.some((u) => u.startsWith("Ask the seller")),
+      }),
     });
 
   // ----- The report's rows (buying): each finding sits in the row it's about, worst first. -----
@@ -908,6 +970,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
               <a href="#sources" className="link">Sources</a>
               <PrintButton />
               <ReportDownload build={reportText} fileName={reportFile} knownUrl={m.listing.url ?? live?.url ?? null} />
+              {!selling && <MechanicBrief input={briefInput} />}
             </MoreMenu>
           </div>
         </div>
