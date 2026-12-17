@@ -16,7 +16,8 @@ import { parseListing, type ParsedListing } from "@/lib/listing/parse";
 import { parseAuctionRecord, type AuctionRecord } from "@/lib/listing/auction";
 import { parseDealSheet } from "@/lib/dealsheet/parse";
 import { checkVin } from "@/lib/vin";
-import { moneyBeforeViewing, type MoneyDemand } from "@/lib/seller-demand";
+import { moneyBeforeViewing, paymentAsk, type MoneyDemand } from "@/lib/seller-demand";
+import { milesReadings } from "@/lib/seller-replies";
 import { isChat, sellerSide } from "./chat";
 import { termIn } from "./glossary";
 import { factsFromSentence, isQuestion, type Fact } from "./facts";
@@ -38,7 +39,14 @@ export type Route =
   /** Several questions in one message ("is the price fair and is it a scam?"): each answered from the page. */
   | { kind: "intents"; intents: Intent[] }
   /** What the seller said or asked for ("he wants a deposit", "she'd take 13,500"): checked like their reply, plus any facts in it. */
-  | { kind: "said"; facts: Fact[]; /** Pasted without "the seller said": a request for money before viewing, read as theirs. */ demand?: MoneyDemand }
+  | {
+      kind: "said"; facts: Fact[];
+      /** Pasted without "the seller said": a request for money before viewing, read as theirs. */ demand?: MoneyDemand;
+      /** The miles it gives against the ad's ("the ad says 98,000, but it's actually 198,000"): `ad` is the ad's figure it repeats, if any. */
+      miles?: { ad: number | null; said: number[] };
+      /** Money asked for with nothing yet saying what for ("Zelle me $75."): cautioned, and kept pending for the next message. */
+      payAsk?: { amount: number | null; method: string | null; quote: string };
+    }
   /** A pasted or screenshotted conversation with the seller: their side, checked like a reply. */
   | { kind: "chat"; seller: string; facts: Fact[] }
   /** The dealer's numbers: sent to "Check the dealer's numbers". */
@@ -146,7 +154,11 @@ function listingSignals(l: ParsedListing): number {
   return [l.vin, has("price"), has("miles"), l.year && l.model].filter(Boolean).length;
 }
 
-export function routeMessage(raw: string, carVin: string | null): Route {
+/**
+ * `pending`: an earlier message that asked for money with nothing saying what for ("Zelle me $75."). A message that
+ * finishes it ("Then I'll send you the address.") gets the same Stop as the two sent together.
+ */
+export function routeMessage(raw: string, carVin: string | null, opts: { pending?: string | null } = {}): Route {
   const text = raw.trim();
   if (!text) return { kind: "small-talk" };
 
@@ -218,12 +230,30 @@ export function routeMessage(raw: string, carVin: string | null): Route {
   const askedOfBuyer = /\b(?:can|could|would|will) you\b/i.test(text) && !/\b(?:do|would|should) (?:you think|i)\b|\bis (?:it|that|this) (?:safe|ok|okay|normal|a scam)\b/i.test(text);
   const demand = text.length <= 600 && (!question || askedOfBuyer) ? moneyBeforeViewing(text) : null;
   if (demand && !SAID_STRONG.test(text)) return { kind: "said", facts: [], demand };
+  if (!demand && !question && opts.pending && text.length <= 600 && !moneyBeforeViewing(opts.pending)) {
+    const joined = moneyBeforeViewing(`${opts.pending}\n${text}`);
+    if (joined) return { kind: "said", facts: [], demand: joined };
+  }
+  // Money asked for on its own, in the seller's voice ("Zelle me $75."): never reassured, read as theirs (the buyer can
+  // say it was their own words), and kept pending in case the next message says what it's for.
+  const pay = !question && text.length <= 300 && !SAID_STRONG.test(text) ? paymentAsk(text) : null;
+  if (pay) return { kind: "said", facts: [], payAsk: pay };
 
   const term = text.length <= 80 ? termIn(text) : null;
   if (term) return { kind: "term", key: term.key };
 
   const facts = factsFromSentence(text);
   const intent = intentOf(text);
+  // The ad's mileage against a different one in the same message ("The ad says 98,000 miles, but the actual mileage
+  // is 198,000"): a claim about the car to check, not the buyer's own reading, so it's held like the seller's words
+  // instead of replacing the ad's figure. Two different readings of this car now are a dispute too.
+  if (!question && text.length <= 600) {
+    const r = milesReadings(text);
+    const ad = r.find((x) => x.role === "advertised")?.value ?? null;
+    const now = [...new Set(r.filter((x) => x.role === "current").map((x) => x.value))];
+    const off = (n: number) => ad != null && Math.abs(n - ad) > Math.max(3_000, ad * 0.1);
+    if (now.some(off) || now.length > 1) return { kind: "said", facts, miles: { ad, said: now } };
+  }
   if (!question && text.length <= 600 && (SAID_STRONG.test(text) || (!facts.length && SAID_WEAK.test(text)))) return { kind: "said", facts };
   if (facts.length) return { kind: "facts", facts, intent: question ? intent : null, question };
   if (intent) {

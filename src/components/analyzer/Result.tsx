@@ -4,7 +4,7 @@ import { SaveCard } from "@/components/cars/SaveCard";
 import type { PendingSave } from "@/lib/cars/draft";
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveProofAction } from "@/app/actions/cars";
-import { adSays, dealerFee, makeName, notSure } from "@/lib/format";
+import { adSays, dealerFee, disputeLine, makeName, notSure } from "@/lib/format";
 import type { ListingRead } from "@/lib/ai/listing-read";
 import type { ListingFixes } from "@/lib/listing/fixes";
 import { toldGuide, toldInspection, toldReplies, applyTold, auctionHits, toldAuction, type Told } from "@/lib/assistant/apply";
@@ -471,6 +471,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     price: m.listing.price,
     dealerFee: dealerFee(m.listing),
     priceHold: selling ? null : milesHold,
+    adMiles: original.listing.miles,
     estimate: answer
       ? { low: answer.low, high: answer.high, label: answer.labelText, open: answer.open, walk: answer.walkAway, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` }
       : null,
@@ -1206,7 +1207,9 @@ function CarLine({ a }: { a: Analysis }) {
     // The ad gives two prices or two mileages: say so instead of picking one.
     l.price == null && adSays(l, "price") && { value: "Price not sure", label: `the ad shows ${adSays(l, "price")}` },
     l.miles != null && { value: miles(l.miles)?.replace(" mi", ""), label: `${l.miles === 1 ? "mile" : "miles"}${entered("miles")}` },
-    l.miles == null && adSays(l, "miles") && { value: "Miles not sure", label: `the ad shows ${adSays(l, "miles")}` },
+    // The seller's readings against the ad's: neither is the car's yet, and every price figure waits.
+    l.miles == null && disputeLine(l, "miles") && { value: "Mileage disputed · pricing paused", label: disputeLine(l, "miles")! },
+    l.miles == null && !disputeLine(l, "miles") && adSays(l, "miles") && { value: "Miles not sure", label: `the ad shows ${adSays(l, "miles")}` },
   ].filter((x): x is { value: string; label: string } => !!x && !!x.value);
   return (
     <div className="rise min-w-0">

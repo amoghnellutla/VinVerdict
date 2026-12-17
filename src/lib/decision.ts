@@ -64,7 +64,7 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 /** Known scam patterns and problems serious enough to stop before paying anything. */
 const STOP = new Set([
   "pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "shipping-only", "seller-remote", "email-hidden",
-  "no-inspection", "title-brand", "report-title", "vin-invalid", "vin-mismatch", "too-good-plus-flags",
+  "no-inspection", "inspection-after-payment", "title-brand", "report-title", "vin-invalid", "vin-mismatch", "too-good-plus-flags",
   "auction", "odometer-unknown", "story-title", "proof-stolen", "proof-total-loss", "proof-auction", "proof-odometer", "history-rollback", "live-cloned",
   // A salvage-auction, total-loss, theft, flood or brand record on a web page showing this VIN (lib/ai/vin-research).
   "web-record",
@@ -96,7 +96,7 @@ const AREA: Record<string, Area> = {
   // Is the price right?
   "history-price-cut": "price", "price-whole": "price",
   // Is it safe to hand over money?
-  curbstoning: "deal", lien: "deal", "no-inspection": "deal", "inspection-agreed": "deal", "finance-gap": "deal",
+  curbstoning: "deal", lien: "deal", "no-inspection": "deal", "inspection-agreed": "deal", "inspection-after-payment": "deal", "check-restricted": "deal", "finance-gap": "deal",
 };
 
 /** Rules that can fire from the ad's words or from the seller's answer to a checklist question. */

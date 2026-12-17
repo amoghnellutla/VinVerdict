@@ -4,7 +4,7 @@ import { useState } from "react";
 import { readListingAiAction } from "@/app/actions/ai";
 import { Turnstile } from "@/components/Turnstile";
 import { readFromNotes, type ListingRead } from "@/lib/ai/listing-read";
-import { adSays, mi, usd } from "@/lib/format";
+import { adSays, disputeLine, mi, usd } from "@/lib/format";
 import { FIX_COLORS, FIX_TITLES, type ListingFixes } from "@/lib/listing/fixes";
 import { KNOWN_MAKES, type FixField, type ParsedListing, type UnsureField } from "@/lib/listing/parse";
 
@@ -134,7 +134,7 @@ export function ReadPanel({ listing: l, text, onFix, guest, ai }: {
                         VinVerdict read {show(r.field, said.values[0])}, the AI read {show(r.field, said.values[1])} from &ldquo;{note.quote}&rdquo;
                       </span>
                     ) : (
-                      <span>the ad shows {adSays(l, r.field as UnsureField)}</span>
+                      <span>{disputeLine(l, r.field as UnsureField) ?? `the ad shows ${adSays(l, r.field as UnsureField)}`}</span>
                     )}
                     {onFix && (
                       <span className="mt-1 flex flex-wrap gap-2">

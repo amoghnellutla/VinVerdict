@@ -13,6 +13,7 @@ import { factText, type Fact } from "@/lib/assistant/facts";
 import { TERMS } from "@/lib/assistant/glossary";
 import { isChat, sellerSide } from "@/lib/assistant/chat";
 import { routeMessage, screenshotFit } from "@/lib/assistant/route";
+import { paymentAsk } from "@/lib/seller-demand";
 import { buyerMessageReply, SELL_STARTERS, sellAnswer, sellFollowUps } from "@/lib/assistant/sell";
 import { parseListing } from "@/lib/listing/parse";
 import type { OcrProgress } from "@/lib/ocr";
@@ -209,7 +210,7 @@ export function Assistant(props: {
     setThread((t) => t.map((m) => (m.id === p.msgId
       ? {
           ...m,
-          note: list.length ? `Updated on this page: ${list.join("; ")}.` : "Applied. The verdict and price didn't change.",
+          note: list.length ? `Updated on this page: ${list.join("; ")}.` : ctx.priceHold ? "Applied. The verdict didn't change, and the price figures stay paused until the miles are proven." : "Applied. The verdict and price didn't change.",
           ...(tip?.suggest ? { quote: tip.suggest, actions: [{ kind: "copy" as const, label: "Copy this reply", text: tip.suggest }, ...(m.actions ?? [])] } : {}),
         }
       : m)));
@@ -321,7 +322,10 @@ export function Assistant(props: {
   }
 
   async function handle(text: string, label: string, thumb: string | null) {
-    const route = routeMessage(text, ctx.vin);
+    // A request for money from the last few things told, not yet tied to anything ("Zelle me $75."): the next message
+    // may finish it. Undoing that message clears it.
+    const pendingPay = told.slice(-3).map((t) => t.reply).filter((r): r is string => !!r && !!paymentAsk(r)).pop() ?? null;
+    const route = routeMessage(text, ctx.vin, { pending: pendingPay });
     const before = ctx;
     // Selling: questions get the seller's answers, and a buyer's message or chat is checked for the
     // scams that target sellers (it says nothing about the car, so the result doesn't change).
@@ -409,6 +413,32 @@ export function Assistant(props: {
               { kind: "go", label: "See the verdict", target: "#verdict" },
               { kind: "mine", label: "These were my words, not the seller's", told: id },
             ],
+          }, before, true);
+        }
+        // Money asked for, not yet tied to anything: cautioned, never reassured.
+        if (route.payAsk) {
+          const p = route.payAsk;
+          const amount = p.amount ? `$${p.amount.toLocaleString("en-US")}` : "money";
+          return say({
+            text: `Careful: this asks for ${amount}${p.method ? ` by ${p.method}` : ""}. Don't send anything before you've seen the car, its title and the seller's ID in person. Read as the seller's message; if what they send next ties it to the address, a hold or a viewing, that's a Stop.`,
+            quote: p.quote,
+            points: ["Ask what the money is for, and say you'll pay at a bank once the car and title check out."],
+            actions: [
+              { kind: "go", label: "See the seller checks", target: "#before-you-buy" },
+              { kind: "mine", label: "These were my words, not the seller's", told: id },
+            ],
+          }, before, true);
+        }
+        // Miles against the ad's: the conflict is named, and nothing is priced on either reading.
+        const ad = route.miles?.ad ?? ctx.adMiles ?? null;
+        const claimed = route.miles?.said ?? route.facts.filter((f) => f.kind === "miles").map((f) => f.value);
+        const offAd = ad != null && claimed.some((n) => Math.abs(n - ad) > Math.max(3_000, ad * 0.1));
+        if (offAd || (route.miles && claimed.length > 1)) {
+          const fmt = (n: number) => `${n.toLocaleString("en-US")} miles`;
+          return say({
+            text: `Mileage disputed: ${ad != null ? `the ad says ${fmt(ad)}, ` : ""}this says ${claimed.map(fmt).join(", then ")}. Neither is taken as the car's until an odometer photo or a dated record settles it, so the fair price, offer and walk-away are paused (the asking price stays). ${route.miles ? "Read as a claim to check, not your own reading (undo it below if it was)." : "Checked as the seller's words."}`,
+            points: ["Ask for a photo of the odometer today, with the car running.", "Get a history report: its dated readings show which figure is real."],
+            actions: [{ kind: "go", label: "See the seller checks", target: "#before-you-buy" }],
           }, before, true);
         }
         return say({

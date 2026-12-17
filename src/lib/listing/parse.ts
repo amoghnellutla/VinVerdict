@@ -83,7 +83,11 @@ export type ParsedListing = {
 
 export type FixField = "year" | "make" | "model" | "price" | "docFee" | "miles" | "exteriorColor" | "titleStatus" | "sellerType";
 export type UnsureField = "price" | "miles" | "year" | "make" | "model" | "exteriorColor";
-export type Unsure = { field: UnsureField; values: (number | string)[] };
+/**
+ * A field with more than one reading. `values` are the choices (the ad's first); `said` is set when the other readings
+ * come from the seller's messages, in the order given ("198,000, then 148,000, then 198,000"): the ad didn't say them.
+ */
+export type Unsure = { field: UnsureField; values: (number | string)[]; said?: number[] };
 
 // Brands in scope first (PLAN.md §1), then common others so text still parses.
 const MODELS: Record<string, string[]> = {
@@ -343,11 +347,31 @@ export function priceTermsOf(text: string, price: number | null, fee: number | n
   const after =
     new RegExp(String.raw`\b(?:remaining )?balance (?:due )?after (?:a |the )?(?:required |mandatory )?(?:down payment|deposit) of ${amt}`).exec(text) ??
     new RegExp(String.raw`\bprice\b[^.!?]{0,60}\bafter (?:a |the )?(?:required |mandatory )?${amt} (?:down|deposit)`).exec(text);
+  // Dealer products the ad itself says are required and not in the price are added; optional ones and ones already in
+  // the price aren't; one whose status the ad doesn't give is asked about, never added (a name isn't a requirement).
+  const addons = addonsOf(text);
+  const required = addons.filter((x) => x.status === "required");
+  const extra = required.reduce((s, x) => s + x.amount, 0);
+  const addonNotes = addons
+    .filter((x) => x.status === "optional" || x.status === "unclear")
+    .map((x) => (x.status === "optional" ? ` The ${usdText(x.amount)} ${x.label} is optional: you can decline it.` : ` Ask whether the ${usdText(x.amount)} ${x.label} is required, and whether it's in the price.`))
+    .join("");
+  const withAddons = (base: number) =>
+    required.map((x, i) => `${usdText(base + required.slice(0, i + 1).reduce((s, y) => s + y.amount, 0))} with the required ${usdText(x.amount)} ${x.label}`).join(", ");
   if (after) {
     const down = parseNumber(after[1]);
     const car = price + down;
-    const was = [...text.matchAll(new RegExp(String.raw`\b(?:was|previously|originally|reduced from)\s*:?\s*${amt}`, "g"))].map((m) => parseNumber(m[1])).find((n) => n !== car);
-    return `${p} is what's left after a required ${usdText(down)} down: ${usdText(car)} for the car${fee ? `, ${usdText(car + fee)} with the ${usdText(fee)} fee before tax and registration` : ""}${was ? `, more than the ${usdText(was)} it says it was` : ""}. Ask for the cash price in writing`;
+    const was = [...text.matchAll(new RegExp(String.raw`\b(?:was|previously|originally|reduced from)\s*:?\s*${amt}`, "g"))].map((m) => parseNumber(m[1])).find((n) => n !== car && n !== car + extra);
+    if (required.length) {
+      const base = car + (fee ?? 0);
+      return `${p} is what's left after a required ${usdText(down)} down: ${usdText(car)} for the car${fee ? `, ${usdText(car + fee)} with the ${usdText(fee)} fee` : ""}, ${withAddons(base)}, before tax and registration (${usdText(base + extra - price)} more than the advertised ${p})${was ? `, more than the ${usdText(was)} it says it was` : ""}. Ask for the cash price in writing.${addonNotes}`.replace(/\.$/, "");
+    }
+    return `${p} is what's left after a required ${usdText(down)} down: ${usdText(car)} for the car${fee ? `, ${usdText(car + fee)} with the ${usdText(fee)} fee before tax and registration` : ""}${was ? `, more than the ${usdText(was)} it says it was` : ""}. Ask for the cash price in writing${addonNotes ? `.${addonNotes}`.replace(/\.$/, "") : ""}`;
+  }
+  // No condition on the price, but a product the ad says is required and not in it: the price isn't what you'd pay.
+  if (required.length) {
+    const base = price + (fee ?? 0);
+    return `${p} plus required dealer products: ${fee ? `${usdText(base)} with the ${usdText(fee)} fee, ` : ""}${withAddons(base)}, before tax and registration (${usdText(base + extra - price)} more than the advertised ${p}). Ask for the price without them, in writing${addonNotes ? `.${addonNotes}`.replace(/\.$/, "") : ""}`;
   }
   const down =
     new RegExp(String.raw`\bprice (?:reflects|includes|assumes|requires|is with|is based on|based on|with) (?:a |an )?${amt} down\b`).exec(text) ??
@@ -362,6 +386,27 @@ export function priceTermsOf(text: string, price: number | null, fee: number | n
   return null;
 }
 const usdText = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+
+export type Addon = { label: string; amount: number; status: "required" | "included" | "optional" | "unclear" };
+const ADDON = /\b((?:[a-z]+ and )?[a-z]+ (?:package|pkg)|(?:window )?tint(?:ing)?|nitrogen(?: tires?)?|(?:vin )?etch(?:ing)?|anti-?theft(?: system)?|paint protection|lojack|gps tracking|add-?on)\b/;
+/** Dealer products priced in the ad ("Mandatory dealer-installed protection package $1,495 not included in advertised price"), each once. */
+export function addonsOf(text: string): Addon[] {
+  const out: Addon[] = [];
+  for (const s of text.split(/(?<=[.!?])\s+|\n+/)) {
+    const name = ADDON.exec(s);
+    const money = /\$\s?(\d{1,3}(?:,\d{3})+|\d{2,5})\b/.exec(s);
+    if (!name || !money || /\b(?:down payment|doc(?:umentation)? fee|per month|\/mo)\b/.test(s)) continue;
+    const amount = parseNumber(money[1]);
+    if (!(amount > 0 && amount < 10_000)) continue;
+    const required = /\b(?:mandatory|required|must be (?:purchased|added|paid)|non-?negotiable|not optional|on (?:every|all) (?:vehicles?|cars?))\b/.test(s) && !/\b(?:not (?:mandatory|required)|optional)\b/.test(s);
+    const excluded = /\bnot included\b|\bnot in(?:cluded in)? the (?:advertised |listed |internet )?price\b|\bexcluded\b|\bextra\b|\bin addition\b|\bon top\b|\badded to\b|\bplus\b/.test(s);
+    const included = !excluded && /\b(?:included|includes|reflected) in (?:the )?(?:advertised |listed |internet |sale )?price\b|\bprice includes\b/.test(s);
+    const status: Addon["status"] = included ? "included" : required && excluded ? "required" : /\boptional\b|\bavailable\b/.test(s) && !required ? "optional" : "unclear";
+    const label = name[1].replace(/\bpkg\b/, "package");
+    if (!out.some((x) => x.label === label && x.amount === amount)) out.push({ label, amount, status });
+  }
+  return out;
+}
 
 function findDocFee(text: string): number | null {
   const ok = (n: number) => n > 0 && n <= 3_000;

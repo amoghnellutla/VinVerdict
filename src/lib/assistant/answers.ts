@@ -40,6 +40,8 @@ export type PageContext = {
   fitCar?: FitCar | null;
   /** Why every price figure waits (the miles are disputed), or null: the asking price stays, nothing else is priced. */
   priceHold?: string | null;
+  /** The ad's own mileage, before anything told: what a seller's different reading is weighed against. */
+  adMiles?: number | null;
   /** Price estimate, when the price check ran. */
   estimate: { low: number; high: number; label: string | null; open: number | null; walk: number | null; basis?: string } | null;
   auctionSold: number | null;

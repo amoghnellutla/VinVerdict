@@ -127,6 +127,8 @@ export const RULE_SOURCE: Record<string, SourceRef> = {
   auction: REF.nicb,
   "no-inspection": REF.ftcDealer,
   "inspection-agreed": REF.ftcDealer,
+  "inspection-after-payment": REF.ftcDealer,
+  "check-restricted": REF.ftcDealer,
   curbstoning: REF.curbstoning,
   "same-phone": REF.curbstoning,
   "title-washing": REF.nicb,

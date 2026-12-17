@@ -57,6 +57,8 @@ export type EvidenceInput = {
   asking: number | null;
   fee: number;
   miles: number | null;
+  /** The miles are disputed ("the ad says 98,000 mi; the seller says 198,000 mi"): every price figure waits. */
+  milesDisputed?: string | null;
   milesPerYear: number | null;
   answer: PriceAnswer | null;
   fit: Fit | null;
@@ -147,6 +149,9 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
     if (a.disagree) {
       out.push({ id: "price:disagree", topic: "price", trust: "computed", weight: "info", source: a.disagree.name, text: clip(`${a.disagree.name} say${a.disagree.name.endsWith("s") ? "" : "s"} about ${usd(a.disagree.likely)}: ${a.disagree.why}.`, 420) });
     }
+  } else if (e.asking != null && e.milesDisputed) {
+    // Paused on purpose, not for want of similar cars: the price depends on which mileage is real.
+    out.push({ id: "price", topic: "price", trust: "ad", weight: "warn", source: "The ad", text: clip(`Asking ${usd(e.asking)}${e.fee ? ` + ${usd(e.fee)} dealer fee` : ""}. Pricing paused: the mileage is disputed (${e.milesDisputed}), so there's no fair range, offer or walk-away until an odometer photo or a dated record settles it.`, 420) });
   } else if (e.asking != null) {
     out.push({ id: "price", topic: "price", trust: "ad", weight: "warn", source: "The ad", text: `Asking ${usd(e.asking)}${e.fee ? ` + ${usd(e.fee)} dealer fee` : ""}. Not priced yet: no price check or enough similar cars to say whether that's fair.` });
   }

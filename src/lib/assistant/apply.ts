@@ -39,18 +39,30 @@ export function applyTold(a: Analysis, told: Told[]): Analysis {
     if (!t.listing) continue;
     for (const k of FILL) if (empty(fill[k]) && !empty(t.listing[k])) fill[k] = t.listing[k];
   }
+  // The seller's readings of the miles, in the order they gave them (198,000, then 148,000, then 198,000).
+  let said: number[] = [];
   for (const t of told) {
     for (const f of t.facts ?? []) {
       if (f.kind === "price") listing.price = f.value;
       else if (f.kind === "miles") {
         // The seller's word against the ad's (124,300 in the ad, "the odometer actually shows 224,300"): neither is
-        // taken as the truth until an odometer photo settles it. Both are kept, the miles are "not sure", and the
-        // price check waits for the real reading (the seller-reply check says why). The buyer's own reading still wins.
+        // taken as the truth until an odometer photo settles it. Every reading is kept in order, the miles are
+        // disputed, and the price figures wait for the real reading (the seller-reply check says why). The buyer's
+        // own reading replaces the seller's readings.
         const ad = a.listing.miles;
-        if (t.reply && ad != null && Math.abs(f.value - ad) > Math.max(3_000, ad * 0.1)) {
-          listing.miles = null;
-          listing.unsure = [...(listing.unsure ?? []).filter((u) => u.field !== "miles"), { field: "miles", values: [ad, f.value] }];
-        } else listing.miles = f.value;
+        const off = (n: number) => ad != null && Math.abs(n - ad) > Math.max(3_000, ad * 0.1);
+        if (t.reply && ad != null) {
+          if (said[said.length - 1] !== f.value) said = [...said, f.value];
+          if (said.some(off)) {
+            listing.miles = null;
+            const choices = [ad, ...said.filter((n, i) => off(n) && said.indexOf(n) === i)];
+            listing.unsure = [...(listing.unsure ?? []).filter((u) => u.field !== "miles"), { field: "miles", values: choices, said }];
+          } else listing.miles = f.value;
+        } else {
+          said = [];
+          listing.miles = f.value;
+          if (listing.unsure?.some((u) => u.field === "miles" && u.said)) listing.unsure = listing.unsure.filter((u) => u.field !== "miles");
+        }
       }
       // A ZIP is the buyer's (Result saves it for the costs and price check), never the car's location.
       else if (f.kind === "seller") listing.sellerType = f.value;

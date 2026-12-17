@@ -51,34 +51,62 @@ const MILES = /\b(\d{1,3}(?:,\d{3})+|\d{4,6}|\d{1,3}(?:\.\d)?\s?k)\s*(?:miles|mi
 // What a number of miles is about, from the words just before and after it. Only "current" readings can contradict
 // the ad: "replaced at 60,000 miles" is a past service, "the ad says 98,000 miles" repeats the ad, "every 5,000 miles"
 // is an interval, "100,000-mile warranty" a limit, "30 miles away" a distance.
-type MilesRole = "current" | "advertised" | "service" | "interval" | "warranty" | "distance";
+// "my last car had 198,000 miles" is another car; "the replacement engine has 60,000 miles" is a part; "I drive 15,000
+// miles a year" is use.
+export type MilesRole = "current" | "advertised" | "service" | "interval" | "warranty" | "distance" | "annual" | "part" | "other-car";
 const SERVICE_BEFORE = /\b(replaced|rebuilt|swapped|installed|changed|serviced|done|put in|new|fixed|repaired|had|got)\b[^.!?]{0,40}\bat (about |around |roughly )?$/;
+const OTHER_CAR = /\b(my|our|his|her|their|the) (last|old|previous|other|first|former|second|wife'?s|husband'?s|son'?s|daughter'?s|dad'?s|mom'?s|brother'?s|sister'?s)\b/;
+const PART_BEFORE = /\b(replacement|replaced|swapped|rebuilt|remanufactured|reman|new|newer|used|different)\s+(engine|motor|transmission|trans|gearbox|battery|hybrid battery)\b[^.!?]{0,30}$/;
 function roleOf(before: string, after: string): MilesRole {
   if (/^\s*(away|from (you|here|me)|drive|round ?trip|each way|one way)\b/.test(after)) return "distance";
+  if (/^\s*(a|per|each|every|\/)\s?(year|yr|month|mo|week|day)\b/.test(after) || /\b(i|we|you)\s+(drive|commute|put on|do)\b[^.!?]{0,20}$/.test(before)) return "annual";
+  if (PART_BEFORE.test(before)) return "part";
+  if (OTHER_CAR.test(before) && !/\b(this|the) (car|one|vehicle|accord|camry|civic|corolla)\b[^.!?]*$/.test(before.replace(OTHER_CAR, ""))) return "other-car";
   if (/\b(every|each|intervals? of)\s*$/.test(before) || /^\s*(intervals?|service intervals?)\b/.test(after)) return "interval";
   if (/^[\s-]*(\/\s*\d+\s*(years?|yrs?)\s*)?(warranty|powertrain|coverage)\b/.test(after) || /\bwarranty\b[^.!?]{0,30}$/.test(before)) return "warranty";
   if (SERVICE_BEFORE.test(before) || /\b(ago|back)\b/.test(after.slice(0, 15))) return "service";
   if (/\b(the )?(ad|listing|post|posting)\b[^.!?]{0,20}\b(says?|said|shows?|listed|lists|had|has|was)\b[^.!?]{0,10}$|\b(listed|advertised) (it )?(at|as|with)\s*$/.test(before)) return "advertised";
   return "current";
 }
-/** Every reading of the car's miles the message gives as its mileage now (the order of sentences doesn't matter). */
-function currentMiles(t: string): number[] {
-  const out: number[] = [];
-  for (const m of t.matchAll(MILES)) {
-    const raw = m[1].replace(/,/g, "").replace(/\s/g, "");
-    const n = raw.endsWith("k") ? Math.round(parseFloat(raw) * 1000) : Number(raw);
-    if (!Number.isFinite(n) || n < 1000) continue;
-    const before = t.slice(Math.max(0, m.index - 70), m.index);
-    const after = t.slice(m.index + m[0].length, m.index + m[0].length + 40);
-    // Only the same sentence counts.
-    const b = before.split(/[.!?]\s/).pop() ?? before;
-    const a = after.split(/[.!?](\s|$)/)[0];
-    if (roleOf(b, a) === "current") out.push(n);
+export type MilesReading = { value: number; role: MilesRole; sentence: string };
+/**
+ * Every mileage a message gives, in the order given, with what it's about. Read sentence by sentence: a sentence about
+ * another car ("My last car was a Civic.") carries over to the next one that only says "it" ("It had 198,000 miles"),
+ * until a sentence names this car again.
+ */
+export function milesReadings(raw: string): MilesReading[] {
+  const out: MilesReading[] = [];
+  let otherSubject = false;
+  for (const sentence of sentencesOf(raw.trim().replace(/([^.!?\s])[ \t]*(?=\r?\n)/g, "$1."))) {
+    const t = normalizeText(sentence);
+    if (/^(this|the) (car|one|vehicle|accord|camry|civic|corolla|odometer)\b|\bthis (car|one|vehicle|accord|camry|civic|corolla)\b/.test(t)) otherSubject = false;
+    const carriesOther = otherSubject && /^(it|that one|that car|that|she)\b/.test(t);
+    for (const m of t.matchAll(MILES)) {
+      const rawN = m[1].replace(/,/g, "").replace(/\s/g, "");
+      const n = rawN.endsWith("k") ? Math.round(parseFloat(rawN) * 1000) : Number(rawN);
+      if (!Number.isFinite(n) || n < 1000) continue;
+      const before = t.slice(Math.max(0, m.index - 70), m.index);
+      const after = t.slice(m.index + m[0].length, m.index + m[0].length + 40);
+      const role = roleOf(before, after);
+      out.push({ value: n, role: role === "current" && carriesOther ? "other-car" : role, sentence });
+    }
+    if (OTHER_CAR.test(t) && /\b(car|truck|vehicle|suv|van|one|accord|camry|civic|corolla|honda|toyota)\b/.test(t)) otherSubject = true;
   }
   return out;
 }
+/** The readings given as this car's mileage now, in order. */
+function currentMiles(t: string): number[] {
+  return milesReadings(t).filter((r) => r.role === "current").map((r) => r.value);
+}
 // A seller letting the buyer's mechanic look at the car ("ok fine, bring your mechanic", "an inspection is fine").
 const INSPECT_OK = /\b(bring|take|have)\b[^.!?]{0,30}\b(mechanic|inspection|shop)\b|\b(inspection|inspect(ed|ing)?)\b[^.!?]{0,20}\b(is |are )?(fine|ok|okay|no problem|welcome|allowed)\b|\byou can (have it |get it )?inspect/;
+// Access only once money has changed hands ("only after you pay me in full", "once you put down a $200 deposit"): not an
+// inspection before buying, whatever the rest of the sentence allows.
+const AFTER_PAY = /\b(?:only )?(?:after|once|when|until) (?:you(?:'ve| have)? )?(?:pa(?:y|id)|bought|buy|purchased?|sign(?:ed)?|put (?:down )?(?:a |the )?(?:\$?\d[\d,]*\s)?deposit|send (?:me )?(?:the |a )?(?:\$?\d[\d,]*\s)?(?:deposit|money|payment))\b|\bafter (?:the )?(?:payment|purchase|sale|deposit)\b|\b(?:pay|deposit)\b[^.!?]{0,20}\bfirst\b/;
+const INSPECT_WORD = /\b(inspect\w*|mechanic|shop|ppi|look at it|check it out)\b/;
+const DEPOSIT_WORD = /\bdeposit\b/;
+// Limits on what the buyer can check ("no scanners", "you can't plug anything in").
+const RESTRICT = /\bno (?:scanners?|obd|code (?:readers?|scanners?)|diagnostics?|lifts?)\b|\b(?:won'?t|will not|can'?t|cannot|don'?t) (?:let|allow) (?:you )?(?:to )?(?:plug|scan|put it on a lift|run (?:a )?diagnostics?)/;
 const offFromAd = (said: number, ad: number) => Math.abs(said - ad) > Math.max(3000, ad * 0.1);
 
 // A brand the seller only denies ("never had a salvage title") or a buyer's question repeated back ("you asked if it
@@ -133,9 +161,10 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
   // Stories that change from the ad.
   const t = normalizeText(text);
   const ad = listing.miles;
-  // Every reading they gave, in the order they gave it: a correction ("sorry, typo: 121,000") is another claim,
-  // not proof, so the whole sequence is kept and the newest is quoted.
-  const said = ad ? [...new Set(currentMiles(t))] : [];
+  // Every reading they gave, in the order they gave it: a correction ("sorry, typo: 121,000") is another claim, not
+  // proof, so the whole sequence is kept (198,000 → 148,000 → 198,000 stays three claims) and the newest is quoted.
+  // The same figure twice in a row is one claim said twice.
+  const said = ad ? currentMiles(t).filter((n, i, all) => i === 0 || all[i - 1] !== n) : [];
   if (ad && said.some((n) => offFromAd(n, ad))) {
     const fmt = (n: number) => `${n.toLocaleString("en-US")}${offFromAd(n, ad) ? "" : " (the ad's figure)"}`;
     const last = said[said.length - 1];
@@ -149,20 +178,53 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
       quote: [...sentences].reverse().find((s) => currentMiles(normalizeText(s)).includes(last)) ?? null, suggest: REPLY["story-miles"],
     });
   }
-  // An inspection refused and then allowed later in the conversation: no longer a Stop, but the refusal stays on
-  // record next to the agreement (it's the inspection actually happening that settles it).
-  const refused = out.findIndex((h) => h.id === "msg-no-inspection");
-  if (refused >= 0) {
-    const q = out[refused].quote;
-    const from = q ? sentences.findIndex((s) => q.startsWith(s)) : -1;
-    const agreed = from >= 0 ? sentences.slice(from + 1).find((s) => !/\?\s*$/.test(s) && hasUnnegated(normalizeText(s), INSPECT_OK)) : undefined;
-    if (agreed) {
-      out[refused] = {
+  // Inspection, in the order they answered: refused, allowed, allowed only once you've paid. The latest answer
+  // decides (refused → allowed → refused is a refusal again), and the earlier ones stay in the reason. A question
+  // isn't an answer, and an allowance that waits for payment isn't an inspection before buying.
+  const events: { kind: "refuse" | "allow" | "after-pay"; s: string; deposit: boolean }[] = [];
+  const refuses = (s: string) => evaluateScamRules({ text: s, listing, checklist: {} }).hits.some((h) => h.id === "no-inspection");
+  for (const s of sentences) {
+    if (/\?\s*$/.test(s)) continue;
+    const ns = normalizeText(s);
+    if (INSPECT_WORD.test(ns) && AFTER_PAY.test(ns)) events.push({ kind: "after-pay", s, deposit: DEPOSIT_WORD.test(ns) });
+    else if (refuses(s)) events.push({ kind: "refuse", s, deposit: false });
+    else if (hasUnnegated(ns, INSPECT_OK)) events.push({ kind: "allow", s, deposit: false });
+  }
+  const last = events[events.length - 1];
+  if (last) {
+    const before = events.slice(0, -1).filter((e) => e.kind !== last.kind);
+    const earlier = before.length ? ` Earlier: ${before.map((e) => `"${e.s}"`).join(", then ")}. The latest answer counts.` : "";
+    const generic = out.findIndex((h) => h.id === "msg-no-inspection");
+    const base = generic >= 0 ? out[generic] : null;
+    if (generic >= 0) out.splice(generic, 1);
+    if (last.kind === "refuse") {
+      out.push({
+        id: "msg-no-inspection", action: "hide", title: base?.title ?? "In their reply: won't allow an inspection",
+        reason: `${base?.reason ?? "A seller who won't let your mechanic look at the car before you pay is hiding something, or is a scam."}${before.length ? ` They agreed earlier (${before.filter((e) => e.kind === "allow").map((e) => `"${e.s}"`).join(", ") || "with conditions"}), then refused again.` : ""}`,
+        quote: last.s, suggest: REPLY["no-inspection"],
+      });
+    } else if (last.kind === "after-pay") {
+      out.push({
+        id: "msg-inspection-after-payment", action: "hide", title: `In their reply: an inspection only after you ${last.deposit ? "pay a deposit" : "pay"}`,
+        reason: `Your mechanic could look at it only once money has changed hands. An inspection is for before you pay: after it, a problem it finds can't stop the sale${last.deposit ? ", and a deposit sent first is the most common scam" : ""}. Don't pay first.${earlier}`,
+        quote: last.s, suggest: "I'll need my mechanic to inspect it before I pay anything, deposit included. Is that OK?",
+      });
+    } else if (before.length) {
+      const first = before[0];
+      out.push({
         id: "msg-inspection-agreed", action: "flag", title: "They refused an inspection, then agreed",
-        reason: `First they wrote "${q}", later "${agreed}". Book the inspection at a shop you choose before any money changes hands, and walk away if it's refused again.`,
-        quote: agreed, suggest: "Great, thanks. Which day works for my mechanic to look at it?",
-      };
+        reason: `First they wrote "${first.s}", later "${last.s}". Book the inspection at a shop you choose before any money changes hands, and walk away if it's refused again. It only counts once it's done.`,
+        quote: last.s, suggest: "Great, thanks. Which day works for my mechanic to look at it?",
+      });
     }
+  }
+  const limited = sentences.find((s) => !/\?\s*$/.test(s) && RESTRICT.test(normalizeText(s)));
+  if (limited) {
+    out.push({
+      id: "msg-check-restricted", action: "flag", title: "They limit what you can check",
+      reason: "A scanner reads stored and cleared trouble codes, and a test drive shows how it shifts, brakes and steers: limits on either can hide a problem. Ask why, and have your mechanic do it as part of the inspection.",
+      quote: limited, suggest: "My mechanic will need to scan it for codes and drive it as part of the inspection. Is that OK?",
+    });
   }
   const brandLine = sentences.find(brandSaid);
   if (brandLine && listing.titleStatus === "clean") {

@@ -4,6 +4,8 @@
  * words it came from, so the page can show "you said: …".
  */
 
+import { milesReadings } from "@/lib/seller-replies";
+
 export type Fact =
   | { kind: "auctionSold"; value: number; quote: string }
   | { kind: "price"; value: number; quote: string }
@@ -69,9 +71,15 @@ export function factsFromSentence(raw: string): Fact[] {
   const buyers = (m: RegExpExecArray) => /offer|counter|came back/i.test(m[0]) && /\b(?:i|we|my|our)\s+$/i.test(text.slice(Math.max(0, m.index - 15), m.index));
   const ask = [...prices].reverse().find((m) => !(sold && m.index === sold.index) && (money(m[1]) ?? 0) >= 1_000 && !buyers(m));
   if (ask) out.push({ kind: "price", value: money(ask[1])!, quote: text.slice(ask.index, ask.index + ask[0].length) });
-  // Miles.
+  // Miles. A reading of another car ("my last car had 198,000 miles"), a part ("the replacement engine has 60,000") or
+  // the ad's own figure ("the ad says 98,000 miles, but…") isn't this car's mileage now.
+  const readings = milesReadings(text);
+  const notNow = new Set(readings.filter((r) => r.role === "other-car" || r.role === "part" || r.role === "advertised").map((r) => r.value));
+  for (const r of readings) if (r.role === "current") notNow.delete(r.value);
   const mi = [...text.matchAll(/\b(\d{1,3}(?:,\d{3})+|\d{4,6}|\d{1,3}(?:\.\d)?\s?k)\s*(?:miles|mi)\b|\bodometer(?: reads| shows| says| is| at| reading)?:?\s*(\d{1,3}(?:,\d{3})+|\d{4,6})/gi)].find((m) => {
     if (m[2]) return true;
+    const n = (m[1] ?? "").replace(/,/g, "").replace(/\s/g, "");
+    if (notNow.has(/k$/i.test(n) ? Math.round(parseFloat(n) * 1_000) : Number(n))) return false;
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 30);
     const before = text.slice(Math.max(0, m.index - 50), m.index);
     // "15,000 miles a year", "300 miles away", "36k miles of warranty left"

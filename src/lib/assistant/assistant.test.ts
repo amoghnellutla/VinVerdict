@@ -96,7 +96,7 @@ describe("telling VinVerdict changes the car the whole page shows", () => {
     const told: Told[] = [{ id: "1", label: "seller said", reply: said, facts: factsFromSentence(said) }];
     const a = applyTold(ad, told);
     expect(a.listing.miles).toBeNull();
-    expect(a.listing.unsure).toEqual([{ field: "miles", values: [124300, 224300] }]);
+    expect(a.listing.unsure).toEqual([{ field: "miles", values: [124300, 224300], said: [224300] }]);
     expect(applyTold(ad, []).listing.miles).toBe(124300);
     // The buyer's own reading ("the odometer shows 126,000") still corrects the ad; so does a small difference.
     expect(applyTold(ad, [{ id: "2", label: "me", facts: factsFromSentence("the odometer shows 224,300") }]).listing.miles).toBe(224300);

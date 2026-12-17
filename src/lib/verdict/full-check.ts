@@ -16,7 +16,7 @@ import { milesPerYear } from "@/lib/deal/insights";
 import { TOO_CHEAP_MIN_CARS } from "@/lib/deal/rank";
 import type { DealSummary } from "@/lib/deal/summary";
 import { decide, type Decision } from "@/lib/decision";
-import { adSays, dealerFee } from "@/lib/format";
+import { adSays, dealerFee, disputeLine } from "@/lib/format";
 import { accidentHistoryConfirmed, EMPTY_REPORT, type ReportAnswers } from "@/lib/history-report";
 import type { HistoryRecord } from "@/lib/history/parse";
 import { recentMiles, sameSeller, summarizeHistory, type HistorySummary } from "@/lib/history/summary";
@@ -231,6 +231,7 @@ export function evidenceFrom(i: {
   const facts = buildEvidence({
     findings: i.decision.findings.map((f) => ({ id: f.id, title: f.title, reason: f.reason, severity: f.severity, evidence: f.evidence, area: f.area })),
     asking: m.listing.price, fee: dealerFee(m.listing), miles: m.listing.miles,
+    milesDisputed: i.decision.findings.some((f) => f.id === "msg-story-miles") ? disputeLine(m.listing, "miles") ?? "the seller's messages give different miles from the ad" : i.decision.findings.some((f) => MILES_DISPUTE.has(f.id)) ? "the records give different miles" : null,
     milesPerYear: m.listing.miles != null && carYear != null ? milesPerYear(m.listing.miles, carYear) : null,
     answer: i.answer, fit,
     battery: battery ? { text: batteryText(battery), over: battery.over, href: REF[battery.term.source].href } : null,

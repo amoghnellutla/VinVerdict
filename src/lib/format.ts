@@ -24,12 +24,24 @@ export const mi = (n: number | null | undefined) => (n == null ? "—" : `${Math
 export function adSays(l: { unsure?: Unsure[] }, field: UnsureField): string | null {
   const u = l.unsure?.find((x) => x.field === field);
   if (!u || !u.values.length) return null;
+  // The seller's readings aren't the ad's: only the ad's own figure.
+  if (u.said?.length) return field === "miles" ? mi(Number(u.values[0])) : String(u.values[0]);
   const vals = u.values.map((v) => (typeof v === "number" ? (field === "price" ? usd(v) : field === "miles" ? mi(v) : String(v)) : v));
   return vals.length === 1 ? vals[0] : `${vals.slice(0, -1).join(", ")} or ${vals[vals.length - 1]}`;
 }
 
-/** "Not sure: the ad shows $15,990 or $14,990", or null. */
+/** "the ad says 98,000 mi; the seller says 198,000 mi, then 148,000 mi", when the seller disputes the ad, or null. */
+export function disputeLine(l: { unsure?: Unsure[] }, field: UnsureField): string | null {
+  const u = l.unsure?.find((x) => x.field === field);
+  if (!u?.said?.length) return null;
+  const show = (v: number | string) => (typeof v === "number" ? (field === "price" ? usd(v) : field === "miles" ? mi(v) : String(v)) : v);
+  return `the ad says ${show(u.values[0])}; the seller says ${u.said.map(show).join(", then ")}`;
+}
+
+/** "Not sure: the ad shows $15,990 or $14,990" ("Disputed: the ad says …; the seller says …"), or null. */
 export const notSure = (l: { unsure?: Unsure[] }, field: UnsureField) => {
+  const dispute = disputeLine(l, field);
+  if (dispute) return `Disputed: ${dispute}`;
   const said = adSays(l, field);
   return said ? `Not sure: the ad shows ${said}` : null;
 };
