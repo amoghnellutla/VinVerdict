@@ -12,7 +12,7 @@ const YEAR_STYLE: Record<ShortlistYear["rating"], string> = {
  * One model of the Shortlist guide: its model years coloured by owner reports, the years to be careful with, and
  * searches of outside sites (the visitors' Shortlist and the owner's full guide).
  */
-export function ModelCard({ m, zip = null, budget = null }: { m: ShortlistModel; zip?: string | null; budget?: number | null }) {
+export function ModelCard({ m, zip = null, budget = null, paused = false }: { m: ShortlistModel; zip?: string | null; budget?: number | null; paused?: boolean }) {
   const recentGood = m.best.filter((y) => y >= 2015);
   const links = searchLinks({
     make: m.make,
@@ -72,14 +72,23 @@ export function ModelCard({ m, zip = null, budget = null }: { m: ShortlistModel;
         </ul>
       )}
 
-      <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
-        {links.map((l) => (
-          <ExternalLink key={l.site} href={l.href} className="link font-semibold" title={l.note}>
-            Search {l.site}
-          </ExternalLink>
-        ))}
-        {recentGood.length > 0 && <span className="text-sm text-muted">Searches {Math.min(...recentGood)}–{Math.max(...recentGood)}{budget ? ` under $${budget.toLocaleString("en-US")}` : ""}</span>}
-      </p>
+      {paused ? (
+        <p className="mt-3 text-sm text-muted">Searches paused: fix the search boxes above to get links that keep your limits.</p>
+      ) : (
+        <>
+          <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+            {links.map((l) => (
+              <li key={l.site}>
+                <ExternalLink href={l.href} className="link font-semibold" title={l.note}>
+                  Search {l.site}
+                </ExternalLink>
+                <span className="block text-sm text-muted">{l.status}</span>
+              </li>
+            ))}
+          </ul>
+          {recentGood.length > 0 && <p className="mt-1 text-sm text-muted">Searches {Math.min(...recentGood)}–{Math.max(...recentGood)}{budget ? ` under $${budget.toLocaleString("en-US")}` : ""}</p>}
+        </>
+      )}
     </li>
   );
 }

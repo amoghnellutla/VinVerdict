@@ -7,8 +7,10 @@ import { SetupNote } from "@/components/cars/SetupNote";
 import { CarYearCard } from "@/components/shortlist/CarYearCard";
 import { DeviceShortlist } from "@/components/shortlist/DeviceShortlist";
 import { ModelCard } from "@/components/shortlist/ModelCard";
+import { ShortlistSearchForm } from "@/components/shortlist/ShortlistSearchForm";
 import { currentUser } from "@/lib/auth/session";
 import { listCars } from "@/lib/cars/store";
+import { parseShortlistFilters, type ParsedFilters } from "@/lib/shortlist/filters";
 import { guideModelFor } from "@/lib/shortlist/mine";
 import { allModels, shortlist, SHORTLIST_DATE } from "@/lib/shortlist/shortlist";
 
@@ -30,9 +32,7 @@ export default function ShortlistPage({ searchParams }: PageProps<"/shortlist">)
 
 async function ForViewer({ sp }: { sp: Params }) {
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const budget = Number(one("budget").replace(/\D/g, "")) || null;
-  const zip = /^\d{5}$/.test(one("zip")) ? one("zip") : null;
-  const body = ["Sedan", "SUV"].includes(one("body")) ? one("body") : "";
+  const parsed = parseShortlistFilters({ budget: sp.budget, zip: sp.zip, body: sp.body });
   const owner = await currentUser();
   if (!owner) {
     return (
@@ -43,7 +43,7 @@ async function ForViewer({ sp }: { sp: Params }) {
         />
         <DeviceShortlist />
         <h2 className="section-title">Every model in the guide</h2>
-        <Guide budget={budget} zip={zip} body={body} />
+        <Guide parsed={parsed} />
       </>
     );
   }
@@ -54,7 +54,7 @@ async function ForViewer({ sp }: { sp: Params }) {
         <p className="mb-6">
           <Link href="/shortlist" className="link font-semibold">Back to your models</Link>
         </p>
-        <Guide budget={budget} zip={zip} body={body} all />
+        <Guide parsed={parsed} all />
       </>
     );
   }
@@ -115,38 +115,22 @@ function Legend() {
   );
 }
 
-/** The whole guide, with a budget, ZIP and body type for the searches. */
-function Guide({ budget, zip, body, all = false }: { budget: number | null; zip: string | null; body: string; all?: boolean }) {
+/** The whole guide, with a budget, ZIP and body type for the searches. While a box can't be read, the outside-search
+ * links are paused rather than built without that limit. */
+function Guide({ parsed, all = false }: { parsed: ParsedFilters; all?: boolean }) {
+  const { applied } = parsed;
+  const body = applied?.body ?? (parsed.errors.some((e) => e.field === "body") ? "" : parsed.draft.body);
   const models = shortlist().filter((m) => !body || m.body === body || (body === "Sedan" && m.body === "Hatchback"));
   return (
     <>
-      <form method="get" className="card flex flex-wrap items-end gap-4">
-        {all && <input type="hidden" name="all" value="1" />}
-        <label>
-          <span className="text-sm font-semibold">Budget (max $)</span>
-          <input name="budget" defaultValue={budget ?? ""} inputMode="numeric" placeholder="15000" className="field mt-1 w-36" />
-        </label>
-        <label>
-          <span className="text-sm font-semibold">ZIP</span>
-          <input name="zip" defaultValue={zip ?? ""} inputMode="numeric" maxLength={5} placeholder="08540" className="field mt-1 w-28" />
-        </label>
-        <label>
-          <span className="text-sm font-semibold">Type</span>
-          <select name="body" defaultValue={body} className="field mt-1 w-32">
-            <option value="">Any</option>
-            <option value="Sedan">Sedan</option>
-            <option value="SUV">SUV</option>
-          </select>
-        </label>
-        <button type="submit" className="btn btn-primary">Update</button>
-      </form>
+      <ShortlistSearchForm parsed={parsed} all={all} />
 
       <h2 className="mt-8 text-xl">Reported owner-problem trends</h2>
       <Legend />
 
       <ul className="mt-6 space-y-10">
         {models.map((m) => (
-          <ModelCard key={`${m.make}-${m.model}`} m={m} zip={zip} budget={budget} />
+          <ModelCard key={`${m.make}-${m.model}`} m={m} zip={applied?.zip ?? null} budget={applied?.budget ?? null} paused={!applied} />
         ))}
       </ul>
     </>

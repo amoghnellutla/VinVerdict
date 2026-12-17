@@ -57,6 +57,10 @@ export type CarDetails = {
   powertrain: Powertrain | null;
   titleStatus: TitleStatus;
   accident: AccidentStatus;
+  /** Where the title and accidents came from ("the listing says", "your history report", "you"), so a seller's
+   * claim still reads as one in My list. Cars saved before these were kept have none. */
+  titleFrom?: string;
+  accidentFrom?: string;
   year: number | null;
   make: string | null;
   model: string | null;
@@ -82,6 +86,8 @@ export function parseDetails(raw: unknown): CarDetails | undefined {
     powertrain: POWERTRAINS.includes(d.powertrain as Powertrain) ? (d.powertrain as Powertrain) : null,
     titleStatus: TITLES.includes(d.titleStatus as TitleStatus) ? (d.titleStatus as TitleStatus) : "unknown",
     accident: ACCIDENTS.includes(d.accident as AccidentStatus) ? (d.accident as AccidentStatus) : "unknown",
+    ...(str(d.titleFrom, 80) ? { titleFrom: str(d.titleFrom, 80)! } : {}),
+    ...(str(d.accidentFrom, 80) ? { accidentFrom: str(d.accidentFrom, 80)! } : {}),
     year: within(d.year, 1950, 2100),
     make: str(d.make, 60),
     model: str(d.model, 80),

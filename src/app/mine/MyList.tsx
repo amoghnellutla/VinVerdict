@@ -3,12 +3,13 @@
 import { dealSummaryText } from "@/lib/deal/summary";
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { EvidenceList } from "@/components/cars/EvidenceLines";
 import { ExternalLink } from "@/components/ExternalLink";
 import { mpgText, powertrainText } from "@/lib/cars/display";
 import { usdWithFee } from "@/lib/format";
 import { MAX_FINALISTS } from "@/lib/workspace/compare";
 import { importFile, load, maybeSameCar, merge, parseWorkspace, remove, save, setNote, WORKSPACE_KEY } from "@/lib/workspace/local";
-import { CompareFinalists, factsOf, LEVEL_TAG, recordOf } from "./CompareFinalists";
+import { CompareFinalists, evidenceOf, factsOf, LEVEL_TAG } from "./CompareFinalists";
 
 // The saved list lives in localStorage; re-read it when this or another tab changes it.
 function subscribe(onChange: () => void) {
@@ -137,14 +138,13 @@ export function MyList() {
                 {[c.price != null ? usdWithFee(c.price, c.dealerFee) : null, c.miles != null ? mi(c.miles) : null, mpgText(factsOf(c)), powertrainText(factsOf(c))].filter(Boolean).join(" · ")}{" "}
                 <span className={`tag ml-2 ${LEVEL_TAG[c.level]}`}>{c.verdict}</span>
               </p>
-              {(recordOf(c) || c.details?.sourceUrl) && (
-                <p className="mt-1 flex flex-wrap gap-x-4 text-sm">
-                  {recordOf(c) && <span className={`font-semibold ${recordOf(c)!.tone}`}>{recordOf(c)!.text}</span>}
-                  {c.details?.sourceUrl && <ExternalLink href={c.details.sourceUrl} className="link">{host(c.details.sourceUrl)}</ExternalLink>}
+              <EvidenceList e={evidenceOf(c)} />
+              {c.details?.sourceUrl && (
+                <p className="mt-1 text-sm">
+                  <ExternalLink href={c.details.sourceUrl} className="link">{host(c.details.sourceUrl)}</ExternalLink>
                 </p>
               )}
               {c.details?.deal && <p className="mt-1 text-sm font-semibold">{dealSummaryText(c.details.deal)}</p>}
-              {c.warnings.length > 0 && <p className="mt-1 text-sm text-muted">{c.warnings.slice(0, 3).join(" · ")}</p>}
               <label className="mt-3 block text-sm">
                 <span className="font-semibold">Your notes</span>
                 <textarea

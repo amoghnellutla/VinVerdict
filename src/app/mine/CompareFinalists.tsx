@@ -1,8 +1,9 @@
 "use client";
 
 import { useId, useMemo, useState, type ReactNode } from "react";
-import { accidentText, cleanRecord, titleText } from "@/lib/cars/display";
+import { evidenceStatus } from "@/lib/cars/evidence-status";
 import type { CarFacts } from "@/lib/cars/store";
+import { FactCell } from "@/components/cars/EvidenceLines";
 import { dealSummaryText } from "@/lib/deal/summary";
 import { AREA_LABEL, type AreaStatus, type Level } from "@/lib/decision";
 import { usd } from "@/lib/format";
@@ -25,11 +26,9 @@ const STATUS: Record<AreaStatus, { word: string; text: string }> = {
 
 /** The confirmed details in the shape My cars uses, so both read the same. */
 export const factsOf = (c: SavedCar): CarFacts => ({ mpg: c.details?.mpg ?? null, powertrain: c.details?.powertrain ?? null, title: c.details?.titleStatus, accident: c.details?.accident });
-export const recordOf = (c: SavedCar) => {
-  if (!c.details) return null;
-  const f = factsOf(c);
-  return { text: cleanRecord(f) ? "Clean title, no accidents reported" : `${titleText(f)}, ${accidentText(f).toLowerCase()}`, tone: cleanRecord(f) ? "text-good" : (f.title && !["clean", "unknown"].includes(f.title)) || f.accident === "reported" ? "text-bad" : "text-muted" };
-};
+/** One status per fact (who can sell it, lien, title, accidents, inspection) with its sources: the card and the comparison read the same. */
+export const evidenceOf = (c: SavedCar) =>
+  evidenceStatus({ warnings: c.warnings, titleStatus: c.details?.titleStatus, titleFrom: c.details?.titleFrom, accident: c.details?.accident, accidentFrom: c.details?.accidentFrom });
 
 /**
  * Compare finalists: the ticked cars from My list plus any listing pasted here (read on this device, not saved), up to
@@ -175,7 +174,11 @@ function rows(lowest: Partial<Record<string, string>>, byId: Map<string, SavedCa
     { label: "Next step", cell: (c) => <span className={`tag ${LEVEL_TAG[c.level]}`}>{c.verdict}</span> },
     ...(anySaved
       ? [
-          { label: "Title and accidents", cell: (c: CompareCar) => { const sc = s(c); return sc ? recordOf(sc)?.text ?? "–" : "Not saved"; } },
+          { label: "Verify first", cell: (c: CompareCar) => { const sc = s(c); const lead = sc ? evidenceOf(sc).lead : null; return lead ? <span className="font-semibold text-warn">{lead}</span> : sc ? "–" : "Not saved"; } },
+          ...(["seller", "lien", "title", "accident", "inspection"] as const).map((key) => ({
+            label: evidenceStatus({ warnings: [] }).facts.find((f) => f.key === key)!.label,
+            cell: (c: CompareCar) => { const sc = s(c); const f = sc ? evidenceOf(sc).facts.find((x) => x.key === key) : null; return f ? <FactCell f={f} /> : "–"; },
+          })),
           { label: "Deal finder", cell: (c: CompareCar) => (s(c)?.details?.deal ? dealSummaryText(s(c)!.details!.deal!) : s(c) ? "Not run" : "–") },
           ...(["listing", "car", "price", "deal"] as const).map((area) => ({
             label: AREA_LABEL[area],
