@@ -200,6 +200,13 @@ export type Reviewed = FoundListing & {
 /** Not interested: on this listing, or on another listing of the same VIN (`passedElsewhere`). */
 export const isPassed = (r: Pick<Reviewed, "track" | "passedElsewhere">) => r.track?.status === "passed" || !!r.passedElsewhere;
 
+/** The last word in every ranking: by VIN, else listing address. Equal cars come out in one order, whatever order they arrived in. */
+export const byCarKey = (a: Pick<Reviewed, "vin" | "car" | "url">, b: Pick<Reviewed, "vin" | "car" | "url">) => {
+  const ka = (a.vin ?? a.car.vin ?? a.url).toUpperCase();
+  const kb = (b.vin ?? b.car.vin ?? b.url).toUpperCase();
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+};
+
 export const SEARCH_TIER_TEXT = { great: "Great deal", good: "Good deal", fair: "Fair price", overpay: "Overpay" } as const;
 
 /** Where a found car came from, in words: MarketCheck's rows, Facebook, Craigslist, or the site's name. */
@@ -349,14 +356,19 @@ export function reviewFound(
   // title in a listing feed doesn't clear it (feeds only add bad news), his own history check does.
   const pattern = new Map<string, { n: number; under: number }>();
   {
-    const byDealer = new Map<string, number[]>();
+    // One share per car: a car syndicated on four sites is one car, not a pattern (overnight brief AS-05).
+    const byDealer = new Map<string, Map<string, number>>();
     for (const f of found) {
       const d = dealerOf(f);
       const c = valued.get(f.url);
       if (!d || !c || !c.typical || c.typical <= 0) continue;
-      byDealer.set(d, [...(byDealer.get(d) ?? []), shareUnder(c.cost, c.typical)]);
+      const cars = byDealer.get(d) ?? new Map<string, number>();
+      const k = (f.vin ?? c.vin ?? f.url).toUpperCase();
+      cars.set(k, Math.max(cars.get(k) ?? 0, shareUnder(c.cost, c.typical)));
+      byDealer.set(d, cars);
     }
-    for (const [d, shares] of byDealer) {
+    for (const [d, cars] of byDealer) {
+      const shares = [...cars.values()];
       const under = shares.filter((x) => x >= TITLE_RISK_SHARE).length;
       if (shares.length >= DEALER_PATTERN_MIN && under / shares.length >= 0.75) {
         const sorted = [...shares].sort((a, b) => a - b);
@@ -576,8 +588,11 @@ export function reviewFound(
   }
   for (const pool of pools.values()) {
     const sorted = [...pool].sort((a, b) => ratio(a) - ratio(b));
-    sorted.forEach((r, i) => {
-      const share = sorted.length > 1 ? i / (sorted.length - 1) : 0.5;
+    sorted.forEach((r) => {
+      // Tied cars share their middle place: the same value never gets two labels by arrival order, and a tie at the
+      // top isn't the top 1% (overnight brief AS-06).
+      const place = (sorted.findIndex((x) => ratio(x) === ratio(r)) + sorted.findLastIndex((x) => ratio(x) === ratio(r))) / 2;
+      const share = sorted.length > 1 ? place / (sorted.length - 1) : 0.5;
       r.tier = share <= 0.01 && sorted.length >= 20 ? "great" : share <= 0.25 ? "good" : share <= 0.75 ? "fair" : "overpay";
     });
   }

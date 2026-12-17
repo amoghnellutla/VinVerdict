@@ -9,7 +9,7 @@
  * A car the deep check answered for: a Skip is off the board (`ruledOut` lists it), Strong and Closer look rise.
  */
 import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
-import { cleanTitleFrom, freeChecks, fraudDoubt, isPassed, noAccidentSeen, onlyVinMissing, type Reviewed } from "./review";
+import { byCarKey, cleanTitleFrom, freeChecks, fraudDoubt, isPassed, noAccidentSeen, onlyVinMissing, type Reviewed } from "./review";
 import type { DeepShown } from "./deep-result";
 import { listingKey } from "./run-view";
 
@@ -56,7 +56,7 @@ export function askFirst(items: { search: { id: number; name: string }; reviewed
         .filter((r) => (r.tier === "great" || r.tier === "good" || r.titleRisk) && onlyVinMissing(r, true))
         .map((r) => ({ search, r })),
     )
-    .sort((a, b) => (b.r.below ?? 0) - (a.r.below ?? 0))
+    .sort((a, b) => (b.r.below ?? 0) - (a.r.below ?? 0) || byCarKey(a.r, b.r))
     .filter(({ r }) => {
       const keys = [r.url, ...(r.alsoOn ?? []).map((o) => o.url)].map(listingKey);
       if (keys.some((k) => shown.has(k))) return false;
@@ -105,7 +105,8 @@ export function bestAcross(items: { search: { id: number; name: string }; review
         Number(heavy(a.r)) - Number(heavy(b.r)) ||
         (heavy(a.r) && heavy(b.r) ? (a.r.perYear ?? Infinity) - (b.r.perYear ?? Infinity) : 0) ||
         tier(a.r) - tier(b.r) ||
-        (b.r.below ?? -Infinity) - (a.r.below ?? -Infinity),
+        (b.r.below ?? -Infinity) - (a.r.below ?? -Infinity) ||
+        byCarKey(a.r, b.r),
     )
     .filter((x) => {
       const k = carKey(x.r);

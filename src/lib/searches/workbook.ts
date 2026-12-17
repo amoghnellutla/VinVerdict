@@ -11,7 +11,7 @@ import type { Cell, Sheet, Style } from "@/lib/xlsx";
 import { checkLink, FEE_FROM, NICB_VINCHECK, titleText, vinSearchLink, type ExportRow } from "./export";
 import { HISTORY_TEXT, TRACK_TEXT } from "./match";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
-import { cleanTitleFrom, freeChecks, fraudDoubt, isPassed, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, titleSearched, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { byCarKey, cleanTitleFrom, freeChecks, fraudDoubt, isPassed, noAccidentSeen, SEARCH_TIER_TEXT, sourceName, TITLE_RISK_SHARE, titleSearched, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 type Tier = NonNullable<Reviewed["tier"]>;
 const TIER_STYLE: Record<Tier, Style> = { great: "great", good: "good", fair: "fair", overpay: "overpay" };
@@ -57,7 +57,7 @@ export type Recommendation = {
 
 export function recommend(rows: Reviewed[]): Recommendation {
   const rank = (t: Tier) => (t === "great" ? 0 : t === "good" ? 1 : 2);
-  const best = (a: Reviewed, b: Reviewed) => rank(a.tier!) - rank(b.tier!) || order(a, b);
+  const best = (a: Reviewed, b: Reviewed) => rank(a.tier!) - rank(b.tier!) || order(a, b) || byCarKey(a, b);
   const ok = rows.filter(eligible).sort(best);
   const clean = ok.filter(titled);
   const pick = clean[0] ?? null;

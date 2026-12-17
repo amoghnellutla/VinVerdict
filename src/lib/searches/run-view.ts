@@ -17,7 +17,7 @@ import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import { MISS_TEXT } from "./match";
 import type { CollectorRun, RunFit } from "./collector-run";
-import { cleanTitleFrom, fraudDoubt, isPassed, newAccountDoubt, noAccidentSeen, onlyVinMissing, sameSeller, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { byCarKey, cleanTitleFrom, fraudDoubt, isPassed, newAccountDoubt, noAccidentSeen, onlyVinMissing, sameSeller, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 export type RunCar = { fit: RunFit; r: Reviewed | null };
 export type LeftReason = "passed" | "cheap" | "accident" | "warning" | "title-risk" | "no-vin" | "bad-vin" | "vin-unconfirmed" | "outside" | "overpay" | "sold" | "unchecked";
@@ -163,7 +163,7 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
     if (out) add(out.reason, { fit, r, why: out.why });
     else (cleanTitleFrom(r) ? worth : askTitle).push({ fit, r });
   }
-  const best = (a: RunCar, b: RunCar) => (a.r!.tier ? TIER_RANK[a.r!.tier] : 4) - (b.r!.tier ? TIER_RANK[b.r!.tier] : 4) || a.r!.cost - b.r!.cost;
+  const best = (a: RunCar, b: RunCar) => (a.r!.tier ? TIER_RANK[a.r!.tier] : 4) - (b.r!.tier ? TIER_RANK[b.r!.tier] : 4) || a.r!.cost - b.r!.cost || byCarKey(a.r!, b.r!);
   worth.sort(best);
   askTitle.sort(best);
   const closest = (left.get("no-vin") ?? []).filter((c) => !c.r!.car.miss && c.r!.tier !== "overpay" && !c.r!.maybeSold && onlyVinMissing(c.r!));
