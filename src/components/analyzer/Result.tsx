@@ -85,7 +85,7 @@ import { myRulesAction } from "@/app/actions/rules";
 import { type BuyerRules } from "@/lib/rules/rules";
 import { RulesFit } from "./RulesFit";
 import { VerdictSummary } from "./VerdictSummary";
-import { answerFor, decisionFrom, evidenceFrom, knownFrom, verdictAndValue } from "@/lib/verdict/full-check";
+import { answerFor, decisionFrom, evidenceFrom, knownFrom, milesDispute, milesHoldText, verdictAndValue } from "@/lib/verdict/full-check";
 import { Assistant } from "./Assistant";
 import { ReadPanel } from "./ReadPanel";
 import { DealSheet } from "./DealSheet";
@@ -367,7 +367,10 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   );
 
   // One price answer for the page: the price check, the Deal finder, the assistant, the report and the saved car.
-  const answer = useMemo(() => answerFor({ selling, m, valuation, cohort, priced: !!sources, guide }), [selling, m, valuation, cohort, sources, guide]);
+  // A disputed reading of the miles holds every price figure (Dec 16 review, P0.2): no label, offer or walk-away.
+  const dispute = milesDispute(result.hits);
+  const milesHold = dispute ? milesHoldText(dispute) : null;
+  const answer = useMemo(() => answerFor({ selling, m, valuation, cohort, priced: !!sources, guide, hits: result.hits }), [selling, m, valuation, cohort, sources, guide, result.hits]);
 
   // What the cost panels currently show, for the downloadable report (a ref: no re-renders).
   const parts = useRef<CostParts>({});
@@ -437,6 +440,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         told: told.map((t) => t.label),
         deal,
         answer,
+        priceHold: selling ? null : milesHold,
         auctionSale: auction ? { soldPrice: auction.soldPrice, house: auction.record?.house ?? null, consignor: auction.record?.consignor ?? null, crGrade: auction.record?.crGrade ?? null, odometer: auction.record?.odometer ?? null, odometerActual: !!auction.record?.odometerActual, saleDate: auction.record?.saleDate ?? null } : null,
       }),
       { short },
@@ -565,6 +569,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       pending={pricePending}
       valuation={valuation}
       answer={answer}
+      hold={selling ? null : milesHold}
       guest={guest}
       recordedAt={recordedAt}
       purpose={selling ? "sell" : "buy"}
@@ -752,7 +757,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     <ReportRow key="price" id="row-price" title="Price & fees" line={area("price").line} status={area("price").status} unknown={area("price").unknown} alert={alertOf(priceHits)}>
       <Findings list={priceHits} vin={goodVin} />
       {priceCheck}
-      <DealFinder m={m} owner={!guest} onSummary={setDeal} answer={answer} onCohort={setCohort} />
+      <DealFinder m={m} owner={!guest} onSummary={setDeal} answer={answer} onCohort={setCohort} hold={selling ? null : milesHold} />
       <SectionTabs
         id="costs"
         title="What it'll cost"

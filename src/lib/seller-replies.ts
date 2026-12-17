@@ -10,6 +10,7 @@
 import { hasUnnegated, normalizeText } from "@/lib/listing/text";
 import type { ParsedListing } from "@/lib/listing/parse";
 import { evaluateScamRules, type RuleHit } from "@/lib/scam/rules";
+import { moneyBeforeViewing } from "@/lib/seller-demand";
 
 /** The ad rules that can fire from words in a message. */
 const MESSAGE_RULES = new Set([
@@ -17,7 +18,7 @@ const MESSAGE_RULES = new Set([
   "no-inspection", "rushed", "curbstoning", "lien", "title-washing", "auction", "odometer-unknown",
 ]);
 
-const NO_DEPOSIT = "I don't send money before I've seen the car and the title in person. Can we meet so I can see it first? I'll pay at a bank once everything checks out.";
+export const NO_DEPOSIT = "I don't send money before I've seen the car and the title in person. Can we meet so I can see it first? I'll pay at a bank once everything checks out.";
 const IN_PERSON = "I only buy a car I can see in person with the title. Can we meet locally?";
 
 const REPLY: Record<string, string> = {
@@ -76,7 +77,6 @@ function currentMiles(t: string): number[] {
   }
   return out;
 }
-const milesIn = (t: string): number | null => currentMiles(t)[0] ?? null;
 const offFromAd = (said: number, ad: number) => Math.abs(said - ad) > Math.max(3000, ad * 0.1);
 
 // A brand the seller only denies ("never had a salvage title") or a buyer's question repeated back ("you asked if it
@@ -96,8 +96,12 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
   if (!text) return [];
   const sentences = sentencesOf(text);
   const quoteFor = (id: string): string | null => {
-    for (const s of sentences) {
-      if (evaluateScamRules({ text: s, listing, checklist: {} }).hits.some((h) => h.id === id)) return s;
+    const fires = (s: string) => evaluateScamRules({ text: s, listing, checklist: {} }).hits.some((h) => h.id === id);
+    for (const s of sentences) if (fires(s)) return s;
+    // A request split over two lines or sentences ("Send $150 via Zelle" / "to hold it before you see it") is quoted whole.
+    for (let i = 0; i + 1 < sentences.length; i++) {
+      const pair = `${sentences[i]} ${sentences[i + 1]}`;
+      if (fires(pair)) return pair;
     }
     return null;
   };
@@ -106,6 +110,22 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
   for (const h of evaluateScamRules({ text, listing, checklist: {} }).hits) {
     if (!MESSAGE_RULES.has(h.id)) continue;
     out.push({ ...h, id: `msg-${h.id}`, title: `In their reply: ${h.title.toLowerCase()}`, quote: quoteFor(h.id), suggest: REPLY[h.id] ?? null });
+  }
+
+  // Money asked for before seeing the car, in words the ad rules miss ("a hundred bucks to pencil you in, I'll share
+  // the pickup address once that clears"): the same Stop as a plain "send a deposit".
+  const PAID = new Set(["msg-pay-app-upfront", "msg-deposit-first", "msg-pay-gift-card", "msg-pay-wire"]);
+  const demand = out.some((h) => PAID.has(h.id)) ? null : moneyBeforeViewing(text);
+  if (demand) {
+    const app = !!demand.method && !/gift|wire|western|moneygram/i.test(demand.method);
+    const generic = out.findIndex((h) => h.id === "msg-pay-app");
+    if (generic >= 0) out.splice(generic, 1);
+    out.push({
+      id: app ? "msg-pay-app-upfront" : "msg-deposit-first", action: "hide",
+      title: app ? "In their reply: payment-app deposit upfront" : "In their reply: money before you see the car",
+      reason: `They ask for ${demand.amount ? `$${demand.amount.toLocaleString("en-US")}` : "money"}${demand.method ? ` by ${demand.method}` : ""} ${demand.purpose === "address" ? "before you get the address" : demand.purpose === "reservation" ? "to hold the car for you" : "before you've seen the car"}. Money sent before you've seen the car and the title is the most common used-car scam, and it can't be recovered.`,
+      quote: demand.quote, suggest: NO_DEPOSIT,
+    });
   }
 
   // Stories that change from the ad.
@@ -117,7 +137,7 @@ export function checkReplies(replies: string, listing: ParsedListing): ReplyHit[
     out.push({
       id: "msg-story-miles", action: "flag", title: "Their miles don't match the ad",
       reason: `The ad says ${ad.toLocaleString("en-US")} miles; their message says ${said.toLocaleString("en-US")} (${Math.abs(said - ad).toLocaleString("en-US")} apart). Until an odometer photo settles it, both are possible: the price check uses the ad's miles.`,
-      quote: sentences.find((s) => milesIn(normalizeText(s)) === said) ?? null, suggest: REPLY["story-miles"],
+      quote: sentences.find((s) => currentMiles(normalizeText(s)).includes(said)) ?? null, suggest: REPLY["story-miles"],
     });
   }
   const brandLine = sentences.find(brandSaid);

@@ -70,6 +70,8 @@ export type ReportState = {
   deal?: ReportInput["deal"];
   /** The page's one price answer. */
   answer?: ReportInput["answer"];
+  /** The miles are disputed: no price in the report (lib/verdict/full-check.ts milesHoldText). */
+  priceHold?: string | null;
   /** What the cost panels last showed; missing ones are worked out with the page's defaults. */
   parts: CostParts;
 };
@@ -130,6 +132,7 @@ export function reportInput(s: ReportState): ReportInput {
     auctionSale: s.auctionSale ?? null,
     deal: s.deal ?? null,
     answer: s.answer ?? null,
+    priceHold: s.priceHold ?? null,
     aiDealers: p.aiDealers ?? null,
     aiAnswers: p.aiAnswers ?? null,
     dealSheet: p.dealSheet ?? null,

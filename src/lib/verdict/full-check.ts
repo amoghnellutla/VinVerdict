@@ -125,8 +125,19 @@ export function verdictAndValue(i: VerdictInput) {
 }
 
 /** One price answer: the price check, else the similar cars, else a quoted guide. */
-export function answerFor(i: { selling: boolean; m: Analysis; valuation: Valuation | null; cohort: Cohort | null; priced: boolean; guide: QuotedGuide | null }): PriceAnswer | null {
+/**
+ * Findings that leave the car's real miles in doubt: the seller's miles don't match the ad, a report or the listing
+ * history shows a rollback or lower miles later. Every price for the car rests on its miles, so while one of these is
+ * open there's no fair price, label, opening offer or walk-away (Dec 16 review, P0.2); the asking price stays.
+ */
+const MILES_DISPUTE = new Set(["msg-story-miles", "history-rollback", "history-miles-lower", "live-miles-lower", "proof-odometer", "proof-miles-lower"]);
+export const milesDispute = (hits: readonly RuleHit[]): RuleHit | null => hits.find((h) => MILES_DISPUTE.has(h.id)) ?? null;
+/** The line every price surface shows instead of a price while the miles are disputed. */
+export const milesHoldText = (h: RuleHit) => `${h.title.replace(/\.$/, "")}: no fair price or offer until the real miles are proven (an odometer photo, a dated report or service record)`;
+
+export function answerFor(i: { selling: boolean; m: Analysis; valuation: Valuation | null; cohort: Cohort | null; priced: boolean; guide: QuotedGuide | null; hits?: readonly RuleHit[] }): PriceAnswer | null {
   if (i.selling) return null;
+  if (i.hits && milesDispute(i.hits)) return null;
   const byVin = !!(i.m.vinCheck?.ok && i.m.listing.vin);
   const check = i.priced
     ? { checkBasis: "similar cars", checkName: byVin ? "the VIN price check" : "the price check by year, model and miles" }
@@ -171,6 +182,10 @@ export function decisionFrom(i: {
     listingStatesHistory: accidentHistoryConfirmed(m.listing, EMPTY_REPORT),
     priced: i.priced,
     price: valuation ? { label: valuation.label, low: valuation.low, high: valuation.high, confidence: valuation.confidence, unpriced: valuation.unpriced } : null,
+    milesHold: (() => {
+      const h = milesDispute(i.hits);
+      return h ? milesHoldText(h) : null;
+    })(),
     dealSheet: i.dealChecked,
   });
 }

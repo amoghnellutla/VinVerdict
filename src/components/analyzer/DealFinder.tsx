@@ -46,12 +46,14 @@ const feeKey = (vin: string | null, rest: string) => `vv-dealer-fee:${vin ?? res
  * to send. Nationwide for the owner (MarketCheck and Auto.dev, each dealer's fee read from its own website), plus
  * anything collected with the Collect bookmark.
  */
-export function DealFinder({ m, owner, onSummary, answer = null, onCohort }: {
+export function DealFinder({ m, owner, onSummary, answer = null, onCohort, hold = null }: {
   m: Analysis; owner: boolean; onSummary?: (d: DealSummary | null) => void;
   /** The page's one price answer (lib/value/answer.ts): the offer, walk-away and label shown here. */
   answer?: PriceAnswer | null;
   /** The similar cars, handed up so the page's answer can use them. */
   onCohort?: (c: Cohort | null) => void;
+  /** The car's miles are disputed: no offer, no "cheaper than" comparison, only this. */
+  hold?: string | null;
 }) {
   const l = m.listing;
   const d = m.decoded;
@@ -328,14 +330,15 @@ export function DealFinder({ m, owner, onSummary, answer = null, onCohort }: {
             <p className="nums text-2xl font-semibold">
               {mine && buyer ? <>Out the door in {STATES[buyer.state]}: {usd(mine.total)}{feeKnown ? "" : " plus the dealer's fee"}</> : <>Asking {usd(price)}</>}
             </p>
-            {head && tierNow !== "suspect" && (
+            {hold && <p className="mt-2 rounded-md bg-warn-soft px-3 py-2">Price on hold: {hold}.</p>}
+            {head && !hold && tierNow !== "suspect" && (
               <p className="mt-2 text-muted">
                 Not priced yet: {head.n < 8 ? `${head.n} similar car${head.n === 1 ? "" : "s"} isn't enough to price it (8 needed)` : "the price check hasn't answered"}. {owner ? "The price check above, or a nationwide search below, prices it." : "The price check above prices it."}
               </p>
             )}
           </>
         )}
-        {head && (
+        {head && !hold && (
           <>
             <p className="mt-2 text-muted">
               {head.share <= 0 ? "Cheaper than all" : `Cheaper than ${pct(1 - head.share)}`} of the {head.n.toLocaleString("en-US")} similar cars for sale {head.national ? "in the US" : "you collected"}

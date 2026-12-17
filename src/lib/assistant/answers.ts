@@ -15,7 +15,9 @@ export type Action =
   | { kind: "attach"; label: string }
   | { kind: "copy"; label: string; text: string }
   /** A screenshot VinVerdict couldn't place: the person says what it is. */
-  | { kind: "as"; label: string; as: "chat" | "report" | "listing"; text: string; name: string };
+  | { kind: "as"; label: string; as: "chat" | "report" | "listing"; text: string; name: string }
+  /** A message read as the seller's that the person says was their own: the item it added is undone. */
+  | { kind: "mine"; label: string; told: string };
 
 export type Reply = { text: string; points: string[]; actions: Action[]; quote?: string; next?: string[] };
 

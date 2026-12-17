@@ -16,6 +16,7 @@ import { parseListing, type ParsedListing } from "@/lib/listing/parse";
 import { parseAuctionRecord, type AuctionRecord } from "@/lib/listing/auction";
 import { parseDealSheet } from "@/lib/dealsheet/parse";
 import { checkVin } from "@/lib/vin";
+import { moneyBeforeViewing, type MoneyDemand } from "@/lib/seller-demand";
 import { isChat, sellerSide } from "./chat";
 import { termIn } from "./glossary";
 import { factsFromSentence, isQuestion, type Fact } from "./facts";
@@ -37,7 +38,7 @@ export type Route =
   /** Several questions in one message ("is the price fair and is it a scam?"): each answered from the page. */
   | { kind: "intents"; intents: Intent[] }
   /** What the seller said or asked for ("he wants a deposit", "she'd take 13,500"): checked like their reply, plus any facts in it. */
-  | { kind: "said"; facts: Fact[] }
+  | { kind: "said"; facts: Fact[]; /** Pasted without "the seller said": a request for money before viewing, read as theirs. */ demand?: MoneyDemand }
   /** A pasted or screenshotted conversation with the seller: their side, checked like a reply. */
   | { kind: "chat"; seller: string; facts: Fact[] }
   /** The dealer's numbers: sent to "Check the dealer's numbers". */
@@ -209,10 +210,18 @@ export function routeMessage(raw: string, carVin: string | null): Route {
   // A short report summary pasted on its own ("CARFAX: no accidents reported, 1 owner").
   if (readable && !LISTING_PAGE.test(text)) return proof();
 
+  const question = isQuestion(text);
+  // Money asked for before viewing, pasted as the seller wrote it ("Send $150 via Zelle to hold it before you see
+  // it"): read as the seller's words straight away, so it gets the same Stop as "the seller said …" (the buyer can say
+  // it was their own words). A buyer asking about it ("is sending $150 by Zelle safe?") stays a question; a seller
+  // asking ("can you Venmo me $100 first?") doesn't. Its amounts are a deposit, never the car's price.
+  const askedOfBuyer = /\b(?:can|could|would|will) you\b/i.test(text) && !/\b(?:do|would|should) (?:you think|i)\b|\bis (?:it|that|this) (?:safe|ok|okay|normal|a scam)\b/i.test(text);
+  const demand = text.length <= 600 && (!question || askedOfBuyer) ? moneyBeforeViewing(text) : null;
+  if (demand && !SAID_STRONG.test(text)) return { kind: "said", facts: [], demand };
+
   const term = text.length <= 80 ? termIn(text) : null;
   if (term) return { kind: "term", key: term.key };
 
-  const question = isQuestion(text);
   const facts = factsFromSentence(text);
   const intent = intentOf(text);
   if (!question && text.length <= 600 && (SAID_STRONG.test(text) || (!facts.length && SAID_WEAK.test(text)))) return { kind: "said", facts };

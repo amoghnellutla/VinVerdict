@@ -388,7 +388,24 @@ export function Assistant(props: {
       }
       case "said": {
         const short = text.length > 60 ? `${text.slice(0, 57)}…` : text;
-        onTell({ id: uid(), label: `Seller said: "${short}"`, reply: text, facts: route.facts.length ? route.facts : undefined });
+        const id = uid();
+        onTell({ id, label: `Seller said: "${short}"`, reply: text, facts: route.facts.length ? route.facts : undefined });
+        // Pasted without "the seller said", asking for money before the car is seen: warned at once, never reassured,
+        // and the person can say the words were theirs.
+        if (route.demand) {
+          const d = route.demand;
+          const amount = d.amount ? `$${d.amount.toLocaleString("en-US")}` : "money";
+          const what = d.purpose === "address" ? "before you get the address" : d.purpose === "reservation" ? "to hold the car" : "before you've seen the car";
+          return say({
+            text: `Stop: don't send it. This asks for ${amount}${d.method ? ` by ${d.method}` : ""} ${what}. That's the most common used-car scam, and money sent that way can't be recovered. Read as the seller's message and added to the checks.`,
+            quote: d.quote,
+            points: ["Send nothing before you've seen the car, its title and the seller's ID in person.", "Pay at a bank once everything checks out."],
+            actions: [
+              { kind: "go", label: "See the verdict", target: "#verdict" },
+              { kind: "mine", label: "These were my words, not the seller's", told: id },
+            ],
+          }, before, true);
+        }
         return say({
           text: route.facts.length
             ? `Got it: ${route.facts.map(factText).join("; ")}. Also checked as the seller's words, for warning signs and stories that change.`
@@ -524,6 +541,11 @@ export function Assistant(props: {
       onTell({ id: uid(), label: "Listing screenshot", listing: l, text: a.text });
       return say({ text: "Added the listing: it fills in what the check didn't know, and its words are checked for warning signs." }, before);
     }
+    if (a.kind === "mine") {
+      onUndo(a.told);
+      setThread((t) => t.map((m) => (m.actions?.some((x) => x.kind === "mine" && x.told === a.told) ? { ...m, actions: m.actions.filter((x) => x.kind !== "mine") } : m)));
+      return say({ text: "Undone: it's no longer counted as the seller's words. Either way, don't send money, a deposit or a gift card before you've seen the car, its title and the seller's ID in person; pay at a bank once it all checks out." });
+    }
     if (a.kind === "copy") {
       void navigator.clipboard?.writeText(a.text).then(() => setCopied(a.text), () => setCopied(null));
       return;
@@ -555,8 +577,8 @@ export function Assistant(props: {
       {told.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2" aria-label="What you've told VinVerdict">
           {told.map((t) => (
-            <li key={t.id} className="tag flex items-center gap-2 border border-accent/40">
-              <span>{t.reply ? t.label : `You: ${t.label}`}</span>
+            <li key={t.id} className="tag flex max-w-full items-center gap-2 whitespace-normal border border-accent/40">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t.reply ? t.label : `You: ${t.label}`}</span>
               <button type="button" className="link text-xs" onClick={() => onUndo(t.id)} aria-label={`Undo: ${t.label}`}>Undo</button>
             </li>
           ))}

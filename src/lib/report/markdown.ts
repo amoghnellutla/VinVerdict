@@ -90,6 +90,8 @@ export type ReportInput = {
   deal?: DealSummary | null;
   /** The page's one price answer (lib/value/answer.ts): the label, fair range and offer everywhere in the report. */
   answer?: PriceAnswer | null;
+  /** The miles are disputed: the report names the hold and gives no price label, range or offer. */
+  priceHold?: string | null;
 };
 
 const AD_LIMIT = 12_000;
@@ -306,8 +308,9 @@ export function buildReport(r: ReportInput, opts: ReportOptions = {}): string {
 
   // ----- 5. Price -----
   push("## 5. Price", "");
-  const v = r.valuation;
-  const a5 = r.answer ?? null;
+  const v = r.priceHold ? null : r.valuation;
+  const a5 = r.priceHold ? null : r.answer ?? null;
+  if (r.priceHold) push(`Price on hold: ${r.priceHold}.${r.valuation ? " The estimate made for the ad's miles isn't shown." : ""}`, "");
   if (a5 && !v?.unpriced) {
     push(
       `- **The price answer:** ${a5.labelText ?? "not labelled"}; fair ${money(a5.low)}–${money(a5.high)}, most likely ${money(a5.likely)} (${a5.confidence} confidence), from ${a5.basisText}.`,

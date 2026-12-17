@@ -182,6 +182,8 @@ export type DecisionInput = {
   /** The price check has run. */
   priced: boolean;
   price: { label: DealLabel | null; low: number; high: number; confidence: "high" | "medium" | "low"; unpriced: string | null } | null;
+  /** The miles are disputed (lib/verdict/full-check.ts milesDispute): no price label, range or offer, only this line. */
+  milesHold?: string | null;
   /** The dealer's numbers, once checked on the page: its summary and how many lines to refuse or were wrong. */
   dealSheet?: { summary: string; wrong: number; remove: number } | null;
 };
@@ -268,6 +270,9 @@ export function decide(d: DecisionInput): Decision {
     price = { area: "price", status: "verify", line: said, unknown: [] };
   } else if (!d.hasPrice && d.kind !== "vin") {
     price = { area: "price", status: "unchecked", line: "No asking price in the ad", unknown: [] };
+  } else if (d.milesHold) {
+    // Every price estimate rests on the miles: while they're disputed, a "Good price" would rest on the wrong car.
+    price = { area: "price", status: "verify", line: `Price on hold: ${d.milesHold}`, unknown: [] };
   } else if (p?.unpriced) {
     price = { area: "price", status: "verify", line: "Can't be priced from listing data: needs an in-person appraisal", unknown: [] };
   } else if (p?.label) {

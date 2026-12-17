@@ -47,6 +47,8 @@ type Props = {
   sell: { privateV: Valuation | null; dealerV: Valuation | null; active: CompEstimate | null } | null;
   /** The page's one price answer (lib/value/answer.ts): its offer is the one shown, and it may rest on the similar cars. */
   answer?: PriceAnswer | null;
+  /** The car's miles are disputed: no label, range or offer, only this (lib/verdict/full-check.ts milesHoldText). */
+  hold?: string | null;
 };
 
 const TONE: Record<DealLabel, string> = {
@@ -70,7 +72,7 @@ const CHECK_YOURSELF = [
  * car is always looked up online before the result claims anything.
  */
 export function PriceCheck(props: Props) {
-  const { a, carId, state, action, pending, valuation: v, guest = false, recordedAt = null, purpose, vinOnly, details, onDetails, known, sell, answer = null } = props;
+  const { a, carId, state, action, pending, valuation: v, guest = false, recordedAt = null, purpose, vinOnly, details, onDetails, known, sell, answer = null, hold = null } = props;
   const l = a.listing;
   const d = a.decoded;
   // Client-only component (rendered after a check), so localStorage is safe here.
@@ -224,7 +226,7 @@ export function PriceCheck(props: Props) {
       {!done && v && !selling && (
         <div className="mb-6 space-y-4">
           <p className="text-sm text-muted">From the price guide value you told VinVerdict (in the box above). The check below compares it with cars for sale nearby.</p>
-          {v.unpriced ? <p className="rounded-md bg-warn-soft px-4 py-3">{v.unpriced}</p> : <ValueSummary v={v} price={l.price} fee={dealerFee(l)} answer={answer} />}
+          {v.unpriced ? <p className="rounded-md bg-warn-soft px-4 py-3">{v.unpriced}</p> : <ValueSummary v={v} price={l.price} fee={dealerFee(l)} answer={answer} hold={hold} />}
           <Sources v={v} />
         </div>
       )}
@@ -253,7 +255,7 @@ export function PriceCheck(props: Props) {
             )
           ) : v ? (
             <>
-              <ValueSummary v={v} price={l.price} fee={dealerFee(l)} answer={answer} />
+              <ValueSummary v={v} price={l.price} fee={dealerFee(l)} answer={answer} hold={hold} />
               {done.sources && <PriceBasis sources={done.sources} miles={l.miles} />}
             </>
           ) : (
@@ -292,12 +294,22 @@ export function PriceCheck(props: Props) {
   );
 }
 
-function ValueSummary({ v, price, fee = 0, answer = null }: { v: Valuation; price: number | null; fee?: number; answer?: PriceAnswer | null }) {
+function ValueSummary({ v, price, fee = 0, answer = null, hold = null }: { v: Valuation; price: number | null; fee?: number; answer?: PriceAnswer | null; hold?: string | null }) {
   if (v.unpriced) {
     return (
       <div className="space-y-2">
         <p className="rounded-md bg-warn-soft px-4 py-3">{v.unpriced}</p>
         <p className="nums text-muted">For reference, the same car with a clean history: {fmt(v.low)}–{fmt(v.high)}.</p>
+      </div>
+    );
+  }
+  // The miles are disputed: the estimate was made for miles nobody can vouch for, so no label, range or offer.
+  if (hold) {
+    return (
+      <div className="space-y-2">
+        <p className="font-serif text-2xl font-semibold text-warn">Price on hold</p>
+        <p className="rounded-md bg-warn-soft px-4 py-3">{hold}.</p>
+        {price !== null && <p className="nums text-muted">The asking price is still {fmt(price)}{fee > 0 ? `, plus the dealer's ${fmt(fee)} fee` : ""}.</p>}
       </div>
     );
   }
