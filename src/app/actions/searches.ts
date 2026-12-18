@@ -5,7 +5,7 @@ import { ownerAccount } from "@/lib/plan/entitlements";
 import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { readSearchForm, readTrack, type Track } from "@/lib/searches/match";
-import { baseModel, judgeByModel, observation, trainPriceModel, type ModelVerdict } from "@/lib/searches/price-model";
+import { baseModel, judgeOneCar, type ModelVerdict } from "@/lib/searches/price-model";
 import { createSearch, deleteSearch, editSearch, getSearch, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
 import { searchesFromRules } from "@/lib/searches/from-rules";
@@ -158,21 +158,23 @@ const NAME = /^[A-Za-z0-9 .&'-]{1,40}$/;
  * too rough), or the car isn't described well enough. Inputs are checked; nothing is saved.
  */
 export async function modelPriceAction(raw: {
-  make?: unknown; model?: unknown; hybrid?: unknown; year?: unknown; miles?: unknown; trim?: unknown; state?: unknown; seller?: unknown; cost?: unknown;
+  make?: unknown; model?: unknown; hybrid?: unknown; year?: unknown; miles?: unknown; trim?: unknown; state?: unknown; seller?: unknown; price?: unknown; fee?: unknown;
 }): Promise<ModelVerdict | null> {
   if (!(await ownerAccount())) return null;
   const make = typeof raw.make === "string" ? raw.make.trim() : "";
   const model = typeof raw.model === "string" ? baseModel(raw.model) : "";
-  const year = Number(raw.year), miles = Number(raw.miles), cost = Number(raw.cost);
-  if (!NAME.test(make) || !NAME.test(model) || !Number.isInteger(year) || year < 1990 || year > 2100 || !(miles >= 0 && miles < 1_000_000) || !(cost >= 500 && cost <= 500_000)) return null;
+  const year = Number(raw.year), miles = Number(raw.miles), price = Number(raw.price);
+  // The car's dealer fee, or null when it isn't known (then it's judged on asking prices: `judgeOneCar`).
+  const fee = raw.fee == null ? null : Number(raw.fee);
+  if (!NAME.test(make) || !NAME.test(model) || !Number.isInteger(year) || year < 1990 || year > 2100 || !(miles >= 0 && miles < 1_000_000) || !(price >= 500 && price <= 500_000)) return null;
+  if (fee != null && !(Number.isFinite(fee) && fee >= 0 && fee <= 5_000)) return null;
   const hybrid = raw.hybrid === true;
   const trim = typeof raw.trim === "string" && raw.trim.length <= 60 ? raw.trim : null;
   const state = typeof raw.state === "string" && /^[A-Z]{2}$/.test(raw.state) ? raw.state : null;
   const seller = raw.seller === "private" ? "private" : raw.seller === "dealer" ? "dealer" : null;
   const t = await listTraining(make, model);
   if (!t.ok) return null;
-  const m = trainPriceModel(t.value.filter((x) => (hybrid ? x.car.hybrid === true : x.car.hybrid !== true)).map((x) => observation(x.price, x.car)));
-  return judgeByModel(m, { year, miles, trim, state, seller }, cost);
+  return judgeOneCar(t.value.filter((x) => (hybrid ? x.car.hybrid === true : x.car.hybrid !== true)), { year, miles, trim, state, seller }, { price, fee });
 }
 
 /**
