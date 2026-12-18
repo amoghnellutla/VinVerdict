@@ -19,6 +19,7 @@ import { DEFAULT_TZ, withdrawnIds, type DueRow } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
 import { deepCandidates, listingKey, runView, withdrawn, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
+import { reviewForUrls } from "@/lib/searches/review-urls";
 import { marketRow } from "@/lib/market/rows";
 import { deepBudget, quotaBlock, type Provider } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
@@ -153,26 +154,14 @@ export async function POST(request: Request) {
   // Every listing a run matched, checked like on the Auto search page (its VINs decoded by NHTSA, free and cached,
   // within `vinMs`), for lib/searches/run-view.
   const reviewRun = async (fits: RunFit[], vinMs: number) => {
-    const inRun = new Set(fits.map((x) => listingKey(x.url)));
     const all = await Promise.all(
       searches.map(async (s) => {
         const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
         return { s, rows: f.error || !Array.isArray(f.data) ? null : (f.data as FoundRow[]).map(foundFrom) };
       }),
     );
-    // Every search's listings are the sightings (as on the Auto search page): the same VIN in an overlapping search, at
-    // another price or with the owner's problem check on it, counts for the alerts too.
-    const sightings = all.flatMap((x) => x.rows ?? []).filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen, track: x.track }));
-    return (
-      await Promise.all(
-        all.map(async ({ s, rows }) => {
-          if (!rows) return [];
-          const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
-          const vins = await vinInfo(rows.filter((x) => inRun.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, vinMs);
-          return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
-        }),
-      )
-    ).flat();
+    // The same review the inbox uses to check a note again when it's opened (lib/push/recheck).
+    return reviewForUrls(all, fits.map((x) => x.url), vinMs);
   };
 
   // Queued phone notes checked again when they're due (lib/searches/run-view `withdrawn`): a car that has since been

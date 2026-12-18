@@ -31,8 +31,13 @@ function dayLabel(iso: string, now: Date): string {
   return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
 }
 
-/** `answers`: the full answer under a listing he shared from his phone (VinVerdict's deep check, drawn on the server). */
-export function AlertsInbox({ items, now, answers = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode> }) {
+/**
+ * `answers`: the full answer under a listing he shared from his phone (VinVerdict's deep check, drawn on the server).
+ * `withdrawn`: car notes whose car is no longer worth a look, checked again when the page opens (lib/push/recheck), with
+ * why. One withdrawn when it was due is stored as "sent" (the table has no withdrawn state), so it's never shown as
+ * delivered good news: no green tag, no "sent", no price lines.
+ */
+export function AlertsInbox({ items, now, answers = {}, withdrawn = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode>; withdrawn?: Record<number, string> }) {
   const live = useSyncExternalStore(noop, () => true, () => false);
   // Which were unread when the page opened: they keep their "New" mark while he's here.
   const [fresh] = useState(() => new Set(items.filter((i) => i.sent_at && !i.read_at).map((i) => i.id)));
@@ -63,7 +68,7 @@ export function AlertsInbox({ items, now, answers = {} }: { items: InboxRow[]; n
           <h2 className="text-sm font-semibold text-muted" suppressHydrationWarning>{g.label}</h2>
           <ul className="mt-2 divide-y divide-border border-y border-border">
             {g.rows.map((r) => (
-              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} />
+              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} withdrawn={withdrawn[r.id]} />
             ))}
           </ul>
         </section>
@@ -72,17 +77,20 @@ export function AlertsInbox({ items, now, answers = {} }: { items: InboxRow[]; n
   );
 }
 
-function Note({ r, isNew, now, answer }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode }) {
-  const { head, rest } = split(r.title);
+function Note({ r, isNew, now, answer, withdrawn }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode; withdrawn?: string }) {
+  const title = split(r.title);
+  // A withdrawn note's own verdict ("Strong candidate") is no longer true: the tag says Withdrawn instead.
+  const head = withdrawn ? "Withdrawn" : title.head;
+  const rest = title.rest;
   const waiting = !r.sent_at && Date.parse(r.due_at) > Date.parse(now);
   return (
     <li id={`n${r.id}`} className="scroll-mt-24 py-4 target:-mx-3 target:bg-accent/5 target:px-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {head && <span className={`tag ${TAG[head] ?? "bg-surface-muted text-foreground"}`}>{head}</span>}
+        {head && <span className={`tag ${withdrawn ? "bg-warn-soft text-warn" : (TAG[head] ?? "bg-surface-muted text-foreground")}`}>{head}</span>}
         <h3 className={`font-serif ${r.kind === "digest" ? "text-base" : "text-lg"} font-semibold`}>{rest}</h3>
         {isNew && <span className="text-sm font-semibold text-accent">New</span>}
       </div>
-      {r.lines.length > 0 && (
+      {!withdrawn && r.lines.length > 0 && (
         <ul className="nums mt-1.5 space-y-0.5 text-[0.95rem]">
           {r.lines.map((l, i) => (
             <li key={i}>{l}</li>
@@ -92,7 +100,9 @@ function Note({ r, isNew, now, answer }: { r: InboxRow; isNew: boolean; now: str
       {answer}
       <p className="mt-1.5 text-sm text-muted">
         {r.kind === "shared" ? "You shared it; checked" : "Found"} <LocalTime iso={r.created_at} options={{ hour: "numeric", minute: "2-digit" }} />
-        {waiting ? (
+        {withdrawn ? (
+          <>. Withdrawn: {withdrawn}</>
+        ) : waiting ? (
           <>, comes to your phone at <LocalTime iso={r.due_at} options={{ hour: "numeric", minute: "2-digit" }} /></>
         ) : r.sent_at ? (
           <>, sent <LocalTime iso={r.sent_at} options={{ hour: "numeric", minute: "2-digit" }} /></>
@@ -106,7 +116,7 @@ function Note({ r, isNew, now, answer }: { r: InboxRow; isNew: boolean; now: str
             Open the listing
           </ExternalLink>
         )}
-        {r.message && <CopyButton text={r.message} label="Copy a message for the seller" />}
+        {r.message && !withdrawn && <CopyButton text={r.message} label="Copy a message for the seller" />}
         {r.url && r.kind !== "shared" && (
           <a href={`/#listing=${encodeURIComponent(r.url)}`} className="btn btn-secondary">
             Check it again

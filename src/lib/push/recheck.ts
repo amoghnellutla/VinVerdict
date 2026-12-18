@@ -1,0 +1,38 @@
+import "server-only";
+
+import { reviewForUrls } from "@/lib/searches/review-urls";
+import { withdrawn } from "@/lib/searches/run-view";
+import { listFound, listSearches } from "@/lib/searches/store";
+import { withdrawnWhy } from "./policy";
+import type { InboxRow } from "./store";
+
+/** The newest car notes checked again when the inbox opens (the collector checks at most 60 at send time too). */
+const MAX_NOTES = 60;
+
+/**
+ * The car notes in the inbox whose car is no longer worth a look, with why, checked when the page opens with his login
+ * exactly as the collector checks them when they're due (`withdrawn` on his active searches' stored listings). Needed
+ * because a note withdrawn at send time is closed through collector_push_done's "sent" list (push_inbox has no withdrawn
+ * state), so its row looks delivered. Nothing can be judged (his searches can't be read, a car not found): no reason,
+ * never a guess. Display only: it changes no row.
+ */
+export async function inboxWithdrawn(items: InboxRow[], vinMs = 3_000): Promise<Record<number, string>> {
+  const notes = items.filter((i) => i.kind !== "shared" && i.url).slice(0, MAX_NOTES);
+  const urls = [...new Set(notes.map((n) => n.url!))];
+  if (!urls.length) return {};
+  try {
+    const s = await listSearches();
+    if (!s.ok) return {};
+    // The collector's searches are the active ones (collector_searches).
+    const all = await Promise.all(
+      s.value.filter((x) => x.active).map(async (x) => {
+        const f = await listFound(x.id);
+        return { s: x, rows: f.ok ? f.value : null };
+      }),
+    );
+    const why = withdrawn(urls, await reviewForUrls(all, urls, vinMs));
+    return Object.fromEntries(withdrawnWhy(notes, (u) => why.get(u)));
+  } catch {
+    return {};
+  }
+}

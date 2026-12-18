@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { AlertsInbox } from "@/components/push/AlertsInbox";
 import { YourPc } from "@/components/agent/YourPc";
+import { inboxWithdrawn } from "@/lib/push/recheck";
 import { listInbox } from "@/lib/push/store";
 import type { ReactNode } from "react";
 import { myRulesAction } from "@/app/actions/rules";
@@ -54,8 +55,9 @@ async function Inbox() {
     const d = n.kind === "shared" ? cleanDeep(n.detail) : null;
     return d ? [{ id: n.id, d }] : [];
   });
-  const rules = shared.length ? ((await myRulesAction())?.rules ?? null) : null;
+  // Car notes checked again now, as the collector does when they're due: one withdrawn then is stored as "sent".
+  const [rules, withdrawn] = await Promise.all([shared.length ? myRulesAction().then((x) => x?.rules ?? null) : null, inboxWithdrawn(r.value)]);
   const answers: Record<number, ReactNode> = {};
   for (const { id, d } of shared) answers[id] = <DeepAnswer d={withRules(d, rules)} asking={d.price} />;
-  return <AlertsInbox items={r.value} now={new Date().toISOString()} answers={answers} />;
+  return <AlertsInbox items={r.value} now={new Date().toISOString()} answers={answers} withdrawn={withdrawn} />;
 }
