@@ -267,7 +267,7 @@ const SHORT: Record<string, string> = {
   "vin-unconfirmed": "VIN not confirmed yet",
   outside: "Just outside your search",
   overpay: "Overpriced",
-  sold: "May have sold",
+  sold: "Taken down or may have sold",
   unchecked: "Not checked",
 };
 

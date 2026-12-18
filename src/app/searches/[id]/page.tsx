@@ -15,7 +15,8 @@ import { buildVerdict } from "@/lib/verdict";
 import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { NOT_SERIOUS } from "@/lib/searches/pick-check";
-import { getSearch, listFound, listTraining, vinSightings } from "@/lib/searches/store";
+import { getSearch, listCollectorRuns, listFound, listTraining, vinSightings } from "@/lib/searches/store";
+import { cleanLedger, ledgerOf } from "@/lib/searches/listed";
 import { observation, trainPriceModel } from "@/lib/searches/price-model";
 import { researcher } from "@/lib/ai/researchers";
 import { currentUser } from "@/lib/auth/session";
@@ -155,12 +156,15 @@ async function Results({ id }: { id: number }) {
   const f = await listFound(id);
   if (!f.ok) return <p className="text-bad">Couldn&apos;t load what it found just now. Reload to try again.</p>;
   const vins = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
-  const [info, seen, training, nhtsaYears] = await Promise.all([
+  const [info, seen, training, nhtsaYears, runs] = await Promise.all([
     vinInfo(vins),
     vinSightings(vins),
     listTraining(s.value.make, s.value.model),
     yearsNhtsa(s.value.make, s.value.model, s.value.hybrid === true, s.value.minYear, s.value.maxYear).catch(() => ({ name: s.value.model, years: {} as Record<number, YearNhtsa> })),
+    listCollectorRuns(5),
   ]);
+  // What the listings' own pages showed when the PC re-opened them (lib/searches/listed): a car taken down is no pick.
+  const listed = ledgerOf(runs.ok ? runs.value.map((x) => cleanLedger(x.report.listed)) : []);
   // The price model for this make and model, retrained on every listing seen so far.
   // Owners with web research on (RESEARCH_USER_IDS); everyone else is told their login's id to add.
   const user = await currentUser();
@@ -175,7 +179,7 @@ async function Results({ id }: { id: number }) {
   // A generation with few cars here is judged against its own generation in the market table.
   const genRows = await listGenRows(90);
   const gen = genRows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(genRows.value, c) : undefined;
-  const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model, gen, breaks: breaksAskFor };
+  const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model, gen, breaks: breaksAskFor, listed };
   let reviewed = reviewFound(f.value, s.value, base);
   // Owners only (RESEARCH_USER_IDS): each car's web research, and a few new searches for the best candidates. A record
   // found online then counts in the review (a serious warning keeps the car out of every pick).

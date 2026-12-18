@@ -6,7 +6,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { readSearchForm, readTrack, type Track } from "@/lib/searches/match";
 import { baseModel, judgeByModel, observation, trainPriceModel, type ModelVerdict } from "@/lib/searches/price-model";
-import { createSearch, deleteSearch, editSearch, getSearch, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
+import { createSearch, deleteSearch, editSearch, getSearch, keepListed, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
 import { searchesFromRules } from "@/lib/searches/from-rules";
 import { myRulesAction } from "./rules";
@@ -148,6 +148,30 @@ export async function trackAction(id: number, raw: { status?: unknown; quote?: u
     return { ok: false, message: missing ? "The tracker isn't set up yet: run supabase/migrations/20261206d_listing_tracker.sql once in Supabase's SQL editor." : "Couldn't save just now. Try again." };
   }
   return { ok: true, track };
+}
+
+/**
+ * "Put it back" on a car Best so far took off as no longer listed (owner only): its listings' links, checked (http(s),
+ * at most 10). The car shows again until a later check of its page finds it gone again.
+ */
+export async function putBackAction(raw: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  const user = await ownerAccount();
+  if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  if (!rateLimit(`putback:${user.id}`, 20, 60_000)) return { ok: false, message: "Too many in a minute. Wait a moment." };
+  const urls = (Array.isArray(raw) ? raw.slice(0, 10) : []).filter((u): u is string => {
+    if (typeof u !== "string" || u.length > 2_000) return false;
+    try {
+      return /^https?:$/.test(new URL(u).protocol);
+    } catch {
+      return false;
+    }
+  });
+  if (!urls.length) return { ok: false, message: "That car wasn't found." };
+  const r = await keepListed(urls);
+  if (!r.ok) return { ok: false, message: r.reason === "not-set-up" ? "The tracker isn't set up yet: run supabase/migrations/20261206d_listing_tracker.sql once in Supabase's SQL editor." : "Couldn't save just now. Try again." };
+  if (r.value === 0) return { ok: false, message: "That car wasn't found (reload the page)." };
+  revalidatePath("/searches");
+  return { ok: true };
 }
 
 const NAME = /^[A-Za-z0-9 .&'-]{1,40}$/;

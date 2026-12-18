@@ -1657,7 +1657,7 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict) -> list[dict]:
     for _ in range(DEEP_PER_RUN):
         today = sum(1 for v in checked.values() if v.get("day") == day)
         done = [{"key": k, "price": v["price"]} for k, v in checked.items()]
-        got = api(cfg, {"op": "deep", "fits": fits, "done": done, "today": today}, timeout=90)
+        got = api(cfg, {"op": "deep", "fits": fits, "done": done, "today": today, "listed": listed_out(state, gone_only=True, n=500)}, timeout=90)
         result = got.get("result")
         if "error" in got or not result:
             if got.get("error") and got["error"] != "Unknown request.":
@@ -1681,6 +1681,136 @@ def kept_answers(checked: dict) -> list[dict]:
     return [v["result"] for v in rows[:10]]
 
 
+# Still listed? (Amogh 2026-12-17: Best so far showed cars taken down or sold.) Each run re-opens a few of the current
+# Best so far cars' listings (VinVerdict picks them: never checked first, then confirmed longest ago), inside the run's
+# listing budget and never on a site that refused the browser this run, and sends what each page showed. VinVerdict
+# reads it (lib/searches/listed): gone only on positive evidence (a 404, the site's own removed or sold words on the
+# listing's page); a bot check, a log-in wall, a timeout or an empty page is "couldn't check" and keeps the car. The
+# answers are kept here (state["listed"], one entry per listing) and ride along with every request and run report.
+RECHECKS_PER_RUN = int(os.environ.get("VV_RECHECK", "6"))
+LISTED_KEEP_DAYS = {"gone": 120, "listed": 45, "unknown": 45}
+# What a listing page shows, for VinVerdict to read: its title, first heading, main block (the listing itself on the
+# big sites and Facebook; the whole page elsewhere), the page's length and where the browser ended up.
+READ_LISTING = """() => {
+  const m = document.querySelector('main, [role="main"]');
+  const h = document.querySelector('h1');
+  const b = document.body ? document.body.innerText : '';
+  return { title: document.title || '', h1: h ? h.innerText.slice(0, 300) : '', main: (m ? m.innerText : b).slice(0, 5000), n: b.length, final: location.href };
+}"""
+
+
+def iso_seconds(s) -> float | None:
+    """An ISO time ("2026-12-17T17:45:00.000Z") in seconds, or None."""
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def listing_site(url: str) -> str:
+    """The site a listing is on, by the names the run's bot-check memory uses ("facebook", "craigslist", "autotrader")."""
+    host = (urllib.parse.urlsplit(url or "").hostname or "").lower()
+    if host.endswith("craigslist.org"):
+        return "craigslist"
+    parts = host.removeprefix("www.").split(".")
+    return parts[-2] if len(parts) >= 2 else host
+
+
+def listed_prune(state: dict, now: float | None = None) -> None:
+    """Forget old checks: a listing seen gone after 120 days, any other after 45."""
+    now = time.time() if now is None else now
+    keep = {}
+    for k, v in (state.get("listed") or {}).items():
+        t = iso_seconds(v.get("at")) if isinstance(v, dict) else None
+        if t is not None and now - t < LISTED_KEEP_DAYS.get(v.get("state"), 45) * 86400:
+            keep[k] = v
+    state["listed"] = keep
+
+
+def listed_out(state: dict, gone_only: bool = False, n: int = 150) -> list[dict]:
+    """The ledger as sent: gone listings first, then the newest checks, at most n."""
+    rows = [v for v in (state.get("listed") or {}).values() if isinstance(v, dict) and isinstance(v.get("url"), str)]
+    if gone_only:
+        rows = [v for v in rows if v.get("state") == "gone"]
+    rows.sort(key=lambda v: -(iso_seconds(v.get("at")) or 0))
+    rows.sort(key=lambda v: v.get("state") != "gone")
+    return rows[:n]
+
+
+def recheck_plan(cfg: dict, state: dict, walled: set[str], n: int) -> list[dict]:
+    """The listings to re-open this run (VinVerdict's list), none on a site that refused the browser this run."""
+    if n < 1:
+        return []
+    try:
+        got = api(cfg, {"op": "listed_plan", "max": min(12, n + 6), "listed": listed_out(state, n=600)}, timeout=60)
+    except OSError as e:
+        print("Still listed?: VinVerdict didn't answer:", str(e)[:80])
+        return []
+    if "error" in got:
+        if got["error"] != "Unknown request.":
+            print("Still listed?:", got["error"])
+        return []
+    items = [x for x in got.get("items") or [] if isinstance(x, dict) and isinstance(x.get("url"), str)]
+    return [x for x in items if listing_site(x["url"]) not in walled][:n]
+
+
+def recheck_listings(win, status, items: list[dict], walled: set[str]) -> list[dict]:
+    """Opens each listing and takes what its page shows (or why it couldn't: never evidence it's gone). A site whose bot
+    check refuses one waits for the next run; nothing is ever clicked, and Facebook stays logged out."""
+    out = []
+    for k, x in enumerate(items, 1):
+        u = x["url"]
+        site = listing_site(u)
+        if site in walled:
+            continue
+        status.say(f"Is it still listed? {k} of {len(items)}", "Re-opening a Best so far car's listing to see it's still there", 0.95)
+        pause()
+        ev = {"url": u, "expect": x.get("expect") if isinstance(x.get("expect"), dict) else {}}
+        try:
+            page = win.alive()
+            resp = page.goto(u, wait_until="domcontentloaded", timeout=45000)
+            win.fit(force=True)
+            win.wait(4000)
+            ev["status"] = resp.status if resp is not None else None
+            if bot_wall(page):
+                ev["error"] = "a bot check"
+                walled.add(site)
+            else:
+                ev.update(page.evaluate(READ_LISTING))
+        except Exception as e:
+            ev["error"] = f"couldn't load the page ({str(e)[:60]})"
+        out.append(ev)
+    return out
+
+
+def send_checks(cfg: dict, state: dict, checks: list[dict]) -> None:
+    """What each re-opened page showed, read by VinVerdict, kept in the ledger. VinVerdict unreachable: nothing changes."""
+    if not checks:
+        return
+    try:
+        got = api(cfg, {"op": "listed", "checks": checks, "listed": listed_out(state, n=600)}, timeout=60)
+    except OSError as e:
+        print("Still listed?: not read (VinVerdict didn't answer):", str(e)[:80])
+        return
+    if "error" in got:
+        print("Still listed?: not read:", got["error"])
+        return
+    ledger = state.setdefault("listed", {})
+    said = {"listed": 0, "gone": 0, "unknown": 0}
+    for e in got.get("entries") or []:
+        if not isinstance(e, dict) or not isinstance(e.get("key"), str) or not isinstance(e.get("url"), str):
+            continue
+        was = ledger.get(e["key"], {})
+        ledger[e["key"]] = e
+        said[e.get("state", "unknown")] = said.get(e.get("state", "unknown"), 0) + 1
+        if e.get("state") == "gone" and was.get("state") != "gone":
+            print(f"  Taken down: {e['url']} ({e.get('signal')})")
+        elif e.get("state") == "unknown":
+            print(f"  Couldn't check: {e['url']} ({e.get('why')}); the car stays")
+    print(f"Still listed?: {len(checks)} checked: {said['listed']} still listed, {said['gone']} gone, {said['unknown']} couldn't check.")
+
+
 def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None, state: dict | None = None) -> set[str]:
     """
     The run's report to VinVerdict, shown on the Auto search page ("Last collector run": every listing checked and
@@ -1694,6 +1824,7 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         "fits": run_fits(rows),
         "deals": len(deals),
         "deep": deep or [],
+        "listed": listed_out(state or {}, n=150),
     }
     if not report["pages"]:
         return set()
@@ -1792,9 +1923,11 @@ def run(view: str = "hidden") -> int:
     # inside the free quota, so Auto search stays fresh even when no one opens it.
     # Its finds go in the run's report like a page's, so the run card shows them and the deep check can pick them.
     dealer_pages: list[dict] = []
+    # The listings seen gone (Still listed?), so a car taken down is never one of the run's deals or alerts.
+    early_gone = listed_out(load(STATE, {}), gone_only=True, n=500)
     for s in searches:
         try:
-            r = api(cfg, {"op": "dealers", "search": s["id"], "since": since})
+            r = api(cfg, {"op": "dealers", "search": s["id"], "since": since, "listed": early_gone})
         except OSError as e:  # one slow answer never stops the run's own pages
             r = {"error": f"VinVerdict didn't answer ({str(e)[:60]})"}
         for x in r.get("searches", []):
@@ -1816,6 +1949,7 @@ def run(view: str = "hidden") -> int:
         searches = again["searches"]
 
     state = load(STATE, {"done": {}, "seen": {}})
+    listed_prune(state)
     photos = PhotoMemory(cfg, state)
     # The browser's pages (the big sites and Facebook), stalest first, PAGES_PER_RUN of them. Craigslist's pages are
     # all read every run, without the browser (cl_static), so none of the browser's pages go to them.
@@ -1883,7 +2017,7 @@ def run(view: str = "hidden") -> int:
             opens: list[dict] = []
             err = None
             for i in range(0, len(items), 80):
-                r = api(cfg, {"op": "add", "search": s["id"], "items": items[i:i + 80], "since": since})
+                r = api(cfg, {"op": "add", "search": s["id"], "items": items[i:i + 80], "since": since, "listed": listed_out(state, gone_only=True, n=500)})
                 keep(r.get("deals"), r.get("drops"), s)
                 added += r.get("added", 0) if isinstance(r.get("added"), int) else 0
                 matched += r.get("matched", 0) if isinstance(r.get("matched"), int) else 0
@@ -2029,7 +2163,10 @@ def run(view: str = "hidden") -> int:
         save(STATE, state)
         # Open the run's most promising new listings, cheapest against the most you'll pay first, from every page
         # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).
-        picks = confirm_first(deals, feed, best_opens(to_open, state, LISTINGS_PER_RUN))
+        # Still listed?: a few of Best so far's cars re-opened, inside the run's listing budget (never a site that
+        # refused the browser this run).
+        rechecks = recheck_plan(cfg, state, walled, min(RECHECKS_PER_RUN, LISTINGS_PER_RUN // 3))
+        picks = confirm_first(deals, feed, best_opens(to_open, state, max(0, LISTINGS_PER_RUN - len(rechecks))))
         names = {k["url"]: k["label"] for r in report for k in r.get("kept") or [] if isinstance(k, dict)}
         for k, (s, u) in enumerate(picks, 1):
             status.say(f"Reading listing {k} of {len(picks)}", f"{names.get(u) or 'A listing that fit'}: its miles, VIN, title and words", 0.8 + 0.15 * (k - 1) / max(1, len(picks)))
@@ -2053,7 +2190,7 @@ def run(view: str = "hidden") -> int:
                     g = page.evaluate("() => { const m = document.querySelector('#map[data-latitude]'); return m ? [Number(m.dataset.latitude), Number(m.dataset.longitude)] : null }")
                     if isinstance(g, list) and len(g) == 2:
                         item["g"] = g
-                got = api(cfg, {"op": "add", "search": s["id"], "items": [item], "since": since})
+                got = api(cfg, {"op": "add", "search": s["id"], "items": [item], "since": since, "listed": listed_out(state, gone_only=True, n=500)})
                 keep(got.get("deals"), got.get("drops"))
                 for why in drop_left(deals, got.get("left"), u):
                     print(f"  Not a deal after reading its page: {why}")
@@ -2068,8 +2205,14 @@ def run(view: str = "hidden") -> int:
             opened += 1
             save(STATE, state)
         print(f"Opened {opened} listing{'s' if opened != 1 else ''} of {len({listing_key(u) for _, u, _ in to_open})} that fit.")
+        checks = recheck_listings(win, status, rechecks, walled)
         win.close()
     photos.close()
+    save(STATE, state)
+    try:
+        send_checks(cfg, state, checks)
+    except Exception as e:  # never stops the run's own report
+        print("Still listed?: not read:", str(e)[:120])
     save(STATE, state)
     status.say("Checking the run's best car", "The day's deep check: VinVerdict's full check of a Great or Good deal, if there is one", 0.96)
     try:

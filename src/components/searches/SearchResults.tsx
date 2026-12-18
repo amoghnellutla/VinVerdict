@@ -433,7 +433,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                     <td className="pr-2">{r.car.miles != null ? r.car.miles.toLocaleString("en-US") : "?"}</td>
                     <td className={`pr-2 ${r.perYear != null && r.perYear > HEAVY_USE_PER_YEAR ? "text-warn" : ""}`}>{r.perYear != null ? r.perYear.toLocaleString("en-US") : "?"}</td>
                     <td className="pr-2">{[r.car.city, r.car.state].filter(Boolean).join(", ")}{away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}</td>
-                    <td className="pr-2">{r.car.daysListed != null ? `${r.car.daysListed} days` : ""}{r.maybeSold ? <span className="block text-warn">may have sold</span> : null}</td>
+                    <td className="pr-2">{r.car.daysListed != null ? `${r.car.daysListed} days` : ""}{r.gone ? <span className="block text-warn">taken down</span> : r.maybeSold ? <span className="block text-warn">may have sold</span> : null}</td>
                     <td className="pr-2">{r.flags.filter((f) => f.level === "stop").length ? <span className="text-bad">{r.flags.filter((f) => f.level === "stop").length} serious</span> : ""} {r.flags.filter((f) => f.level === "check").length ? `${r.flags.filter((f) => f.level === "check").length} to check` : ""}</td>
                     <td><ExternalLink href={r.url} className="link">Open</ExternalLink></td>
                   </tr>

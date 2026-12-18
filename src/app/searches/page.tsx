@@ -32,6 +32,8 @@ import { listingKey, runView } from "@/lib/searches/run-view";
 import { cleanDeepList, headlineBody, withRules, type DeepShown } from "@/lib/searches/deep-result";
 import { myRulesAction } from "@/app/actions/rules";
 import { checkPicks } from "@/lib/searches/pick-check";
+import { cleanLedger, goneText, ledgerOf } from "@/lib/searches/listed";
+import { noLongerListed } from "@/lib/searches/listed-plan";
 import { breaksAskFor } from "@/lib/breaks/data";
 import { LastRunCard } from "@/components/searches/LastRunCard";
 import { YourPc } from "@/components/agent/YourPc";
@@ -153,6 +155,8 @@ const reviewActive = cache(async (searches: SavedSearch[]) => {
   const gen = rows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(rows.value, c) : undefined;
   const can = !!(await researcher());
   const known = can ? await allResearch() : null;
+  // What the listings' own pages showed when the PC re-opened them: a car taken down leaves every pick.
+  const listed = await ledgerOnce();
   const branded = new Set((known ?? []).filter((x) => x.verdict !== "none").map((x) => x.vin));
   return (
     await Promise.all(
@@ -167,7 +171,7 @@ const reviewActive = cache(async (searches: SavedSearch[]) => {
         const [vins, seen] = await Promise.all([vinInfo(vinList), vinSightings(vinList)]);
         const model = training.ok ? trainPriceModel(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car))) : null;
         const stored = can ? await getResearch(vinList) : null;
-        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor });
+        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor, listed });
         return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip };
       }),
     )
@@ -177,6 +181,11 @@ const reviewActive = cache(async (searches: SavedSearch[]) => {
 /** The collector's last 5 run reports, and his saved rules, read once a request. */
 const runsOnce = cache(() => listCollectorRuns(5));
 const rulesOnce = cache(() => myRulesAction());
+/** The collector's ledger of re-opened listing pages, from its stored run reports (each listing's newest check). */
+const ledgerOnce = cache(async () => {
+  const r = await runsOnce();
+  return ledgerOf(r.ok ? r.value.map((x) => cleanLedger(x.report.listed)) : []);
+});
 
 /**
  * The deep checks' answers (the full check with the price check and the free AI analyst), newest first across the
@@ -219,7 +228,8 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
   const best = bestAcross(items, 8, deepOf);
   const out = ruledOut(items, deepOf);
   const asks = askFirst(items);
-  if (!best.length && !out.length && !asks.length) return null;
+  const gone = noLongerListed(items);
+  if (!best.length && !out.length && !asks.length && !gone.length) return null;
   // The best within 400 miles of the search's ZIP that aren't on the board already: a car you can go and see.
   const NEAR = 400;
   const near = bestAcross(
@@ -263,6 +273,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
       search: { name: search.name, href: `/searches/${search.id}` },
       url: r.url,
       report: r.dealerReport ? { url: r.dealerReport.url, label: r.dealerReport.label } : null,
+      listedNote: r.listedNote ?? null,
     };
   };
   // The best-priced cars that only lack a VIN, with the message asking the seller for it and the title.
@@ -318,6 +329,7 @@ async function BestForYou({ searches }: { searches: SavedSearch[] }) {
       ask={askRows}
       near={near.map(rowOf)}
       ruledOut={out.map((x) => ({ key: x.deep.key, name: `${carName(x.r.car) || "This car"}, ${usd(x.r.price)}`, why: headlineBody(x.deep) || x.deep.reasons[0] || "the deep check said skip", url: x.r.url }))}
+      gone={gone.map(({ search, r }) => ({ key: `${search.id}:${r.id}`, name: carName(r.car) || "This car", money: usd(r.price), when: goneText(r.gone!), url: r.gone!.url, urls: [r.url, ...r.alsoOn.map((a) => a.url)] }))}
       advice={
         boardCars.length >= 2 ? (
           <Suspense fallback={<p className="mt-3 text-sm text-muted">Comparing the top cars…</p>}>
