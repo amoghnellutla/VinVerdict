@@ -1,0 +1,31 @@
+name: A check or the Daily Drive page looked wrong
+description: The dealer-quote check, the car guide, the website checks or the Daily Drive page. For a listing VinVerdict read wrong, use "VinVerdict got a listing wrong".
+title: "Check: "
+labels: [accuracy]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is a public issue.** Leave out real VINs, addresses, contact details and private paperwork, and use made-up details that reproduce the problem. For a security problem, [report it privately](https://github.com/amoghnellutla/VinVerdict/security/advisories/new) instead (see SECURITY.md).
+
+        ![VinVerdict Night Drive](https://raw.githubusercontent.com/amoghnellutla/VinVerdict/main/docs/night-drive/still.png)
+  - type: dropdown
+    id: feature
+    attributes:
+      label: Where did this happen?
+      options: [Dealer quote check (/deal), Car guide (/cars), Website checks (status badge or Night Drive page), Daily Drive practice cases or calculators, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you paste or click?
+      description: Use made-up details that reproduce the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: difference
+    attributes:
+      label: What did you expect and what happened?
+    validations:
+      required: true

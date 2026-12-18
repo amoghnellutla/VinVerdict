@@ -1,12 +1,75 @@
-<p align="center">
-  <a href="https://vinverdict.vercel.app"><img src="docs/images/banner.png" alt="VinVerdict: is this used car worth it? A real 2021 Toyota Camry checked (verdict: Verify before visiting, with three reasons and one next step) next to a scam ad on a phone (verdict: Stop before proceeding)" width="100%"></a>
-</p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/night-drive/still.png">
+  <img width="100%" src="docs/night-drive/drive.gif" alt="VinVerdict. A mint-green car crosses a bridge at sunset.">
+</picture>
+
+<h1 align="center">Is this used car worth the trip?</h1>
+<p align="center">Paste a listing, screenshots or a VIN. Check the price, spot red flags and decide what to ask next.</p>
+<p align="center"><strong><a href="https://vinverdict.vercel.app/">Check a car free ↗</a></strong>　 ·　 <a href="https://vinverdict.vercel.app/deal">Check a dealer quote</a>　 ·　 <a href="https://vinverdict.vercel.app/accuracy">See the tests</a></p>
 
 <p align="center">
   <a href="https://github.com/amoghnellutla/VinVerdict/actions/workflows/ci.yml"><img src="https://github.com/amoghnellutla/VinVerdict/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/amoghnellutla/VinVerdict/actions/workflows/codeql.yml"><img src="https://github.com/amoghnellutla/VinVerdict/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <a href="https://vinverdict.vercel.app/accuracy"><img src="https://img.shields.io/badge/evaluation-method%20and%20denominators-4f7fd8" alt="Evaluation: method and denominators"></a>
+</p>
+
+## Could you catch it?
+
+[![Today’s practice question. Open Daily Drive for three buyer decisions.](https://amoghnellutla.github.io/VinVerdict/daily.svg)](https://amoghnellutla.github.io/VinVerdict/#challenge)
+
+[Play three cases](https://amoghnellutla.github.io/VinVerdict/#challenge) · [Compare two offers](https://amoghnellutla.github.io/VinVerdict/#compare) · [See recent commits](https://amoghnellutla.github.io/VinVerdict/#build)
+
+<details>
+<summary>Try one here. The dealer adds &#36;895 to a &#36;14,200 car. Is it still cheaper than a &#36;14,800 offer with fees included?</summary>
+
+No. The first subtotal is &#36;15,095. The second offer costs &#36;295 less before taxes and registration, assuming the other costs are equal.
+
+</details>
+
+## From the live website
+
+[![Last published check of VinVerdict’s listing input, quote example, car guide and evaluation](https://amoghnellutla.github.io/VinVerdict/status.svg)](https://amoghnellutla.github.io/VinVerdict/#checks)
+
+[Open Night Drive](https://amoghnellutla.github.io/VinVerdict/) · [See the run history](https://github.com/amoghnellutla/VinVerdict/actions/workflows/night-drive.yml) · [Watch real site recordings](#see-it-work) · [How the checks work](monitor/README.md)
+
+The timestamp is the last observation. Treat results older than 90 minutes as stale. A question mark means a step could not be confirmed. Four signed-out page loads, twice an hour; nothing is posted.
+
+## What would you do?
+
+Pick an 8-second story or open the answer below.
+
+<p align="center">
+<a href="docs/night-drive/case-0.mp4"><img width="32%" src="docs/night-drive/poster-0.png" alt="Watch Worth the trip? (8 seconds)"></a>
+<a href="docs/night-drive/case-1.mp4"><img width="32%" src="docs/night-drive/poster-1.png" alt="Watch Send a deposit? (8 seconds)"></a>
+<a href="docs/night-drive/case-2.mp4"><img width="32%" src="docs/night-drive/poster-2.png" alt="Watch Pay &#36;122 twice? (8 seconds)"></a>
+</p>
+
+<details>
+<summary><strong>The ad says &#36;3,302 below market. What would you ask first?</strong></summary>
+
+<p>The 2016 Camry Hybrid had 107,886 miles. Further down, under Vehicle History Report, the listing said “Accident or Damage Reported.” The discount came from the site’s “Great Price” badge, and it says nothing about the damage. Ask for the history report and the repair invoices before driving out.</p>
+
+</details>
+
+<details>
+<summary><strong>The seller wants &#36;500 in gift cards. What gives it away?</strong></summary>
+
+<p>In this example the seller wants gift card codes before a viewing. Stop here. Don’t send money or codes. Even a real VIN can be copied into a fake listing.</p>
+
+</details>
+
+<details>
+<summary><strong>The price says &#36;14,998. Where did the &#36;122 go?</strong></summary>
+
+<p>The Camry’s listing price was &#36;14,876. Add &#36;85 for document preparation and &#36;37 for electronic filing and you get &#36;14,998. Both fees are already included. Ask for a written total with taxes and registration.</p>
+
+</details>
+
+*Illustrated examples. The Camry numbers come from one real Autotrader listing, kept as a parser test case ([case 82](src/lib/listing/corpus/cases/82-autotrader-camry-hybrid-doc-charge.txt)). The seller message is fictional.*
+
+<p align="center">
+  <a href="https://vinverdict.vercel.app"><img src="docs/images/banner.png" alt="VinVerdict: is this used car worth it? A real 2021 Toyota Camry checked (verdict: Verify before visiting, with three reasons and one next step) next to a scam ad on a phone (verdict: Stop before proceeding)" width="100%"></a>
 </p>
 
 ### A used-car listing says $16,995. The fine print brings it to **$22,284 before tax and registration**.
