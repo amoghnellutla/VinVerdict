@@ -60,3 +60,17 @@ describe("search-page cards the collector reads become market rows", () => {
     expect(marketRow(plain, "autotrader.com")).toBeNull();
   });
 });
+
+describe("a market row's stored dealer fee, read for the generation prices", () => {
+  it("keeps a well-formed fee (an unknown one as unknown) and drops anything else", async () => {
+    const { storedFee } = await import("./store");
+    // The collector stores each car with its fee (lib/deal/cards carOfCard), so marketRow keeps it.
+    expect(marketRow(car({ fee: { amount: 599, source: "ad" } }), "example.com")!.car.fee).toEqual({ amount: 599, source: "ad" });
+    expect(storedFee({ amount: 599, source: "ad" })).toEqual({ amount: 599, source: "ad" });
+    expect(storedFee({ amount: 0, source: "private" })).toEqual({ amount: 0, source: "private" });
+    expect(storedFee({ amount: null, source: "unknown" })).toEqual({ amount: null, source: "unknown" });
+    for (const bad of [null, "599", { amount: 599 }, { amount: -1, source: "ad" }, { amount: 99_999, source: "ad" }, { amount: "599", source: "ad" }, { amount: 599, source: "toString" }]) {
+      expect(storedFee(bad)).toBeUndefined();
+    }
+  });
+});

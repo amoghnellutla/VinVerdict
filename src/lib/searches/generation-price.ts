@@ -2,9 +2,11 @@
  * What a car's own generation asks (Amogh 2026-12-10: "check each generation to their according estimated pricing").
  * From the market table: the collector's Camry Hybrid and Accord Hybrid listings of the last 90 days, only those
  * labelled clean (a clean title on record or in the listing's words, no accident or brand found: lib/market/labels),
- * one row per car (VIN), bait cut off. Asking prices, never sale prices. Pure.
+ * one row per car (VIN), bait cut off. Asking prices, never sale prices; and, from the listings whose dealer fee is
+ * known, price plus that fee (`withFee`), so a car with a known fee is compared like for like (`genCompare`). Pure.
  *
- * Accuracy rules: fewer than 5 listings gives no number at all; under 20 the range is shown as an assumption.
+ * Accuracy rules: fewer than 5 listings gives no number at all; under 20 the range is shown as an assumption. A car's
+ * price plus fee is never compared with asking prices, nor its bare price with prices that include fees.
  */
 
 import type { MarketCar } from "@/lib/deal/market";
@@ -12,7 +14,7 @@ import { generationOf, type Generation } from "@/lib/cars/generations";
 import { cleanLabel, TRAINS_VALUE } from "@/lib/market/labels";
 import { plugIn } from "./match";
 
-export type GenRow = { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; car: Pick<MarketCar, "cleanTitle" | "accident" | "adText"> };
+export type GenRow = { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; car: Pick<MarketCar, "cleanTitle" | "accident" | "adText" | "fee"> };
 
 export type GenPrice = {
   gen: Generation;
@@ -27,6 +29,8 @@ export type GenPrice = {
   years?: [number, number] | null;
   /** Under 20 listings: a rough guide, not a measurement. */
   assumption: boolean;
+  /** The same listings' price plus dealer fee, from those whose fee is known (null: under 5 of them). */
+  withFee?: { low: number; mid: number; high: number; n: number } | null;
 };
 
 export const MIN_GEN_N = 5;
@@ -59,7 +63,23 @@ export function cleanOfGeneration(rows: GenRow[], gen: Generation): GenRow[] {
 function priceOf(rows: GenRow[], gen: Generation, miles: [number, number] | null, years: [number, number] | null = null): GenPrice | null {
   if (rows.length < MIN_GEN_N) return null;
   const s = rows.map((r) => r.price).sort((a, b) => a - b);
-  return { gen, low: round100(q(s, 0.25)), mid: round100(q(s, 0.5)), high: round100(q(s, 0.75)), n: rows.length, miles, years, assumption: rows.length < SURE_GEN_N };
+  const f = rows.filter((r) => r.car.fee?.amount != null).map((r) => r.price + r.car.fee!.amount!).sort((a, b) => a - b);
+  const withFee = f.length >= MIN_GEN_N ? { low: round100(q(f, 0.25)), mid: round100(q(f, 0.5)), high: round100(q(f, 0.75)), n: f.length } : null;
+  return { gen, low: round100(q(s, 0.25)), mid: round100(q(s, 0.5)), high: round100(q(s, 0.75)), n: rows.length, miles, years, assumption: rows.length < SURE_GEN_N, withFee };
+}
+
+/** What one car is compared with, and on which money: both with the dealer fee, or both without. */
+export type GenBasis = { value: number; low: number; mid: number; high: number; n: number; assumption: boolean; withFee: boolean };
+
+/**
+ * The like-for-like pair for one car: with its dealer fee known and 5+ listings with a known fee, its price plus fee
+ * against theirs; otherwise its asking price against asking prices. Never one with the fee against one without (a
+ * dealer's $1,500 fee made a car "under the cheapest quarter" on its bare price).
+ */
+export function genCompare(p: GenPrice, car: { price: number; fee?: { amount: number | null } | null }): GenBasis {
+  const fee = car.fee?.amount;
+  if (fee != null && p.withFee) return { value: car.price + fee, ...p.withFee, assumption: p.withFee.n < SURE_GEN_N, withFee: true };
+  return { value: car.price, low: p.low, mid: p.mid, high: p.high, n: p.n, assumption: p.assumption, withFee: false };
 }
 
 /**
@@ -104,14 +124,19 @@ export function generationPrices(rows: GenRow[], gens: Generation[]): { gen: Gen
 
 const k = (n: number) => `$${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
 
-/** "$12.4k–$13.6k (middle half of 34 listings saying clean title, 2015–2017 models, 65,000–115,000 miles)". */
-export function genPriceText(p: GenPrice): string {
+/**
+ * "$12.4k–$13.6k (middle half of 34 listings saying clean title, 2015–2017 models, 65,000–115,000 miles)"; with the
+ * fee basis (`genCompare`), "$12.9k–$14.1k with the dealer fee (middle half of 28 listings saying clean title with a
+ * known fee, ...)".
+ */
+export function genPriceText(p: GenPrice, b?: GenBasis): string {
   const miles = p.miles ? `, ${p.miles[0].toLocaleString("en-US")}–${p.miles[1].toLocaleString("en-US")} miles` : "";
   const years = p.years ? `, ${p.years[0]}–${p.years[1]} models` : "";
+  if (b?.withFee) return `${k(b.low)}–${k(b.high)} with the dealer fee (middle half of ${b.n} listings saying clean title with a known fee${years}${miles})`;
   return `${k(p.low)}–${k(p.high)} (middle half of ${p.n} listings saying clean title${years}${miles})`;
 }
 
-/** Where a price sits against its generation's range. */
-export function genPlace(price: number, p: GenPrice): "below" | "inside" | "above" {
+/** Where a price sits against its generation's range (on the same money: `genCompare`). */
+export function genPlace(price: number, p: Pick<GenPrice, "low" | "high">): "below" | "inside" | "above" {
   return price < p.low ? "below" : price > p.high ? "above" : "inside";
 }

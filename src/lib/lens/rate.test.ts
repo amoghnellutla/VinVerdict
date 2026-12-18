@@ -77,6 +77,19 @@ describe("Lens badges on a listing card", () => {
   });
 });
 
+describe("Lens: a dealer's card with a known fee is priced with the fee on both sides", () => {
+  it("$12,900 + a $2,000 fee against listings' price plus their fee: typical, not under", () => {
+    const feeRows = rows.map((r) => ({ ...r, car: { ...r.car, fee: { amount: 500, source: "cap" as const } } }));
+    const c = cardToCar({ u: "https://www.facebook.com/marketplace/item/9/", t: "$12,900\n2016 Toyota Camry Hybrid XLE\nRaleigh, NC\n90K miles" }, "www.facebook.com", NOW)!;
+    // Asking against asking (its fee not known), it reads under typical, as before.
+    expect(rateCard(c, "u9", feeRows, DEFAULT_RULES).badges[0].text).toMatch(/under typical$/);
+    const r = rateCard({ ...c, fee: { amount: 2_000, source: "ad" } }, "u9", feeRows, DEFAULT_RULES);
+    expect(r.badges[0].text).toBe("Typical price");
+    expect(r.badges[0].why).toMatch(/^\$14,900 with its dealer fee is inside/);
+    expect(r.badges[0].why).toContain("with a known fee");
+  });
+});
+
 describe("Lens: which broken rule a card names", () => {
   it("says the wrong car before its price", () => {
     const c = cardToCar({ u: "https://raleigh.craigslist.org/cto/d/x/7800000001.html", t: "$38,500\n2024 Honda Passport Black Edition\nRaleigh\n20k mi" }, "raleigh.craigslist.org", NOW)!;
