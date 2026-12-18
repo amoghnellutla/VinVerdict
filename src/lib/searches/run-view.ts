@@ -16,8 +16,8 @@
 import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import { MISS_TEXT } from "./match";
-import type { RunFit } from "./collector-run";
-import { cleanTitleFrom, fraudDoubt, noAccidentSeen, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import type { CollectorRun, RunFit } from "./collector-run";
+import { byCarKey, cleanTitleFrom, fraudDoubt, isPassed, newAccountDoubt, noAccidentSeen, onlyVinMissing, sameSeller, VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 export type RunCar = { fit: RunFit; r: Reviewed | null };
 export type LeftReason = "passed" | "cheap" | "accident" | "warning" | "title-risk" | "no-vin" | "bad-vin" | "vin-unconfirmed" | "outside" | "overpay" | "sold" | "unchecked";
@@ -91,7 +91,7 @@ const vinOf = (r: Reviewed) => {
 
 /** Why a checked car is left out, or null when it passes (the title is judged apart). */
 export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null {
-  if (r.track?.status === "passed") return { reason: "passed", why: LEFT_TEXT.passed };
+  if (isPassed(r)) return { reason: "passed", why: LEFT_TEXT.passed };
   const stop = r.flags.find((f) => f.level === "stop");
   if (stop && /too cheap to trust/i.test(stop.text)) return { reason: "cheap", why: stop.text };
   const accident = r.flags.find((f) => f.level !== "good" && /accident|record of damage|odometer|A dealer lists this same VIN/i.test(f.text));
@@ -116,27 +116,44 @@ export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null
  */
 export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<string, string[]>): RunView {
   const byKey = new Map<string, Reviewed>();
+  // One listing in two overlapping searches has a row in each: the one that fits a search wins over one just outside a
+  // narrower search (overnight brief A1: a $14,800 car fitting the $15,000 search showed as "just outside" the $14,000
+  // one's limits, whichever search was read last).
+  const put = (k: string, r: Reviewed, over: boolean) => {
+    const had = byKey.get(k);
+    if (!had || (over && !(r.car.miss && !had.car.miss))) byKey.set(k, r);
+  };
   for (const r of reviewed) {
-    byKey.set(listingKey(r.url), r);
+    put(listingKey(r.url), r, true);
     // The same car on other sites is one row on the search page: its other links find it too.
-    for (const a of r.alsoOn) if (!byKey.has(listingKey(a.url))) byKey.set(listingKey(a.url), r);
+    for (const a of r.alsoOn) put(listingKey(a.url), r, false);
   }
   const seen = new Set<string>();
+  const byVin = new Map<string, Reviewed[]>();
   let repeats = 0;
   const worth: RunCar[] = [];
   const askTitle: RunCar[] = [];
   const left = new Map<LeftReason, (RunCar & { why: string })[]>();
   const add = (reason: LeftReason, c: RunCar & { why: string }) => left.set(reason, [...(left.get(reason) ?? []), c]);
+  // A car he said Not interested to anywhere is shown as that listing (so its Undo reaches the row passed).
+  const passedRow = new Map(reviewed.filter((r) => r.track?.status === "passed" && vinOf(r)).map((r) => [vinOf(r)!, r]));
   for (const fit of fits) {
-    const r = byKey.get(listingKey(fit.url)) ?? null;
+    const own = byKey.get(listingKey(fit.url)) ?? null;
+    const r = own && own.track?.status !== "passed" && vinOf(own) ? passedRow.get(vinOf(own)!) ?? own : own;
     // One row per car: the same listing on several search pages, the same car on two sites, the same VIN anywhere.
+    // Another seller's listing of the same VIN is its own offer (review `sameSeller`): its own row, so a suspect copy
+    // never hides the real one, whichever the run read first.
     const vin = r ? vinOf(r) : null;
-    const k = vin ? `vin:${vin}` : r ? `car:${r.searchId}:${r.id}` : listingKey(fit.url);
+    const offers = vin ? (byVin.get(vin) ?? []) : [];
+    const k = vin ? `vin:${vin}:${offers.findIndex((o) => sameSeller(o, r!))}` : r ? `car:${r.searchId}:${r.id}` : listingKey(fit.url);
     if (seen.has(k)) {
       repeats++;
       continue;
     }
-    seen.add(k);
+    if (vin) {
+      byVin.set(vin, [...offers, r!]);
+      seen.add(`vin:${vin}:${offers.length}`);
+    } else seen.add(k);
     if (!r) {
       add("unchecked", { fit, r, why: LEFT_TEXT.unchecked });
       continue;
@@ -146,10 +163,10 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
     if (out) add(out.reason, { fit, r, why: out.why });
     else (cleanTitleFrom(r) ? worth : askTitle).push({ fit, r });
   }
-  const best = (a: RunCar, b: RunCar) => (a.r!.tier ? TIER_RANK[a.r!.tier] : 4) - (b.r!.tier ? TIER_RANK[b.r!.tier] : 4) || a.r!.cost - b.r!.cost;
+  const best = (a: RunCar, b: RunCar) => (a.r!.tier ? TIER_RANK[a.r!.tier] : 4) - (b.r!.tier ? TIER_RANK[b.r!.tier] : 4) || a.r!.cost - b.r!.cost || byCarKey(a.r!, b.r!);
   worth.sort(best);
   askTitle.sort(best);
-  const closest = (left.get("no-vin") ?? []).filter((c) => !c.r!.car.miss && c.r!.tier !== "overpay" && !c.r!.maybeSold);
+  const closest = (left.get("no-vin") ?? []).filter((c) => !c.r!.car.miss && c.r!.tier !== "overpay" && !c.r!.maybeSold && onlyVinMissing(c.r!));
   return { worth, askTitle, left: ORDER.filter((x) => left.has(x)).map((reason) => ({ reason, cars: left.get(reason)! })), repeats, closest };
 }
 
@@ -160,6 +177,76 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
  * good deal found later that day isn't kept waiting a day for its answer.
  */
 export const deepCandidates = (view: RunView): RunCar[] => view.worth.filter((c) => c.r!.tier === "great" || c.r!.tier === "good");
+
+/** Each car's one outcome on the run card (overnight brief AS-04): the four never overlap. */
+const NEEDS_EVIDENCE: LeftReason[] = ["no-vin", "vin-unconfirmed", "title-risk", "unchecked"];
+export type RunCounts = {
+  /** Search pages the run read, and how many of them couldn't be read at all (an error and nothing read). */
+  pages: number;
+  failed: number;
+  /** Listing cards read on those pages (the pages' own counts). */
+  cards: number;
+  /** Listings that fit (each address once), and the different cars they are (one car can be several listings). */
+  offers: number;
+  cars: number;
+  /** Listings that were a car already counted (the same car on another page, site or search). */
+  repeats: number;
+  /** Per car, one each: fits (worth a look), needs evidence (a VIN, the title, NHTSA's answer), outside his limits or a serious finding, passed by him. */
+  fit: number;
+  evidence: number;
+  out: number;
+  passed: number;
+};
+
+export function runCounts(run: Pick<CollectorRun, "pages" | "fits">, view: RunView): RunCounts {
+  const n = (reasons: LeftReason[]) => view.left.filter((g) => reasons.includes(g.reason)).reduce((k, g) => k + g.cars.length, 0);
+  const all = view.left.reduce((k, g) => k + g.cars.length, 0);
+  const evidence = view.askTitle.length + n(NEEDS_EVIDENCE);
+  const passed = n(["passed"]);
+  return {
+    pages: run.pages.length,
+    failed: run.pages.filter((p) => !!p.error && p.read === 0).length,
+    cards: run.pages.reduce((k, p) => k + p.read, 0),
+    offers: new Set(run.fits.map((f) => listingKey(f.url))).size,
+    cars: view.worth.length + view.askTitle.length + all,
+    repeats: view.repeats,
+    fit: view.worth.length,
+    evidence,
+    out: all - n(NEEDS_EVIDENCE) - passed,
+    passed,
+  };
+}
+
+/**
+ * The run in one sentence, from what it actually read: "Search incomplete" when no page could be read (a failed read
+ * is never an empty market), nothing invented when nothing was read, else the cars checked, how many fit, and the pages
+ * that couldn't be read.
+ */
+export function runSentence(c: RunCounts): string {
+  const s = (k: number, one: string, many = `${one}s`) => `${k.toLocaleString("en-US")} ${k === 1 ? one : many}`;
+  if (c.pages > 0 && c.failed === c.pages) return `Search incomplete: none of the ${s(c.pages, "page")} could be read, so this run says nothing about what's for sale.`;
+  if (c.cars === 0 && c.cards === 0) return "Nothing was read in this run.";
+  const lost = c.failed ? ` ${s(c.failed, "page")} of ${c.pages} couldn't be read.` : "";
+  return `${s(c.cars, "different car")} checked. ${c.fit.toLocaleString("en-US")} fit.${lost}`;
+}
+
+/** Why a car the run card would now leave out can't be sent as good news: what changed since its note was queued. */
+export const WITHDRAW: LeftReason[] = ["passed", "cheap", "accident", "warning", "title-risk", "bad-vin", "outside", "overpay", "sold"];
+
+/**
+ * The queued notes whose car is no longer worth a look, by listing address, with why: a note waits for 7 AM or the
+ * 12 PM digest, and by then a record may say rebuilt, he may have passed, the price may have gone past his limit
+ * (overnight brief AS-08: "a queued bargain that is now rebuilt must never send"). Each address is judged on today's
+ * rows exactly as the run card would; a car that can't be judged (not found, VIN not confirmed yet) isn't withdrawn.
+ */
+export function withdrawn(urls: string[], reviewed: Reviewed[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const url of urls) {
+    const left = runView([{ url, label: "", where: "", search: "" }], reviewed).left.find((g) => WITHDRAW.includes(g.reason));
+    if (left) out.set(url, left.cars[0].why);
+  }
+  return out;
+}
 
 /** A listing in words: the checked car ("2021 Toyota Camry Hybrid LE, $14,500, 61,000 mi, Miami, FL"), else the run's label. */
 export function runCarText(c: RunCar): string {
@@ -176,7 +263,7 @@ export function runCarText(c: RunCar): string {
  */
 export function worthSummary(view: RunView, since: string): string | null {
   const t = Date.parse(since);
-  const fresh = view.worth.filter((c) => Number.isFinite(t) && Date.parse(c.r!.firstSeen) >= t);
+  const fresh = view.worth.filter((c) => Number.isFinite(t) && Date.parse(c.r!.firstSeen) >= t && !newAccountDoubt(c.r!));
   if (!fresh.length) return null;
   const named = fresh.slice(0, 3).map(runCarText).join("; ");
   return `${fresh.length} new car${fresh.length === 1 ? "" : "s"} worth a look: ${named}${fresh.length > 3 ? `; and ${fresh.length - 3} more` : ""}`;

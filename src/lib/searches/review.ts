@@ -22,14 +22,14 @@ import { pricedLikeBranded, salvageSellerOf, shareUnder, TITLE_RISK_SHARE } from
 import { dealerWarning, titleRiskScore, type TitleModel } from "./title-model";
 import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
-import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
+import { nearMiss, whyNot, type SearchInput, type SearchMarket, type Track } from "./match";
 import { generationOf, noHybridThatYear } from "@/lib/cars/generations";
 import { genPlace, type GenPrice } from "./generation-price";
 import type { FoundListing } from "./store";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
 /** Another listing of a VIN (any of the owner's searches): its link, price, site and miles. */
-export type Sighting = { vin: string; url: string; price: number; source: string; miles?: number | null; firstSeen?: string | null };
+export type Sighting = { vin: string; url: string; price: number; source: string; miles?: number | null; firstSeen?: string | null; track?: Pick<Track, "history" | "nicb" | "status"> | null };
 
 /** How many more miles another listing of the same VIN must show before this ad's miles are doubted. */
 export const ODOMETER_GAP = 3_000;
@@ -50,6 +50,8 @@ export const PAGE_WORDS_FLAG = "The dealer's own page says";
 export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
 export const DEALER_PATTERN_FLAG = "Every car this dealer lists here is priced well under typical";
 export const NEW_ACCOUNT_FLAG = "A new Facebook account selling well under typical";
+/** A new account selling well under typical (NEW_ACCOUNT_FLAG): a check on the page, never a phone alert of any kind. */
+export const newAccountDoubt = (r: Pick<Reviewed, "flags">) => r.flags.some((f) => f.text.startsWith(NEW_ACCOUNT_FLAG));
 /** A dealer's cars in one search, with a typical price, before its pattern counts (DEALER_PATTERN_FLAG). */
 export const DEALER_PATTERN_MIN = 4;
 
@@ -117,6 +119,18 @@ export function openOrder(
     .sort((a, b) => a.score - b.score);
 }
 
+/**
+ * Nothing to settle but the VIN (and, with `title`, the title): every "check" on the car is the missing VIN, a title
+ * question, or a plain fact (heavy use, days listed). A lien, a title in someone else's name, a payment app, a rushed
+ * sale, a new account, dealer signs or miles not shown are more to settle, so the car isn't "only the VIN missing"
+ * (overnight brief C2: a lien and a relative's title showed as a closest call).
+ */
+export function onlyVinMissing(r: Pick<Reviewed, "flags">, title = false): boolean {
+  const plain = [/^No VIN in the listing/, /^Heavy use/, /^Listed \d+ days/];
+  const titleQ = [new RegExp(`^${TITLE_RISK_FLAG}`), new RegExp(`^${DEALER_PATTERN_FLAG}`), /^Title-risk model/, /^This dealer's researched cars/];
+  return r.flags.every((f) => f.level !== "check" || plain.some((x) => x.test(f.text)) || (title && titleQ.some((x) => x.test(f.text))));
+}
+
 /** No accident mentioned anywhere we can see (the listing, its feed, or a flag). */
 export const noAccidentSeen = (r: Pick<Reviewed, "car" | "flags">) => r.car.accident !== "reported" && !r.flags.some((f) => /accident|record of damage/i.test(f.text) && f.level !== "good");
 
@@ -179,6 +193,18 @@ export type Reviewed = FoundListing & {
   check?: { level: "ok" | "ask" | "stop"; text: string; recalls: number | null };
   /** What owners of its model year most report, with the maker's fix, as a question for the seller (lib/breaks). */
   breaksAsk?: string | null;
+  /** He said Not interested to another listing of this VIN (another site or search): the car is passed here too. */
+  passedElsewhere?: boolean;
+};
+
+/** Not interested: on this listing, or on another listing of the same VIN (`passedElsewhere`). */
+export const isPassed = (r: Pick<Reviewed, "track" | "passedElsewhere">) => r.track?.status === "passed" || !!r.passedElsewhere;
+
+/** The last word in every ranking: by VIN, else listing address. Equal cars come out in one order, whatever order they arrived in. */
+export const byCarKey = (a: Pick<Reviewed, "vin" | "car" | "url">, b: Pick<Reviewed, "vin" | "car" | "url">) => {
+  const ka = (a.vin ?? a.car.vin ?? a.url).toUpperCase();
+  const kb = (b.vin ?? b.car.vin ?? b.url).toUpperCase();
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
 };
 
 export const SEARCH_TIER_TEXT = { great: "Great deal", good: "Good deal", fair: "Fair price", overpay: "Overpay" } as const;
@@ -330,14 +356,19 @@ export function reviewFound(
   // title in a listing feed doesn't clear it (feeds only add bad news), his own history check does.
   const pattern = new Map<string, { n: number; under: number }>();
   {
-    const byDealer = new Map<string, number[]>();
+    // One share per car: a car syndicated on four sites is one car, not a pattern (overnight brief AS-05).
+    const byDealer = new Map<string, Map<string, number>>();
     for (const f of found) {
       const d = dealerOf(f);
       const c = valued.get(f.url);
       if (!d || !c || !c.typical || c.typical <= 0) continue;
-      byDealer.set(d, [...(byDealer.get(d) ?? []), shareUnder(c.cost, c.typical)]);
+      const cars = byDealer.get(d) ?? new Map<string, number>();
+      const k = (f.vin ?? c.vin ?? f.url).toUpperCase();
+      cars.set(k, Math.max(cars.get(k) ?? 0, shareUnder(c.cost, c.typical)));
+      byDealer.set(d, cars);
     }
-    for (const [d, shares] of byDealer) {
+    for (const [d, cars] of byDealer) {
+      const shares = [...cars.values()];
       const under = shares.filter((x) => x >= TITLE_RISK_SHARE).length;
       if (shares.length >= DEALER_PATTERN_MIN && under / shares.length >= 0.75) {
         const sorted = [...shares].sort((a, b) => a - b);
@@ -365,6 +396,11 @@ export function reviewFound(
         flags.push(off.length ? { level: "stop", text: `The VIN decodes to a different car (${off.join(", ")}, NHTSA): it may be copied from another car` } : { level: "good", text: VIN_MATCH_TEXT });
       }
       const elsewhere = o.sightings.filter((s) => s.vin === vin && s.url !== f.url);
+      // The owner's own history or NICB check is about the VIN, not one listing: a problem it found on any listing of
+      // this VIN (any search) takes this one out too (overnight brief AS-02: a "problem" check on the dealer's listing
+      // left its copy on another site, in the overlapping search, on Best so far).
+      const recorded = o.sightings.find((s) => s.vin === vin && (s.track?.history === "problem" || s.track?.nicb === "record"));
+      if (recorded && f.track?.history !== "problem" && f.track?.nicb !== "record") flags.push({ level: "stop", text: `Your ${recorded.track?.history === "problem" ? "history check" : "NICB VINCheck"} of this VIN (on another listing of it, ${recorded.source}) found a problem: skip it` });
       const other = elsewhere.find((s) => Math.abs(s.price - f.price) >= 300);
       if (other) flags.push({ level: "check", text: `The same VIN is also listed at ${usd(other.price)} (${other.source}): ask which price is real, and who owns it` });
       // Miles never go down. The same VIN listed elsewhere with clearly more miles than this ad: a rolled-back
@@ -493,15 +529,22 @@ export function reviewFound(
       ? !!o.lastDealerRun && Date.parse(f.lastSeen) < Date.parse(o.lastDealerRun) - 3_600_000
       : now.getTime() - Date.parse(f.lastSeen) > 3 * 86_400_000;
     if (maybeSold) flags.push({ level: "check", text: `Not seen in the latest searches (last seen ${f.lastSeen.slice(0, 10)}): it may have sold; check it's still there before going` });
-    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [], tier: null, maybeSold, titleRisk, research };
+    // Not interested is about the car: another listing of this VIN he passed on (any search) passes this one, unless he
+    // is working on this one in the tracker. Undo on the listing he passed brings both back.
+    const vinP = f.vin ?? c.vin;
+    const passedElsewhere = !f.track?.status && !!vinP && o.sightings.some((s) => s.vin === vinP && s.track?.status === "passed");
+    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, alsoOn: [], tier: null, maybeSold, titleRisk, research, ...(passedElsewhere ? { passedElsewhere } : {}) };
   });
 
   // The same car on several sites (same year and miles, price within $300, or the same VIN): one row, the others as
-  // "also listed on" links. The kept one has the most to go on (a VIN, a photo, a known fee).
-  const score = (r: Reviewed) => (r.vin ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null ? 1 : 0);
+  // "also listed on" links. The kept one is the one he's working on in the tracker, else the one he said Not interested
+  // to (so the car stays passed when it turns up on another site, and Undo reaches that listing), then one that fits the search (a listing just outside it doesn't
+  // hide one inside it), then the one with the most to go on (a VIN, a photo, a known fee). Another seller's listing of
+  // it stays its own offer (sameSeller).
+  const score = (r: Reviewed) => (r.track?.status ? (r.track.status === "passed" ? 16 : 32) : 0) + (r.car.miss ? 0 : 8) + (r.vin ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null ? 1 : 0);
   const kept: Reviewed[] = [];
   for (const r of [...out].sort((a, b) => score(b) - score(a))) {
-    const twin = kept.find((k) => k.url !== r.url && sameCar(k, r));
+    const twin = kept.find((k) => k.url !== r.url && sameCar(k, r) && sameSeller(k, r));
     if (twin) {
       twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
       // Found before under its other listing: not a new car (a repost isn't a new deal to announce).
@@ -545,8 +588,11 @@ export function reviewFound(
   }
   for (const pool of pools.values()) {
     const sorted = [...pool].sort((a, b) => ratio(a) - ratio(b));
-    sorted.forEach((r, i) => {
-      const share = sorted.length > 1 ? i / (sorted.length - 1) : 0.5;
+    sorted.forEach((r) => {
+      // Tied cars share their middle place: the same value never gets two labels by arrival order, and a tie at the
+      // top isn't the top 1% (overnight brief AS-06).
+      const place = (sorted.findIndex((x) => ratio(x) === ratio(r)) + sorted.findLastIndex((x) => ratio(x) === ratio(r))) / 2;
+      const share = sorted.length > 1 ? place / (sorted.length - 1) : 0.5;
       r.tier = share <= 0.01 && sorted.length >= 20 ? "great" : share <= 0.25 ? "good" : share <= 0.75 ? "fair" : "overpay";
     });
   }
@@ -584,10 +630,10 @@ export type NewDeal = {
 export function phoneWorthy(r: Reviewed): boolean {
   const v = r.vin ? normalizeVin(r.vin) : "";
   const realVin = isVinFormat(v) && vinCheckDigit(v) === v[8];
-  const doubt = !noAccidentSeen(r) || fraudDoubt(r) || r.flags.some((f) => f.text.startsWith(NEW_ACCOUNT_FLAG));
+  const doubt = !noAccidentSeen(r) || fraudDoubt(r) || newAccountDoubt(r);
   // NHTSA must have decoded the VIN and found it matches the ad (a copied VIN decodes to another car).
   const confirmed = r.flags.some((f) => f.text === VIN_MATCH_TEXT);
-  return r.track?.status !== "passed" && (r.tier === "great" || r.tier === "good") && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !doubt && !r.stop && r.check?.level !== "stop";
+  return !isPassed(r) && (r.tier === "great" || r.tier === "good") && realVin && confirmed && cleanTitleFrom(r) != null && !r.titleRisk && !doubt && !r.stop && r.check?.level !== "stop";
 }
 
 /**
@@ -609,6 +655,20 @@ export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car"> & { url?: str
   return rounded && Math.abs(ma - mb) < 1000 && Math.abs(a.price - b.price) <= 300;
 }
 
+/**
+ * Whether two listings of one car can be the same seller's offer: not when one is a dealer's and the other a private
+ * seller's, nor two dealers by different names. Another seller's listing of the same VIN is a separate offer, judged
+ * on its own (overnight brief A3: a $11,900 Facebook copy asking for a deposit was merged into a dealer's $14,800 row,
+ * its stop lost and its price offered as "ask for the lower price"); the same-VIN flag still names the conflict.
+ * An unknown seller or dealer name never splits (a big site's card often hides the dealer).
+ */
+export function sameSeller(a: Pick<Reviewed, "car">, b: Pick<Reviewed, "car">): boolean {
+  if (a.car.seller && b.car.seller && a.car.seller !== b.car.seller) return false;
+  // Names only: one site names the dealer where another links its website.
+  const n = (r: Pick<Reviewed, "car">) => (r.car.seller === "private" ? "" : (r.car.dealer ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
+  return !n(a) || !n(b) || n(a) === n(b);
+}
+
 /** A Craigslist post's title words, from its address ("/view/d/las-vegas-16-camry-xle-hybrid-lamotors/<id>"). */
 const clSlug = (url?: string) => (url ? /craigslist\.org\/(?:view\/)?d\/([^/]+)\//.exec(url)?.[1] ?? null : null);
 
@@ -626,7 +686,7 @@ function craigslistRepost(a: Pick<Reviewed, "price" | "car"> & { url?: string },
 export function newGoodDeals(reviewed: Reviewed[], since: string): NewDeal[] {
   const t = Date.parse(since);
   return reviewed
-    .filter((r) => Date.parse(r.firstSeen) >= t && r.track?.status !== "passed" && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"))
+    .filter((r) => Date.parse(r.firstSeen) >= t && !isPassed(r) && !r.stop && !r.car.miss && !r.maybeSold && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"))
     .map((r) => ({
       title: carName(r.car, { make: false }),
       price: r.price,

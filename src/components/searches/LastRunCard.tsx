@@ -9,7 +9,7 @@ import { mi, usd } from "@/lib/format";
 import { loggedOutPage, type CollectorRun } from "@/lib/searches/collector-run";
 import type { PickCheck } from "@/lib/searches/pick-check";
 import { cleanTitleFrom, SEARCH_TIER_TEXT } from "@/lib/searches/review";
-import { LEFT_TEXT, listingKey, runCarText, runFunnel, type RunCar, type RunView } from "@/lib/searches/run-view";
+import { LEFT_TEXT, listingKey, runCarText, runCounts, runFunnel, runSentence, type RunCar, type RunView } from "@/lib/searches/run-view";
 import type { DeepShown } from "@/lib/searches/deep-result";
 import { DeepAnswer, Mark, Source, type Tone } from "./DeepAnswer";
 import type { Decision } from "@/lib/verdict/analyst";
@@ -271,7 +271,7 @@ const SHORT: Record<string, string> = {
   unchecked: "Not checked",
 };
 
-export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market, gens, strip, deep }: {
+export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market, gens, strip, deep, previews }: {
   ranAt: string;
   /** "3 hours ago" (worked out by the page, which renders per request). */
   ago: string;
@@ -287,8 +287,13 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
   strip: GenStrip;
   /** The deep checks' answers (his saved rules applied again), by listing. */
   deep: Map<string, DeepShown>;
+  /** "Why didn't this match?": the one limit that would let a just-outside car in, by listing address (never saved). */
+  previews?: Map<string, string>;
 }) {
   const read = run.pages.reduce((n, p) => n + p.read, 0);
+  // One outcome per car, and pages, cards, listings and cars apart (overnight brief AS-04: why the search looks empty).
+  const counts = runCounts(run, view);
+  const incomplete = counts.pages > 0 && counts.failed === counts.pages;
   // Deep-checked cars first, by their answer (a Skip goes last); the rest keep the run's order.
   const worth = view.worth.map((c) => ({ c, d: deepOf(deep, c) })).sort((a, b) => (a.d ? DECISION_RANK[a.d.decision] : 2) - (b.d ? DECISION_RANK[b.d.decision] : 2));
   const checkedDeep = worth.filter((x) => x.d);
@@ -318,7 +323,7 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
       return {
         key: c.fit.url,
         text: runCarText(c),
-        why: [why, vin && !why.includes(vin) ? `VIN ${vin}` : null].filter(Boolean).join(". "),
+        why: [why, vin && !why.includes(vin) ? `VIN ${vin}` : null, g.reason === "outside" && c.r ? previews?.get(c.r.url) : null].filter(Boolean).join(". "),
         url: c.fit.url,
         where: c.fit.where.split(" ")[0] || "the site",
         id: c.r?.id ?? null,
@@ -334,14 +339,37 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
           {ago}, {when(ranAt)} Eastern
         </p>
       </div>
+      {/* Every page failed: the run read nothing, which says nothing about what's for sale (never "no deals"). */}
+      {incomplete && (
+        <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[0.95rem] text-foreground">
+          <strong>{runSentence(counts)}</strong>
+          {earlier[0] ? ` The run before it, ${when(earlier[0].ranAt)} Eastern, is below; Best so far still has every car found before.` : " Best so far still has every car found before."}
+        </p>
+      )}
       {/* The run in one sentence (Amogh 2026-12-11: the old card was "clumsy"); the step-by-step folds away. */}
-      <p className="nums mt-1 text-[0.95rem]">
+      {!incomplete && <p className="nums mt-1 text-[0.95rem]">
         {read.toLocaleString("en-US")} listings read on {run.pages.length} pages; {steps[1]?.n ?? 0} different car{steps[1]?.n === 1 ? "" : "s"} matched your filters;{" "}
         <strong>{view.worth.length} worth a look</strong>
         {checkedDeep.length ? `, ${checkedDeep.length} deep-checked` : ""}
         {view.askTitle.length ? `, ${view.askTitle.length} to ask about the title` : ""}
         {view.closest.length ? `, ${view.closest.length} missing only the VIN` : ""}.
-      </p>
+      </p>}
+      {!incomplete && counts.cars > 0 && (
+        <details className="mt-1 text-sm">
+          <summary className="cursor-pointer text-muted hover:text-foreground">{runSentence(counts)}</summary>
+          <ul className="nums mt-1 space-y-0.5 pl-5 list-disc">
+            <li>{counts.fit.toLocaleString("en-US")} fit your search and passed every check</li>
+            <li>{counts.evidence.toLocaleString("en-US")} need something first (the VIN, the title on record, NHTSA&apos;s answer)</li>
+            <li>{counts.out.toLocaleString("en-US")} outside your limits or with a serious finding</li>
+            <li>{counts.passed.toLocaleString("en-US")} you marked not interested</li>
+          </ul>
+          <p className="nums mt-1 text-muted">
+            Each car counts once. {counts.cards.toLocaleString("en-US")} listing cards read on {counts.pages.toLocaleString("en-US")} page{counts.pages === 1 ? "" : "s"}
+            {counts.failed ? ` (${counts.failed} couldn't be read)` : ""}; {counts.offers.toLocaleString("en-US")} listing{counts.offers === 1 ? "" : "s"} fit, which are {counts.cars.toLocaleString("en-US")} different car{counts.cars === 1 ? "" : "s"}
+            {counts.repeats ? ` (${counts.repeats.toLocaleString("en-US")} were a car already counted: the same car on another page, site or search)` : ""}.
+          </p>
+        </details>
+      )}
       {trouble.length > 0 && (
         <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-foreground">
           <strong>{trouble.length} page{trouble.length === 1 ? "" : "s"} read nothing</strong> ({trouble.slice(0, 4).map((p) => p.where).join(", ")}{trouble.length > 4 ? ` and ${trouble.length - 4} more` : ""}

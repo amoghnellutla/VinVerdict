@@ -82,18 +82,25 @@ type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: un
  * supabase/migrations/20261213_push.sql). A note counts as sent once any device took it; if none did, it waits for
  * the next try. Returns how many notifications went and to how many devices.
  */
-export async function flushDue(rpc: Rpc, keyHash: string, known?: Device[]): Promise<{ devices: number; sent: number; notes: number }> {
+export async function flushDue(rpc: Rpc, keyHash: string, known?: Device[], withdraw?: (due: DueRow[]) => Promise<number[]>): Promise<{ devices: number; sent: number; notes: number }> {
   if (!pushConfigured()) return { devices: 0, sent: 0, notes: 0 };
   const devices = known ?? (((await rpc("collector_push_devices", { p_key_hash: keyHash })).data as Device[] | null) ?? []);
   if (!devices.length) return { devices: 0, sent: 0, notes: 0 };
-  const due = ((await rpc("collector_push_due", { p_key_hash: keyHash })).data as DueRow[] | null) ?? [];
+  const queued = ((await rpc("collector_push_due", { p_key_hash: keyHash })).data as DueRow[] | null) ?? [];
+  // Checked again at send time (a record, a Pass or a new limit since it was queued): a withdrawn note is closed
+  // without being sent, so it never goes out later either.
+  const gone = withdraw ? await withdraw(queued).catch(() => [] as number[]) : [];
+  const due = queued.filter((r) => !gone.includes(r.id));
   const payloads = bundle(due);
-  if (!payloads.length) return { devices: devices.length, sent: 0, notes: 0 };
+  if (!payloads.length) {
+    if (gone.length) await rpc("collector_push_done", { p_key_hash: keyHash, p_sent: gone, p_ok: [], p_gone: [], p_failed: [] });
+    return { devices: devices.length, sent: 0, notes: 0 };
+  }
   // The icon's number: notes already sent and not opened, plus these.
   const before = (await rpc("collector_push_unread", { p_key_hash: keyHash })).data;
   const badge = (typeof before === "number" ? before : 0) + due.length;
   const r = await deliver(devices, payloads, badge);
   const sent = r.ok.length ? payloads.flatMap((p) => p.ids) : [];
-  await rpc("collector_push_done", { p_key_hash: keyHash, p_sent: sent, p_ok: r.ok, p_gone: r.gone, p_failed: r.failed });
+  await rpc("collector_push_done", { p_key_hash: keyHash, p_sent: [...sent, ...gone], p_ok: r.ok, p_gone: r.gone, p_failed: r.failed });
   return { devices: devices.length, sent: r.ok.length ? payloads.length : 0, notes: sent.length };
 }

@@ -15,9 +15,9 @@ import { deepSummary, headlineBody } from "@/lib/searches/deep-result";
 import { fastNotes, messagesFor, phoneNotes } from "@/lib/searches/phone";
 import { fastPlan, isClListing } from "@/lib/searches/fast-lane";
 import { pushItems, pushNotes, pushRun, rpcOf } from "@/lib/push/run";
-import { DEFAULT_TZ } from "@/lib/push/policy";
+import { DEFAULT_TZ, withdrawnIds, type DueRow } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
-import { deepCandidates, listingKey, runView, worthSummary } from "@/lib/searches/run-view";
+import { deepCandidates, listingKey, runView, withdrawn, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { marketRow } from "@/lib/market/rows";
 import { deepBudget, quotaBlock, type Provider } from "@/lib/usage";
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
     // The search's own listings are the sightings here (the same VIN on two sites), so a car whose miles went down
     // between sites never makes a phone alert.
-    const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
+    const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen, track: x.track }));
     const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
     // A phone alert needs NHTSA to confirm the VIN is the car in the ad: decode the new Great deals' VINs (free, cached,
     // within the page budget) and review again with them.
@@ -154,19 +154,34 @@ export async function POST(request: Request) {
   // within `vinMs`), for lib/searches/run-view.
   const reviewRun = async (fits: RunFit[], vinMs: number) => {
     const inRun = new Set(fits.map((x) => listingKey(x.url)));
+    const all = await Promise.all(
+      searches.map(async (s) => {
+        const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+        return { s, rows: f.error || !Array.isArray(f.data) ? null : (f.data as FoundRow[]).map(foundFrom) };
+      }),
+    );
+    // Every search's listings are the sightings (as on the Auto search page): the same VIN in an overlapping search, at
+    // another price or with the owner's problem check on it, counts for the alerts too.
+    const sightings = all.flatMap((x) => x.rows ?? []).filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen, track: x.track }));
     return (
       await Promise.all(
-        searches.map(async (s) => {
-          const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
-          if (f.error || !Array.isArray(f.data)) return [];
-          const rows = (f.data as FoundRow[]).map(foundFrom);
+        all.map(async ({ s, rows }) => {
+          if (!rows) return [];
           const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
-          const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
           const vins = await vinInfo(rows.filter((x) => inRun.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, vinMs);
           return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
         }),
       )
     ).flat();
+  };
+
+  // Queued phone notes checked again when they're due (lib/searches/run-view `withdrawn`): a car that has since been
+  // passed, found branded or in an accident, priced past the limits or gone is never sent as good news.
+  const withdrawStale = async (due: DueRow[]) => {
+    const urls = [...new Set(due.filter((d) => d.kind !== "shared" && d.url).map((d) => d.url!))].slice(0, 60);
+    if (!urls.length) return [];
+    const why = withdrawn(urls, await reviewRun(urls.map((url) => ({ url, label: "", where: "", search: "" })), 5_000));
+    return withdrawnIds(due, (url) => why.get(url));
   };
 
   // The deep check (Auto search plan, step 4): one car per request (each request must finish inside the server's
@@ -221,13 +236,13 @@ export async function POST(request: Request) {
     const phone = phoneNotes(run.deep ?? [], view, since);
     // To the installed VinVerdict app on his phone (Web Push), when he has turned it on: the notes go in his inbox, due
     // now or at 7 AM / 12 PM (lib/push/policy), and what's due is sent. Then the collector sends no ntfy note.
-    const pushed = await pushRun(db, hash, phone, view);
+    const pushed = await pushRun(db, hash, phone, view, withdrawStale);
     return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, phone, notDeals, pushed });
   }
 
   // The 7 AM and 12 PM deliveries (night notes, the digest): the PC asks at those times (`--flush`).
   if (body.op === "flush") {
-    return NextResponse.json(await flushDue(rpcOf(db), hash));
+    return NextResponse.json(await flushDue(rpcOf(db), hash, undefined, withdrawStale));
   }
 
   // Every Camry Hybrid and Accord Hybrid read, at any price, kept as comparison data (supabase 20261209b). A failure
@@ -308,8 +323,13 @@ export async function POST(request: Request) {
   // (it corrects the card read earlier, which looked like a fit, and the review leaves it out: Dec 11).
   const saveCards = async (s: SavedSearch, raw: unknown, run: "collector" | "fast") => {
     const items = Array.isArray(raw) ? raw.slice(0, COLLECT_MAX + 20) : [];
-    const cars = carsOf(items);
-    await toMarket(cars);
+    const read = carsOf(items);
+    await toMarket(read);
+    // A card for a listing already opened keeps what its page said (its powertrain, a branded title, its miles): the
+    // collector never opens a listing twice, so the next run's card mustn't undo the page (lib/searches/match).
+    const had = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+    const stored = had.error || !Array.isArray(had.data) ? [] : (had.data as FoundRow[]).map(foundFrom);
+    const cars = keepPageReads(read.map((c) => ({ url: c.url ?? "", car: c, vin: c.vin })), stored).map((r) => r.car);
     const corrected = new Set<string>();
     // An opened listing whose own page shows it doesn't fit (or is only just outside), with why: the collector drops it
     // from the run's good deals (Dec 15: a feed's 2022 Camry Hybrid was a "Good deal"; its dealer's page said 131,782 miles).
@@ -413,7 +433,7 @@ export async function POST(request: Request) {
     const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
     const rows = f.error || !Array.isArray(f.data) ? [] : (f.data as FoundRow[]).map(foundFrom);
     const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
-    const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
+    const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen, track: x.track }));
     const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
     // "Just listed" needs NHTSA to confirm the VIN is the car in the ad, as any phone alert does (free, cached).
     const toDecode = [...new Set(first.filter((r) => urls.has(r.url) && r.tier === "great" && r.vin).map((r) => r.vin!))].slice(0, 10);
@@ -423,7 +443,7 @@ export async function POST(request: Request) {
     const pushed = await pushNotes(db, hash, (tz) => {
       const notes = fastNotes(reviewed, urls, posted, tz);
       return { notes, messages: messagesFor([...notes.urgent.map((n) => n.url), ...notes.digest.map((d) => d.url)], reviewed), kind: "fresh" };
-    });
+    }, withdrawStale);
     return NextResponse.json({ read: saved.read, matched: urls.size, added: saved.added, now: plain.urgent.length, later: plain.digest.length, pushed });
   }
   return bad("Unknown request.");

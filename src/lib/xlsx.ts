@@ -69,7 +69,7 @@ function sheetXml(sh: Sheet): { xml: string; links: string[] } {
           const v = o.v;
           if (v == null || v === "") return style ? `<c r="${ref}" s="${style}"/>` : "";
           if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}" s="${style}"><v>${v}</v></c>`;
-          return `<c r="${ref}" s="${link ? sid("link") : style}" t="inlineStr"><is><t xml:space="preserve">${esc(String(v)).slice(0, 32_000)}</t></is></c>`;
+          return `<c r="${ref}" s="${link ? sid("link") : style}" t="inlineStr"><is><t xml:space="preserve">${esc(String(v).slice(0, 32_000))}</t></is></c>`;
         })
         .join("");
       const ht = sh.rowHeights?.[r] ?? (sh.rowHeight && r >= (sh.rowHeightFrom ?? 0) ? sh.rowHeight : undefined);
