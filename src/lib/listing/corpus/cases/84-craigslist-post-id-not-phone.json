@@ -1,0 +1,19 @@
+{
+  "note": "Real Craigslist dealer post (Nashville, Dec 18 collector run, Accord Hybrid search), dealer phone replaced with a 555 number. Crystal Auto Sales, 2017 Accord Hybrid Touring (VIN on the dealer's site JHMCR6F75HC024006, NHTSA: 2017 Accord Hybrid Touring). Traps: Craigslist's footer 'post id: 8017890456' is ten digits shaped like a phone number (801-789-0456) and was read as a second seller phone; the attributes say 'fuel: gas' and the dealer's template says 'Engine 2.4L I4' while the title says Hybrid; a loan-application link sits in the text.",
+  "expect": {
+    "kind": "text",
+    "year": 2017,
+    "make": "Honda",
+    "model": "Accord",
+    "adHybrid": true,
+    "price": 13495,
+    "miles": 130085,
+    "titleStatus": "clean",
+    "sellerType": "dealer",
+    "zip": "37211",
+    "phones": ["6155550142"]
+  },
+  "mustNotHit": ["no-price", "deposit-first", "pay-app-upfront", "pay-wire", "shipping-only", "title-brand"],
+  "scam": false,
+  "origin": "real"
+}

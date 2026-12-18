@@ -200,6 +200,9 @@ describe("phone numbers", () => {
   it("finds US phone numbers in common formats, not VINs or post ids", () => {
     expect(parseListing("Call (732) 555-0100 or text 908.555.0142, +1 609-555-0199").phones).toEqual(["7325550100", "9085550142", "6095550199"]);
     expect(parseListing("VIN 1HGCR2F8XHA000123 post id: 7790123456, 0000000000").phones).toEqual([]);
+    // A Craigslist post id shaped like a phone number (8017890456 = 801-789-0456) is still the post id.
+    expect(parseListing("Phone: (615)555-0142\n\npost id: 8017890456\n\nposted: about 2 hours ago").phones).toEqual(["6155550142"]);
+    expect(parseListing("2017 Honda Accord Hybrid - $13,495\n\npost id: 8017890456").phones).toEqual([]);
   });
 });
 

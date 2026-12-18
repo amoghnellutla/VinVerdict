@@ -29,7 +29,7 @@ Listing corpus scorecard (26 cases)
 
 ## Field names
 
-- `expect`: any field of `ParsedListing` in `../parse.ts`: `kind` (`text`/`url`/`vin`), `vin`, `year`, `make`, `model`, `price`, `docFee`, `miles`, `transmission`, `titleStatus`, `accident` (`none`/`reported`/`unknown`), `exteriorColor`, `ownerCount`, `sellerType`, `usage` (`personal`/`fleet`/`rental`/`unknown`), `zip`, `distanceMiles`, `sourceHost`.
+- `expect`: any field of `ParsedListing` in `../parse.ts`: `kind` (`text`/`url`/`vin`), `vin`, `year`, `make`, `model`, `price`, `docFee`, `miles`, `transmission`, `titleStatus`, `accident` (`none`/`reported`/`unknown`), `exteriorColor`, `ownerCount`, `sellerType`, `usage` (`personal`/`fleet`/`rental`/`unknown`), `zip`, `distanceMiles`, `sourceHost`, `phones` (a list, matched exactly).
 - `verdict`: `hide`, `verify`, `caution` or `clear`.
 - `unsure`: fields the ad gives two answers for, such as `["price"]` when it shows two prices and nothing says which one. The reader must say "not sure" for these (the field null), and must not say "not sure" for any other field.
 - `mustHit` / `mustNotHit`: rule ids from `../../scam/rules.ts` and `../../verdict.ts` (for example `accident-reported`, `no-price`, `vin-only`, `lien`, `shipping-only`, `high-miles`, `fleet`, `curbstoning`).

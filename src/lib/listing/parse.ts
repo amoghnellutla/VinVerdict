@@ -910,9 +910,12 @@ function findZip(raw: string): string | null {
 
 const URL_RE = /https?:\/\/[^\s<>"')]+/gi;
 
+// Craigslist's "post id: 8017890456" footer: ten digits that look like a phone number (Dec 18 run: read as the seller's).
+const POST_ID_RE = /\bpost id:?\s*\d+/gi;
+
 function findPhones(raw: string): string[] {
   const out = new Set<string>();
-  for (const m of raw.matchAll(/(?<![\dA-Za-z])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?([2-9]\d{2})[\s.-]?(\d{4})(?![\dA-Za-z])/g)) {
+  for (const m of raw.replace(POST_ID_RE, " ").matchAll(/(?<![\dA-Za-z])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?([2-9]\d{2})[\s.-]?(\d{4})(?![\dA-Za-z])/g)) {
     const digits = m[1] + m[2] + m[3];
     if (!/^(\d)\1{9}$/.test(digits)) out.add(digits); // skip 0000000000-style filler
     if (out.size >= 5) break;

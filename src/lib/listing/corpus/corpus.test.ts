@@ -66,7 +66,8 @@ describe("listing corpus", () => {
       const unsure = new Set((listing.unsure ?? []).map((u) => u.field as string));
       for (const [field, want] of Object.entries(c.spec.expect ?? {})) {
         const got = listing[field as keyof ParsedListing];
-        const ok = got === want;
+        // A list (`phones`) must match exactly, in order.
+        const ok = Array.isArray(want) ? JSON.stringify(got) === JSON.stringify(want) : got === want;
         tally(field, ok);
         if (ok) facts.right++;
         else if ((got === null || got === "unknown") && unsure.has(field)) facts.notSure++;
