@@ -29,7 +29,7 @@ API keys exist only on the server. The browser never talks to MarketCheck or Aut
 | `src/lib/` | Logic that isn't UI (see "The analyzer's brain" below). Later: scoring, listing-API adapters (one file per provider so a provider can be swapped) | Built (Phase 3 logic) |
 | `src/**/*.test.ts` | Unit tests (Vitest), next to the code they test. `npm test` runs them | Built |
 | `next.config.ts` | App settings, including the security headers | Built |
-| `tools/` | Python scripts for one-off checks outside the app (Phase 1 API probes). They are not deployed | Built |
+| `tools/` | Python scripts for one-off checks outside the app (Phase 1 API probes). They are not deployed. `click_ledger.py` is the click-coverage crawler: it records discovered / exercised / passed / blocked / skipped controls per page with console errors, overflow and focus visibility into `.tmp/click-ledger.{json,md}`; runs per role and width can go side by side and are combined with `--merge`; server actions are named from the dev build's server-reference manifest, and one it can't name is blocked | Built |
 | `workflows/` | Step-by-step SOPs for running those scripts | Built |
 | `docs/` | PLAN (scope), ARCHITECTURE (this file), SETUP (accounts and keys) | Built |
 | `.env.local` / `.env` | Your secret keys, on your computer only (gitignored). `.env.example` lists the names | Template built |
