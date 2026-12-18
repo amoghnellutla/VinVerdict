@@ -179,11 +179,23 @@ def main() -> int:
         for bad in ("Demo limit", "two live lookups per visitor", "Save to My list", "Not sure:"):
             if page.get_by_text(bad).count():
                 problems.append(f"owner page shows '{bad}'")
-        for tab in ("History report", "Price", "Check it yourself"):
-            page.locator("nav[aria-label='Result sections'] a", has_text=tab).first.click()
+        nav = page.locator("nav[aria-label='Result sections']")
+        if nav.count():
+            # A seller's result: a sticky row of section tabs.
+            for tab in ("History report", "Value", "Check it yourself"):
+                nav.locator("a", has_text=tab).first.click()
+                page.wait_for_timeout(900)
+                if not page.is_visible("#verdict"):
+                    problems.append(f"the '{tab}' tab hid the result")
+        else:
+            # A buyer's result: report rows that fold open, with one "Expand all" button.
+            page.get_by_role("button", name="Expand all").first.click()
             page.wait_for_timeout(900)
+            shut = page.locator("details.report-row:not([open])").count()
+            if shut:
+                problems.append(f"'Expand all' left {shut} report rows closed")
             if not page.is_visible("#verdict"):
-                problems.append(f"the '{tab}' tab hid the result")
+                problems.append("'Expand all' hid the result")
         for n, f in enumerate(args.attach, 1):
             page.locator("#check-yourself input[type=file]").first.set_input_files(f)
             try:
@@ -198,7 +210,7 @@ def main() -> int:
             i = areas.find("Verify")
             print("--- verdict after the report ---\n" + areas[max(0, i - 40) : max(0, i - 40) + 700])
         if args.deal:
-            page.locator("nav[aria-label='Result sections'] a", has_text="Deal finder").first.click()
+            page.locator("#deal-finder").scroll_into_view_if_needed()
             btn = page.locator("#deal-finder button", has_text="nationwide")
             if btn.count():
                 btn.first.click()
