@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
 import { NotInterested } from "@/components/searches/RunControls";
+import { PutBack } from "@/components/searches/PutBack";
 import type { Track } from "@/lib/searches/match";
 
 /**
@@ -28,7 +29,12 @@ export type BoardRow = {
   search: { name: string; href: string };
   url: string;
   report: { url: string; label: string } | null;
+  /** The last check of its listing's page: "Still listed (checked Dec 17)", "Couldn't check the listing on Dec 17 ...". */
+  listedNote?: string | null;
 };
+
+/** A car taken off because its listing's own page showed it's gone (lib/searches/listed). */
+export type GoneRow = { key: string; name: string; money: string; when: string; url: string; urls: string[] };
 
 /** A car worth asking about: it lacks only a VIN (lib/searches/best `askFirst`). */
 export type AskRow = {
@@ -79,6 +85,7 @@ function Row({ r, n }: { r: BoardRow; n: number }) {
         </p>
       </div>
       <p className="nums mt-0.5 text-sm text-muted">{r.meta}</p>
+      {r.listedNote && <p className="mt-0.5 text-sm text-muted">{r.listedNote}.</p>}
       <p className="mt-1 text-sm">
         <span className={`tag mr-2 ${r.verified ? "bg-good-soft text-good" : "bg-surface-muted text-foreground"}`}>{r.verified ? r.titleTag : "Title not confirmed yet"}</span>
         {r.deep && (
@@ -110,7 +117,7 @@ function Row({ r, n }: { r: BoardRow; n: number }) {
   );
 }
 
-export function BestBoard({ since, considered, rows, near, ask, ruledOut, advice }: {
+export function BestBoard({ since, considered, rows, near, ask, ruledOut, gone = [], advice }: {
   /** The first time any of these cars was found ("Dec 6"). */
   since: string | null;
   considered: number;
@@ -118,6 +125,8 @@ export function BestBoard({ since, considered, rows, near, ask, ruledOut, advice
   near: BoardRow[];
   ask: AskRow[];
   ruledOut: { key: string; name: string; why: string; url: string }[];
+  /** Taken down: its listing's own page showed it's gone. */
+  gone?: GoneRow[];
   /** The free AI's "which one first" (streamed in; nothing when the AI is busy). */
   advice: ReactNode;
 }) {
@@ -157,6 +166,28 @@ export function BestBoard({ since, considered, rows, near, ask, ruledOut, advice
             {ruledOut.map((x) => (
               <li key={x.key}>
                 <ExternalLink href={x.url} className="link">{x.name}</ExternalLink>: {x.why}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {gone.length > 0 && (
+        <details className="mt-4 border-t border-border pt-3 text-sm">
+          <summary className="cursor-pointer text-muted hover:text-foreground">No longer listed ({gone.length})</summary>
+          <p className="mt-1 max-w-[70ch] text-muted">Your PC re-opens these cars&apos; listings: each of these showed it was taken down or sold. A page it couldn&apos;t read (a bot check, a log-in wall, a timeout) never counts. If one is still there, put it back.</p>
+          <ul className="mt-1 divide-y divide-border">
+            {gone.map((g) => (
+              <li key={g.key} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
+                <div className="min-w-0">
+                  <p className="nums">
+                    {g.name}, {g.money}
+                  </p>
+                  <p className="text-muted">{g.when}</p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-3">
+                  <ExternalLink href={g.url} className="link">The listing</ExternalLink>
+                  <PutBack urls={g.urls} />
+                </div>
               </li>
             ))}
           </ul>

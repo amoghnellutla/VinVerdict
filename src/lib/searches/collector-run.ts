@@ -6,6 +6,7 @@
  */
 
 import { cleanDeepList, type DeepResult } from "./deep-result";
+import { cleanLedger, type ListedEntry } from "./listed";
 
 /** `error`: what went wrong reading the page (shown so a blocked or logged-out site is noticed), else absent. */
 export type RunPage = { search: string; searchId: number | null; where: string; url: string | null; read: number; fit: number; added: number; error?: string };
@@ -16,8 +17,11 @@ export type RunPage = { search: string; searchId: number | null; where: string; 
  */
 export const loggedOutPage = (p: Pick<RunPage, "where" | "error">) => p.where.startsWith("Facebook") && !!p.error && /logged out/i.test(p.error);
 export type RunFit = { url: string; label: string; where: string; search: string };
-/** `deep`: the deep checks the collector asked for during the run (lib/searches/deep-result), absent on older runs. */
-export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number; deep?: DeepResult[] };
+/**
+ * `deep`: the deep checks the collector asked for during the run (lib/searches/deep-result), absent on older runs.
+ * `listed`: the collector's ledger of listing pages it re-opened (lib/searches/listed), gone ones first, absent on older runs.
+ */
+export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number; deep?: DeepResult[]; listed?: ListedEntry[] };
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
 const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(100_000, Math.floor(v)) : 0);
@@ -41,7 +45,7 @@ export function cleanFits(raw: unknown): RunFit[] {
 }
 
 export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
-  const r = raw as { pages?: unknown; fits?: unknown; deals?: unknown; deep?: unknown } | null;
+  const r = raw as { pages?: unknown; fits?: unknown; deals?: unknown; deep?: unknown; listed?: unknown } | null;
   if (!r || typeof r !== "object" || !Array.isArray(r.pages)) return null;
   const pages: RunPage[] = r.pages.slice(0, 150).flatMap((x) => {
     const p = x as Record<string, unknown>;
@@ -52,5 +56,6 @@ export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
   const fits = cleanFits(r.fits);
   if (!pages.length) return null;
   const deep = cleanDeepList(r.deep);
-  return { at: now.toISOString(), pages, fits, deals: int(r.deals), ...(deep.length ? { deep } : {}) };
+  const listed = cleanLedger(r.listed);
+  return { at: now.toISOString(), pages, fits, deals: int(r.deals), ...(deep.length ? { deep } : {}), ...(listed.length ? { listed } : {}) };
 }

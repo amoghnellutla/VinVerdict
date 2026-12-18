@@ -208,14 +208,21 @@ export const HISTORY_TEXT: Record<History, string> = { clean: "Clean title, no a
 export const NICB = ["record", "none"] as const;
 export type Nicb = (typeof NICB)[number];
 export const NICB_TEXT: Record<Nicb, string> = { record: "Total-loss or theft record found", none: "No record found (not proof it's clean)" };
-export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null; nicb?: Nicb | null };
+/**
+ * `kept`: the owner's "Put it back" on a car Best so far had taken off as no longer listed (lib/searches/listed
+ * `carGone`): a take-down first seen before `at` is ignored; a later one counts again.
+ */
+export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null; nicb?: Nicb | null; kept?: { at: string } | null };
 
 /** The tracker's fields, checked (plain text note, at most 500 characters; a quote from $500 to $500,000). */
-export function readTrack(raw: { status?: unknown; quote?: unknown; note?: unknown; history?: unknown; nicb?: unknown }, now = new Date()): Track {
+export function readTrack(raw: { status?: unknown; quote?: unknown; note?: unknown; history?: unknown; nicb?: unknown; kept?: unknown }, now = new Date()): Track {
   const status = TRACK_STATUS.find((x) => x === raw.status) ?? null;
   const q = typeof raw.quote === "number" ? raw.quote : typeof raw.quote === "string" ? Number(raw.quote.replace(/[$,\s]/g, "")) : NaN;
   const note = typeof raw.note === "string" ? raw.note.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, 500) : "";
   const history = HISTORY.find((x) => x === raw.history) ?? null;
   const nicb = NICB.find((x) => x === raw.nicb) ?? null;
-  return { status, quote: Number.isFinite(q) && q >= 500 && q <= 500_000 ? Math.round(q) : null, note, at: now.toISOString(), history, nicb };
+  // "Put it back": a real date, not in the future.
+  const k = raw.kept && typeof raw.kept === "object" ? (raw.kept as { at?: unknown }).at : undefined;
+  const keptAt = typeof k === "string" && k.length <= 40 && !Number.isNaN(Date.parse(k)) && Date.parse(k) <= now.getTime() + 60_000 ? new Date(k).toISOString() : null;
+  return { status, quote: Number.isFinite(q) && q >= 500 && q <= 500_000 ? Math.round(q) : null, note, at: now.toISOString(), history, nicb, ...(keptAt ? { kept: { at: keptAt } } : {}) };
 }

@@ -18,6 +18,7 @@ import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import { MISS_TEXT } from "./match";
 import type { RunFit } from "./collector-run";
 import { cleanTitleFrom, fraudDoubt, noAccidentSeen, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { goneText } from "./listed";
 
 export type RunCar = { fit: RunFit; r: Reviewed | null };
 export type LeftReason = "passed" | "cheap" | "accident" | "warning" | "title-risk" | "no-vin" | "bad-vin" | "vin-unconfirmed" | "outside" | "overpay" | "sold" | "unchecked";
@@ -65,7 +66,7 @@ export const LEFT_TEXT: Record<LeftReason, string> = {
   "vin-unconfirmed": "VIN not confirmed yet (NHTSA didn't answer in time; checked again on the next visit)",
   outside: "Just outside your search",
   overpay: "Priced above most similar cars (overpay)",
-  sold: "Not seen in the latest searches (may have sold)",
+  sold: "Taken down (its listing's own page said so), or not seen in the latest searches (may have sold)",
   unchecked: "Not checked: not among your search's saved cars (removed since, or not kept)",
 };
 const ORDER: LeftReason[] = ["passed", "cheap", "accident", "warning", "title-risk", "bad-vin", "no-vin", "vin-unconfirmed", "outside", "overpay", "sold", "unchecked"];
@@ -92,6 +93,8 @@ const vinOf = (r: Reviewed) => {
 /** Why a checked car is left out, or null when it passes (the title is judged apart). */
 export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null {
   if (r.track?.status === "passed") return { reason: "passed", why: LEFT_TEXT.passed };
+  // Taken down (its listing's own page said so): left out whatever else it has, with when and what showed it.
+  if (r.gone) return { reason: "sold", why: goneText(r.gone) };
   const stop = r.flags.find((f) => f.level === "stop");
   if (stop && /too cheap to trust/i.test(stop.text)) return { reason: "cheap", why: stop.text };
   const accident = r.flags.find((f) => f.level !== "good" && /accident|record of damage|odometer|A dealer lists this same VIN/i.test(f.text));

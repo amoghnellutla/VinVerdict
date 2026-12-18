@@ -26,6 +26,7 @@ import { nearMiss, whyNot, type SearchInput, type SearchMarket } from "./match";
 import { generationOf, noHybridThatYear } from "@/lib/cars/generations";
 import { genPlace, type GenPrice } from "./generation-price";
 import type { FoundListing } from "./store";
+import { carGone, goneText, listedNote, type GoneMark, type Ledger } from "./listed";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
 /** Another listing of a VIN (any of the owner's searches): its link, price, site and miles. */
@@ -161,8 +162,15 @@ export type Reviewed = FoundListing & {
    * Null when it can't be judged (a serious warning, or no typical price).
    */
   tier: "great" | "good" | "fair" | "overpay" | null;
-  /** Not seen in the latest searches: it may have sold. */
+  /** Not seen in the latest searches: it may have sold. Also true for a car taken down (`gone`). */
   maybeSold: boolean;
+  /**
+   * Taken down: one of its listings' own page showed it's gone (lib/searches/listed `carGone`: a 404, the site's removed
+   * or sold words), with when and what showed it. Never recommended or alerted; shown under "No longer listed".
+   */
+  gone?: GoneMark | null;
+  /** The last check of its listing's page, for a car still shown ("Couldn't check the listing on Dec 17 ..."). */
+  listedNote?: string | null;
   /**
    * Priced like a rebuilt or salvage car (TITLE_RISK_SHARE or more under a typical price) with no clean title on
    * record: no deal label, never recommended, until the owner's history check says clean.
@@ -213,7 +221,9 @@ export function reviewFound(
     /** What a car's own generation asks at similar miles (the market table: lib/searches/generation-price), for a generation with too few cars here. */
     gen?: (c: MarketCar) => GenPrice | null;
     /** The seller question from "What breaks next" for a car (lib/breaks `breaksQuestion`), worked out on the server. */
-    breaks?: (c: MarketCar) => string | null },
+    breaks?: (c: MarketCar) => string | null;
+    /** What the listings' own pages showed when the collector re-opened them (lib/searches/listed): a gone car is taken off. */
+    listed?: Ledger },
 ): Reviewed[] {
   const now = o.now ?? new Date();
   // Each car checked against the search as it is now (its filters may have changed since it was found): it fits, it's
@@ -519,6 +529,25 @@ export function reviewFound(
   for (const k of kept) {
     const other = k.alsoOn.find((a) => Math.abs(a.price - k.price) >= 100);
     if (other) k.flags.push({ level: "good", text: `Also listed on ${other.source} at $${other.price.toLocaleString("en-US")}: ask for the lower price` });
+  }
+
+  // Taken down (Amogh 2026-12-17): a listing's own page showed it's gone. The whole car leaves every pick and alert (it
+  // is also "maybe sold", which they all leave out); another listing brings it back only with the same VIN listed again.
+  if (o.listed?.size) {
+    const byUrl = new Map(out.map((r) => [r.url, r]));
+    for (const k of kept) {
+      const urls = [k.url, ...k.alsoOn.map((a) => a.url)];
+      const listings = urls.flatMap((u) => {
+        const r = byUrl.get(u);
+        return r ? [{ url: r.url, vin: r.vin ?? r.car.vin ?? null, firstSeen: r.firstSeen, kept: r.track?.kept ?? null }] : [];
+      });
+      const g = carGone(listings, o.listed);
+      if (g) {
+        k.gone = g;
+        k.maybeSold = true;
+        k.flags = [...k.flags.filter((x) => !/^Not seen in the latest searches/.test(x.text)), { level: "check", text: goneText(g) }];
+      } else k.listedNote = urls.map((u) => listedNote(u, o.listed)).find(Boolean) ?? null;
+    }
   }
 
   // Deal labels: rank by how far under typical (as a share of it) among the cars that can be judged. A car priced like

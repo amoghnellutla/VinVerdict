@@ -19,6 +19,8 @@ import { DEFAULT_TZ } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
 import { deepCandidates, listingKey, runView, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
+import { classifyListingPage, cleanEvidence, cleanLedger, ledgerOf, listedKey, nextEntry } from "@/lib/searches/listed";
+import { recheckPlan } from "@/lib/searches/listed-plan";
 import { marketRow } from "@/lib/market/rows";
 import { deepBudget, quotaBlock, type Provider } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
@@ -55,7 +57,7 @@ const bad = (message: string, status = 400) => NextResponse.json({ error: messag
 export async function POST(request: Request) {
   const raw = await request.text();
   if (raw.length > MAX_BODY) return bad("Too large.", 413);
-  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown; model?: unknown };
+  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown; model?: unknown; listed?: unknown; checks?: unknown; max?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -87,6 +89,10 @@ export async function POST(request: Request) {
     return url && key ? NextResponse.json({ url, key }) : bad("Supabase isn't configured on this server.", 503);
   }
 
+  // The collector's ledger of listing pages it re-opened (lib/searches/listed), sent with each request: a car whose
+  // listing's own page showed it's gone is never a deal, an alert or a deep-check candidate.
+  let ledger = ledgerOf([cleanLedger(body.listed, 600)]);
+
   // New good and great deals for a search since the collector's run started.
   const since = typeof body.since === "string" && !Number.isNaN(Date.parse(body.since)) ? body.since : new Date(Date.now() - 3_600_000).toISOString();
   const dealsFor = async (s: SavedSearch) => {
@@ -97,14 +103,14 @@ export async function POST(request: Request) {
     // The search's own listings are the sightings here (the same VIN on two sites), so a car whose miles went down
     // between sites never makes a phone alert.
     const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
-    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
+    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor, listed: ledger });
     // A phone alert needs NHTSA to confirm the VIN is the car in the ad: decode the new Great deals' VINs (free, cached,
     // within the page budget) and review again with them.
     const t = Date.parse(since);
     const toDecode = [...new Set(first.filter((r) => r.tier === "great" && r.vin && Date.parse(r.firstSeen) >= t).map((r) => r.vin!))].slice(0, 10);
     if (!toDecode.length) return newGoodDeals(first, since);
     const vins = await vinInfo(toDecode, 10);
-    return newGoodDeals(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor }), since);
+    return newGoodDeals(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor, listed: ledger }), since);
   };
 
   // Price drops since the run started on the cars the owner is working on (the tracker), for the PC's notice.
@@ -113,7 +119,7 @@ export async function POST(request: Request) {
     if (f.error || !Array.isArray(f.data)) return [];
     const rows = (f.data as FoundRow[]).map(foundFrom);
     if (!rows.some((x) => x.track?.status)) return [];
-    return trackedDrops(reviewFound(rows, s, { vins: {}, sightings: [], lastDealerRun: s.lastDealerRun }), since);
+    return trackedDrops(reviewFound(rows, s, { vins: {}, sightings: [], lastDealerRun: s.lastDealerRun, listed: ledger }), since);
   };
 
   if (body.op === "dealers") {
@@ -163,7 +169,7 @@ export async function POST(request: Request) {
           const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
           const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
           const vins = await vinInfo(rows.filter((x) => inRun.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, vinMs);
-          return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
+          return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor, listed: ledger });
         }),
       )
     ).flat();
@@ -205,24 +211,64 @@ export async function POST(request: Request) {
     if (!run) return bad("The run report wasn't understood.");
     const { error: e } = await db.rpc("collector_add_run", { p_key_hash: hash, p_report: run });
     if (e) return bad("The run report couldn't be saved (has supabase/migrations/20261209_collector_runs.sql been run?).", 503);
+    // The run's own ledger (its report carries the collector's whole one) with the request's.
+    ledger = ledgerOf([run.listed ?? [], [...ledger.values()]]);
     // The phone note: the deep checks' answers first, then the new cars worth a look (every listing the run matched,
     // checked like on the Auto search page; no one is waiting, so up to 20 seconds for NHTSA), sorted by run-view.
-    const view = runView(run.fits, await reviewRun(run.fits, 20_000));
-    const checked = new Set((run.deep ?? []).map((d) => d.key));
+    const reviewed = await reviewRun(run.fits, 20_000);
+    const view = runView(run.fits, reviewed);
+    // A deep check's answer on a car since taken down is no news either.
+    const goneKeys = new Set([
+      ...reviewed.filter((r) => r.gone).flatMap((r) => [r.url, ...r.alsoOn.map((a) => a.url)].map(listingKey)),
+      ...[...ledger.values()].filter((x) => x.state === "gone").map((x) => x.key),
+    ]);
+    const runDeep = (run.deep ?? []).filter((d) => !goneKeys.has(listingKey(d.url)));
+    const checked = new Set(runDeep.map((d) => d.key));
     const worth = worthSummary({ ...view, worth: view.worth.filter((c) => !checked.has(listingKey(c.r!.url))) }, since);
     // Answers from earlier runs ride along so the page keeps them; only the ones made during this run are news.
-    const deep = deepSummary((run.deep ?? []).filter((d) => Date.parse(d.at) >= Date.parse(since)));
+    const deep = deepSummary(runDeep.filter((d) => Date.parse(d.at) >= Date.parse(since)));
     // The cars the whole run's review left out, or the deep check said to skip: the collector's own "good deal"
     // notices were worked out mid-run on part of the data and drop these (the live run of 2026-12-11 announced a $7,500
     // Camry the final review called too cheap to trust).
     const notDeals = [...view.left.flatMap((g) => g.cars.map((c) => c.fit.url)), ...(run.deep ?? []).filter((d) => d.decision === "skip").map((d) => d.url)].slice(0, 300);
     // The phone notifications (lib/searches/phone): Strong candidates and verified Great deals right away, the rest for
     // the 12 PM digest. `summary` stays for a collector from before 2026-12-12.
-    const phone = phoneNotes(run.deep ?? [], view, since);
+    const phone = phoneNotes(runDeep, view, since);
     // To the installed VinVerdict app on his phone (Web Push), when he has turned it on: the notes go in his inbox, due
     // now or at 7 AM / 12 PM (lib/push/policy), and what's due is sent. Then the collector sends no ntfy note.
     const pushed = await pushRun(db, hash, phone, view);
     return NextResponse.json({ saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, phone, notDeals, pushed });
+  }
+
+  // Still listed? (lib/searches/listed-plan): which listings the PC re-opens this run, the current Best so far cars',
+  // never-checked and oldest-confirmed first (at most 12). Reviewed without the ledger, so a car already taken off still
+  // gets its other listings checked. NHTSA's free decode within 8 seconds.
+  if (body.op === "listed_plan") {
+    const max = typeof body.max === "number" && Number.isInteger(body.max) ? Math.min(12, Math.max(0, body.max)) : 6;
+    const items = await Promise.all(
+      searches.map(async (s) => {
+        const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: s.id });
+        const rows = f.error || !Array.isArray(f.data) ? [] : (f.data as FoundRow[]).map(foundFrom);
+        const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
+        const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
+        const vins = await vinInfo(rows.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, 8_000);
+        return { search: { id: s.id, name: s.name }, reviewed: reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model }) };
+      }),
+    );
+    return NextResponse.json({ items: recheckPlan(items, ledger, max) });
+  }
+
+  // What each re-opened page showed (lib/searches/listed `classifyListingPage`: gone only on positive evidence; a failed
+  // read is "couldn't check"), as the collector's next ledger entries. Nothing is saved here: the collector keeps them
+  // and every run report carries them.
+  if (body.op === "listed") {
+    const now = new Date().toISOString();
+    const entries = (Array.isArray(body.checks) ? body.checks.slice(0, 12) : []).flatMap((x) => {
+      const e = cleanEvidence(x);
+      if (!e) return [];
+      return [nextEntry(ledger.get(listedKey(e.url)), e.url, classifyListingPage(e), now)];
+    });
+    return NextResponse.json({ entries });
   }
 
   // The 7 AM and 12 PM deliveries (night notes, the digest): the PC asks at those times (`--flush`).
@@ -414,10 +460,10 @@ export async function POST(request: Request) {
     const rows = f.error || !Array.isArray(f.data) ? [] : (f.data as FoundRow[]).map(foundFrom);
     const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
     const sightings = rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen }));
-    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor });
+    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor, listed: ledger });
     // "Just listed" needs NHTSA to confirm the VIN is the car in the ad, as any phone alert does (free, cached).
     const toDecode = [...new Set(first.filter((r) => urls.has(r.url) && r.tier === "great" && r.vin).map((r) => r.vin!))].slice(0, 10);
-    const reviewed = toDecode.length ? reviewFound(rows, s, { vins: await vinInfo(toDecode, 10), sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor }) : first;
+    const reviewed = toDecode.length ? reviewFound(rows, s, { vins: await vinInfo(toDecode, 10), sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor, listed: ledger }) : first;
     // What it would send (said even when the phone isn't set up yet), then the notes in his own time zone.
     const plain = fastNotes(reviewed, urls, posted, DEFAULT_TZ);
     const pushed = await pushNotes(db, hash, (tz) => {

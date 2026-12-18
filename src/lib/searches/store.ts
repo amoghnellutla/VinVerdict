@@ -220,9 +220,35 @@ export async function setFoundVin(ids: number[], vin: string): Promise<Result<tr
 /** Saves the negotiation tracker for one found car (the owner's own row only: row-level security). */
 export async function setTrack(id: number, track: Track): Promise<Result<true>> {
   const db = await createSupabase();
+  // "Put it back" (`kept`, below) isn't one of the tracker's fields: a tracker save without it keeps it.
+  if (track.kept === undefined) {
+    const was = await db.from("found_listings").select("track").eq("id", id).maybeSingle();
+    if (was.error) return fail(was.error);
+    const kept = (was.data as { track?: Track | null } | null)?.track?.kept;
+    if (kept) track = { ...track, kept };
+  }
   const { data, error } = await db.from("found_listings").update({ track }).eq("id", id).select("id");
   if (error) return fail(error);
   return (data as unknown[]).length ? { ok: true, value: true } : { ok: false, reason: "not-found" };
+}
+
+/**
+ * "Put it back": the owner says a car Best so far took off as no longer listed is still there. Saved in the tracker
+ * (`kept`, the rest of it kept) of every row with these links (the same listing can be in several searches): a
+ * take-down first seen before now is ignored (lib/searches/listed `carGone`). Returns how many rows.
+ */
+export async function keepListed(urls: string[], now = new Date()): Promise<Result<number>> {
+  if (!urls.length) return { ok: true, value: 0 };
+  const db = await createSupabase();
+  const { data, error } = await db.from("found_listings").select("id, track").in("url", urls.slice(0, 10)).limit(50);
+  if (error) return fail(error);
+  const at = now.toISOString();
+  for (const r of data as { id: number; track: Track | null }[]) {
+    const base: Track = r.track ?? { status: null, quote: null, note: "", at, history: null, nicb: null };
+    const up = await db.from("found_listings").update({ track: { ...base, kept: { at } } }).eq("id", r.id);
+    if (up.error) return fail(up.error);
+  }
+  return { ok: true, value: (data as unknown[]).length };
 }
 
 /** A new private collector key: shown once, only its SHA-256 hash is stored (a new key replaces the old one). */
