@@ -149,6 +149,19 @@ describe("a generation with few cars in a search never borrows the others' price
     expect(cheap(reviewFound(list, { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: () => xv50(12_500, 30) }))).toBe(true);
   });
 
+  it("placed by its price plus its dealer fee against the generation's price plus fee, never its bare price against them", () => {
+    const g = { gen: { make: "Toyota", model: "Camry", name: "XV70", from: 2018, to: 2024 }, low: 12_000, mid: 13_000, high: 14_000, n: 30, miles: null, assumption: false, withFee: { low: 12_500, mid: 13_500, high: 14_500, n: 30 } } as unknown as GenPrice;
+    const list = build();
+    const c = list.find((f) => f.car.year === 2023)!;
+    c.car = { ...c.car, fee: { amount: 1_500, source: "ad" } };
+    const r = newer(reviewFound(list, { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: (x) => (x.year === 2023 ? g : null) }));
+    // $11,858 + $1,500 = $13,358, inside $12,500-$14,500 with the fees: Fair (its bare $11,858 is under the asking quarter).
+    expect(r.cost).toBe(13_358);
+    expect(r.tier).toBe("fair");
+    expect(r.typical).toBe(13_500);
+    expect(r.below).toBe(142);
+  });
+
   it("placed in its generation's quarters, never Great (the table gives quarters, not the top 1%)", () => {
     const g = { gen: { make: "Toyota", model: "Camry", name: "XV70", from: 2018, to: 2024 }, low: 11_000, mid: 12_000, high: 13_000, n: 40, miles: null, assumption: false } as unknown as GenPrice;
     const r = reviewFound(build(), { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: (c) => (c.year === 2023 ? g : null) });

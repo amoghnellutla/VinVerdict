@@ -1,5 +1,6 @@
 import "server-only";
 import type { MarketCar } from "@/lib/deal/market";
+import { FEE_SOURCE_TEXT, type Fee } from "@/lib/deal/fees";
 import { fewMilesFixed, tooFewMiles } from "@/lib/deal/collect";
 import { createSupabase } from "@/lib/supabase/server";
 import type { Result } from "@/lib/searches/store";
@@ -73,7 +74,7 @@ export async function listGenRows(days = 90, limit = 20_000): Promise<Result<Gen
   for (let from = 0; from < limit; from += PAGE) {
     const r = await db
       .from("market_listings")
-      .select("url, vin, make, model, year, price, miles, cleanTitle:car->cleanTitle, accident:car->accident, adText:car->>adText")
+      .select("url, vin, make, model, year, price, miles, cleanTitle:car->cleanTitle, accident:car->accident, adText:car->>adText, fee:car->fee")
       .gte("last_seen", since)
       .order("url")
       .range(from, Math.min(from + PAGE, limit) - 1);
@@ -83,15 +84,25 @@ export async function listGenRows(days = 90, limit = 20_000): Promise<Result<Gen
   }
   return {
     ok: true,
-    value: (data as { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; cleanTitle: unknown; accident: unknown; adText: unknown }[]).map((r) => ({
+    value: (data as { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; cleanTitle: unknown; accident: unknown; adText: unknown; fee: unknown }[]).map((r) => ({
       url: r.url, vin: r.vin, make: r.make, model: r.model, year: r.year, price: r.price, miles: tooFewMiles(r.miles, r.year) ? null : r.miles,
       car: {
         cleanTitle: r.cleanTitle === true ? true : null,
         accident: typeof r.accident === "string" ? (r.accident as MarketCar["accident"]) : null,
         adText: typeof r.adText === "string" ? r.adText : undefined,
+        fee: storedFee(r.fee),
       },
     })),
   };
+}
+
+/** The dealer fee stored with a market row's car (lib/deal/fees, set when the collector sent it), or none. */
+export function storedFee(x: unknown): MarketCar["fee"] {
+  if (!x || typeof x !== "object") return undefined;
+  const { amount, source } = x as { amount?: unknown; source?: unknown };
+  if (typeof source !== "string" || !Object.hasOwn(FEE_SOURCE_TEXT, source)) return undefined;
+  if (amount === null) return { amount: null, source: source as Fee["source"] };
+  return typeof amount === "number" && Number.isFinite(amount) && amount >= 0 && amount <= 5_000 ? { amount, source: source as Fee["source"] } : undefined;
 }
 
 export type MarketCount = { label: string; total: number; cleanWords: number };

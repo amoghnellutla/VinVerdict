@@ -108,7 +108,21 @@ export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> 
  * A shared listing's answer is what he asked for: always sent.
  */
 export function withdrawnIds(due: DueRow[], why: (url: string) => string | null | undefined): number[] {
-  return due.filter((r) => r.kind !== "shared" && !!r.url && !!why(r.url)).map((r) => r.id);
+  return [...withdrawnWhy(due, why).keys()];
+}
+
+/**
+ * The same, with each note's reason. Also read on the inbox: a note withdrawn at send time is closed through
+ * collector_push_done's "sent" list (the table has no withdrawn state), so the inbox checks again rather than show it as
+ * delivered good news.
+ */
+export function withdrawnWhy(rows: Pick<DueRow, "id" | "kind" | "url">[], why: (url: string) => string | null | undefined): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const r of rows) {
+    const w = r.kind !== "shared" && r.url ? why(r.url) : null;
+    if (w) out.set(r.id, w);
+  }
+  return out;
 }
 
 const linesOf = (x: unknown): string[] => (Array.isArray(x) ? x.filter((l): l is string => typeof l === "string") : []);

@@ -24,7 +24,7 @@ import { parseListing } from "@/lib/listing/parse";
 import { evaluateScamRules } from "@/lib/scam/rules";
 import { nearMiss, whyNot, type SearchInput, type SearchMarket, type Track } from "./match";
 import { generationOf, noHybridThatYear } from "@/lib/cars/generations";
-import { genPlace, type GenPrice } from "./generation-price";
+import { genCompare, genPlace, type GenPrice } from "./generation-price";
 import type { FoundListing } from "./store";
 import { carGone, goneText, listedNote, type GoneMark, type Ledger } from "./listed";
 
@@ -307,7 +307,10 @@ export function reviewFound(
         const g = o.gen?.(c) ?? null;
         if (g) {
           fromMarket.set(c.url!, g);
-          c.typical = g.mid + (c.fee?.amount ?? 0);
+          // Like for like: its price plus fee against the listings' price plus fee; else asking against asking (the
+          // typical is then their middle asking price plus its own fee, so `below` is asking against asking).
+          const b = genCompare(g, c);
+          c.typical = b.withFee ? b.mid : g.mid + (c.fee?.amount ?? 0);
           c.below = c.typical - c.cost;
         }
         valued.set(c.url!, c);
@@ -605,7 +608,8 @@ export function reviewFound(
   for (const r of kept) {
     const g = marketGen(r);
     if (!g || r.stop || r.titleRisk) continue;
-    const at = genPlace(r.price, g);
+    const b = genCompare(g, { price: r.price, fee: r.car.fee });
+    const at = genPlace(b.value, b);
     r.tier = at === "below" ? "good" : at === "inside" ? "fair" : "overpay";
   }
   const ratio = (r: Reviewed) => r.cost / r.typical!;

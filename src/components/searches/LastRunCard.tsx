@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ExternalLink } from "@/components/ExternalLink";
 import { carName } from "@/lib/deal/market";
 import { generationOf, generationText, type Generation } from "@/lib/cars/generations";
-import { genPlace, genPriceText, type GenPrice } from "@/lib/searches/generation-price";
+import { genCompare, genPlace, genPriceText, type GenPrice } from "@/lib/searches/generation-price";
 
 import { mi, usd } from "@/lib/format";
 import { loggedOutPage, type CollectorRun } from "@/lib/searches/collector-run";
@@ -107,7 +107,7 @@ function Pick({ c, check, askTitle, gen, deep }: { c: RunCar; check: PickCheck |
           {r.tier ? ` (${SEARCH_TIER_TEXT[r.tier].toLowerCase()} among what your search found)` : ""}
           {vinLabel && deep?.money ? `. The VIN price check says ${vinLabel.toLowerCase()} (fair ${usd(deep.money.low)} to ${usd(deep.money.high)})` : ""}
         </Row>
-        {gen && <GenRow p={gen} price={r.price} />}
+        {gen && <GenRow p={gen} car={{ price: r.price, fee: r.car.fee }} />}
         <Row label="The listing" tone={check?.ask.length ? "ask" : check ? "good" : "info"}>
           {!check ? "Not checked this time" : check.ask.length ? `Ask about: ${check.ask.join("; ")}` : "No scam signs in its words (VinVerdict's scam rules)"}
         </Row>
@@ -166,14 +166,19 @@ function Checks({ asks, children }: { asks: string[]; children: ReactNode }) {
 }
 
 const PLACE = { below: "This one asks less than most", inside: "This one is in that range", above: "This one asks more than most" } as const;
+const PLACE_FEE = { below: "With its dealer fee, this one costs less than most", inside: "With its dealer fee, this one is in that range", above: "With its dealer fee, this one costs more than most" } as const;
 
-/** The car against its own generation's asking prices at similar miles (market table, clean-title listings). */
-function GenRow({ p, price }: { p: GenPrice; price: number }) {
-  const place = genPlace(price, p);
+/**
+ * The car against its own generation at similar miles (market table, clean-title listings), like for like: its price
+ * plus its known fee against theirs, or asking against asking (`genCompare`).
+ */
+function GenRow({ p, car }: { p: GenPrice; car: { price: number; fee?: { amount: number | null } | null } }) {
+  const b = genCompare(p, car);
+  const place = genPlace(b.value, b);
   return (
-    <Row label="Its generation" tone={p.assumption ? "info" : place === "above" ? "ask" : place === "below" ? "good" : "info"}>
-      {generationText(p.gen)}: similar cars ask {genPriceText(p)}. {PLACE[place]}.
-      {p.assumption ? ` Only ${p.n} listings, so take it as a rough guide (an assumption), not a measurement.` : ""}
+    <Row label="Its generation" tone={b.assumption ? "info" : place === "above" ? "ask" : place === "below" ? "good" : "info"}>
+      {generationText(p.gen)}: similar cars {b.withFee ? "cost" : "ask"} {genPriceText(p, b)}. {(b.withFee ? PLACE_FEE : PLACE)[place]}.
+      {b.assumption ? ` Only ${b.n} listings, so take it as a rough guide (an assumption), not a measurement.` : ""}
       <Source href={p.gen.source.href}>which years</Source>
     </Row>
   );

@@ -3,7 +3,7 @@
  * fake outbox (the inbox rows `toInbox` makes) and the replay's fixed clock. Run: npx vitest run src/lib/searches/replay
  */
 import { describe, expect, it } from "vitest";
-import { nextAt, quietHours, toInbox, withdrawnIds, type DueRow } from "@/lib/push/policy";
+import { nextAt, quietHours, toInbox, withdrawnIds, withdrawnWhy, type DueRow } from "@/lib/push/policy";
 import { phoneNotes } from "../phone";
 import { withdrawn } from "../run-view";
 import { A1, A2, obs, URL_ } from "./fixtures";
@@ -60,6 +60,19 @@ describe("AS-03 a queued note is checked again when it's due", () => {
     const shared: DueRow = { id: 9, kind: "shared", title: "Verify: 2020 Camry", lines: [], url: URL_.A1, created_at: at("08:10") };
     const unknown: DueRow = { id: 10, kind: "digest", title: "Worth a look", lines: [], url: "https://www.facebook.com/marketplace/item/1/", created_at: at("08:10") };
     expect(stale([shared, unknown], [obs(A1), obs(A2), REBUILT], at("17:00"))).toEqual([]);
+  });
+
+  it("a note withdrawn at send time is stored as sent (no withdrawn state in SQL): the inbox reads it again and gets the reason", () => {
+    const { due } = queued();
+    // flushDue closes it through collector_push_done's p_sent, so the row has a sent_at like a delivered note.
+    const row = { ...due[0], sent_at: at("17:00") };
+    const why = withdrawn([row.url!], reviewedAt([obs(A1), obs(A2), REBUILT], at("17:05")));
+    const now = withdrawnWhy([row], (u) => why.get(u));
+    expect([...now.keys()]).toEqual([row.id]);
+    expect(now.get(row.id)).toMatch(/rebuilt|title/i);
+    // Nothing new: no reason, so a really sent note still reads as sent.
+    const none = withdrawn([row.url!], reviewedAt([obs(A1), obs(A2)], at("17:05")));
+    expect(withdrawnWhy([row], (u) => none.get(u)).size).toBe(0);
   });
 
   it("the paused search's rows never reach the run review (collector_searches lists active searches only)", () => {

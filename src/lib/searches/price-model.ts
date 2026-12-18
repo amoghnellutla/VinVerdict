@@ -1,10 +1,11 @@
 /**
  * A price model for one make and model, trained on every listing VinVerdict's saved searches have seen (Amogh,
  * 2026-12-06: "train a ML model to keep training price for the models searched to evaluate great deals and good deals
- * in future"). It learns what a car's asking price should be from its age, miles, trim, region and seller type, and is
- * refit from all listings seen so far each time it's used, so it keeps learning as the collector finds more. Pure.
+ * in future"). It learns what a car's price plus its dealer fee should be (the fee where the listing's is known:
+ * `observation`) from its age, miles, trim, region and seller type, and is refit from all listings seen so far each time
+ * it's used, so it keeps learning as the collector finds more. Pure.
  *
- * Method: ridge regression on the log of the asking price (each feature moves the price by a percentage, as car prices
+ * Method: ridge regression on the log of that price (each feature moves the price by a percentage, as car prices
  * do). Trims with at least 8 listings get their own term (so a well-priced Touring isn't judged against base models);
  * regions are the four US Census regions. Its error is measured honestly: 5-fold cross-validation, always on listings
  * it didn't learn from, reported as the median percentage error. It's used only when it has 40+ listings and that error
@@ -20,8 +21,8 @@ export type Obs = { price: number; year: number | null; miles: number | null; tr
  * price plus the dealer fee when one is known (`costOf`), so the model's typical price and a car's cost are in the
  * same money (a known fee no longer makes a car look worse than one whose fee isn't shown).
  */
-export function observation(price: number, car: Pick<MarketCar, "year" | "miles" | "trim" | "state" | "seller"> & { fee?: MarketCar["fee"] }): Obs {
-  return { price: costOf({ price, fee: car.fee }), year: car.year, miles: car.miles, trim: car.trim, state: car.state, seller: car.seller };
+export function observation(price: number, car: Pick<MarketCar, "year" | "miles" | "trim" | "state" | "seller"> & { fee?: MarketCar["fee"] }, withFee = true): Obs {
+  return { price: withFee ? costOf({ price, fee: car.fee }) : price, year: car.year, miles: car.miles, trim: car.trim, state: car.state, seller: car.seller };
 }
 
 export type PriceModel = {
@@ -189,7 +190,7 @@ export function outsideModel(m: PriceModel, car: { year: number | null; miles: n
   return null;
 }
 
-/** The model's typical asking price for a car (null when it can't say: no year or miles). */
+/** The model's typical price for a car, in the money it learned from (price plus known fee, by default); null when it can't say: no year or miles. */
 export function predictPrice(m: PriceModel, o: Omit<Obs, "price">, now = new Date()): number | null {
   if (o.year == null || o.miles == null) return null;
   return Math.round(Math.exp(dot(row({ ...o, price: 0 }, m.trims, now), m.coef)));
@@ -199,10 +200,16 @@ export function predictPrice(m: PriceModel, o: Omit<Obs, "price">, now = new Dat
 export const modelUsable = (m: PriceModel | null): m is PriceModel => !!m && m.n >= MIN_LISTINGS && m.errorPct <= MAX_ERROR_PCT;
 
 export type ModelVerdict = {
-  /** Typical price plus dealer fee for this car, by the model (null when the car is outside what it learned). */
+  /**
+   * The model's typical price for cars like this one (null when the car is outside what it learned), in the same money
+   * as the figure it's compared with: price plus dealer fee when `withFee` (listings' price plus their fee where known,
+   * against this car's price plus its fee), else asking price against asking price (this car's fee isn't known).
+   */
   typical: number | null;
-  /** How far under (+) or over (−) typical this car's cost is, as a share of typical. */
+  /** How far under (+) or over (−) typical this car's figure is, as a share of typical. */
   gapPct: number | null;
+  /** Both sides include the dealer fee (true), or neither does (false: this car's fee isn't known). */
+  withFee: boolean;
   /** "under"/"over" only when the gap is bigger than the model's own tested error; else "about". "outside": not priced. */
   verdict: "under" | "over" | "about" | "outside";
   /** Why it isn't priced ("outside"). */
@@ -216,15 +223,32 @@ export type ModelVerdict = {
  * One car against a usable model: its typical cost, and whether it's clearly under or over it. A gap inside the
  * model's tested error is "about typical": the model can't tell it apart from a fair price, so it doesn't say more.
  */
-export function judgeByModel(m: PriceModel | null, car: Omit<Obs, "price">, cost: number, now = new Date()): ModelVerdict | null {
+export function judgeByModel(m: PriceModel | null, car: Omit<Obs, "price">, cost: number, now = new Date(), withFee = true): ModelVerdict | null {
   if (!modelUsable(m) || !(cost > 0) || car.year == null || car.miles == null) return null;
   const outside = outsideModel(m, car);
-  if (outside) return { typical: null, gapPct: null, verdict: "outside", outside, n: m.n, errorPct: m.errorPct, left: m.left };
+  if (outside) return { typical: null, gapPct: null, withFee, verdict: "outside", outside, n: m.n, errorPct: m.errorPct, left: m.left };
   const typical = predictPrice(m, car, now);
   if (typical == null || typical <= 0) return null;
   const gapPct = Math.round(((typical - cost) / typical) * 1000) / 10;
   const verdict = Math.abs(gapPct) <= m.errorPct ? "about" : gapPct > 0 ? "under" : "over";
-  return { typical, gapPct, verdict, outside: null, n: m.n, errorPct: m.errorPct, left: m.left };
+  return { typical, gapPct, withFee, verdict, outside: null, n: m.n, errorPct: m.errorPct, left: m.left };
+}
+
+/**
+ * One car the owner checks against a model trained on his stored listings, always like for like: with its dealer fee
+ * known, its price plus fee against listings' price plus their known fee; without it, its asking price against a model
+ * of asking prices. Never its bare price against a typical that includes fees (that called a typical car with an
+ * unknown fee "under typical" by about the fee).
+ */
+export function judgeOneCar(
+  rows: { price: number; car: Parameters<typeof observation>[1] }[],
+  car: Omit<Obs, "price">,
+  own: { price: number; fee: number | null },
+  now = new Date(),
+): ModelVerdict | null {
+  const withFee = own.fee != null;
+  const m = trainPriceModel(rows.map((x) => observation(x.price, x.car, withFee)), now);
+  return judgeByModel(m, car, own.price + (own.fee ?? 0), now, withFee);
 }
 
 /** "Camry Hybrid" / "camry" → "Camry" (saved searches keep the hybrid flag apart from the model). */

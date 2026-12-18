@@ -70,10 +70,11 @@ export async function quotaBlock(needs: Partial<Record<Provider, number>>, o: { 
   const used = await getUsage(o);
   const cant = "Can't confirm the free lookup quota right now, so this lookup is skipped (VinVerdict never risks a paid call). Try again in a minute.";
   if (!used) return cant;
-  // Demo visitors' live checks this month (~2 MarketCheck + 2 Auto.dev each). `strict` (the PC collector, no login):
-  // a count that can't be read refuses the call instead of counting as 0.
+  // Demo visitors' live checks this month (~2 MarketCheck + 2 Auto.dev each). A count that can't be read refuses any
+  // MarketCheck or Auto.dev call, logged in or not (`strict` or not): counted as 0 it would hide up to 190 MarketCheck
+  // calls a month. Visitors never use Tavily, so a web search doesn't wait on their count.
   const guest = await guestMonthChecks();
-  if (guest == null && o.strict) return cant;
+  if (guest == null && (o.strict || (needs.marketcheck ?? 0) > 0 || (needs.autodev ?? 0) > 0)) return cant;
   used.marketcheck += (guest ?? 0) * 2;
   used.autodev += (guest ?? 0) * 2;
   for (const [provider, n] of Object.entries(needs) as [Provider, number][]) {

@@ -57,6 +57,35 @@ describe("training money matches judging money", () => {
   });
 });
 
+describe("one car against the model: the same money on both sides (never one with the fee against one without)", () => {
+  // Every listing has a known $2,000 dealer fee, so the model's typical with the fee is about $2,000 above asking.
+  const rows = market(200).map((o) => ({ price: o.price, car: { ...o, fee: { amount: 2_000, source: "ad" as const } } }));
+  const car = { year: 2022, miles: 50_000, trim: "LE", state: "NJ", seller: "dealer" as const };
+
+  it("its fee known: its price plus fee against typical price plus fee", async () => {
+    const { judgeOneCar } = await import("./price-model");
+    const asking = predictPrice(trainPriceModel(market(200), NOW)!, car, NOW)!;
+    const v = judgeOneCar(rows, car, { price: asking, fee: 2_000 }, NOW)!;
+    expect(v.withFee).toBe(true);
+    expect(Math.abs(v.typical! - (asking + 2_000))).toBeLessThan(asking * 0.02);
+    expect(v.verdict).toBe("about");
+  });
+
+  it("its fee not known: its asking price against typical asking prices, so a typical car isn't called under typical", async () => {
+    const { judgeOneCar } = await import("./price-model");
+    const asking = predictPrice(trainPriceModel(market(200), NOW)!, car, NOW)!;
+    const v = judgeOneCar(rows, car, { price: asking, fee: null }, NOW)!;
+    expect(v.withFee).toBe(false);
+    expect(Math.abs(v.typical! - asking)).toBeLessThan(asking * 0.02);
+    expect(v.verdict).toBe("about");
+    // The old, mixed comparison: its bare price against the fee-inclusive typical read about 8% under.
+    const { judgeByModel, observation } = await import("./price-model");
+    const mixed = judgeByModel(trainPriceModel(rows.map((x) => observation(x.price, x.car)), NOW), car, asking, NOW)!;
+    expect(mixed.verdict).toBe("under");
+    expect(judgeOneCar(rows, car, { price: Math.round(asking * 0.8), fee: null }, NOW)).toMatchObject({ verdict: "under", withFee: false });
+  });
+});
+
 describe("bait in the training data", () => {
   it("isn't learned as the market: half-price ads don't drag typical prices down", () => {
     const clean = market(200);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generationOf } from "@/lib/cars/generations";
 import type { BuyerRules } from "@/lib/rules/rules";
-import { genPlace, genPriceText, generationPrice, generationPrices, type GenRow } from "./generation-price";
+import { genCompare, genPlace, genPriceText, generationPrice, generationPrices, type GenRow } from "./generation-price";
 import { searchesFromRules } from "./from-rules";
 import type { SavedSearch } from "./match";
 
@@ -70,6 +70,35 @@ describe("what a car's own generation asks", () => {
     const strip = generationPrices(rows, [generationOf("Toyota", "Camry", 2016)!, generationOf("Toyota", "Camry", 2026)!]);
     expect(strip[0].price?.n).toBe(24);
     expect(strip[1].price).toBeNull();
+  });
+});
+
+describe("a car against its generation: the same money on both sides (never one with the fee against one without)", () => {
+  // 24 2015-2017 cars, each with a known $800 dealer fee.
+  const withFees = Array.from({ length: 24 }, (_, i) => row(2015 + (i % 3), 11_000 + i * 160, 60_000 + i * 1_700, { car: { cleanTitle: true, accident: null, fee: { amount: 800, source: "ad" } } }));
+  const at = { make: "Toyota", model: "Camry", year: 2016, miles: 80_000 };
+
+  it("its fee known: its price plus fee against the listings' price plus fee", () => {
+    const p = generationPrice(withFees, at)!;
+    const car = { price: p.low - 100, fee: { amount: 1_500 } };
+    const b = genCompare(p, car);
+    expect(b).toMatchObject({ withFee: true, value: p.low + 1_400, low: p.low + 800, mid: p.mid + 800, high: p.high + 800, n: p.n });
+    // Asking under the cheapest quarter, but $700 more than the cheapest quarter with the fees: inside, not a bargain.
+    expect(genPlace(car.price, p)).toBe("below");
+    expect(genPlace(b.value, b)).toBe("inside");
+    expect(genPriceText(p, b)).toMatch(/with the dealer fee .*middle half of 24 listings saying clean title with a known fee/);
+  });
+
+  it("its fee not known, or too few listings with a known fee: asking against asking", () => {
+    const p = generationPrice(withFees, at)!;
+    expect(genCompare(p, { price: 12_000, fee: { amount: null } })).toMatchObject({ withFee: false, value: 12_000, low: p.low, mid: p.mid, high: p.high });
+    expect(genCompare(p, { price: 12_000 })).toMatchObject({ withFee: false, value: 12_000 });
+    // Only 4 listings with a known fee: not enough to measure (the same 5-listing floor as asking prices).
+    const mixed = withFees.map((r, i) => (i < 4 ? r : { ...r, car: { ...r.car, fee: { amount: null, source: "unknown" as const } } }));
+    const q = generationPrice(mixed, at)!;
+    expect(q.withFee).toBeNull();
+    expect(genCompare(q, { price: 12_000, fee: { amount: 1_500 } })).toMatchObject({ withFee: false, value: 12_000, low: q.low });
+    expect(genPriceText(q, genCompare(q, { price: 12_000 }))).not.toMatch(/fee/);
   });
 });
 

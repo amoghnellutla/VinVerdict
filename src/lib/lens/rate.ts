@@ -14,7 +14,7 @@
 import { carName as fullName, type MarketCar } from "@/lib/deal/market";
 import { pricedLikeBranded, shareUnder } from "@/lib/deal/title-risk";
 import { marketFamily } from "@/lib/market/rows";
-import { generationPrice, type GenPrice, type GenRow } from "@/lib/searches/generation-price";
+import { genCompare, generationPrice, type GenBasis, type GenPrice, type GenRow } from "@/lib/searches/generation-price";
 import { plugIn, TRACK_TEXT, type TrackStatus } from "@/lib/searches/match";
 import { fitCheck, fitFacts, type BuyerRules, type FitItem } from "@/lib/rules/rules";
 
@@ -37,8 +37,8 @@ export type LensRating = {
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const k = (n: number) => `$${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
 const genName = (p: GenPrice) => `${p.years ? `${p.years[0]}–${p.years[1]}` : `${p.gen.from}–${p.gen.to ?? "now"}`} ${p.gen.model} Hybrid`;
-const basis = (p: GenPrice) =>
-  `the middle half of ${p.n} ${genName(p)} listings that say clean title${p.miles ? `, ${p.miles[0].toLocaleString("en-US")}–${p.miles[1].toLocaleString("en-US")} miles` : ""}, from the last 90 days${p.assumption ? " (under 20 listings: a rough guide)" : ""}`;
+const basis = (p: GenPrice, b: GenBasis) =>
+  `the middle half of ${b.n} ${genName(p)} listings that say clean title${b.withFee ? " with a known fee, price plus fee" : ""}${p.miles ? `, ${p.miles[0].toLocaleString("en-US")}–${p.miles[1].toLocaleString("en-US")} miles` : ""}, from the last 90 days${b.assumption ? " (under 20 listings: a rough guide)" : ""}`;
 
 /** The model rule's own words (fitCheck's detail) as a short badge: the wrong car, too old, or not a hybrid. */
 const modelText = (detail: string) => (/older than/.test(detail) ? "Too old for your list" : /isn't a hybrid/.test(detail) ? "Not a hybrid" : "Not on your list");
@@ -82,18 +82,22 @@ export function rateCard(c: MarketCar, u: string, rows: GenRow[], rules: BuyerRu
   // doesn't say, would look cheap against hybrid prices.
   const gp = c.price > 0 && !plug && marketFamily(c) ? generationPrice(rows, { make: c.make, model: c.model, year: c.year, miles: c.miles, url: c.url ?? u, vin: c.vin }) : null;
   if (gp) {
-    const under = shareUnder(c.price, gp.mid);
-    const range = `${k(gp.low)}–${k(gp.high)}`;
-    if (c.price < 0.5 * gp.mid) {
-      badges.push({ tone: "bad", text: "Too cheap to trust", why: `${usd(c.price)} is under half of what these cars ask (${range}, ${basis(gp)}): bait, a branded title, or a car with a story.` });
-    } else if (pricedLikeBranded(c.price, gp.mid, false)) {
-      badges.push({ tone: "warn", text: `${Math.round(under * 100)}% under: check title first`, why: `${usd(c.price)} is ${Math.round(under * 100)}% under the typical ${usd(gp.mid)} (${basis(gp)}). Cars this far under are often rebuilt or salvage; the ad's word isn't a record. Run the VIN through NICB VINCheck before anything else.` });
-    } else if (c.price < gp.low) {
-      badges.push({ tone: "good", text: `${k(gp.low - c.price)} under typical`, why: `${usd(c.price)} is under ${range}, ${basis(gp)}.` });
-    } else if (c.price > gp.high) {
-      badges.push({ tone: "warn", text: `${k(c.price - gp.high)} over typical`, why: `${usd(c.price)} is over ${range}, ${basis(gp)}.` });
+    // Like for like (`genCompare`): its price plus its known fee against listings' price plus theirs, else asking
+    // against asking.
+    const b = genCompare(gp, c);
+    const mine = `${usd(b.value)}${b.withFee ? " with its dealer fee" : ""}`;
+    const under = shareUnder(b.value, b.mid);
+    const range = `${k(b.low)}–${k(b.high)}`;
+    if (b.value < 0.5 * b.mid) {
+      badges.push({ tone: "bad", text: "Too cheap to trust", why: `${mine} is under half of what these cars ${b.withFee ? "cost with their fees" : "ask"} (${range}, ${basis(gp, b)}): bait, a branded title, or a car with a story.` });
+    } else if (pricedLikeBranded(b.value, b.mid, false)) {
+      badges.push({ tone: "warn", text: `${Math.round(under * 100)}% under: check title first`, why: `${mine} is ${Math.round(under * 100)}% under the typical ${usd(b.mid)} (${basis(gp, b)}). Cars this far under are often rebuilt or salvage; the ad's word isn't a record. Run the VIN through NICB VINCheck before anything else.` });
+    } else if (b.value < b.low) {
+      badges.push({ tone: "good", text: `${k(b.low - b.value)} under typical`, why: `${mine} is under ${range}, ${basis(gp, b)}.` });
+    } else if (b.value > b.high) {
+      badges.push({ tone: "warn", text: `${k(b.value - b.high)} over typical`, why: `${mine} is over ${range}, ${basis(gp, b)}.` });
     } else {
-      badges.push({ tone: "info", text: "Typical price", why: `${usd(c.price)} is inside ${range}, ${basis(gp)}.` });
+      badges.push({ tone: "info", text: "Typical price", why: `${mine} is inside ${range}, ${basis(gp, b)}.` });
     }
   }
 
