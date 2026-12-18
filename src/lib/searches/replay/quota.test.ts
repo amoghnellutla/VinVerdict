@@ -74,14 +74,18 @@ describe("AS-07: quotaBlock, each side of the 95% line", () => {
     expect(await quotaBlock({ marketcheck: 1 })).toMatch(/never risks a paid call/);
   });
 
-  it("an unreadable visitors' count refuses the collector (strict); a logged-in check counts it as 0 (the documented contract)", async () => {
+  it("an unreadable visitors' count refuses every MarketCheck or Auto.dev lookup, logged in or not (never counted as 0)", async () => {
     used(100);
     meter.guest = null;
     expect(await quotaBlock({ marketcheck: 1 }, { strict: true })).toMatch(/never risks a paid call/);
-    // Contract today (usage.ts: "`strict`... a count that can't be read refuses the call instead of counting as 0"):
-    // the owner's own check goes ahead with visitors counted as none. Noted as a doc/code difference with CLAUDE.md's
-    // "refuses a paid lookup when it can't read the meter".
-    expect(await quotaBlock({ marketcheck: 1 })).toBeNull();
+    // The owner's own price check (app/actions/price.ts), Search and the Hunt Pass path call it without `strict`:
+    // CLAUDE.md "refuses a paid lookup when it can't read the meter" holds for them too.
+    expect(await quotaBlock({ marketcheck: 4, autodev: 2 })).toMatch(/never risks a paid call/);
+    expect(await quotaBlock({ autodev: 1 })).toMatch(/never risks a paid call/);
+    // Visitors never use Tavily, so their count doesn't decide a web search (the meter itself still must be read).
+    expect(await quotaBlock({ tavily: 1 })).toBeNull();
+    meter.down = true;
+    expect(await quotaBlock({ tavily: 1 })).toMatch(/never risks a paid call/);
   });
 });
 
