@@ -2,6 +2,8 @@
 
 A dated record of VinVerdict's offline evaluation: what was run, on which commit, against which labelled sets, and what the numbers do and don't show. Every number below was produced by the commands listed, on the commit listed. Nothing here is a field measurement.
 
+See also: [Docs index](README.md) · [Architecture](ARCHITECTURE.md) · [Live evaluation page](https://vinverdict.vercel.app/accuracy) · [Website checks](../monitor/README.md) (they confirm the /accuracy page loads; they don't re-measure these numbers)
+
 ## Run details
 
 | | |
