@@ -46,7 +46,8 @@ export const fakeDecode = (vins: string[]): Record<string, VinInfo> => Object.fr
 /**
  * The frozen reference: a price model that says $16,000 (price plus fee) for every car (an intercept only), with the
  * years and miles it "learned from" wide enough to cover every fixture. It goes through `modelUsable` and
- * `outsideModel` like a trained one. Price fitting itself is tested apart (price-model.test.ts).
+ * `outsideModel` like a trained one, and stands for the asking-price model too (a fixture car's fee is mostly not
+ * known). Price fitting itself is tested apart (price-model.test.ts).
  */
 export const REFERENCE: PriceModel = {
   n: 400, left: 0, errorPct: 8, trims: [], coef: [Math.log(16_000), 0, 0, 0, 0, 0, 0], features: ["base", "per year of age", "per 10,000 miles", "Northeast", "Midwest", "West", "private seller"],
@@ -188,7 +189,7 @@ export function surfaces(st: Store, o: { now: Date; since?: string; state?: Sear
   const rowsOf = (x: SavedSearch) => [...st.rows.get(x.id)!.values()].map((r) => foundFrom(r));
   const sightings: Sighting[] = all.flatMap(rowsOf).filter((f) => f.vin).map((f) => ({ vin: f.vin!, url: f.url, price: f.price, source: f.source, miles: f.car.miles, firstSeen: f.firstSeen, track: f.track }));
   const vins = fakeDecode([...new Set(all.flatMap(rowsOf).map((f) => f.vin ?? f.car.vin).filter((v): v is string => !!v))]);
-  const review = (x: SavedSearch, found: FoundListing[]) => reviewFound(found, x, { vins, sightings, now: o.now, lastDealerRun: x.lastDealerRun, model: REFERENCE, research: st.research });
+  const review = (x: SavedSearch, found: FoundListing[]) => reviewFound(found, x, { vins, sightings, now: o.now, lastDealerRun: x.lastDealerRun, model: REFERENCE, askModel: REFERENCE, research: st.research });
   const reviewed = Object.fromEntries(all.map((x) => [NAME_OF.get(x.id)!, review(x, rowsOf(x))])) as Record<SearchName, Reviewed[]>;
   // Best so far: active searches, each with a paused search's rows that fit it (page.tsx reviewActive).
   const paused = all.filter((x) => !x.active).flatMap(rowsOf);

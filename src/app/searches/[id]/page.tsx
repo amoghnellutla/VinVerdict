@@ -17,7 +17,7 @@ import { vinInfo } from "@/lib/searches/vin-info";
 import { NOT_SERIOUS } from "@/lib/searches/pick-check";
 import { getSearch, listCollectorRuns, listFound, listTraining, vinSightings } from "@/lib/searches/store";
 import { cleanLedger, ledgerOf } from "@/lib/searches/listed";
-import { observation, trainPriceModel } from "@/lib/searches/price-model";
+import { trainPriceModels } from "@/lib/searches/price-model";
 import { researcher } from "@/lib/ai/researchers";
 import { currentUser } from "@/lib/auth/session";
 import { researchFor } from "@/lib/ai/research-auto";
@@ -173,13 +173,13 @@ async function Results({ id }: { id: number }) {
   // rebuilt flips priced thousands under would drag it down and make the next flip look like a fair price.
   const known = canResearch ? await allResearch() : null;
   const branded = new Set((known ?? []).filter((r) => r.verdict !== "none").map((r) => r.vin));
-  const model = training.ok
-    ? trainPriceModel(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car)))
-    : null;
+  const { model, askModel } = training.ok
+    ? trainPriceModels(training.value.filter((t) => (s.value.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))))
+    : { model: null, askModel: null };
   // A generation with few cars here is judged against its own generation in the market table.
   const genRows = await listGenRows(90);
   const gen = genRows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(genRows.value, c) : undefined;
-  const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model, gen, breaks: breaksAskFor, listed };
+  const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model, askModel, gen, breaks: breaksAskFor, listed };
   let reviewed = reviewFound(f.value, s.value, base);
   // Owners only (RESEARCH_USER_IDS): each car's web research, and a few new searches for the best candidates. A record
   // found online then counts in the review (a serious warning keeps the car out of every pick).

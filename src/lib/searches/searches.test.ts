@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MarketCar } from "@/lib/deal/market";
 import { keepPageReads, matches, readSearchForm, sourceOf, toRow, whyNot, type SearchInput } from "./match";
 import { cleanTitleFrom, reviewFound } from "./review";
+import type { PriceModel } from "./price-model";
 import { cardToCar, pageWordsFixed } from "@/lib/deal/collect";
 import type { FoundListing } from "./store";
 
@@ -788,5 +789,52 @@ describe("a dealer whose cars are all priced far under typical (the Dec 13 run: 
     expect(dealerOf({ url: "https://www.cars.com/vehicledetail/abc/", car: car({ dealer: null }) })).toBeNull();
     expect(dealerOf({ url: "https://www.facebook.com/marketplace/item/1/", car: car({ dealer: null }) })).toBeNull();
     expect(dealerOf({ url: "https://x.example.com/1", car: car({ seller: "private" }) })).toBeNull();
+  });
+});
+
+describe("the trained model, like for like: an unknown dealer fee is never read as a discount", () => {
+  // Frozen models, so only the review's rule is tested (fitting is tested in price-model.test.ts): the market's typical
+  // 2022 Camry Hybrid asks $15,000 and costs $16,000 with its dealer's fee.
+  const frozen = (base: number): PriceModel => ({
+    n: 400, left: 0, errorPct: 8, trims: [], coef: [Math.log(base), 0, 0, 0, 0, 0, 0], features: ["base", "per year of age", "per 10,000 miles", "Northeast", "Midwest", "West", "private seller"],
+    trainedAt: "2026-12-06T00:00:00Z", coverage: { years: { 2021: 100, 2022: 100, 2023: 100 }, miles: [10_000, 140_000] },
+  });
+  const withFee = frozen(16_000);
+  const asking = frozen(15_000);
+  const fee = (amount: number | null) => ({ amount, source: amount == null ? ("unknown" as const) : ("ad" as const) });
+  // Miles all differ (the model here ignores them), so no two rows read as one car listed twice.
+  // 24 cars with a known $1,000 fee, $15,200 to $17,040 with it (5% under to 6.5% over the typical $16,000).
+  const pool = Array.from({ length: 24 }, (_, i) => found(i, { price: 14_200 + i * 80, miles: 40_013 + i * 1_117, fee: fee(1_000) }));
+  const judge = (target: FoundListing, askModel: PriceModel | null = asking) =>
+    reviewFound([...pool, target], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, model: withFee, askModel }).find((x) => x.id === target.id)!;
+
+  it("its fee known: price plus fee against the typical with fees (unchanged)", () => {
+    const r = judge(found(90, { price: 14_000, miles: 41_234, fee: fee(1_000) }));
+    expect(r).toMatchObject({ cost: 15_000, typical: 16_000, below: 1_000, tier: "great" });
+  });
+
+  it("its fee not known, at the typical asking price: Fair, not a deal (its bare price used to read $1,000 under and rank Great)", () => {
+    const r = judge(found(91, { price: 15_000, miles: 41_234, fee: fee(null) }));
+    expect(r).toMatchObject({ cost: 15_000, typical: 15_000, below: 0, tier: "fair" });
+    // The old comparison, its bare price against the typical with fees, called the same car the top 1%.
+    expect(judge(found(91, { price: 15_000, miles: 41_234, fee: fee(null) }), withFee)).toMatchObject({ below: 1_000, tier: "great" });
+    // A fee that was never looked up counts as not known.
+    expect(judge(found(92, { price: 15_000, miles: 41_234, fee: undefined }))).toMatchObject({ typical: 15_000, tier: "fair" });
+  });
+
+  it("its fee not known, clearly under the typical asking price: still a deal, asking against asking", () => {
+    const r = judge(found(93, { price: 14_000, miles: 41_234, fee: fee(null) }));
+    expect(r).toMatchObject({ typical: 15_000, below: 1_000, tier: "great" });
+  });
+
+  it("its fee not known, over the typical asking price: the price alone already proves an overpay", () => {
+    const r = judge(found(94, { price: 16_400, miles: 41_234, fee: fee(null) }));
+    expect(r).toMatchObject({ typical: 15_000, tier: "overpay" });
+  });
+
+  it("no usable asking-price model: the simpler yardstick, like for like too (the middle asking price, not the middle with fees)", () => {
+    const r = judge(found(95, { price: 15_000, miles: 41_234, fee: fee(null) }), null);
+    // The middle of the 25 asking prices is $15,080 (with the 24 known fees it would be $16,080, and the car Great).
+    expect(r).toMatchObject({ typical: 15_080, below: 80, tier: "fair" });
   });
 });
