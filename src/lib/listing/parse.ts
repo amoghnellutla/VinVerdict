@@ -478,10 +478,12 @@ function findDocFee(text: string): number | null {
   // "Listing Price $11,995 Title Fee + $18 Temp Tag Fee + $23 Doc Fee + $398 Total Price $12,434".
   // Add up the dealer's own fees only: title, tag and registration are state fees that the
   // out-the-door cost adds itself (the box's "Dealer fees ($439)" total would count them twice).
-  const box = text.match(/\blisting price \$[\d,]+ (.{0,300}?)\btotal price\b/);
+  // A dealer's own box on Craigslist reads the same with "Sale Price" and "+$85" (Dec 17: "Sale Price $19,688 / Dealer
+  // Documentation Fee +$85 / Electronic Filing Charge +$37 / Emissions Testing Charge +$50 / Total Price $19,860").
+  const box = text.match(/\b(?:listing|sale) price \$[\d,]+ (.{0,300}?)\btotal price\b/);
   if (box) {
     // "Document Preparation Charge + $85": some boxes say charge instead of fee.
-    const items = [...box[1].matchAll(/([a-z][a-z &-]{0,40}?) (?:fees?|charges?) \+ \$(\d{1,2},\d{3}|\d{1,4})/g)];
+    const items = [...box[1].matchAll(/([a-z][a-z &-]{0,40}?) (?:fees?|charges?) \+ ?\$(\d{1,2},\d{3}|\d{1,4})/g)];
     if (items.length) {
       // "Doc & Title Prep Fees + $784" is the dealer's (doc and prep), even though it names the title.
       const dealer = items.filter((m) => /\b(doc|documentation|dealer|prep|processing|admin)\b/.test(m[1]) || !/\b(title|tags?|registration|licen[cs]e|plates?|tax(es)?|state|dmv|government)\b/.test(m[1]));
@@ -522,6 +524,14 @@ type PriceRead = { price: number | null; docFee?: number; unsure?: number[] };
  * Two prices that nothing in the ad explains make the price unsure: the page asks instead of guessing.
  */
 function readPrice(text: string, docFee: number | null, checkText: string, mixed: boolean): PriceRead {
+  // A price box whose lines add up exactly ("Sale Price $19,688 / ... Fee +$85 / ... Charge +$37 / ... Charge +$50 /
+  // Total Price $19,860") settles it: the price is the box's first line, however the page's lines are joined.
+  const box = text.match(/\b(?:listing|sale) price \$(\d{1,3}(?:,\d{3})+) (.{0,300}?)\btotal price:? \$(\d{1,3}(?:,\d{3})+)/);
+  if (box) {
+    const lines = [...box[2].matchAll(/(?:fees?|charges?) \+ ?\$(\d{1,2},\d{3}|\d{1,4})\b/g)].reduce((n, m) => n + parseNumber(m[1]), 0);
+    const price = parseNumber(box[1]);
+    if (lines > 0 && price + lines === parseNumber(box[3])) return { price };
+  }
   const all = priceCandidates(text);
   if (!all.length) {
     // "Retail $14,995" as the page's only price (many small dealers' sites): that's the asking price. Only when every

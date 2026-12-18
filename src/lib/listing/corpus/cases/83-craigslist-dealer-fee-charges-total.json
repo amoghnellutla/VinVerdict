@@ -1,0 +1,18 @@
+{
+  "note": "Real Craigslist dealer post (Sacramento, Dec 17 collector run, Camry Hybrid 2021+ search), phone removed. Future Ford Lincoln of Roseville, 2021 Camry Hybrid XLE. Trap: the price box is 'Sale Price $19,688 / Dealer Documentation Fee +$85 / Electronic Filing Charge +$37 / Emissions Testing Charge +$50 / Total Price $19,860', with runs of non-breaking spaces between label and amount, and two of the three are 'Charge', not 'Fee'. Before this case only the $85 was read, so $19,860 and $19,688 couldn't be reconciled and the price was left unknown. The pricing note says the total includes those three dealer charges and not government fees.",
+  "expect": {
+    "kind": "text",
+    "vin": "4T1F31AK8MU565307",
+    "year": 2021,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 19688,
+    "docFee": 172,
+    "miles": 150525,
+    "titleStatus": "clean",
+    "sellerType": "dealer"
+  },
+  "mustNotHit": ["no-price", "vin-invalid", "deposit-first", "pay-app-upfront", "pay-wire", "shipping-only", "title-brand"],
+  "scam": false,
+  "origin": "real"
+}
