@@ -168,6 +168,19 @@ export function trainPriceModel(all: Obs[], now = new Date()): PriceModel | null
   };
 }
 
+/**
+ * The two models Auto search judges its cars by, learned from the same listings, so every car is compared like for
+ * like: `model` in price plus dealer fee (for a car whose fee is known) and `askModel` in asking prices (for one whose
+ * fee isn't: its bare price is only the floor of what it costs, so it's set against other cars' asking prices, never
+ * against a typical that includes their fees).
+ */
+export function trainPriceModels(rows: { price: number; car: Parameters<typeof observation>[1] }[], now = new Date()): { model: PriceModel | null; askModel: PriceModel | null } {
+  return {
+    model: trainPriceModel(rows.map((x) => observation(x.price, x.car)), now),
+    askModel: trainPriceModel(rows.map((x) => observation(x.price, x.car, false)), now),
+  };
+}
+
 /** Fewest listings from this model year and the one either side before the model may price a car of that year. */
 export const MIN_YEAR_LISTINGS = 5;
 

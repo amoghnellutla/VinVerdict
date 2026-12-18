@@ -8,7 +8,8 @@
  * - check: no VIN (ask for it), the same VIN listed elsewhere at another price, heavy use (over 15,000 miles a year),
  *   listed 150+ days, miles not shown;
  * - good: the VIN matches the ad, the price has dropped, one owner, a stated clean title.
- * Ranked by how far under a typical price for its own year and miles it is, out the door with its dealer's fee.
+ * Ranked by how far under a typical price for its own year and miles it is, out the door with its dealer's fee (asking
+ * price against asking prices when its fee isn't known).
  */
 
 import { byValue, HEAVY_USE_PER_YEAR, milesPerYear } from "@/lib/deal/insights";
@@ -243,7 +244,9 @@ const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposi
 export function reviewFound(
   found: FoundListing[],
   search: Pick<SearchInput, "model" | "hybrid"> & Partial<SearchInput> & { market?: SearchMarket | null },
-  o: { vins: Record<string, VinInfo>; sightings: Sighting[]; now?: Date; lastDealerRun?: string | null; model?: PriceModel | null; research?: Record<string, ResearchNote>; pages?: Record<string, { quote: string; level: "stop" | "check" }>; title?: { dealers: Map<string, { researched: number; records: number }>; model: TitleModel | null };
+  o: { vins: Record<string, VinInfo>; sightings: Sighting[]; now?: Date; lastDealerRun?: string | null;
+    /** The trained price models (`trainPriceModels`): `model` in price plus known fee, `askModel` in asking prices (for a car whose fee isn't known). */
+    model?: PriceModel | null; askModel?: PriceModel | null; research?: Record<string, ResearchNote>; pages?: Record<string, { quote: string; level: "stop" | "check" }>; title?: { dealers: Map<string, { researched: number; records: number }>; model: TitleModel | null };
     /** What a car's own generation asks at similar miles (the market table: lib/searches/generation-price), for a generation with too few cars here. */
     gen?: (c: MarketCar) => GenPrice | null;
     /** The seller question from "What breaks next" for a car (lib/breaks `breaksQuestion`), worked out on the server. */
@@ -276,7 +279,8 @@ export function reviewFound(
     // No measurable mileage slope (too few cars, or prices that don't fall with miles here): compare with the middle
     // price, moved by model year when that was measured.
     const slopes = cs.length >= 3 && measured.per10kMiles == null ? { per10kMiles: 0, perYear: measured.perYear ?? 0 } : measured;
-    return { base, measured, slopes };
+    // The middle asking price, for a car whose dealer fee isn't known (like for like, as with the trained model).
+    return { base, measured, slopes, askMiddle: median(cs.map((c) => c.price)) };
   };
   // A car far outside the miles of the cars it's compared with can't be judged against them: the yardstick would be
   // stretched past them (audit of the Dec 13 run: a 231,149-mile 2019 Accord Hybrid at $9,975 was a "Good deal" against
@@ -326,23 +330,33 @@ export function reviewFound(
       if (others.length && beyond(c, [Math.min(...others), Math.max(...others)])) {
         c.typical = null;
         c.below = null;
+      } else if (c.typical != null && c.fee?.amount == null && y.base.middle > 0) {
+        // Its fee isn't known: its asking price against the middle asking price (moved the same way), never against a
+        // middle that includes other cars' fees (its bare price would read about a fee under typical).
+        c.typical = Math.round((c.typical * y.askMiddle) / y.base.middle);
+        c.below = c.typical - c.cost;
       }
       valued.set(c.url!, c);
       measuredOf.set(c.url!, y.measured);
     }
   }
   // The trained price model (age, miles, trim, region, seller), when it's good enough: its typical price replaces the
-  // simpler yardstick, so each car is judged against its own trim and region.
+  // simpler yardstick, so each car is judged against its own trim and region. Like for like: a car with a known dealer
+  // fee by its price plus fee against the model of price plus fee; one whose fee isn't known by its asking price
+  // against the model of asking prices. Its bare price is only the floor of what it costs: against a typical that
+  // includes fees it read about the fee under typical, and a car at the typical asking price could rank a Good deal.
+  // Without a usable asking-price model it keeps the simpler yardstick.
   const model = modelUsable(o.model ?? null) ? o.model! : null;
-  if (model) {
-    for (const c of valued.values()) {
-      // A car outside the years and miles the model learned from keeps the simpler yardstick (no extrapolating).
-      if (outsideModel(model, c)) continue;
-      const t = predictPrice(model, { year: c.year, miles: c.miles, trim: c.trim, state: c.state, seller: c.seller }, now);
-      if (t != null) {
-        c.typical = t;
-        c.below = t - c.cost;
-      }
+  const askModel = modelUsable(o.askModel ?? null) ? o.askModel! : null;
+  const modelFor = (c: Pick<MarketCar, "fee">) => (c.fee?.amount != null ? model : askModel);
+  for (const c of valued.values()) {
+    const m = modelFor(c);
+    // A car outside the years and miles the model learned from keeps the simpler yardstick (no extrapolating).
+    if (!m || outsideModel(m, c)) continue;
+    const t = predictPrice(m, { year: c.year, miles: c.miles, trim: c.trim, state: c.state, seller: c.seller }, now);
+    if (t != null) {
+      c.typical = t;
+      c.below = t - c.cost;
     }
   }
   // The yardstick for "too cheap to trust": the national picture from the last daily search, else the dealer prices
@@ -461,7 +475,7 @@ export function reviewFound(
       // Under half of what the cheapest tenth of similar cars in the whole US ask: bait, a down payment shown as the
       // price, or a car with a serious problem.
       flags.push({ level: "stop", text: `Under half of what the cheapest similar cars ask (${m.said}): too cheap to trust, often bait or a down payment shown as the price` });
-    } else if ((model || measuredOf.get(f.url)?.per10kMiles != null) && c.typical != null && c.cost < 0.7 * c.typical && !marketSaysNormal(c)) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
+    } else if ((modelFor(c) || measuredOf.get(f.url)?.per10kMiles != null) && c.typical != null && c.cost < 0.7 * c.typical && !marketSaysNormal(c)) flags.push({ level: "stop", text: `About ${usd(c.typical - c.cost)} under a typical price for its year and miles: too cheap to trust (a branded title, damage, or bait)` });
 
     // The title. The owner's own history check decides; otherwise a car priced far under typical with no clean title
     // on record is priced like a rebuilt or salvage one (its dealer's page rarely says so).
@@ -603,7 +617,10 @@ export function reviewFound(
   // A car judged against its generation in the market table (unless the trained model priced it) is placed in that
   // generation's asking prices: under the cheapest quarter is Good, the middle half Fair, over it Overpay. Never Great:
   // the table gives quarters, not the top 1%.
-  const marketGen = (r: Reviewed) => (model && !outsideModel(model, r.car) ? null : fromMarket.get(r.url) ?? null);
+  const marketGen = (r: Reviewed) => {
+    const m = modelFor(r.car);
+    return m && !outsideModel(m, r.car) ? null : fromMarket.get(r.url) ?? null;
+  };
   const judged = kept.filter((r) => !r.stop && !r.titleRisk && r.typical != null && r.typical > 0 && !marketGen(r));
   for (const r of kept) {
     const g = marketGen(r);

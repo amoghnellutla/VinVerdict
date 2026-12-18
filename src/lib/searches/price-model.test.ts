@@ -84,6 +84,14 @@ describe("one car against the model: the same money on both sides (never one wit
     expect(mixed.verdict).toBe("under");
     expect(judgeOneCar(rows, car, { price: Math.round(asking * 0.8), fee: null }, NOW)).toMatchObject({ verdict: "under", withFee: false });
   });
+
+  it("Auto search gets both models from the same listings: one with their known fees, one of asking prices", async () => {
+    const { trainPriceModels } = await import("./price-model");
+    const asking = predictPrice(trainPriceModel(market(200), NOW)!, car, NOW)!;
+    const { model, askModel } = trainPriceModels(rows, NOW);
+    expect(Math.abs(predictPrice(model!, car, NOW)! - (asking + 2_000))).toBeLessThan(asking * 0.02);
+    expect(Math.abs(predictPrice(askModel!, car, NOW)! - asking)).toBeLessThan(asking * 0.02);
+  });
 });
 
 describe("bait in the training data", () => {

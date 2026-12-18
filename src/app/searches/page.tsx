@@ -17,7 +17,7 @@ import { DECISION_TEXT } from "@/lib/verdict/analyst";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { REF } from "@/lib/sources";
 import { cleanTitleFrom, cleanTitleWords, reviewFound, sellerMessage, type Reviewed } from "@/lib/searches/review";
-import { observation, trainPriceModel } from "@/lib/searches/price-model";
+import { trainPriceModels } from "@/lib/searches/price-model";
 import { carName } from "@/lib/deal/market";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { zipToState } from "@/lib/geo/zip";
@@ -169,9 +169,9 @@ const reviewActive = cache(async (searches: SavedSearch[]) => {
         // cached), and the same VIN listed elsewhere at another price.
         const vinList = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
         const [vins, seen] = await Promise.all([vinInfo(vinList), vinSightings(vinList)]);
-        const model = training.ok ? trainPriceModel(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))).map((t) => observation(t.price, t.car))) : null;
+        const models = training.ok ? trainPriceModels(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin)))) : null;
         const stored = can ? await getResearch(vinList) : null;
-        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, model, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor, listed });
+        const reviewed = reviewFound(f.value, s, { vins, sightings: seen.ok ? seen.value : [], lastDealerRun: s.lastDealerRun, ...models, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor, listed });
         return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip };
       }),
     )

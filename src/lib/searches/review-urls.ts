@@ -3,7 +3,7 @@ import "server-only";
 import { breaksAskFor } from "@/lib/breaks/data";
 import type { Ledger } from "./listed";
 import type { SavedSearch } from "./match";
-import { observation, trainPriceModel } from "./price-model";
+import { trainPriceModels } from "./price-model";
 import { reviewFound, type Reviewed } from "./review";
 import { listingKey } from "./run-view";
 import type { FoundListing } from "./store";
@@ -24,9 +24,9 @@ export async function reviewForUrls(all: { s: SavedSearch; rows: FoundListing[] 
     await Promise.all(
       all.map(async ({ s, rows }) => {
         if (!rows) return [];
-        const model = trainPriceModel(rows.map((x) => observation(x.price, x.car)));
+        const models = trainPriceModels(rows);
         const vins = await vinInfo(rows.filter((x) => wanted.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 60, vinMs);
-        return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, model, breaks: breaksAskFor, listed });
+        return reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed });
       }),
     )
   ).flat();
