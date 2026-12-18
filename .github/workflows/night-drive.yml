@@ -1,0 +1,78 @@
+# Night Drive: checks four public VinVerdict pages in a fresh, signed-out browser (same-origin GET/HEAD only)
+# and publishes the Daily Drive page with the result (status.json, status.svg, daily.svg) on GitHub Pages:
+# https://amoghnellutla.github.io/VinVerdict/ . What it does, its traffic and how to turn it off: monitor/README.md.
+#
+# Actions are pinned to full commit SHAs (the tag each SHA had on 2026-12-18 is in the comment).
+name: Night Drive
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: night-drive-pages
+  cancel-in-progress: false
+jobs:
+  observe:
+    # Scheduled runs always use the default branch; a manual run publishes only from main (the github-pages
+    # environment also only accepts main). github.event.repository isn't in a scheduled run's payload, so the
+    # branch is checked with github.ref.
+    if: github.repository == 'amoghnellutla/VinVerdict' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      monitor: ${{ steps.monitor.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Prepare public files only
+        run: |
+          mkdir -p _site/media
+          cp showcase/index.html _site/
+          cp docs/night-drive/still.png docs/night-drive/drive.gif docs/night-drive/lot.png \
+             docs/night-drive/poster-0.png docs/night-drive/poster-1.png docs/night-drive/poster-2.png \
+             docs/night-drive/case-0.mp4 docs/night-drive/case-1.mp4 docs/night-drive/case-2.mp4 _site/media/
+      - name: Check public interactions in isolated browser sessions
+        id: monitor
+        # If the check itself can't run, the page still deploys, honestly showing "No reading" (next step),
+        # and the run is marked failed at the end.
+        continue-on-error: true
+        run: |
+          npm install --prefix "$RUNNER_TEMP/monitor" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/monitor/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/monitor/node_modules" node monitor/run.cjs
+      - name: Publish "no reading" if the check couldn't run
+        if: steps.monitor.outcome != 'success'
+        run: node -e "require('./monitor/run.cjs').noReading('_site')"
+      - name: Confirm the page files exist
+        run: |
+          for f in index.html status.svg daily.svg media/still.png media/lot.png media/case-0.mp4; do
+            test -s "_site/$f" || { echo "missing _site/$f"; exit 1; }
+          done
+          ls -la _site _site/media
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+  publish:
+    needs: observe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
+      - name: Mark the run failed if the website check couldn't run
+        if: needs.observe.outputs.monitor != 'success'
+        run: |
+          echo "::error::The website check couldn't run; the page was published showing No reading."
+          exit 1
