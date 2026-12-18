@@ -5,6 +5,18 @@ import { useState, useTransition } from "react";
 import { searchesFromRulesAction, type RulesPlanState } from "@/app/actions/searches";
 
 /**
+ * The plan (or the change) from the server. A dropped connection becomes a message under the button: thrown inside
+ * the transition it would replace the whole Settings page with "This page couldn't load".
+ */
+export async function planFromRules(apply: boolean, call: (apply: boolean) => Promise<RulesPlanState> = searchesFromRulesAction): Promise<RulesPlanState> {
+  try {
+    return await call(apply);
+  } catch {
+    return { ok: false, message: "Couldn't reach VinVerdict. Check your connection and try again." };
+  }
+}
+
+/**
  * Settings → My rules: one click makes saved searches for every car in his rules, every year from its first model year
  * to the newest, one per price limit, so each car found is judged against its own generation. Shows what would change first; the searches
  * it covers are paused, never deleted.
@@ -12,7 +24,7 @@ import { searchesFromRulesAction, type RulesPlanState } from "@/app/actions/sear
 export function SearchesFromRules() {
   const [plan, setPlan] = useState<RulesPlanState | null>(null);
   const [pending, start] = useTransition();
-  const ask = (apply: boolean) => start(async () => setPlan(await searchesFromRulesAction(apply)));
+  const ask = (apply: boolean) => start(async () => setPlan(await planFromRules(apply)));
 
   const nothing = plan?.ok && !plan.create.length && !plan.pause.length;
   return (
