@@ -1,6 +1,11 @@
 # Not part of the website: keep these off Vercel
 tools/
 workflows/
+# Night Drive (GitHub Pages page, its monitor and maintainer files): not part of the Vercel site
+showcase/
+monitor/
+maintainer/
+_site/
 docs/
 .tmp/
 # Never upload local secrets or machine-only folders (CLI deploys; Git deploys never see them anyway)

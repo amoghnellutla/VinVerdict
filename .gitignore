@@ -61,3 +61,6 @@ __pycache__/
 # Lens, the Chrome extension's build output (npm run build:extension)
 /extension/dist/
 /engines/photo-print/target/
+
+# Night Drive: the local GitHub Pages preview (monitor/README.md); the workflow builds it fresh
+/_site/

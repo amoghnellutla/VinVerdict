@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "add-case": "node scripts/add-case.mjs",
     "retrain": "node scripts/retrain.mjs",
-    "build:extension": "node scripts/build-extension.mjs"
+    "build:extension": "node scripts/build-extension.mjs",
+    "monitor:test": "node monitor/test.cjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
