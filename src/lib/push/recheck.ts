@@ -32,8 +32,9 @@ export async function inboxWithdrawn(items: InboxRow[], vinMs = 3_000): Promise<
       }),
     );
     // The collector's ledger of re-opened listing pages, from its stored run reports (as on the Auto search page).
-    const runs = await listCollectorRuns(5);
-    const listed = ledgerOf(runs.ok ? runs.value.map((x) => cleanLedger(x.report.listed)) : []);
+    // Unreadable: no take-down evidence (nothing is called gone), the other reasons still apply.
+    const runs = await listCollectorRuns(5).catch(() => null);
+    const listed = ledgerOf(runs?.ok ? runs.value.map((x) => cleanLedger(x.report.listed)) : []);
     const why = withdrawn(urls, await reviewForUrls(all, urls, vinMs, listed));
     return Object.fromEntries(withdrawnWhy(notes, (u) => why.get(u)));
   } catch {
