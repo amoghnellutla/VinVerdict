@@ -191,7 +191,13 @@ function CarCard({ car, leads }: { car: CarView; leads: boolean }) {
         <Row label="Out the door, NJ (estimate)" value={car.feeKnown ? usd(car.otd) : `${usd(car.otd)} + fee and its tax`} strong />
       </dl>
       {car.why && <p className={`mt-3 text-sm ${car.status === "left" ? "text-bad" : "text-muted"}`}>{car.why}</p>}
-      {car.status === "unread" && <p className="mt-3 text-sm text-warn">Its dealer site couldn&apos;t be read in this run, so it wasn&apos;t checked: not ruled out, not cleared.</p>}
+      {car.status === "unread" && (
+        <p className="mt-3 text-sm text-warn">
+          {car.stillOut
+            ? "Its dealer site couldn't be read in this run. Its last check still rules it out: a record doesn't go away when a site fails."
+            : "Its dealer site couldn't be read in this run, so it wasn't checked: not ruled out, not cleared."}
+        </p>
+      )}
     </article>
   );
 }

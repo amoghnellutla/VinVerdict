@@ -105,6 +105,8 @@ export type CarView = {
   /** What the run card does with it: worth a look, left out (with why), or not read in this run. */
   status: "worth" | "left" | "unread";
   why: string | null;
+  /** Not read this run, but its last check left it out (a record doesn't go away when a site fails). */
+  stillOut: boolean;
   /** The record that arrived for it, as the review words it (null: none). */
   record: string | null;
 };
@@ -185,6 +187,7 @@ export function replayView(on: EventId[]): ReplayView {
       feeFrom: id === "B" ? "Included in the price (the ad says so)" : fee != null ? "From car A's quote" : "Not in the listing yet",
       cost: r.cost, otd: otdNJ(r.price, fee ?? 0).total, feeKnown: fee != null, status,
       why: left?.why ?? (last ? `Its last check: ${last.why}` : null),
+      stillOut: !!last,
       record: r.research?.verdict === "problem" ? r.research.headline : null,
     };
   };
@@ -195,11 +198,17 @@ export function replayView(on: EventId[]): ReplayView {
 
 function headline(cars: Record<CarId, CarView>, leader: CarId | null, counts: RunCounts): string {
   if (!leader) {
-    if (counts.pages > 0 && counts.failed === counts.pages) return "No leader: neither dealer site could be read, so this run says nothing about either car.";
+    if (counts.pages > 0 && counts.failed === counts.pages) {
+      const out = (["A", "B"] as const).filter((id) => cars[id].stillOut);
+      return out.length
+        ? `No leader: neither dealer site could be read this run. Car ${out.join(" and car ")} ${out.length > 1 ? "are" : "is"} still out from ${out.length > 1 ? "their" : "its"} last check.`
+        : "No leader: neither dealer site could be read, so this run says nothing about either car.";
+    }
     return "No leader: neither car passes the checks.";
   }
   const x = cars[leader];
   const y = cars[leader === "A" ? "B" : "A"];
+  if (y.status === "unread" && y.stillOut) return `Car ${x.id} leads: car ${y.id}'s site couldn't be read this run, and its last check still rules it out. Why: ${y.why!.replace(/^Its last check: /, "")}.`;
   if (y.status === "unread") return `Car ${x.id} leads only because it's the one car this run could read: car ${y.id} is unchecked, not ruled out.`;
   if (y.status === "left") {
     const cheaper = x.feeKnown && y.otd < x.otd ? `, even though it's about ${usd(x.otd - y.otd)} less out the door` : "";
@@ -231,5 +240,8 @@ export function changeOf(before: ReplayView, after: ReplayView, id: EventId): Ch
     if (id === "record" && after.cars.B.record) evidence.push(`Car B: ${after.cars.B.record}.`);
     if (id === "downA" || id === "downB") evidence.push(`The run: ${after.run}`);
   }
-  return { event, undone, sentence: undone ? `Undone: “${event.label}”. ${sentence}` : sentence, evidence, next: undone ? null : event.next };
+  // A car whose site failed but whose last check already left it out needs nothing new from the buyer.
+  const failed = id === "downA" ? after.cars.A : id === "downB" ? after.cars.B : null;
+  const next = failed?.stillOut ? `Nothing to do for car ${failed.id}: its last check already rules it out.` : event.next;
+  return { event, undone, sentence: undone ? `Undone: “${event.label}”. ${sentence}` : sentence, evidence, next: undone ? null : next };
 }

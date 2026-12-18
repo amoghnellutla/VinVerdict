@@ -97,6 +97,15 @@ describe("moment 4: a failed source limits coverage, never reads as clean or non
     const v = replayView(["fee", "record", "downB"]);
     expect(v.cars.B.status).toBe("unread");
     expect(v.cars.B.why).toMatch(/^Its last check: Rebuilt title record/);
+    // Never "not ruled out" for a car whose record already rules it out.
+    expect(v.cars.B.stillOut).toBe(true);
+    expect(v.leader).toBe("A");
+    expect(v.headline).toMatch(/^Car A leads: car B's site couldn't be read this run, and its last check still rules it out\. Why: Rebuilt title record/);
+    expect(v.headline).not.toMatch(/not ruled out/);
+    expect(changeOf(replayView(["fee", "record"]), v, "downB").next).toBe("Nothing to do for car B: its last check already rules it out.");
+    const both = replayView(["record", "downB", "downA"]);
+    expect(both.leader).toBeNull();
+    expect(both.headline).toBe("No leader: neither dealer site could be read this run. Car B is still out from its last check.");
   });
 
   it("neither site can be read: no leader and 'Search incomplete', never zero cars or a clean result", () => {
