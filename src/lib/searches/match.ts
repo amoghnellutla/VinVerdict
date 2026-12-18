@@ -156,6 +156,40 @@ export function nearMiss(c: MarketCar, s: SearchInput, now = new Date()): "perYe
   return null;
 }
 
+/** One of a search's own limits, changed in a "Why didn't this match?" preview. */
+export type LimitPreview = { limit: "maxPrice" | "maxMiles" | "maxPerYear" | "minYear" | "maxYear"; from: number; to: number; text: string };
+
+/**
+ * "Why didn't this match?" (overnight brief AS-04): the one limit of the search that, changed alone, would let this car
+ * in, or null. Only the buyer's own limits (price, miles, miles a year, years) are ever moved: a different model, a
+ * powertrain, a plug-in, a seller kind, a branded title or a reported accident is never previewed away, nor a car
+ * that's outside two limits at once. A preview only: nothing is saved (the search changes only from its own form).
+ */
+export function oneLimitPreview(c: MarketCar, s: SearchInput, now = new Date()): LimitPreview | null {
+  const m = whyNot(c, s, now);
+  const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
+  const mi = (n: number) => `${n.toLocaleString("en-US")} miles`;
+  const p: LimitPreview | null =
+    m === "price" && s.maxPrice != null
+      ? { limit: "maxPrice", from: s.maxPrice, to: Math.ceil(c.price / 100) * 100, text: "a top price of" }
+      : m === "miles" && s.maxMiles != null && c.miles != null
+        ? { limit: "maxMiles", from: s.maxMiles, to: Math.ceil(c.miles / 1_000) * 1_000, text: "at most" }
+        : m === "perYear" && s.maxPerYear != null && c.miles != null && c.year != null
+          ? { limit: "maxPerYear", from: s.maxPerYear, to: Math.ceil(milesPerYear(c.miles, c.year, now) / 500) * 500, text: "at most" }
+          : m === "year" && c.year != null
+            ? c.year < s.minYear
+              ? { limit: "minYear", from: s.minYear, to: c.year, text: "years from" }
+              : { limit: "maxYear", from: s.maxYear, to: c.year, text: "years up to" }
+            : null;
+  if (!p || whyNot(c, { ...s, [p.limit]: p.to }, now) !== null) return null;
+  const said =
+    p.limit === "maxPrice" ? `${p.text} ${usd(p.to)} (yours: ${usd(p.from)})`
+      : p.limit === "maxMiles" ? `${p.text} ${mi(p.to)} (yours: ${mi(p.from)})`
+        : p.limit === "maxPerYear" ? `${p.text} ${mi(p.to)} a year (yours: ${mi(p.from)})`
+          : `${p.text} ${p.to} (yours: ${p.from})`;
+  return { ...p, text: `Would fit with ${said}. A preview only: your search isn't changed.` };
+}
+
 /** What's stored for a found car (its listing's own text only when it was collected from its page). */
 export function toRow(c: MarketCar, source: string): { url: string; source: string; car: MarketCar; price: number; vin: string | null } | null {
   if (!c.url || !/^https?:\/\//.test(c.url) || c.url.length > 2_000) return null;

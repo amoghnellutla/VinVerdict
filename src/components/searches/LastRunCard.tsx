@@ -271,7 +271,7 @@ const SHORT: Record<string, string> = {
   unchecked: "Not checked",
 };
 
-export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market, gens, strip, deep }: {
+export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, market, gens, strip, deep, previews }: {
   ranAt: string;
   /** "3 hours ago" (worked out by the page, which renders per request). */
   ago: string;
@@ -287,6 +287,8 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
   strip: GenStrip;
   /** The deep checks' answers (his saved rules applied again), by listing. */
   deep: Map<string, DeepShown>;
+  /** "Why didn't this match?": the one limit that would let a just-outside car in, by listing address (never saved). */
+  previews?: Map<string, string>;
 }) {
   const read = run.pages.reduce((n, p) => n + p.read, 0);
   // One outcome per car, and pages, cards, listings and cars apart (overnight brief AS-04: why the search looks empty).
@@ -321,7 +323,7 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
       return {
         key: c.fit.url,
         text: runCarText(c),
-        why: [why, vin && !why.includes(vin) ? `VIN ${vin}` : null].filter(Boolean).join(". "),
+        why: [why, vin && !why.includes(vin) ? `VIN ${vin}` : null, g.reason === "outside" && c.r ? previews?.get(c.r.url) : null].filter(Boolean).join(". "),
         url: c.fit.url,
         where: c.fit.where.split(" ")[0] || "the site",
         id: c.r?.id ?? null,

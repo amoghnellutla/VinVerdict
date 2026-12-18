@@ -22,7 +22,7 @@ import { carName } from "@/lib/deal/market";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { zipToState } from "@/lib/geo/zip";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
-import { matches, type SavedSearch } from "@/lib/searches/match";
+import { matches, oneLimitPreview, type SavedSearch } from "@/lib/searches/match";
 import { collectorKeyInfo, listCollectorRuns, listFound, listSearches, listTraining, vinSightings } from "@/lib/searches/store";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { listGenRows, marketCounts } from "@/lib/market/store";
@@ -368,5 +368,13 @@ async function LastRuns({ searches }: { searches: SavedSearch[] }) {
   const gens = GENERATIONS.filter((g) => active.some((s) => s.hybrid !== false && s.make.toLowerCase() === g.make.toLowerCase() && s.model.toLowerCase() === g.model.toLowerCase() && s.minYear <= (g.to ?? 9999) && s.maxYear >= g.from));
   const strip = genRows.ok ? generationPrices(rows, gens) : [];
   const genOf = new Map([...view.worth, ...view.askTitle].map((c) => [c.r!.url, generationPrice(rows, { ...c.r!.car, url: c.r!.url, vin: c.r!.vin ?? c.r!.car.vin })]));
-  return <LastRunCard ranAt={last.ranAt} ago={ago(last.ranAt)} run={last.report} view={view} checks={checks} messages={messages} earlier={earlier} market={market} gens={genOf} strip={strip} deep={deep} />;
+  // "Why didn't this match?": a just-outside car with the one limit of its own search that would let it in (a preview).
+  const previews = new Map(
+    (view.left.find((g) => g.reason === "outside")?.cars ?? []).flatMap((c) => {
+      const s = c.r && searches.find((x) => x.id === c.r!.searchId);
+      const p = s ? oneLimitPreview({ ...c.r!.car, price: c.r!.price }, s) : null;
+      return p ? [[c.r!.url, p.text] as const] : [];
+    }),
+  );
+  return <LastRunCard ranAt={last.ranAt} ago={ago(last.ranAt)} run={last.report} view={view} checks={checks} messages={messages} earlier={earlier} market={market} gens={genOf} strip={strip} deep={deep} previews={previews} />;
 }
