@@ -19,7 +19,8 @@ jobs:
     # environment also only accepts main). github.event.repository isn't in a scheduled run's payload, so the
     # branch is checked with github.ref.
     if: github.repository == 'amoghnellutla/VinVerdict' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.56.1 has no Chromium for ubuntu-latest (26.04). Raise both together.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       monitor: ${{ steps.monitor.outcome }}

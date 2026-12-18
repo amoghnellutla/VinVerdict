@@ -76,6 +76,7 @@ Without a `status.json` the preview shows "No reading", which is correct. `_site
 **A live run against production** (4 anonymous page loads; only with the owner's go-ahead): install the pinned Playwright in a folder outside the repo, then run with that `NODE_PATH`:
 
 ```bash
+export PLAYWRIGHT_BROWSERS_PATH=/tmp/pw/browsers   # its own folder: a shared install removes other versions' browsers
 npm install --prefix /tmp/pw --ignore-scripts playwright@1.56.1
 /tmp/pw/node_modules/.bin/playwright install chromium
 NODE_PATH=/tmp/pw/node_modules node monitor/run.cjs     # writes _site/status.json, status.svg, daily.svg
@@ -85,4 +86,4 @@ NODE_PATH=/tmp/pw/node_modules node monitor/run.cjs     # writes _site/status.js
 
 - **The practice cases** are in two places that must match: `monitor/cases.json` (the README card) and the `cases` array in `showcase/index.html` (the page). `npm run monitor:test` fails if they differ. Each case says where its numbers come from (`Real ad: …` or `Written example…`). A "real" case must trace to a listing in the repo (the Camry is `src/lib/listing/corpus/cases/82-autotrader-camry-hybrid-doc-charge.txt`). After editing copy, check all seven cards for clipping.
 - **A step goes unconfirmed after a UI change:** update its selector in `monitor/run.cjs` to the new visible label (the header comment lists which component each one follows).
-- **Actions** are pinned to commit SHAs; Dependabot (`.github/dependabot.yml`) updates them. Playwright's version is in the workflow's `npm install` line.
+- **Actions** are pinned to commit SHAs; Dependabot (`.github/dependabot.yml`) updates them. Playwright's version is in the workflow's `npm install` line; the check job runs on `ubuntu-24.04` because 1.56.1 has no Chromium for `ubuntu-latest` (26.04), so raise both together.
