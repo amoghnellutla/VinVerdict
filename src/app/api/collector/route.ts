@@ -152,7 +152,7 @@ export async function POST(request: Request) {
 
   // Every listing a run matched, checked like on the Auto search page (its VINs decoded by NHTSA, free and cached,
   // within `vinMs`), for lib/searches/run-view.
-  const reviewRun = async (fits: RunFit[], vinMs: number) => {
+  const reviewRun = async (fits: RunFit[], vinMs: number, strict = false) => {
     const inRun = new Set(fits.map((x) => listingKey(x.url)));
     const all = await Promise.all(
       searches.map(async (s) => {
@@ -160,6 +160,8 @@ export async function POST(request: Request) {
         return { s, rows: f.error || !Array.isArray(f.data) ? null : (f.data as FoundRow[]).map(foundFrom) };
       }),
     );
+    // A recheck before sending can't judge a car from a search it couldn't read: it fails, and the note waits.
+    if (strict && all.some((x) => !x.rows)) throw new Error("couldn't read every search");
     // Every search's listings are the sightings (as on the Auto search page): the same VIN in an overlapping search, at
     // another price or with the owner's problem check on it, counts for the alerts too.
     const sightings = all.flatMap((x) => x.rows ?? []).filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen, track: x.track }));
@@ -180,7 +182,7 @@ export async function POST(request: Request) {
   const withdrawStale = async (due: DueRow[]) => {
     const urls = [...new Set(due.filter((d) => d.kind !== "shared" && d.url).map((d) => d.url!))].slice(0, 60);
     if (!urls.length) return [];
-    const why = withdrawn(urls, await reviewRun(urls.map((url) => ({ url, label: "", where: "", search: "" })), 5_000));
+    const why = withdrawn(urls, await reviewRun(urls.map((url) => ({ url, label: "", where: "", search: "" })), 5_000, true));
     return withdrawnIds(due, (url) => why.get(url));
   };
 

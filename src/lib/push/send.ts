@@ -88,9 +88,18 @@ export async function flushDue(rpc: Rpc, keyHash: string, known?: Device[], with
   if (!devices.length) return { devices: 0, sent: 0, notes: 0 };
   const queued = ((await rpc("collector_push_due", { p_key_hash: keyHash })).data as DueRow[] | null) ?? [];
   // Checked again at send time (a record, a Pass or a new limit since it was queued): a withdrawn note is closed
-  // without being sent, so it never goes out later either.
-  const gone = withdraw ? await withdraw(queued).catch(() => [] as number[]) : [];
-  const due = queued.filter((r) => !gone.includes(r.id));
+  // without being sent, so it never goes out later either. If the check itself fails, the car notes wait for the
+  // next try (never sent unchecked); answers about a shared listing still go.
+  let gone: number[] = [];
+  let held: number[] = [];
+  if (withdraw) {
+    try {
+      gone = await withdraw(queued);
+    } catch {
+      held = queued.filter((r) => r.kind !== "shared" && !!r.url).map((r) => r.id);
+    }
+  }
+  const due = queued.filter((r) => !gone.includes(r.id) && !held.includes(r.id));
   const payloads = bundle(due);
   if (!payloads.length) {
     if (gone.length) await rpc("collector_push_done", { p_key_hash: keyHash, p_sent: gone, p_ok: [], p_gone: [], p_failed: [] });
