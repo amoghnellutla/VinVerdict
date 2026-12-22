@@ -624,7 +624,9 @@ export function reviewFound(
   const judged = kept.filter((r) => !r.stop && !r.titleRisk && r.typical != null && r.typical > 0 && !marketGen(r));
   for (const r of kept) {
     const g = marketGen(r);
-    if (!g || r.stop || r.titleRisk) continue;
+    // Unknown miles get no label: the generation's prices at every mileage can't say whether it's cheap (audit of the
+    // Dec 22 14:05 run: a 2014 Camry XLE Hybrid at $8,149 with no miles in the feed was Good; its page says 183k).
+    if (!g || r.stop || r.titleRisk || r.car.miles == null) continue;
     const b = genCompare(g, { price: r.price, fee: r.car.fee });
     const at = genPlace(b.value, b);
     r.tier = at === "below" ? "good" : at === "inside" ? "fair" : "overpay";

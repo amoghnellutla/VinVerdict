@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MarketCar } from "./market";
 import { nationalRank, parseStats, priceAt, shareBelow } from "./national";
+import { parseAutoDev, parseMarketCheck } from "./market";
 
 // MarketCheck's real answer (Dec 2026): 2022–2024 Camry Hybrids, 79,552–129,552 miles, sold nationwide in 90 days.
 const SOLD = {
@@ -72,5 +73,14 @@ describe("real cases from the test account (Dec 2026)", () => {
     expect(ad[0]).toMatchObject({ lat: null, lng: null, city: "Louisville" });
     const mc = parseMarketCheck({ listings: [{ id: "1", price: 5_000, dealer: { latitude: 38.79, longitude: -90.28 } }, { id: "2", price: 5_000, dealer: { latitude: 0, longitude: 0 } }] });
     expect(mc.map((c) => c.lat)).toEqual([38.79, null]);
+  });
+});
+
+describe("a feed's 0 miles on a used car is unknown, not zero (audit 2026-12-22_1405)", () => {
+  it("MarketCheck and Auto.dev: 0 reads as not stated; real miles are kept", () => {
+    const mc = parseMarketCheck({ listings: [{ id: "1", price: 8_149, miles: 0, build: { year: 2014, make: "Toyota", model: "Camry" } }, { id: "2", price: 9_000, miles: 120_500, build: { year: 2014, make: "Toyota", model: "Camry" } }] });
+    expect(mc.map((c) => c.miles)).toEqual([null, 120_500]);
+    const ad = parseAutoDev({ data: [{ vin: "4T1BD1FK1EU110417", vehicle: { year: 2014, make: "Toyota", model: "Camry" }, retailListing: { price: 8_149, miles: 0 } }] });
+    expect(ad[0].miles).toBeNull();
   });
 });

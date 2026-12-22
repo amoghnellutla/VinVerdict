@@ -130,6 +130,18 @@ describe("a generation with few cars in a search never borrows the others' price
     expect(newer(r3).tier).toBe("good");
   });
 
+  it("a car whose miles aren't known gets no deal label from its generation's prices (audit 2026-12-22_1405)", () => {
+    // A 2014 Camry XLE Hybrid at $8,149 was a "Good deal": the dealer feed had no miles, so it was placed among its
+    // generation's asking prices at every mileage. Its own page says 183k miles. Unknown miles: ask, never a deal label.
+    const near = { gen: { make: "Toyota", model: "Camry", name: "XV70", from: 2018, to: 2024 }, low: 12_000, mid: 13_000, high: 14_000, n: 9, miles: null, assumption: true } as unknown as GenPrice;
+    const list = build();
+    const c = list.find((f) => f.car.year === 2023)!;
+    c.car = { ...c.car, miles: null };
+    const r = newer(reviewFound(list, { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW, gen: (x) => (x.year === 2023 ? near : null) }));
+    expect(r.tier).toBeNull();
+    expect(r.flags.map((f) => f.text)).toContain("Miles not shown: ask, or open the listing");
+  });
+
   it("'too cheap to trust' needs the market table to agree when it has 20+ of the generation at similar miles", () => {
     // 24 2015-2017 cars whose prices fall with miles, and one at $7,400.
     const list = build().filter((f) => f.car.year !== 2023);

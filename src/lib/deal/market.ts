@@ -78,6 +78,11 @@ export function carName(c: { year: number | null; make?: string | null; model: s
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
+/** A feed's mileage: 0 on a listing means the dealer's feed left it blank (the Dec 22 14:05 run's 2014 Camry XLE Hybrid has a blank Mileage field and "183k miles" in its ad), so it reads as not stated, never as zero miles. */
+const feedMiles = (v: unknown): number | null => {
+  const n = num(v);
+  return n != null && n > 0 ? n : null;
+};
 const httpUrl = (v: unknown): string | null => {
   const s = str(v);
   if (!s) return null;
@@ -164,7 +169,7 @@ export function parseMarketCheck(body: unknown): MarketCar[] {
       trim: str(b.trim),
       hybrid: alwaysHybrid(str(b.make), str(b.model), num(b.year)) ? true : mcHybrid(str(b.powertrain_type), str(x.heading)),
       price,
-      miles: num(x.miles),
+      miles: feedMiles(x.miles),
       feesIncluded: x.price_includes_fees === true ? true : null,
       color: str(x.base_ext_color) ?? str(x.exterior_color),
       dealer: str(d.name),
@@ -206,7 +211,7 @@ export function parseAutoDev(body: unknown): MarketCar[] {
       trim: str(v.trim),
       hybrid: alwaysHybrid(str(v.make), str(v.model), num(v.year)) ? true : hybridFrom(str(v.fuel), str(v.model), str(v.trim), str(v.series)),
       price,
-      miles: num(r.miles),
+      miles: feedMiles(r.miles),
       feesIncluded: null,
       color: str(v.exteriorColor),
       dealer: str(r.dealer),
