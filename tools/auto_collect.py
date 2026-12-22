@@ -1449,7 +1449,13 @@ def digest_send(cfg: dict, state: dict, base: str, now: float | None = None) -> 
         return "digest not sent (ntfy unreachable)"
     gone = {p["url"] for p in take}
     state["digest"] = [p for p in pend if p["url"] not in gone]
-    return f"digest of {len(take)} car{'s' if len(take) != 1 else ''} " + ("set for 12 PM" if now < noon else "sent")
+    # Each car as the phone shows it, with its link: the run log is where an audit checks the title it was sent on.
+    return f"digest of {len(take)} car{'s' if len(take) != 1 else ''} " + ("set for 12 PM" if now < noon else "sent") + "".join(f"\n  {p['line']}  {p['url']}" for p in take)
+
+
+def deal_text(d: dict) -> str:
+    """A run's good deal in the log: its name, price and link (two cars can share a name: Dec 21's two 2019 EX-Ls)."""
+    return (f"{d['title']} " if d.get("title") else "") + f"${d['price']:,}  {d['url']}"
 
 
 def new_topic() -> str:
@@ -2229,11 +2235,11 @@ def run(view: str = "hidden") -> int:
         print("Run report not sent to VinVerdict:", str(e)[:120])
         out = set()
     for k in [k for k, d in deals.items() if listing_key(d["url"]) in out]:
-        print(f"  Not a deal after the whole run's review: {deals[k].get('title', deals[k]['url'])}")
+        print(f"  Not a deal after the whole run's review: {deal_text(deals[k])}")
         del deals[k]
     said = digest_send(cfg, state, base)
     if said:
-        print(f"Phone: {said}.")
+        print(f"Phone: {said}" + ("" if "\n" in said else "."))  # no full stop after a car's link
     trained = train_weekly(state)
     if trained:
         print(trained)
@@ -2245,7 +2251,7 @@ def run(view: str = "hidden") -> int:
                "Click to see every car checked on your Auto search page", 1.0, link=base.rstrip("/") + "/searches#last-run")
     status.close(after=90)
     for d in deals.values():
-        print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {d['title']} ${d['price']:,}  {d['url']}")
+        print(f"  {'Great' if d['tier'] == 'great' else 'Good'} deal: {deal_text(d)}")
     for d in drops.values():
         print(f"  Price drop on a car you're working on: {d['title']} now ${d['price']:,} (down ${d['drop']:,})  {d['url']}")
     if drops:
