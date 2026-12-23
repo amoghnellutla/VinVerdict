@@ -1,0 +1,129 @@
+"""
+TrueCar's pages are spread through a run (it refused every TrueCar page that came within 11 pages of the one before,
+Dec 13-22, and let the first through every run), at most a few a run, and the pages it still refuses open only in the
+Chrome profile Lens is loaded in. Offline: no browser, no network.
+
+Run: .venv\\Scripts\\python -I tools/test_truecar_pace.py
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ["VV_COLLECTOR_HOME"] = tempfile.mkdtemp(prefix="vv-collector-test-")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auto_collect as ac  # noqa: E402
+
+S = [{"id": i, "name": f"s{i}"} for i in range(3)]
+
+
+def page(s, kind, hub):
+    return (s, kind, hub, f"https://example.com/{s['id']}/{kind}/{hub}")
+
+
+class Spread(unittest.TestCase):
+    def queue(self, browser=30, cl=5):
+        # As the run builds it: the stalest first, so all three refused TrueCar pages came first (runs since Dec 19).
+        todo = [page(S[0], "cl", f"c{i}") for i in range(cl)]
+        todo += [page(s, "web", "truecar") for s in S]
+        todo += [page(S[i % 3], "fb" if i % 2 else "web", f"autotempest{i}" if not i % 2 else f"h{i}") for i in range(browser)]
+        return todo
+
+    def test_spaced_and_in_order(self):
+        out = ac.spread_truecar(self.queue(), most=3, gap=12)
+        browser = [x for x in out if x[1] != "cl"]
+        at = [i for i, x in enumerate(browser) if x[2] == "truecar"]
+        self.assertEqual(len(at), 3)
+        self.assertEqual(at[0], 0)  # the first page of the browser: TrueCar let that one through every run
+        self.assertTrue(all(b - a - 1 >= 12 for a, b in zip(at, at[1:])), at)  # 12 other pages between
+        self.assertEqual([browser[i][0]["id"] for i in at], [0, 1, 2])  # stalest first, as given
+        # Every other page is kept, in its order (Craigslist's plain reads still first).
+        self.assertEqual([x for x in out if x[2] != "truecar"], [x for x in self.queue() if x[2] != "truecar"])
+        self.assertTrue(all(x[1] == "cl" for x in out[:5]))
+
+    def test_short_run_reads_fewer(self):
+        # 15 browser pages: room for two TrueCar pages with 12 pages between; the third waits for a later run.
+        out = ac.spread_truecar(self.queue(browser=15), most=3, gap=12)
+        browser = [x for x in out if x[1] != "cl"]
+        at = [i for i, x in enumerate(browser) if x[2] == "truecar"]
+        self.assertEqual(at, [0, 13])
+        self.assertEqual(len(out), len(self.queue(browser=15)) - 1)
+
+    def test_at_most(self):
+        out = ac.spread_truecar(self.queue(), most=1, gap=12)
+        self.assertEqual(sum(1 for x in out if x[2] == "truecar"), 1)
+        self.assertEqual(ac.spread_truecar(self.queue(), most=0), [x for x in self.queue() if x[2] != "truecar"])
+
+    def test_only_truecar(self):
+        out = ac.spread_truecar([page(S[0], "web", "truecar"), page(S[1], "web", "truecar")], most=3, gap=12)
+        self.assertEqual(len(out), 1)  # nothing to put between them: one this run
+
+    def test_other_sites_untouched(self):
+        todo = [page(S[0], "web", "autotrader"), page(S[0], "fb", "nyc"), page(S[1], "web", "autotempest $1k-$10k")]
+        self.assertEqual(ac.spread_truecar(todo), todo)
+
+    def test_market_pages_count_as_truecar(self):
+        mk = {"id": "market-camry-hybrid", "name": "Market"}
+        todo = [page(mk, "web", "truecar $1k-$10k")] + [page(S[0], "web", f"x{i}") for i in range(3)]
+        out = ac.spread_truecar(todo, most=3, gap=12)
+        self.assertEqual(out[0][2], "truecar $1k-$10k")
+        self.assertEqual(len(out), 4)
+
+
+class Nationwide(unittest.TestCase):
+    def test_truecar_page_is_nationwide(self):
+        # Without searchRadius TrueCar shows the cars within about 40 miles (Dec 22: 7, all in NY/NJ); 5000 is the US.
+        u = ac.site_url({"make": "Toyota", "model": "Camry", "hybrid": True, "minYear": 2013, "maxYear": 2020, "maxPrice": 15000, "minPrice": 4500}, "truecar")
+        self.assertTrue(u.startswith("https://www.truecar.com/used-cars-for-sale/listings/toyota/camry-hybrid/year-2013-2020/?"), u)
+        self.assertIn("searchRadius=5000", u)
+        self.assertIn("price_low=4500", u)
+        self.assertIn("price_high=15000", u)
+
+
+class LensChrome(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="vv-lens-test-"))
+        self.env = {k: os.environ.get(k) for k in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)")}
+        os.environ["LOCALAPPDATA"] = str(self.tmp)
+        os.environ["ProgramFiles"] = str(self.tmp / "pf")
+        os.environ["ProgramFiles(x86)"] = str(self.tmp / "pf86")
+        exe = self.tmp / "Google/Chrome/Application/chrome.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("")
+        self.data = self.tmp / "Google/Chrome/User Data"
+
+    def tearDown(self):
+        for k, v in self.env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def profile(self, name, ext_path):
+        d = self.data / name
+        d.mkdir(parents=True)
+        (d / "Secure Preferences").write_text(json.dumps({"extensions": {"settings": {"abc": {"path": str(ext_path), "location": 4}}}}), encoding="utf-8")
+
+    def test_finds_the_profile_with_lens(self):
+        lens = self.tmp / "VinVerdict/extension/dist"
+        lens.mkdir(parents=True)
+        (lens / "manifest.json").write_text(json.dumps({"name": "VinVerdict Lens"}), encoding="utf-8")
+        other = self.tmp / "other"
+        other.mkdir()
+        (other / "manifest.json").write_text(json.dumps({"name": "Something else"}), encoding="utf-8")
+        self.profile("Default", other)
+        self.profile("Profile 7", lens)
+        self.assertEqual(ac.lens_chrome(), (str(self.tmp / "Google/Chrome/Application/chrome.exe"), "Profile 7"))
+
+    def test_none_without_lens(self):
+        # This PC on Dec 22: Chrome with many profiles, Lens in none, Edge the default browser.
+        self.profile("Default", "relative/path")
+        (self.data / "Profile 2").mkdir(parents=True)
+        (self.data / "Profile 2" / "Preferences").write_text("not json", encoding="utf-8")
+        self.assertIsNone(ac.lens_chrome())
+
+
+if __name__ == "__main__":
+    unittest.main()

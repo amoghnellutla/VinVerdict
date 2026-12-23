@@ -273,8 +273,8 @@ def site_url(s: dict, site: str) -> str:
         return f"https://www.carmax.com/cars/{make}/{model}?year={y0}-{y1}" + (f"&price={bot or 0}-{top or 500000}" if top or bot else "")
     if site == "carvana":  # sells nationwide
         return f"https://www.carvana.com/cars/{make}-{model}{'-hybrid' if hyb else ''}"
-    if site == "truecar":
-        return f"https://www.truecar.com/used-cars-for-sale/listings/{make}/{model}{'-hybrid' if hyb else ''}/year-{y0}-{y1}/?" + urllib.parse.urlencode({**({"price_low": bot} if bot else {}), **({"price_high": top} if top else {}), "sort[]": "price_asc"})
+    if site == "truecar":  # searchRadius=5000: the whole US (without it, the cars within about 40 miles: Dec 22, 7 cars against 30 of a nationwide page)
+        return f"https://www.truecar.com/used-cars-for-sale/listings/{make}/{model}{'-hybrid' if hyb else ''}/year-{y0}-{y1}/?" + urllib.parse.urlencode({**({"price_low": bot} if bot else {}), **({"price_high": top} if top else {}), "searchRadius": 5000, "sort[]": "price_asc"})
     if site == "offerup":  # near the PC's location
         return "https://offerup.com/search?" + urllib.parse.urlencode({"q": f"{s['make']} {s['model']}{' hybrid' if hyb else ''}", **({"PRICE_MIN": bot} if bot else {}), **({"PRICE_MAX": top} if top else {})})
     raise ValueError(site)
@@ -451,6 +451,72 @@ FB_LOGGED_OUT = ("Facebook is read without logging in (so no Facebook account is
                  " first 24 listings.")
 # The run card's words for each such page (lib/searches/collector-run keeps 120 characters; LastRunCard says the rest).
 FB_LOGGED_OUT_PAGE = "Facebook logged out: only its first 24 listings"
+
+
+# ---- TrueCar's pace (2026-12-22) ----------------------------------------------------------------------------------
+# TrueCar's "Press & Hold" isn't on every page: in the 29 runs of Dec 13-22 the first TrueCar page was never refused,
+# a later one was read in 5 of 6 tries with 11 to 22 other pages between, and in none of 27 with fewer between. Since
+# Dec 19 its refused pages were the stalest, so they came one after another at the start of the run: the second was
+# refused, then every one after it. Now a run reads at most TRUECAR_PAGES of them, spread through the run at least
+# TRUECAR_GAP of the browser's pages apart, and they're the searches' own (the market sampler's TrueCar pages are left
+# out: they took most of its 10 pages a run and were refused). Nothing is done to the check itself. AutoTempest's
+# pages carry more of TrueCar's cars (its "Other" results, after "More Other Results": Dec 22, 9 nationwide on a
+# Camry Hybrid page, 1 of them also on TrueCar's own page, then read within about 40 miles; site_url now reads it nationwide).
+TRUECAR_PAGES = int(os.environ.get("VV_TRUECAR_PAGES", "3"))
+TRUECAR_GAP = 12
+
+
+def spread_truecar(todo: list[tuple], most: int = TRUECAR_PAGES, gap: int = TRUECAR_GAP) -> list[tuple]:
+    """The run's pages with TrueCar's spread out: its first `most` pages (in the order given), each `gap` or more of
+    the browser's pages after the one before (Craigslist's plain page reads don't count); the others wait for a later
+    run. Every other page keeps its order."""
+    tc = [x for x in todo if x[1] == "web" and site_of(x[1], x[2]) == "truecar"]
+    rest = [x for x in todo if not (x[1] == "web" and site_of(x[1], x[2]) == "truecar")]
+    browser = [i for i, x in enumerate(rest) if x[1] != "cl"] + [len(rest)]
+    mine = tc[:max(0, most)]
+    if not mine:
+        return rest
+    step = max(gap, (len(browser) - 1) // len(mine))
+    before: dict[int, tuple] = {}
+    for j, x in enumerate(mine):
+        if j * step < len(browser):
+            before[browser[j * step]] = x
+    out: list[tuple] = []
+    for i, x in enumerate(rest + [None]):
+        if i in before:
+            out.append(before[i])
+        if x is not None:
+            out.append(x)
+    return out
+
+
+def lens_chrome() -> tuple[str, str] | None:
+    """Chrome and the profile in it where Lens is loaded (chrome://extensions, Load unpacked: extension/dist), or None.
+    The refused pages open there, so Lens can add their cars (the default browser can be another one: Edge on this PC,
+    Dec 22, with Lens in no browser at all, so the pages it opened added nothing)."""
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    exe = next((str(p) for p in [Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Google/Chrome/Application/chrome.exe",
+                                  Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Google/Chrome/Application/chrome.exe",
+                                  local / "Google/Chrome/Application/chrome.exe"] if p.is_file()), None)
+    data = local / "Google" / "Chrome" / "User Data"
+    if not exe or not data.is_dir():
+        return None
+    for prof in sorted(p for p in data.iterdir() if p.is_dir()):
+        for name in ("Secure Preferences", "Preferences"):
+            try:
+                ext = json.loads((prof / name).read_text(encoding="utf-8", errors="ignore")).get("extensions", {}).get("settings", {})
+            except Exception:
+                continue
+            for e in ext.values() if isinstance(ext, dict) else []:
+                where = e.get("path") if isinstance(e, dict) else None
+                if not isinstance(where, str) or not Path(where).is_absolute():
+                    continue
+                try:
+                    if "VinVerdict Lens" in (Path(where) / "manifest.json").read_text(encoding="utf-8", errors="ignore"):
+                        return exe, prof.name
+                except OSError:
+                    continue
+    return None
 
 
 # Facebook cuts a listing's description at "See more" (a span Playwright can't click: "not visible"). The "See more"
@@ -1969,7 +2035,8 @@ def run(view: str = "hidden") -> int:
     # The market sampler's pages that waited longest (stale first), after the searches' own pages.
     market = market_queue(next((s.get("zip") for s in searches if s.get("zip")), None) or "08540")
     market.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
-    todo += market[:MARKET_PAGES]
+    todo += [m for m in market if site_of(m[1], m[2]) != "truecar"][:MARKET_PAGES]
+    todo = spread_truecar(todo)
 
     from playwright.sync_api import sync_playwright
 
@@ -2160,12 +2227,15 @@ def run(view: str = "hidden") -> int:
         # Still refused: a run he's watching opens those pages in his everyday browser, whose check lets a person in;
         # Lens there adds the cars that fit to Auto search, so the site's cars aren't lost (Amogh 2026-12-15: "try to
         # get a workaround without losing"). Nothing is done to get past the check itself.
+        # They open in the Chrome profile Lens is loaded in (lens_chrome), never just the default browser.
         if shown and still_walled:
-            import webbrowser
-
-            for u in still_walled[:4]:
-                webbrowser.open_new_tab(u)
-            print(f"Opened {min(len(still_walled), 4)} refused page(s) in your own browser: with Lens there, the cars that fit go into Auto search.")
+            lens = lens_chrome()
+            if lens:
+                subprocess.Popen([lens[0], f"--profile-directory={lens[1]}", *still_walled[:4]])
+                print(f"Opened {min(len(still_walled), 4)} refused page(s) in your Chrome, where Lens is: the cars that fit go into Auto search.")
+            else:
+                print(f"{len(still_walled)} refused page(s) not opened: Lens isn't loaded in Chrome on this PC (extension/README.md, Install),"
+                      " so opening them would add nothing to Auto search.")
         save(STATE, state)
         # Open the run's most promising new listings, cheapest against the most you'll pay first, from every page
         # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).
