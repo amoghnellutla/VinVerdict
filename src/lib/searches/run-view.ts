@@ -175,7 +175,8 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
 
 /**
  * The cars a run's deep check may spend the day's paid check on, best first: worth a look and a Great or Good deal for
- * their generation. About one paid check fits in a day, and Amogh's goal is a top deal (Dec 11: the day's only check went
+ * their generation. A few paid checks fit in a day (2 kept a day ahead of the dealer searches, lib/usage
+ * `DEEP_KEPT_PER_DAY`), and Amogh's goal is a top deal (Dec 11: the day's only check went
  * to a 2013 at $14,111 the price check called "Priced high"). A fair-priced or unpriced car waits for a check by hand, so a
  * good deal found later that day isn't kept waiting a day for its answer.
  */

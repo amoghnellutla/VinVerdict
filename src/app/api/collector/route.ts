@@ -23,7 +23,7 @@ import { classifyListingPage, cleanEvidence, cleanLedger, ledgerOf, listedKey, n
 import { recheckPlan } from "@/lib/searches/listed-plan";
 import { reviewForUrls } from "@/lib/searches/review-urls";
 import { marketRow } from "@/lib/market/rows";
-import { deepBudget, quotaBlock, type Provider } from "@/lib/usage";
+import { dealerBlock, deepBudget, type Provider } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
 import { mi, usd } from "@/lib/format";
 import { shareLink, shareText } from "@/lib/share/link";
@@ -132,7 +132,8 @@ export async function POST(request: Request) {
         out.push({ search: s.id, name: s.name, ran: false, note: "searched in the last 20 hours", deals: [] });
         continue;
       }
-      const blocked = await quotaBlock({ marketcheck: dealerCalls(s) }, { strict: true });
+      // Deep checks first: a dealer search runs only with what their share of the month leaves (lib/usage `dealerBlock`).
+      const blocked = await dealerBlock(dealerCalls(s), { strict: true });
       if (blocked) {
         out.push({ search: s.id, name: s.name, ran: false, note: blocked, deals: [] });
         continue;
@@ -184,7 +185,8 @@ export async function POST(request: Request) {
   // The deep check (Auto search plan, step 4): one car per request (each request must finish inside the server's
   // limit), chosen here, never by the collector: the run's next car worth a look (clean title on record, best deal
   // first) not deep-checked in the last week at this price or lower (`done`, from the collector's own list). Only
-  // inside the day's even share of the free quota (`deepBudget`), and the price check asks the strict guard again.
+  // inside the day's even share of the free quota (`deepBudget`; deep checks come before the dealer searches), and the
+  // price check asks the strict guard again. `note` tells the run log how many may run today and why.
   if (body.op === "deep") {
     const started = Date.now();
     const fits = cleanFits(body.fits);
@@ -195,20 +197,20 @@ export async function POST(request: Request) {
       }),
     );
     const today = typeof body.today === "number" && Number.isInteger(body.today) && body.today >= 0 ? Math.min(body.today, 50) : 0;
-    const budget = await deepBudget({ marketcheck: searches.reduce((n, s) => n + dealerCalls(s), 0) }, today);
-    if (budget.left < 1) return NextResponse.json({ result: null, left: 0, stop: budget.why });
+    const budget = await deepBudget(today);
+    if (budget.left < 1) return NextResponse.json({ result: null, left: 0, stop: budget.why, note: budget.note });
     const view = runView(fits, await reviewRun(fits, 10_000));
     const next = deepCandidates(view).map((c) => c.r!).find((r) => {
       const was = done.get(listingKey(r.url));
       return was == null || r.price < was;
     });
-    if (!next) return NextResponse.json({ result: null, left: budget.left, stop: "No new Great or Good deal with a clean title in this run (a fair-priced car isn't worth the day's paid check)." });
+    if (!next) return NextResponse.json({ result: null, left: budget.left, note: budget.note, stop: "No new Great or Good deal with a clean title in this run (a fair-priced car isn't worth the day's paid check)." });
     const s = searches.find((x) => x.id === next.searchId) ?? searches[0];
     const record = async (counts: Partial<Record<Provider, number>>) => {
       for (const [p, n] of Object.entries(counts) as [Provider, number][]) if (n > 0) await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: p, p_calls: n });
     };
     const result = await deepCheck(next, { search: s, zip: s.zip ?? searches.find((x) => x.zip)?.zip ?? null, record, untilMs: started + 54_000 });
-    return NextResponse.json({ result, left: budget.left - 1 });
+    return NextResponse.json({ result, left: budget.left - 1, note: budget.note });
   }
 
   // The run's report (pages searched, listings that fit, the deep checks), shown on the Auto search page.
@@ -391,8 +393,8 @@ export async function POST(request: Request) {
 
   // A listing he shared from his iPhone (plan step 2c), read by his PC (the link opened in its browser, or the
   // screenshot's text the phone read): VinVerdict's whole check, the same as the run's deep check, answered on his
-  // phone at once and kept in Alerts with the full answer. The paid price check runs when the month's free quota has
-  // room after what the searches need (deepBudget, refused when the meter can't be read); else the free checks only.
+  // phone at once and kept in Alerts with the full answer. The paid price check runs inside the day's deep-check share
+  // of the month's free quota (deepBudget, refused when the meter can't be read); else the free checks only.
   if (body.op === "shared") {
     const started = Date.now();
     const b = body as { url?: unknown; t?: unknown; g?: unknown };
@@ -415,8 +417,8 @@ export async function POST(request: Request) {
     const name = (x: string | null | undefined) => (x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
     const s = searches.find((x) => name(x.make) === name(c.make) && name(c.model).startsWith(name(x.model)));
     const zip = s?.zip ?? searches.find((x) => x.zip)?.zip ?? null;
-    const budget = await deepBudget({ marketcheck: searches.reduce((n, x) => n + dealerCalls(x), 0) }, 0);
-    const noPrice = budget.left < 1 ? `The price check wasn't run: ${budget.why ?? "this month's free price checks are kept for your searches"}. Open it in VinVerdict to run it yourself.` : undefined;
+    const budget = await deepBudget(0);
+    const noPrice = budget.left < 1 ? `The price check wasn't run: ${budget.why ?? "this month's free price checks are used."} Open it in VinVerdict to run it yourself.` : undefined;
     const record = async (counts: Partial<Record<Provider, number>>) => {
       for (const [p, n] of Object.entries(counts) as [Provider, number][]) if (n > 0) await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: p, p_calls: n });
     };

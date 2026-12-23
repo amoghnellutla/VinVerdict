@@ -1660,10 +1660,13 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict) -> list[dict]:
         print("Deep check: none (no listing in this run fits a search)." if not fits else "Deep check: off (VV_DEEP is 0).")
         return kept_answers(checked)
     day = time.strftime("%Y-%m-%d", time.gmtime())
-    for _ in range(DEEP_PER_RUN):
+    for i in range(DEEP_PER_RUN):
         today = sum(1 for v in checked.values() if v.get("day") == day)
         done = [{"key": k, "price": v["price"]} for k, v in checked.items()]
         got = api(cfg, {"op": "deep", "fits": fits, "done": done, "today": today, "listed": listed_out(state, gone_only=True, n=500)}, timeout=90)
+        # How many deep checks VinVerdict may run today, and why (the free quota's numbers), once per run.
+        if i == 0 and isinstance(got.get("note"), str):
+            print("Deep check budget:", got["note"])
         result = got.get("result")
         if "error" in got or not result:
             if got.get("error") and got["error"] != "Unknown request.":
