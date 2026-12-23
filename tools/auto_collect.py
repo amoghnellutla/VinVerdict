@@ -6,7 +6,7 @@ Why on the PC: Facebook needs the owner's login and both sites block servers. It
 messages or posts. Facebook's rules don't allow automated searching, so there is some risk to that Facebook account.
 
 Nationwide: the big listing sites' own nationwide searches (AutoTempest, which shows CarGurus, Cars.com, Carvana and
-TrueCar on one page; Autotrader with no distance limit; CarMax; Carvana; TrueCar; OfferUp near the PC), Facebook from 12 hub cities at 500 miles each (radius=805 km, checked on the live site Dec 2026; that
+TrueCar on one page; Autotrader with no distance limit; CarMax; Carvana; TrueCar; Autolist, whose every card names its VIN; OfferUp near the PC), Facebook from 12 hub cities at 500 miles each (radius=805 km, checked on the live site Dec 2026; that
 covers the lower 48), Craigslist from 35 regional sites. Every run reads every Craigslist page (its plain HTML lists every result, so no
 browser), and the stalest 30 browser pages (the big sites and Facebook hubs) with a pause of 5-11 seconds between
 pages, each scrolled until no more listings load; then it opens up to 20 new listings to read their miles, VIN and
@@ -277,11 +277,34 @@ def site_url(s: dict, site: str) -> str:
         return f"https://www.truecar.com/used-cars-for-sale/listings/{make}/{model}{'-hybrid' if hyb else ''}/year-{y0}-{y1}/?" + urllib.parse.urlencode({**({"price_low": bot} if bot else {}), **({"price_high": top} if top else {}), "searchRadius": 5000, "sort[]": "price_asc"})
     if site == "offerup":  # near the PC's location
         return "https://offerup.com/search?" + urllib.parse.urlencode({"q": f"{s['make']} {s['model']}{' hybrid' if hyb else ''}", **({"PRICE_MIN": bot} if bot else {}), **({"PRICE_MAX": top} if top else {})})
+    if site == "autolist":
+        return autolist_url(s)
     raise ValueError(site)
 
 
+def autolist_url(s: dict) -> str:
+    """Autolist's nationwide search (radius=any), cheapest first: dealers' cars across the US, and every card links to
+    its car by VIN (Amogh wants only listings that show one). Checked in the collector's browser on Dec 23, 2026: no bot
+    check, 20 cards a page, the filters below honoured ("2013-2017", "$8,000-$15,000": 128 Camry Hybrids). Its cars are
+    mostly CarGurus' (its photos are CarGurus'): on three pages, 2 of the 20 cars weren't among AutoTempest's 129 to 228
+    cards for the same search. What it adds is the VIN on every card (NHTSA decoded 6 of 6 to the car the card names),
+    so the same car found on Cars.com or CarGurus without one joins it (review's sameCar: same year and odometer). Its
+    search lives in the address's fragment, and it names a hybrid as its own model ("Camry Hybrid", "Accord Hybrid").
+    robots.txt allows every path."""
+    y0, y1, top, bot = s["minYear"], s["maxYear"], s.get("maxPrice"), s.get("minPrice") or s.get("floor")
+    q = {"make": s["make"], "model": f"{s['model']}{' Hybrid' if s.get('hybrid') else ''}", "year_min": y0, "year_max": y1}
+    if bot:
+        q["price_min"] = bot
+    if top:
+        q["price_max"] = top
+    if s.get("maxMiles"):
+        q["mileage_max"] = s["maxMiles"]
+    q.update({"radius": "any", "sort_filter": "price:asc"})
+    return "https://www.autolist.com/listings#" + urllib.parse.urlencode(q, quote_via=urllib.parse.quote)
+
+
 # CarMax left out (2026-12-11): its bot check refused every page, every run.
-SITES = ["autotempest", "autotrader", "carvana", "truecar", "offerup"]
+SITES = ["autotempest", "autotrader", "carvana", "truecar", "offerup", "autolist"]
 # The market sampler (Amogh, 2026-12-09): every Camry Hybrid (2013+) and Accord Hybrid (2014+) at any price, read
 # in price bands so each page isn't only the cheapest cars, and sent to VinVerdict's market table as comparison data
 # (op "market"; supabase/migrations/20261209b_market_listings.sql). Never candidates, never alerts; free (no quota).
@@ -291,7 +314,7 @@ MARKET = [
 ]
 MARKET_BANDS = [(1000, 10000), (10000, 14000), (14000, 18000), (18000, 23000), (23000, None)]
 MARKET_LOCAL_BANDS = [(6000, 16000), (16000, None)]
-MARKET_SITES = ["autotempest", "autotrader", "truecar", "offerup"]
+MARKET_SITES = ["autotempest", "autotrader", "truecar", "offerup", "autolist"]
 MARKET_PAGES = int(os.environ.get("VV_MARKET_PAGES", "10"))
 
 
@@ -439,8 +462,10 @@ def show_read(win, head: str, sub: str, step: str, url: str, items: list[dict], 
 # more at the end of the run, after its home page; still blocked, the run card says so and how to unblock it once:
 # --unblock opens the sites in the collector's own browser to pass their check by hand (its cookies are kept).
 SITE_HOME = {"autotempest": "https://www.autotempest.com/", "autotrader": "https://www.autotrader.com/", "carvana": "https://www.carvana.com/",
-             "truecar": "https://www.truecar.com/", "offerup": "https://offerup.com/", "carmax": "https://www.carmax.com/", "facebook": "https://www.facebook.com/marketplace/"}
-SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp", "carmax": "CarMax", "facebook": "Facebook", "craigslist": "Craigslist"}
+             "truecar": "https://www.truecar.com/", "offerup": "https://offerup.com/", "carmax": "https://www.carmax.com/", "facebook": "https://www.facebook.com/marketplace/",
+             "autolist": "https://www.autolist.com/"}
+SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp", "carmax": "CarMax", "facebook": "Facebook", "craigslist": "Craigslist",
+             "autolist": "Autolist"}
 # A check that refuses the collector's browser even after a person's Press & Hold (TrueCar, Dec 15: "Please try
 # again") lets his everyday Chrome in, and Lens there adds the cars that fit to Auto search (/api/lens op "rate").
 # Facebook logged out in the collector's browser still shows a search page, but only its first 24 listings, with a
@@ -1255,7 +1280,7 @@ class Status:
 CITY = {"newyork": "New York", "nyc": "New York", "washingtondc": "Washington, DC", "stlouis": "St. Louis", "kansascity": "Kansas City",
         "sanantonio": "San Antonio", "saltlakecity": "Salt Lake City", "lasvegas": "Las Vegas", "losangeles": "Los Angeles", "la": "Los Angeles",
         "sandiego": "San Diego", "sfbay": "the SF Bay Area", "sanfrancisco": "San Francisco"}
-SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp"}
+SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp", "autolist": "Autolist"}
 
 
 def watch_words(s: dict, kind: str, hub: str) -> tuple[str, str]:
@@ -2134,6 +2159,8 @@ def run(view: str = "hidden") -> int:
             nonlocal fb_out
             site = site_of(kind, hub)
             page = win.alive()
+            if "#" in url and page.url.split("#")[0] == url.split("#")[0]:
+                page.goto("about:blank")  # the same page with another fragment would only scroll, not search again
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
             win.fit(force=True)
             win.wait(9000 if kind == "web" else 5000)

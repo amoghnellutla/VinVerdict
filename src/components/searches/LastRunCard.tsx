@@ -310,7 +310,7 @@ export function LastRunCard({ ranAt, ago, run, view, checks, messages, earlier, 
   // A site's bot check (the collector says so, and skips that site's other pages for the run) is told apart: logging in
   // again doesn't help there.
   const walled = run.pages.filter((p) => p.error && /bot check/i.test(p.error));
-  const SITE_NAME: Record<string, string> = { autotempest: "AutoTempest", autotrader: "Autotrader", truecar: "TrueCar", carvana: "Carvana", offerup: "OfferUp", carmax: "CarMax" };
+  const SITE_NAME: Record<string, string> = { autotempest: "AutoTempest", autotrader: "Autotrader", truecar: "TrueCar", carvana: "Carvana", offerup: "OfferUp", carmax: "CarMax", autolist: "Autolist" };
   const wallSites = [...new Set(walled.map((p) => {
     const [kind, site] = p.where.split(" ");
     return kind === "Web" && site ? SITE_NAME[site] ?? site : kind;

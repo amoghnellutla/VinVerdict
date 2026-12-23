@@ -76,6 +76,7 @@ export function findTwins(mine: { i: number; print: PhotoPrint }[], rows: PrintR
 const SITE: [RegExp, string][] = [
   [/facebook\.com$/, "Facebook Marketplace"], [/craigslist\.org$/, "Craigslist"], [/offerup\.com$/, "OfferUp"], [/cargurus\.com$/, "CarGurus"],
   [/autotrader\.com$/, "Autotrader"], [/cars\.com$/, "Cars.com"], [/carmax\.com$/, "CarMax"], [/carvana\.com$/, "Carvana"], [/truecar\.com$/, "TrueCar"],
+  [/autolist\.com$/, "Autolist"],
 ];
 export const siteName = (host: string) => SITE.find(([re]) => re.test(host))?.[1] ?? host;
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;

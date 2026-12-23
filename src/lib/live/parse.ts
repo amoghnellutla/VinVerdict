@@ -194,7 +194,7 @@ export function liveSeller(l: Pick<LiveListing, "sellerName" | "url">): { name: 
     return { name: l.sellerName, mismatch: false };
   }
   // Marketplaces carry every seller: the address says nothing about the name.
-  if (/autotrader|cars|cargurus|carmax|carvana|facebook|craigslist|truecar|edmunds|kbb|autodev|marketcheck/.test(host)) return { name: l.sellerName, mismatch: false };
+  if (/autotrader|cars|cargurus|carmax|carvana|facebook|craigslist|truecar|edmunds|kbb|autolist|autodev|marketcheck/.test(host)) return { name: l.sellerName, mismatch: false };
   const words = l.sellerName.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !["auto", "autos", "motors", "motor", "group", "sales", "cars"].includes(w));
   if (!words.length) return { name: l.sellerName, mismatch: false };
   return words.some((w) => host.includes(w)) ? { name: l.sellerName, mismatch: false } : { name: null, mismatch: true };

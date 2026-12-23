@@ -79,6 +79,7 @@ const SITES: [RegExp, string, string][] = [
   [/(^|\.)carmax\.com$/, "carmax", "CarMax"],
   [/(^|\.)offerup\.com$/, "offerup", "OfferUp"],
   [/(^|\.)autotempest\.com$/, "autotempest", "AutoTempest"],
+  [/(^|\.)autolist\.com$/, "autolist", "Autolist"],
 ];
 
 /** The site a listing is on: its id (the collector's name for it, for its bot-check memory) and its name in words. */

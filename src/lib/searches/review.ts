@@ -68,7 +68,7 @@ export function dealerOf(f: Pick<FoundListing, "url" | "car">): string | null {
   if (name) return name;
   try {
     const host = new URL(f.url).hostname.replace(/^www\./, "");
-    return /(?:^|\.)(?:facebook|craigslist|offerup|autotrader|cars|cargurus|carmax|carvana|truecar|autotempest|ebay|edmunds)\.(?:com|org)$/.test(host) ? null : host;
+    return /(?:^|\.)(?:facebook|craigslist|offerup|autotrader|cars|cargurus|carmax|carvana|truecar|autotempest|autolist|ebay|edmunds)\.(?:com|org)$/.test(host) ? null : host;
   } catch {
     return null;
   }
