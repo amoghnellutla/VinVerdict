@@ -11,6 +11,7 @@
 import { alwaysHybrid } from "@/lib/cars/generations";
 import { parseListing, reviewsSayBranded, withoutSellerReviews } from "@/lib/listing/parse";
 import { isStateCode } from "@/lib/geo/zip";
+import { checkVin } from "@/lib/vin";
 import { hybridFrom, type MarketCar } from "./market";
 import { feesIncluded } from "./offer";
 
@@ -30,11 +31,12 @@ export { LISTING_LINK };
 // Plain ES5, one statement per line (the lines are joined when it's turned into a javascript: URL). A listing is
 // kept by its address without the query (tracking codes like "?sid=…" dropped, and the same car linked twice
 // counted once). Its card is the nearest box around the link that has a price and holds no other listing.
+// Autolist's links all go to "/listings" with the car's VIN in the fragment: each is kept as "/listings/<VIN>".
 // On a listing's own page (a Facebook item, a Craigslist post), the page itself is collected too, with its whole
 // text (marked p: 1): search cards on some sites leave out the miles, the listing page has them.
 const SOURCE = String.raw`(function(){
   var O = __ORIGIN__, MAX = Math.min(Number(window.__vvMax) || __MAX__, 400), RE = new RegExp(__RE__, "i"), seen = {}, out = [];
-  function key(a){ return a.origin + a.pathname; }
+  function key(a){ var v = /(^|\.)autolist\.com$/i.test(a.hostname) ? /[#&]vin=([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])/i.exec(a.hash || "") : null; return v ? a.origin + "/listings/" + v[1].toUpperCase() : a.origin + a.pathname; }
   function many(el){ var n = {}, c = 0, as = el.querySelectorAll("a[href]"); for (var j = 0; j < as.length; j++) { var k = key(as[j]); if (RE.test(as[j].href) && !n[k]) { n[k] = 1; c++; if (c > 1) return true; } } return false; }
   if (RE.test(location.href)) { seen[key(location)] = 1; out.push({ u: key(location), t: (document.body.innerText || "").slice(0, __PAGE__), p: 1 }); }
   var links = document.querySelectorAll("a[href]");
@@ -216,6 +218,14 @@ export function dealerSignsOf(text: string): string | null {
   return signs.length ? (signs.length > 1 ? `${signs.slice(0, -1).join(", ")} and ${signs.at(-1)}` : signs[0]) : null;
 }
 
+/** The VIN an Autolist link names ("autolist.com/listings/<VIN>", the bookmark's form of its cards' links): every
+ * Autolist card links to its car by VIN. Only a VIN whose check digit is right. Null for any other site. */
+export function linkVin(url: string): string | null {
+  const m = /^https:\/\/(?:www\.)?autolist\.com\/listings\/([A-HJ-NPR-Z0-9]{17})\/?$/i.exec(url);
+  const c = m ? checkVin(m[1]) : null;
+  return c?.ok ? c.vin : null;
+}
+
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
 export function cardToCar(card: { u: string; t: string }, from: string, now = new Date()): MarketCar | null {
   // Photo-gallery dots and other lines with no letters or digits (Craigslist cards start with a row of "•").
@@ -300,7 +310,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   return {
     id: `you:${card.u}`,
     source: "you",
-    vin: l.vin,
+    vin: l.vin ?? linkVin(card.u),
     year: l.year,
     make: l.make,
     model: l.model,
@@ -314,7 +324,9 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     miles: tooFewMiles(l.miles, l.year, now) ? null : l.miles,
     feesIncluded: feesIncluded(text) ? true : null,
     color: l.exteriorColor,
-    dealer: place?.dealer ?? (verified ? /^Sold by\n(.{2,60})$/m.exec(text)?.[1].trim() : null) ?? host,
+    // Autolist's card cuts the dealer's name short ("Bud Clary Toyota of Yaki..."), and its address names Autolist, not
+    // the dealer: no name, so the car still joins its own listing on another site (review's sameSeller).
+    dealer: /(?:^|\.)autolist\.com$/.test(host) ? null : place?.dealer ?? (verified ? /^Sold by\n(.{2,60})$/m.exec(text)?.[1].trim() : null) ?? host,
     // A Craigslist post's own place, in its title ("(mount joy)"), when nothing else names one.
     city: place?.city ?? (head?.[2] && /^[A-Za-z .'-]{2,40}$/.test(head[2].trim()) ? head[2].trim().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : null),
     state: place?.state ?? null,

@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hybridFrom, mergeMarket, parseAutoDev, parseMarketCheck, type MarketCar } from "./market";
-import { cardToCar, collectHref, collectSource, freshCollected, LISTING_LINK, mergeCollected, readCollectHash } from "./collect";
+import { cardToCar, collectHref, collectSource, freshCollected, linkVin, LISTING_LINK, mergeCollected, readCollectHash } from "./collect";
 import { dealerMessage, excludedAddOns, feesIncluded, findLinks, leverage, siteRating } from "./offer";
 import { parseBase } from "@/lib/cars/draft";
 import { parseDetails } from "@/lib/workspace/local";
 import { evidence, rankDeal } from "./rank";
 import { dealSummaryText, parseDealSummary } from "./summary";
+import { sameCar, sameSeller } from "@/lib/searches/review";
 
 const mc = parseMarketCheck(JSON.parse(readFileSync("src/lib/deal/fixtures/mc-camry-hybrid-70k-100k.json", "utf8")));
 const ad = parseAutoDev(JSON.parse(readFileSync("src/lib/deal/fixtures/ad-camry-2023.json", "utf8")));
@@ -300,6 +301,52 @@ describe("real Autotrader search cards (price without '$')", () => {
   it("'Great Price / 21,591' is the price; '82K mi' stays the miles", () => {
     const c = cardToCar({ u: "https://www.autotrader.com/cars-for-sale/vehicle/123", t: "Used\n2022 Toyota Camry\nSE\n82K mi\n Hybrid\nGreat Price\n21,591\nEst.\n$311/mo.*\nDealer Fees Included" }, "autotrader.com")!;
     expect(c).toMatchObject({ year: 2022, model: "Camry", price: 21_591, miles: 82_000, hybrid: true });
+  });
+});
+
+describe("real Autolist search cards (collector's browser, Dec 23, 2026)", () => {
+  // Autolist's cards link to its search page with the car's VIN in the fragment.
+  const search = "https://www.autolist.com/listings#limit=20&make=Honda&model=Accord%20Hybrid&page=1&price_max=15000&radius=any&sort_filter=price:asc&year_min=2014";
+  const card = "2014 Honda Accord Hybrid\u00a0Touring\n246,003 Miles\nColumbus, OH\nUrban auto outlet\n$6,390\nIncludes dealer fees\nest. $111/mo\nGOOD DEAL";
+  it("the link pattern takes a card's VIN link and the car's own page, not the search page", () => {
+    const re = new RegExp(LISTING_LINK, "i");
+    expect(re.test(`${search}&vin=1HGCR6F75EA007880`)).toBe(true);
+    expect(re.test("https://www.autolist.com/listings/1HGCR6F75EA007880")).toBe(true);
+    expect(re.test(search)).toBe(false);
+    expect(re.test("https://www.autolist.com/listings")).toBe(false);
+  });
+  it("the bookmark keeps each card as the car's own page by its VIN (one per car, not one for the whole page)", () => {
+    const a = (vin: string, t: string) => {
+      const u = new URL(`${search}&vin=${vin}`);
+      return { href: u.href, origin: u.origin, pathname: u.pathname, hostname: u.hostname, hash: u.hash, innerText: t, parentElement: null, querySelector: () => null, querySelectorAll: () => [] };
+    };
+    const links = [a("1HGCR6F75EA007880", card), a("1HGCR6F50EA007655", card.replace("Touring", "EX-L").replace("$6,390", "$5,590"))];
+    const loc = new URL(search);
+    let sent = "";
+    const win = { open: (x: string) => { sent = x; }, __vvMax: 400 };
+    const doc = { querySelectorAll: () => links, body: { innerText: "" } };
+    new Function("window", "document", "location", "alert", collectSource("https://vinverdict.vercel.app"))(win, doc, { href: loc.href, origin: loc.origin, pathname: loc.pathname, hostname: loc.hostname, hash: loc.hash }, () => {});
+    const items = JSON.parse(decodeURIComponent(sent.split("#collect=")[1])).items as { u: string }[];
+    expect(items.map((i) => i.u)).toEqual(["https://www.autolist.com/listings/1HGCR6F75EA007880", "https://www.autolist.com/listings/1HGCR6F50EA007655"]);
+  });
+  it("a card reads as its car, with the VIN its link names and no dealer name (the card cuts it short)", () => {
+    const c = cardToCar({ u: "https://www.autolist.com/listings/1HGCR6F75EA007880", t: card }, "www.autolist.com")!;
+    expect(c).toMatchObject({ vin: "1HGCR6F75EA007880", year: 2014, make: "Honda", model: "Accord", hybrid: true, trim: "Touring", price: 6_390, miles: 246_003, city: "Columbus", state: "OH", dealer: null, seller: "dealer" });
+    const cam = cardToCar({ u: "https://www.autolist.com/listings/4T1BD1FK1FU165550", t: "2015 Toyota Camry Hybrid\u00a0SE\n126,822 Miles\nCarlstadt, NJ\n101 Motors LLC\n$12,194\nIncludes dealer fees\nest. $211/mo\nGREAT DEAL" }, "www.autolist.com")!;
+    expect(cam).toMatchObject({ vin: "4T1BD1FK1FU165550", year: 2015, model: "Camry", hybrid: true, price: 12_194, miles: 126_822 });
+  });
+  it("joins the same car's CarGurus card from AutoTempest (no VIN there): one car, with the VIN", () => {
+    const al = cardToCar({ u: "https://www.autolist.com/listings/1HGCR6F75EA007880", t: card }, "www.autolist.com")!;
+    const cg = cardToCar({ u: "https://www.cargurus.com/Cars/listing/463347531", t: "2014 Honda Accord Hybrid Touring\n$6,390\n Good Deal\n246,003 mi.\nNov 4th\n Columbus, OH (447 mi. from 08540)\nUrban Auto Outlet\n14 Honda Accord Hybrid - 246,003 miles 47.7 mpg for $6,390 Good Deal\n Share" }, "www.cargurus.com")!;
+    expect(cg.vin).toBeNull();
+    const r = (c: MarketCar) => ({ vin: c.vin, price: c.price, car: c, url: c.url! });
+    expect(sameCar(r(al), r(cg)) && sameSeller(r(al), r(cg))).toBe(true);
+  });
+  it("a VIN is taken from an Autolist link only, and only with a right check digit", () => {
+    expect(linkVin("https://www.autolist.com/listings/1HGCR6F75EA007880")).toBe("1HGCR6F75EA007880");
+    expect(linkVin("https://www.autolist.com/listings/1HGCR6F75EA007881")).toBeNull();
+    expect(linkVin("https://www.truecar.com/used-cars-for-sale/listing/1HGCR6F75EA007880/")).toBeNull();
+    expect(linkVin("https://www.autolist.com/listings")).toBeNull();
   });
 });
 

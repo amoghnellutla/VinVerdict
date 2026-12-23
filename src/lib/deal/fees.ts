@@ -95,7 +95,7 @@ export function dealerSite(url: string | null | undefined): string | null {
   try {
     const h = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
     // Marketplaces list many dealers' cars: their address says nothing about which dealer.
-    return /(?:^|\.)(?:cargurus|cars|autotrader|carmax|carvana|truecar|edmunds|facebook|craigslist|offerup|ebay|autotempest|kbb)\.com$|craigslist\.org$/.test(h) ? null : h;
+    return /(?:^|\.)(?:cargurus|cars|autotrader|carmax|carvana|truecar|edmunds|facebook|craigslist|offerup|ebay|autotempest|autolist|kbb)\.com$|craigslist\.org$/.test(h) ? null : h;
   } catch {
     return null;
   }
