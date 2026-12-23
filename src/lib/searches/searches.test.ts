@@ -457,6 +457,15 @@ describe("the same car on two sites is one row", () => {
     expect(sameCar(c({ year: 2022, miles: 120_000 }, 18_510), c({ year: 2022, miles: 120_000 }, 19_400))).toBe(false);
     expect(sameCar(c({ year: 2022, miles: 122_903 }, 15_495), c({ year: 2022, miles: 122_950 }, 15_495))).toBe(false); // two exact readings 47 apart: two cars
   });
+  it("a company ending doesn't make two dealers (run audit 2026-12-22: one Accord Hybrid notified twice)", async () => {
+    const { sameSeller } = await import("./review");
+    const d = (dealer: string | null, seller: "dealer" | "private" | null = "dealer") => ({ car: { ...car(), dealer, seller } });
+    expect(sameSeller(d("Austin Auto Assistance LLC"), d("Austin Auto Assistance"))).toBe(true);
+    expect(sameSeller(d("Autohaus Expo, Inc."), d("AUTOHAUS EXPO"))).toBe(true);
+    // Still two sellers: different names, or a dealer and a private seller.
+    expect(sameSeller(d("Austin Auto Assistance LLC"), d("Austin Auto Group LLC"))).toBe(false);
+    expect(sameSeller(d("Austin Auto Assistance"), d(null, "private"))).toBe(false);
+  });
   it("a Craigslist repost is the same car until something says otherwise (live run 2026-12-11)", async () => {
     const { sameCar } = await import("./review");
     const B = "https://www.craigslist.org/view/d/";

@@ -716,8 +716,11 @@ export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car"> & { url?: str
  */
 export function sameSeller(a: Pick<Reviewed, "car">, b: Pick<Reviewed, "car">): boolean {
   if (a.car.seller && b.car.seller && a.car.seller !== b.car.seller) return false;
-  // Names only: one site names the dealer where another links its website.
-  const n = (r: Pick<Reviewed, "car">) => (r.car.seller === "private" ? "" : (r.car.dealer ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
+  // Names only: one site names the dealer where another links its website. A company ending (LLC, Inc, Co, Corp, Ltd)
+  // isn't part of the name: one site prints "Autohaus Expo LLC" where another prints "Autohaus Expo" (run audit
+  // 2026-12-22: one 2021 Accord Hybrid, VIN 1HGCV3F10MA017852, notified twice in one run, from its dealer's site and
+  // CarGurus). Like tidySeller in lib/dealsheet/identity.ts.
+  const n = (r: Pick<Reviewed, "car">) => (r.car.seller === "private" ? "" : (r.car.dealer ?? "").toLowerCase().replace(/\b(inc|llc|ltd|co|corp)\b\.?/g, "").replace(/[^a-z0-9]+/g, " ").trim());
   return !n(a) || !n(b) || n(a) === n(b);
 }
 
