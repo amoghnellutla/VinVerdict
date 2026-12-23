@@ -12,7 +12,7 @@ import { searchesFromRules } from "@/lib/searches/from-rules";
 import { myRulesAction } from "./rules";
 import { cheaperFound, type SimilarCar } from "@/lib/searches/similar";
 import { isVinFormat, normalizeVin } from "@/lib/vin";
-import { quotaBlock, recordUsage } from "@/lib/usage";
+import { dealerBlock, recordUsage } from "@/lib/usage";
 
 export type SearchFormState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; id: number };
 
@@ -87,7 +87,8 @@ export async function runSearchAction(id: number, now = false): Promise<RunState
   const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
   if (!now && Date.now() - last < EVERY_HOURS * 3_600_000) return { status: "skipped", next: new Date(last + EVERY_HOURS * 3_600_000).toISOString() };
 
-  const blocked = await quotaBlock({ marketcheck: dealerCalls(s) });
+  // Deep checks first: a dealer search runs only with what their share of the month leaves (lib/usage `dealerBlock`).
+  const blocked = await dealerBlock(dealerCalls(s));
   if (blocked) return { status: "error", message: blocked };
   const r = await dealerRun(s);
   await recordUsage({ marketcheck: r.calls });

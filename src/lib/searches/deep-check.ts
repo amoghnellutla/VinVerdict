@@ -41,7 +41,7 @@ export async function deepCheck(
     record: (counts: Partial<Record<Provider, number>>) => Promise<void>;
     untilMs: number;
     now?: Date;
-    /** Why the paid price check isn't run this time (a listing he shared when the month's quota is kept for searches). */
+    /** Why the paid price check isn't run this time (a listing he shared when the day's deep-check share is used). */
     noPrice?: string;
   },
 ): Promise<DeepResult> {

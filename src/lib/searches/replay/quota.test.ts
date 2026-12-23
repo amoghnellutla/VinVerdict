@@ -25,7 +25,7 @@ const db = {
 };
 vi.mock("@/lib/supabase/server", () => ({ createSupabase: vi.fn(async () => db) }));
 
-const { deepAllowance, MONTHLY_LIMIT, quotaBlock, recordUsage } = await import("@/lib/usage");
+const { dealerAllowance, deepAllowance, MONTHLY_LIMIT, quotaBlock, recordUsage } = await import("@/lib/usage");
 
 beforeEach(() => {
   Object.assign(meter, { calls: { marketcheck: 0, autodev: 0, tavily: 0 }, guest: 0, down: false, throws: false });
@@ -89,23 +89,22 @@ describe("AS-07: quotaBlock, each side of the 95% line", () => {
   });
 });
 
-describe("AS-07: the month's turn and the deep-check share", () => {
+describe("AS-07: the month's turn, the deep-check share and the dealer room", () => {
   it("the last minute of December keeps the rest for one day; the first of January starts the new month spread over 31 days", () => {
     // Dec 31: 1 day left, 475 - 400 = 75 spare MarketCheck, 4 a check: 18 checks; Auto.dev (950 - 0) / 1 / 2 = 475.
-    expect(deepAllowance({ used: { marketcheck: 400, autodev: 0, tavily: 0 }, now: new Date("2026-12-31T23:59:59Z"), dealerPerDay: {}, today: 0 }).left).toBe(18);
+    expect(deepAllowance({ used: { marketcheck: 400, autodev: 0, tavily: 0 }, now: new Date("2026-12-31T23:59:59Z"), today: 0 }).left).toBe(18);
     // Jan 1 (the meter is per month, so 0 used): 475 / 31 / 4 = 3.8: 3 a day.
-    expect(deepAllowance({ used: { marketcheck: 0, autodev: 0, tavily: 0 }, now: new Date("2027-01-01T00:00:00Z"), dealerPerDay: {}, today: 0 }).left).toBe(3);
+    expect(deepAllowance({ used: { marketcheck: 0, autodev: 0, tavily: 0 }, now: new Date("2027-01-01T00:00:00Z"), today: 0 }).left).toBe(3);
     // February 2027 has 28 days: 475 / 28 / 4 = 4.2: 4.
-    expect(deepAllowance({ used: { marketcheck: 0, autodev: 0, tavily: 0 }, now: new Date("2027-02-01T12:00:00Z"), dealerPerDay: {}, today: 0 }).left).toBe(4);
+    expect(deepAllowance({ used: { marketcheck: 0, autodev: 0, tavily: 0 }, now: new Date("2027-02-01T12:00:00Z"), today: 0 }).left).toBe(4);
   });
 
-  it("the daily dealer searches are kept first, and today's checks come off the day's share", () => {
-    // 17 days left on Dec 15: 475 - 100 - 17 x 20 = 35 spare, 35 / 17 / 4 = 0.5: none, with the reason.
-    const kept = deepAllowance({ used: { marketcheck: 100, autodev: 0, tavily: 0 }, now: new Date("2026-12-15T10:00:00Z"), dealerPerDay: { marketcheck: 20 }, today: 0 });
-    expect(kept.left).toBe(0);
-    expect(kept.why).toMatch(/under one deep check a day/);
-    // No dealer searches: 375 / 17 / 4 = 5.5: 5 a day, 2 already run: 3.
-    expect(deepAllowance({ used: { marketcheck: 100, autodev: 0, tavily: 0 }, now: new Date("2026-12-15T10:00:00Z"), dealerPerDay: {}, today: 2 }).left).toBe(3);
+  it("deep checks come first: nothing is held back for the dealer searches, and today's checks come off the day's share", () => {
+    // 17 days left on Dec 15: (475 - 100) / 17 / 4 = 5.5: 5 a day, 2 already run: 3.
+    expect(deepAllowance({ used: { marketcheck: 100, autodev: 0, tavily: 0 }, now: new Date("2026-12-15T10:00:00Z"), today: 2 }).left).toBe(3);
+    // The dealer searches wait instead: 17 x 2 deep checks x 4 = 136 kept, so they stop at 475 - 136 = 339.
+    expect(dealerAllowance({ used: { marketcheck: 336, autodev: 0, tavily: 0 }, now: new Date("2026-12-15T10:00:00Z"), calls: 3 })).toBeNull();
+    expect(dealerAllowance({ used: { marketcheck: 337, autodev: 0, tavily: 0 }, now: new Date("2026-12-15T10:00:00Z"), calls: 3 })).toMatch(/Kept for deep checks/);
   });
 });
 
