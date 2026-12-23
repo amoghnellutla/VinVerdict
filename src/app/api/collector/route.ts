@@ -237,7 +237,7 @@ export async function POST(request: Request) {
     // notices were worked out mid-run on part of the data and drop these (the live run of 2026-12-11 announced a $7,500
     // Camry the final review called too cheap to trust).
     const notDeals = [...view.left.flatMap((g) => g.cars.map((c) => c.fit.url)), ...(run.deep ?? []).filter((d) => d.decision === "skip").map((d) => d.url)].slice(0, 300);
-    // The phone notifications (lib/searches/phone): Strong candidates and verified Great deals right away, the rest for
+    // The phone notifications (lib/searches/phone): Strong candidates, verified Great deals and Good deals under 100k miles with a clean title on record (`sendNow`) right away, the rest for
     // the 12 PM digest. `summary` stays for a collector from before 2026-12-12.
     const phone = phoneNotes(runDeep, view, since);
     // To the installed VinVerdict app on his phone (Web Push), when he has turned it on: the notes go in his inbox, due

@@ -2527,7 +2527,7 @@ def main() -> int:
     ap.add_argument("--watch", action="store_true", help="run now in the screen's corner, without the pop-up (the agent's tray menu: Run a search now)")
     ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
     ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
-    ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone notifications through the free ntfy app: Strong candidates and verified Great deals right away, a 12 PM digest of the rest (off: stop them)")
+    ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone notifications through the free ntfy app: Strong candidates, verified Great deals and Good deals under 100k miles with a clean title on record right away, a 12 PM digest of the rest (off: stop them)")
     ap.add_argument("--flush", action="store_true", help="send the installed VinVerdict app's due notifications now (what the 7 AM and 12 PM task does)")
     ap.add_argument("--report", action="store_true", help="open the last run's report (every page searched and listing found) in your browser")
     a = ap.parse_args()

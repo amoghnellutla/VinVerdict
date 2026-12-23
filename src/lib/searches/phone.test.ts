@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { vinCheckDigit } from "@/lib/vin";
 import type { DeepResult } from "./deep-result";
 import { cleanDeep } from "./deep-result";
-import { deepNote, digestLine, fastNotes, milesShort, noteMessages, phoneNotes, shortName, titleWords } from "./phone";
+import { deepNote, digestLine, fastNotes, milesShort, noteMessages, phoneNotes, sendNow, shortName, titleWords } from "./phone";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 import { runView } from "./run-view";
 import type { RunFit } from "./collector-run";
@@ -103,5 +103,34 @@ describe("the fast lane's notes: 'Just listed' for a verified Great deal, the re
     const out = fastNotes(reviewed, new Set(reviewed.map((r) => r.url)), {}, "America/New_York");
     expect(out.urgent).toEqual([]);
     expect(out.digest.map((d) => d.url)).toEqual([car(3).url]);
+  });
+});
+
+describe("a Good deal under 100k miles with a clean title on record goes now (Amogh, 2026-12-22)", () => {
+  const dealer = (id: number, o: Partial<Omit<Reviewed, "car">> & { car?: object } = {}) => car(id, { source: "dealer", ...o });
+  it("Good, 88k miles, Carfax clean through the dealer feed: now, headed Good deal, title verified", () => {
+    const view = runView([fit(1)], [dealer(1)]);
+    const out = phoneNotes([], view, SINCE);
+    expect(out.urgent).toEqual([{ title: "Good deal: 2016 Camry Hybrid XLE", lines: ["Title: Clean (verified)", "Price: $12,900", "Color: Silver", "Miles: 88k"], url: dealer(1).url }]);
+    expect(out.digest).toEqual([]);
+  });
+  it("his own history report says clean: now, from any site", () => {
+    expect(sendNow(car(1, { track: { history: "clean" } as Reviewed["track"] }))).toBe(true);
+  });
+  it("waits for the digest: the ad's word only, 100k miles or more, miles unknown, or a check that fails", () => {
+    expect(sendNow(car(1))).toBe(false);
+    expect(sendNow(dealer(2, { car: { miles: 100_000 } }))).toBe(false);
+    expect(sendNow(dealer(3, { car: { miles: null } }))).toBe(false);
+    expect(sendNow(dealer(4, { flags: [] }))).toBe(false);
+    expect(sendNow(dealer(5, { titleRisk: true }))).toBe(false);
+    expect(sendNow(dealer(6, { track: { history: "problem" } as Reviewed["track"] }))).toBe(false);
+    expect(sendNow(dealer(7, { tier: "fair" }))).toBe(false);
+  });
+  it("the fast lane uses the same rule: Just listed", () => {
+    const out = fastNotes([dealer(1)], new Set([dealer(1).url]), {}, "America/New_York");
+    expect(out.urgent.map((n) => n.title)).toEqual(["Just listed: 2016 Camry Hybrid XLE"]);
+  });
+  it("a Great deal goes now as before, whatever its miles", () => {
+    expect(sendNow(car(1, { tier: "great", car: { miles: 140_000 } }))).toBe(true);
   });
 });
