@@ -69,8 +69,8 @@ describe("two-step login input", () => {
 
 describe("isOwnerOnlyPath (the owner's own tools; other logins go to My cars)", () => {
   it("covers Auto search, Alerts, Settings, the lab and Search, and nothing else", () => {
-    for (const p of ["/searches", "/searches/12", "/searches/market", "/alerts", "/settings", "/lab/research", "/search"]) expect(isOwnerOnlyPath(p)).toBe(true);
-    for (const p of ["/", "/checked", "/car/3", "/shortlist", "/compare", "/deal", "/searchesx", "/mine"]) expect(isOwnerOnlyPath(p)).toBe(false);
+    for (const p of ["/searches", "/searches/12", "/searches/market", "/alerts", "/reports", "/settings", "/lab/research", "/search"]) expect(isOwnerOnlyPath(p)).toBe(true);
+    for (const p of ["/", "/checked", "/car/3", "/shortlist", "/compare", "/deal", "/searchesx", "/reportsx", "/mine"]) expect(isOwnerOnlyPath(p)).toBe(false);
   });
 });
 

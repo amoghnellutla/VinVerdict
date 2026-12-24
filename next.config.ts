@@ -20,7 +20,7 @@ const securityHeaders = [
   ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]),
 ];
 
-const PRIVATE_PATHS = ["/checked", "/alerts", "/car/:path*", "/compare", "/search", "/settings", "/login", "/mfa", "/share", "/offline"];
+const PRIVATE_PATHS = ["/checked", "/alerts", "/reports", "/car/:path*", "/compare", "/search", "/settings", "/login", "/mfa", "/share", "/offline"];
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
