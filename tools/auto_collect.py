@@ -1735,13 +1735,18 @@ def run_fits(rows: list[dict]) -> list[dict]:
     return [{"url": k["url"], "label": k["label"], "where": r["where"], "search": r["search"]} for r, k in unique_fits(rows)]
 
 
-def deep_checks(cfg: dict, rows: list[dict], state: dict) -> list[dict]:
+def deep_checks(cfg: dict, rows: list[dict], state: dict, gather=None) -> list[dict]:
     """
     VinVerdict's deep check of the best cars this run found (Auto search plan, step 4): the full check with the price
     check and the free AI analyst, one car per request. VinVerdict picks the car and refuses beyond the day's even share
     of the free quota; this only remembers which listings were checked (a week, unless the price drops) and how many
     today, so the same car isn't checked twice. Every answer from the last week rides along with each run's report
     (newest 10), so the Auto search page keeps showing it while the car is listed; the phone note names only new ones.
+
+    Deep check v2 (Dec 24): the buyer's report needs the listing's whole page, which only this PC's browser reads
+    reliably (servers get bot walls). VinVerdict may first answer {"gather": {"url", "key"}}: then gather(url) reads that
+    page in the run's browser (gather_page) and the same request goes again with it ("page"). One page per car, never
+    more; a VinVerdict that doesn't ask (no "gather") gets exactly the old exchange, and so does a run with no browser.
     """
     fits = run_fits(rows)
     now = time.time()
@@ -1754,10 +1759,17 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict) -> list[dict]:
     for i in range(DEEP_PER_RUN):
         today = sum(1 for v in checked.values() if v.get("day") == day)
         done = [{"key": k, "price": v["price"]} for k, v in checked.items()]
-        got = api(cfg, {"op": "deep", "fits": fits, "done": done, "today": today, "listed": listed_out(state, gone_only=True, n=500)}, timeout=90)
+        body = {"op": "deep", "fits": fits, "done": done, "today": today, "listed": listed_out(state, gone_only=True, n=500)}
+        got = api(cfg, body, timeout=90)
         # How many deep checks VinVerdict may run today, and why (the free quota's numbers), once per run.
         if i == 0 and isinstance(got.get("note"), str):
             print("Deep check budget:", got["note"])
+        ask = gather_request(got)
+        if ask:
+            # VinVerdict wants the car's whole page first: read once (or say why it couldn't be), then asked again with
+            # it. The answer takes longer (the report is written then), hence the longer wait.
+            page = gather(ask["url"]) if gather else page_dict(ask["url"], "", [], [], "the run's browser wasn't open")
+            got = api(cfg, {**body, "page": page}, timeout=120)
         result = got.get("result")
         if "error" in got or not result:
             if got.get("error") and got["error"] != "Unknown request.":
@@ -1769,6 +1781,9 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict) -> list[dict]:
         state["deep"] = checked
         save(STATE, state)
         print(f"Deep check: {result['name']} ${result['price']:,}: {result['decision']}")
+        said = deep_report_line(result, got.get("report"))
+        if said:
+            print(said)
         if got.get("left", 0) < 1:
             break
     state["deep"] = checked
@@ -1779,6 +1794,192 @@ def kept_answers(checked: dict) -> list[dict]:
     """The last week's deep-check answers, newest first, at most 10 (what a run report carries)."""
     rows = sorted((v for v in checked.values() if isinstance(v.get("result"), dict)), key=lambda v: -v.get("at", 0))
     return [v["result"] for v in rows[:10]]
+
+
+# The deep check's page read (Deep check v2, Dec 24): the listing's words, its Carfax/AutoCheck links and its photos,
+# for VinVerdict's buyer's report. About a minute at most; nothing is clicked but Facebook's "See more" (as the run's
+# opens do), and a bot check or log-in wall is reported, never got around.
+DEEP_GATHER_SECONDS = 60
+DEEP_TEXT_MAX = 20000
+DEEP_LINKS = 10
+DEEP_PHOTOS = 8
+DEEP_PHOTO_BYTES = 1_500_000
+# All photos together: the request to VinVerdict must stay under Vercel's 4.5 MB body limit (base64 adds a third).
+DEEP_PHOTOS_TOTAL = 3_000_000
+DEEP_PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
+DEEP_PHOTO_MIN_W = 400
+REPORT_HOSTS = ("carfax.com", "autocheck.com")
+# The page's text, the links on it, its images (shown size, srcset, lazy data-src) and where the browser ended up.
+READ_DEEP = """() => {
+  const b = document.body ? document.body.innerText : '';
+  const links = Array.from(document.querySelectorAll('a[href]')).map(a => a.href).filter(h => /carfax\\.com|autocheck\\.com/i.test(h)).slice(0, 50);
+  const imgs = Array.from(document.images).slice(0, 400).map(i => ({ src: i.currentSrc || i.src || '', w: i.naturalWidth || 0, srcset: i.getAttribute('srcset') || '', data: i.getAttribute('data-src') || '' }));
+  return { text: b.slice(0, 100000), links, imgs, final: location.href };
+}"""
+
+
+def gather_request(got) -> dict | None:
+    """The listing VinVerdict wants read before its deep check ({"url", "key"}), or None: an answer with a result, an
+    error, or one from a VinVerdict that doesn't know the handshake (no "gather"), all handled as before."""
+    if not isinstance(got, dict) or "error" in got or got.get("result"):
+        return None
+    g = got.get("gather")
+    if not isinstance(g, dict) or not web_url(g.get("url")):
+        return None
+    return {"url": g["url"], "key": g["key"] if isinstance(g.get("key"), str) else listing_key(g["url"])}
+
+
+def web_url(url, https_only: bool = False) -> bool:
+    """An http(s) address with a host and no login in it (never file:, javascript: or data:)."""
+    if not isinstance(url, str):
+        return False
+    try:
+        u = urllib.parse.urlsplit(url.strip())
+    except ValueError:
+        return False
+    return u.scheme in (("https",) if https_only else ("https", "http")) and bool(u.hostname) and not u.username and not u.password
+
+
+def cap_text(text, n: int = DEEP_TEXT_MAX) -> str:
+    """The page's words with its runs of spaces and blank lines made one space, at most n characters."""
+    return " ".join(str(text or "").split())[:n]
+
+
+def report_links(hrefs, n: int = DEEP_LINKS) -> list[str]:
+    """The page's links to a Carfax or AutoCheck report (a dealer's free history report), https only, each once."""
+    out = []
+    for h in hrefs or []:
+        if not web_url(h, https_only=True):
+            continue
+        host = (urllib.parse.urlsplit(h.strip()).hostname or "").lower()
+        if any(host == d or host.endswith("." + d) for d in REPORT_HOSTS) and h.strip() not in out:
+            out.append(h.strip())
+        if len(out) >= n:
+            break
+    return out
+
+
+def srcset_largest(srcset: str) -> tuple[str, int]:
+    """The biggest picture a srcset offers and its width ("a.jpg 640w, b.jpg 1600w" -> ("b.jpg", 1600)); ("", 0) when
+    it names no widths (an "x" list: its last is the biggest)."""
+    best, w = "", 0
+    last = ""
+    for part in str(srcset or "").split(","):
+        bits = part.strip().split()
+        if not bits:
+            continue
+        last = bits[0]
+        m = re.fullmatch(r"(\d+)w", bits[1]) if len(bits) > 1 else None
+        if m and int(m.group(1)) > w:
+            best, w = bits[0], int(m.group(1))
+    return (best, w) if best else (last, 0)
+
+
+def pick_photos(imgs, base: str, n: int = DEEP_PHOTOS * 2, min_w: int = DEEP_PHOTO_MIN_W) -> list[str]:
+    """The listing's gallery photos to download, in page order: images at least min_w px wide (as loaded, or as their
+    srcset says), the biggest version each offers, each address once. Twice as many as are sent, for the ones that fail."""
+    out, seen = [], set()
+    for i in imgs or []:
+        if not isinstance(i, dict):
+            continue
+        big, sw = srcset_largest(i.get("srcset") or "")
+        try:
+            w = max(int(i.get("w") or 0), sw)
+        except (TypeError, ValueError):
+            w = sw
+        u = big or i.get("src") or i.get("data") or ""
+        if w < min_w or not isinstance(u, str) or not u:
+            continue
+        u = urllib.parse.urljoin(base, u.strip()).split("#")[0]
+        if not web_url(u) or u in seen:
+            continue
+        seen.add(u)
+        out.append(u)
+        if len(out) >= n:
+            break
+    return out
+
+
+def photo_ok(ctype, body, used: int = 0) -> bool:
+    """A photo worth sending: a JPEG, PNG or WebP, not empty, at most 1.5 MB, and room left in the request for it."""
+    kind = str(ctype or "").split(";")[0].strip().lower()
+    return kind in DEEP_PHOTO_TYPES and 0 < len(body or b"") <= DEEP_PHOTO_BYTES and used + len(body) <= DEEP_PHOTOS_TOTAL
+
+
+def fetch_photos(ctx, urls: list[str], end: float) -> list[str]:
+    """Downloads the photos with the browser's own session (context.request: its cookies, as the page loaded them),
+    base64 without a data: prefix. One try each; a failure is skipped; stops at DEEP_PHOTOS or the gather's end."""
+    out, used = [], 0
+    for u in urls:
+        left = end - time.monotonic()
+        if len(out) >= DEEP_PHOTOS or left < 2:
+            break
+        try:
+            r = ctx.request.get(u, timeout=min(10000, left * 1000))
+            if not r.ok:
+                continue
+            ctype, body = r.headers.get("content-type", ""), r.body()
+        except Exception:
+            continue
+        if photo_ok(ctype, body, used):
+            used += len(body)
+            out.append(base64.b64encode(body).decode("ascii"))
+    return out
+
+
+def page_dict(url: str, text, links, photos, error: str | None = None) -> dict:
+    """What's sent back as "page": the words (capped), the report links, the photos; or, when the page couldn't be read,
+    nothing of it and why."""
+    if error:
+        return {"url": url, "text": "", "links": [], "photos": [], "error": str(error)[:120]}
+    return {"url": url, "text": cap_text(text), "links": report_links(links), "photos": [p for p in photos or [] if isinstance(p, str)][:DEEP_PHOTOS]}
+
+
+def gather_page(win, status, url: str, walled: set[str], budget: float = DEEP_GATHER_SECONDS) -> dict:
+    """Reads the deep check's listing in the run's browser (its profile and session). A site whose bot check refused
+    the browser earlier in the run isn't tried; a bot check, Facebook's log-in wall, an error page or an empty page
+    sends why instead of the page. Nothing is solved or got around."""
+    if not web_url(url):
+        return page_dict(str(url)[:300], "", [], [], "not a web address")
+    site = listing_site(url)
+    if site in walled:
+        return page_dict(url, "", [], [], "the site's bot check refused the browser earlier this run")
+    status.say("Reading the deep check car's page", "Its whole listing and photos, for VinVerdict's buyer's report", 0.97)
+    pause()
+    end = time.monotonic() + budget
+    try:
+        page = win.alive()
+        resp = page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        win.fit(force=True)
+        win.wait(4000)
+        final = page.url
+        if resp is not None and resp.status >= 400:
+            return page_dict(url, "", [], [], f"the page answered {resp.status}")
+        if "facebook.com" in final and ("/login" in final or "checkpoint" in final):
+            return page_dict(url, "", [], [], "a log-in wall")
+        if bot_wall(page):
+            walled.add(site)
+            return page_dict(url, "", [], [], "a bot check")
+        if "facebook.com" in final:
+            expand_fb(page, win.wait)
+        got = page.evaluate(READ_DEEP)
+    except Exception as e:
+        return page_dict(url, "", [], [], f"couldn't load the page ({str(e)[:60]})")
+    if not isinstance(got, dict) or not cap_text(got.get("text")):
+        return page_dict(url, "", [], [], "an empty page")
+    shots = fetch_photos(win.ctx, pick_photos(got.get("imgs"), got.get("final") or url), end)
+    return page_dict(url, got.get("text"), got.get("links"), shots)
+
+
+def deep_report_line(result: dict, report) -> str | None:
+    """The log's line for a deep check's buyer's report: the car and its call in words (no link: it's on the Deep
+    checks page). None when the answer has no report."""
+    if not isinstance(report, dict) or not isinstance(report.get("callText"), str) or not report["callText"].strip():
+        return None
+    call = " ".join(report["callText"].split())[:200]
+    name = str(result.get("name") or "").strip() if isinstance(result, dict) else ""
+    said = call if not name or call.startswith(name) else f"{name}: {call}"
+    return f"Deep report: {said} (on VinVerdict's Deep checks page)"
 
 
 # Still listed? (Amogh 2026-12-17: Best so far showed cars taken down or sold.) Each run re-opens a few of the current
@@ -2312,20 +2513,21 @@ def run(view: str = "hidden") -> int:
             save(STATE, state)
         print(f"Opened {opened} listing{'s' if opened != 1 else ''} of {len({listing_key(u) for _, u, _ in to_open})} that fit.")
         checks = recheck_listings(win, status, rechecks, walled)
+        photos.close()
+        save(STATE, state)
+        try:
+            send_checks(cfg, state, checks)
+        except Exception as e:  # never stops the run's own report
+            print("Still listed?: not read:", str(e)[:120])
+        save(STATE, state)
+        status.say("Checking the run's best car", "The day's deep check: VinVerdict's full check of a Great or Good deal, if there is one", 0.96)
+        # Before the browser closes: VinVerdict may ask for the car's whole page, read in this browser (gather_page).
+        try:
+            deep = deep_checks(cfg, report, state, gather=lambda u: gather_page(win, status, u, walled))
+        except Exception as e:  # a slow or unreachable VinVerdict never stops the run's own report
+            print("Deep check skipped:", str(e)[:120])
+            deep = kept_answers(state.get("deep", {}))
         win.close()
-    photos.close()
-    save(STATE, state)
-    try:
-        send_checks(cfg, state, checks)
-    except Exception as e:  # never stops the run's own report
-        print("Still listed?: not read:", str(e)[:120])
-    save(STATE, state)
-    status.say("Checking the run's best car", "The day's deep check: VinVerdict's full check of a Great or Good deal, if there is one", 0.96)
-    try:
-        deep = deep_checks(cfg, report, state)
-    except Exception as e:  # a slow or unreachable VinVerdict never stops the run's own report
-        print("Deep check skipped:", str(e)[:120])
-        deep = kept_answers(state.get("deep", {}))
     save(STATE, state)
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
