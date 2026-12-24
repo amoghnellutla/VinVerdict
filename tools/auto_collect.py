@@ -1758,8 +1758,10 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict, gather=None) -> list[d
     day = time.strftime("%Y-%m-%d", time.gmtime())
     for i in range(DEEP_PER_RUN):
         today = sum(1 for v in checked.values() if v.get("day") == day)
+        # Of today's, the ones that ran the paid price check: past those, VinVerdict gives free reports (no paid call).
+        today_paid = sum(1 for v in checked.values() if v.get("day") == day and (v.get("result") or {}).get("priced") is True)
         done = [{"key": k, "price": v["price"]} for k, v in checked.items()]
-        body = {"op": "deep", "fits": fits, "done": done, "today": today, "listed": listed_out(state, gone_only=True, n=500)}
+        body = {"op": "deep", "fits": fits, "done": done, "today": today, "today_paid": today_paid, "listed": listed_out(state, gone_only=True, n=500)}
         got = api(cfg, body, timeout=90)
         # How many deep checks VinVerdict may run today, and why (the free quota's numbers), once per run.
         if i == 0 and isinstance(got.get("note"), str):
@@ -1804,8 +1806,9 @@ DEEP_TEXT_MAX = 20000
 DEEP_LINKS = 10
 DEEP_PHOTOS = 8
 DEEP_PHOTO_BYTES = 1_500_000
-# All photos together: the request to VinVerdict must stay under Vercel's 4.5 MB body limit (base64 adds a third).
-DEEP_PHOTOS_TOTAL = 3_000_000
+# All photos together: the request to VinVerdict must stay under Vercel's 4.5 MB body limit (base64 adds a third, and
+# the run's listings ride along in the same request), so 2 MB of photos (about 2.7 MB sent).
+DEEP_PHOTOS_TOTAL = 2_000_000
 DEEP_PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
 DEEP_PHOTO_MIN_W = 400
 REPORT_HOSTS = ("carfax.com", "autocheck.com")
