@@ -65,15 +65,9 @@ export function underPressure(daysListed: number | null, soldDays: number | null
 /** US average, about 13,500 miles a year (FHWA, REF.fhwa); Amogh's line for heavy use (rideshare, long commutes). */
 export const HEAVY_USE_PER_YEAR = 15_000;
 
-/** A car's age in years, from January 1 of its model year (about when most go into service); never under half a year. */
-export function carAgeYears(modelYear: number, now = new Date()): number {
-  return Math.max(0.5, (now.getTime() - Date.UTC(modelYear, 0, 1)) / (365.25 * 86_400_000));
-}
+import { carAgeYears, milesPerYear } from "@/lib/car-age";
 
-/** Miles a year so far (rounded to the nearest 100). */
-export function milesPerYear(miles: number, modelYear: number, now = new Date()): number {
-  return Math.round(miles / carAgeYears(modelYear, now) / 100) * 100;
-}
+export { carAgeYears, milesPerYear };
 
 /** The most miles a car of `modelYear` can have and still average `perYear` or less. */
 export function milesCap(modelYear: number, perYear: number, now = new Date()): number {

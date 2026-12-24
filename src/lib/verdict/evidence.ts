@@ -11,6 +11,7 @@ import type { Fit } from "@/lib/rules/rules";
 import type { PriceAnswer } from "@/lib/value/answer";
 import type { OutsideFact } from "./outside";
 import { REF } from "@/lib/sources";
+import { dealerGroups } from "@/lib/history/summary";
 
 /**
  * How far a fact can be trusted, best first: an official record (NHTSA, FuelEconomy.gov), a record the buyer read or
@@ -101,6 +102,9 @@ export function ruleFacts(fit: Fit | null, fromQuestion = false): Fact[] {
   }));
 }
 
+/** Rule findings that are miles a year, worked out from the ad. */
+const MILES_RATE = new Set(["high-miles", "mileage-low"]);
+
 export function buildEvidence(e: EvidenceInput): Fact[] {
   const out: Fact[] = [];
   out.push(...ruleFacts(e.fit, e.fitFromQuestion));
@@ -109,13 +113,15 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
     // A VIN record on two or more separate sites carrying the VIN is confirmed online; on one, it's still unconfirmed.
     const web = f.evidence === "web" ? e.web ?? null : null;
     const confirmed = !!web && web.sites >= 2;
+    // Miles a year is worked out by VinVerdict from the ad's miles, not the seller's words (deep check of 2026-12-23).
+    const worked = MILES_RATE.has(f.id);
     out.push({
       id: `f:${f.id}`,
       text: clip(`${f.title}. ${f.reason}`),
-      trust: confirmed ? "web" : FINDING_TRUST[f.evidence],
+      trust: confirmed ? "web" : worked ? "computed" : FINDING_TRUST[f.evidence],
       weight: SEVERITY_WEIGHT[f.severity],
       topic: f.evidence === "web" ? (confirmed ? "history" : "outside") : f.area === "car" || f.id.startsWith("history-") || f.id.startsWith("live-") || f.id.startsWith("report-") ? "history" : "listing",
-      source: web ? `Web research: ${web.sites} site${web.sites === 1 ? "" : "s"} carrying this VIN` : FINDING_SOURCE[f.evidence],
+      source: web ? `Web research: ${web.sites} site${web.sites === 1 ? "" : "s"} carrying this VIN` : worked ? "VinVerdict, from the ad's miles and model year" : FINDING_SOURCE[f.evidence],
       ...(web?.href ? { href: web.href } : {}),
     });
   }
@@ -157,11 +163,15 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
   }
 
   if (e.miles != null) {
-    out.push({
-      id: "miles", topic: "car", trust: "ad", source: "The ad",
-      weight: e.milesPerYear != null && e.milesPerYear > 20_000 ? "warn" : "info",
-      text: `${e.miles.toLocaleString("en-US")} miles${e.milesPerYear != null ? `, about ${e.milesPerYear.toLocaleString("en-US")} a year (the US average is about 13,500)` : ""}.`,
-    });
+    out.push({ id: "miles", topic: "car", trust: "ad", source: "The ad", weight: "info", text: `${e.miles.toLocaleString("en-US")} miles.` });
+    // Miles a year once: the rule finding says it when it fired, else this (VinVerdict's arithmetic, not the ad's words).
+    if (e.milesPerYear != null && !e.findings.some((f) => MILES_RATE.has(f.id))) {
+      out.push({
+        id: "miles:per-year", topic: "car", trust: "computed", source: "VinVerdict, from the ad's miles and model year",
+        weight: e.milesPerYear > 20_000 ? "warn" : "info",
+        text: `About ${e.milesPerYear.toLocaleString("en-US")} miles a year (the US average is about 13,500).`,
+      });
+    }
   }
   if (e.breaks) out.push({ id: "breaks", topic: "car", trust: "official", weight: "info", source: "NHTSA owner complaints and the maker's bulletins", href: e.breaks.href, text: e.breaks.text });
   if (e.battery) out.push({ id: "battery", topic: "car", trust: "official", weight: e.battery.over ? "warn" : "info", source: "The maker's published warranty", href: e.battery.href, text: `${e.battery.text}.` });
@@ -169,9 +179,16 @@ export function buildEvidence(e: EvidenceInput): Fact[] {
   if (e.history) {
     const h = e.history;
     if (h.salePeriods > 1 || h.sellers.length > 1) {
+      // Stores of one dealer group are one business moving the car between lots, not that many sellers.
+      const group = dealerGroups(h.sellers)[0];
+      const who = h.sellers.length > 1
+        ? `, by ${h.sellers.length} sellers (${h.sellers.slice(0, 4).join(", ")}${h.sellers.length > 4 ? ` and ${h.sellers.length - 4} more` : ""})${group && group.members.length >= 2 ? `; ${group.members.length} of them are likely stores of one dealer group (names starting "${group.word}")` : ""}`
+        : "";
+      // Twice in a car's life is a resale; more often can mean a problem buyers found.
+      const often = h.salePeriods > 2;
       out.push({
-        id: "history:relisted", topic: "history", trust: "feed", weight: "warn", source: "Listing history (MarketCheck)",
-        text: clip(`For sale ${h.salePeriods > 1 ? `${h.salePeriods} separate times` : "before"}${h.sellers.length > 1 ? `, by ${h.sellers.length} sellers (${h.sellers.slice(0, 4).join(", ")}${h.sellers.length > 4 ? ` and ${h.sellers.length - 4} more` : ""})` : ""}${h.firstSeen ? `, first seen ${h.firstSeen.slice(0, 10)}` : ""}. A car that keeps coming back to market can mean a problem buyers found.`),
+        id: "history:relisted", topic: "history", trust: "feed", weight: often ? "warn" : "info", source: "Listing history (MarketCheck)",
+        text: clip(`For sale ${h.salePeriods > 1 ? `${h.salePeriods} separate times` : "before"}${who}${h.firstSeen ? `, first seen ${h.firstSeen.slice(0, 10)}` : ""}.${often ? " A car that keeps coming back to market can mean a problem buyers found." : " One earlier sale is normal for a car this age; the history report shows why it changed hands."}`),
       });
     }
     if (h.daysListed != null && h.daysListed >= 45) {

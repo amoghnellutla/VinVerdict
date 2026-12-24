@@ -257,6 +257,24 @@ export function sameSeller(a: string, b: string): boolean {
   return shared >= 2 && shared >= Math.min(x.length, y.size) * 0.6;
 }
 
+/** Car makes: a dealer named for its make ("Toyota of Hampton") isn't a group because of that word. */
+const MAKE_WORDS = new Set(["toyota", "honda", "acura", "lexus", "nissan", "infiniti", "ford", "lincoln", "chevrolet", "chevy", "gmc", "buick", "cadillac", "dodge", "chrysler", "jeep", "ram", "kia", "hyundai", "genesis", "mazda", "subaru", "volkswagen", "audi", "bmw", "mercedes", "volvo", "mitsubishi", "used", "new", "car", "truck", "trucks", "sales"]);
+
+/**
+ * Sellers that look like stores of one dealer group: two or more names starting with the same distinctive word
+ * ("Priority Toyota Hampton", "Priority Chevrolet Newport News", "Priority Acura"). A guess from the names (the
+ * deep check of 2026-12-23 called them "13 sellers"), so it's said as "likely".
+ */
+export function dealerGroups(names: string[]): { word: string; members: string[] }[] {
+  const by = new Map<string, string[]>();
+  for (const n of names) {
+    const w = sellerWords(n)[0];
+    if (!w || w.length < 4 || MAKE_WORDS.has(w) || /^\d+$/.test(w)) continue;
+    by.set(w, [...(by.get(w) ?? []), n]);
+  }
+  return [...by.entries()].filter(([, m]) => m.length >= 2).map(([w, members]) => ({ word: w[0].toUpperCase() + w.slice(1), members })).sort((a, b) => b.members.length - a.members.length);
+}
+
 /** Plain one-line facts for the history panel. */
 export function historyHighlights(h: HistorySummary): string[] {
   const out: string[] = [];

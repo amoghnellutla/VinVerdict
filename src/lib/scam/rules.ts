@@ -15,6 +15,7 @@ import type { DecodedVin } from "@/lib/nhtsa/parse";
 import { modelNamed, reviewsSayBranded, thisCarPart, withoutSellerReviews, type ParsedListing } from "@/lib/listing/parse";
 import { hasUnnegated, normalizeText } from "@/lib/listing/text";
 import { checkVin } from "@/lib/vin";
+import { ageText, milesPerYear } from "@/lib/car-age";
 import { financeExample } from "@/lib/listing/finance";
 
 export type RuleAction = "hide" | "flag" | "info";
@@ -413,11 +414,12 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
       add("mileage-low", "flag", "Suspiciously low miles",
         `${l.miles.toLocaleString("en-US")} miles over ${age} years is under 500 a year. Possible odometer rollback; check service records and the NICB/Carfax history.`);
     }
-    // US average is about 13,500 miles a year (FHWA). 20k+ usually means fleet, rideshare or delivery use.
-    const perYear = l.miles / age;
+    // US average is about 13,500 miles a year (FHWA). 20k+ usually means fleet, rideshare or delivery use. The same
+    // age and rounding as every other miles-a-year number (lib/car-age).
+    const perYear = milesPerYear(l.miles, year, input.now ?? new Date());
     if (l.miles >= 40_000 && perYear >= HIGH_MILES_PER_YEAR) {
       add("high-miles", "flag", "Very high miles for its age",
-        `${l.miles.toLocaleString("en-US")} miles in about ${age} years is ${Math.round(perYear / 1000)}k a year, versus about 13.5k for a typical car. That usually means rideshare, delivery or fleet use: expect more wear, check service records, and price it as a high-mileage car.`);
+        `${l.miles.toLocaleString("en-US")} miles in ${ageText(year, input.now ?? new Date())} is about ${perYear.toLocaleString("en-US")} a year, versus about 13.5k for a typical car. That usually means rideshare, delivery or fleet use: expect more wear, check service records, and price it as a high-mileage car.`);
     }
   }
 

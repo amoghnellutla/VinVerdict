@@ -20,8 +20,13 @@ export const SIGNS = {
   flood_signs: { name: "Possible water damage", why: "A water line, silt, mud or rust shows inside the cabin, trunk or under the seats: flood cars hide electrical problems. Check under the carpets and the spare-tire well, and read the title." },
   airbag_deployed: { name: "Airbag cover or dash out of place", why: "An airbag cover, steering-wheel center or dash panel looks replaced or uneven: a deployed airbag means a serious crash. Ask, and get the history report." },
   mismatched_wheels: { name: "Wheels or tires that don't match", why: "One wheel or tire differs from the others: a replaced wheel can follow a curb strike or a crash. Check the alignment on the test drive." },
+  worn_interior: { name: "Worn seats or steering wheel", why: "Cracked or creased seat leather, or a shiny worn steering wheel: wear that matches high miles (or more use than the miles say). Fine on a cheap car; a reason to check the odometer story if the miles are low." },
+  hazy_headlights: { name: "Hazy or yellowed headlights", why: "Clouded headlight lenses cut light at night. A cheap fix (a restoration kit or new lenses), worth a little off the price." },
+  worn_tires: { name: "Tires that look worn", why: "Little tread or cracked sidewalls: new tires are a near-term cost. Check the tread depth and the date code on each tire." },
 } as const;
 export type SignKey = keyof typeof SIGNS;
+/** Wear you'd expect with age and miles: worth knowing and pricing, not a sign of a hidden problem. */
+const WEAR = new Set<SignKey>(["worn_interior", "hazy_headlights", "worn_tires"]);
 
 export const PLACES = ["front", "rear", "left_side", "right_side", "hood", "roof", "trunk", "interior", "dashboard", "engine_bay", "wheel", "underside"] as const;
 export type Place = (typeof PLACES)[number];
@@ -112,7 +117,7 @@ export function photoFindings(reads: PhotoRead[], ad: { miles: number | null; vi
   for (const r of [...reads].sort((a, b) => a.n - b.n)) {
     for (const s of r.signs) {
       out.push({
-        tone: s.key === "flood_signs" || s.key === "airbag_deployed" ? "bad" : "warn",
+        tone: s.key === "flood_signs" || s.key === "airbag_deployed" ? "bad" : WEAR.has(s.key) ? "info" : "warn",
         photo: r.n,
         title: `${SIGNS[s.key].name}${s.where ? ` (${PLACE_TEXT[s.where]})` : ""}, photo ${r.n}`,
         text: SIGNS[s.key].why + look,
