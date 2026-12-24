@@ -3,7 +3,7 @@ import { summarizeHistory } from "@/lib/history/summary";
 import { fitCheck, type FitCar } from "@/lib/rules/rules";
 import { photoFindings } from "@/lib/ai/photo-read";
 import { readPage } from "./page";
-import { buildReport, reportProblems, type ReportInput } from "./report";
+import { buildReport, niceMake, reportProblems, type ReportInput } from "./report";
 import * as A from "./accord2017.fixture";
 
 const fit: FitCar = {
@@ -100,5 +100,16 @@ describe("the call", () => {
   });
   it("is Buy if when nothing better is found and the price is fair", () => {
     expect(buildReport(accord({ alternatives: [] })).call).toBe("buy-if");
+  });
+});
+
+describe("makes as people write them", () => {
+  it("title-cases NHTSA's capitals and keeps short ones", () => {
+    expect(niceMake("HONDA")).toBe("Honda");
+    expect(niceMake("MERCEDES-BENZ")).toBe("Mercedes-Benz");
+    expect(niceMake("LAND ROVER")).toBe("Land Rover");
+    expect(niceMake("BMW")).toBe("BMW");
+    expect(niceMake("Toyota")).toBe("Toyota");
+    expect(niceMake(null)).toBeNull();
   });
 });

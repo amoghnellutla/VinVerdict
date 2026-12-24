@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cleanRun, loggedOutPage } from "./collector-run";
+import { cleanRun, loggedOutPage, REPORTS_KEPT } from "./collector-run";
+import { accordInput } from "@/lib/buyer-report/accord2017.fixture";
+import { buildReport, fitReport } from "@/lib/buyer-report/report";
 
 const NOW = new Date("2026-12-09T12:48:00Z");
 
@@ -26,6 +28,19 @@ describe("the collector's run report", () => {
     expect(run).not.toHaveProperty("extra");
     expect(cleanRun({ pages: [] })).toBeNull();
     expect(cleanRun("nope")).toBeNull();
+  });
+
+  it("carries the newest buyer's reports (cleaned strictly) while the run report stays inside its stored limit", () => {
+    const report = fitReport(buildReport(accordInput()));
+    const page = { where: "Facebook miami", url: "https://www.facebook.com/marketplace/miami/search?query=camry", read: 1 };
+    const run = cleanRun({ pages: [page], fits: [], deals: 0, reports: [report, { v: 2 }, "junk"] }, NOW)!;
+    expect(run.reports).toHaveLength(1);
+    expect(run.reports![0]).toMatchObject({ key: report.key, call: report.call, name: report.name });
+    expect(cleanRun({ pages: [page], fits: [] }, NOW)).not.toHaveProperty("reports");
+    // More than it keeps: only the first (newest) few.
+    const many = cleanRun({ pages: [page], fits: [], reports: Array.from({ length: 6 }, () => report) }, NOW)!;
+    expect(many.reports).toHaveLength(REPORTS_KEPT);
+    expect(JSON.stringify(many).length).toBeLessThan(150_000);
   });
 });
 

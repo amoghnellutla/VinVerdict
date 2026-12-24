@@ -4,9 +4,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { BuyerReportView } from "@/components/reports/BuyerReportView";
-import { storedReport } from "@/lib/buyer-report/clean";
+import { cleanReport, storedReport } from "@/lib/buyer-report/clean";
 import { CALL_TEXT, reportAnchor, type BuyerReport, type Call } from "@/lib/buyer-report/report";
 import { listInbox } from "@/lib/push/store";
+import { listCollectorRuns } from "@/lib/searches/store";
 
 export const metadata: Metadata = { title: "Deep checks" };
 
@@ -43,30 +44,44 @@ function dayLabel(iso: string, now: Date): string {
 async function Reports() {
   // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
   await connection();
-  const r = await listInbox();
-  if (!r.ok) {
-    return r.error === "not-set-up" ? (
-      <p className="text-muted">Run <code className="[overflow-wrap:anywhere]">supabase/migrations/20261213_push.sql</code> in the Supabase SQL editor once, then reload.</p>
-    ) : (
-      <p className="text-bad">Couldn&apos;t load your deep checks just now. Reload to try again.</p>
-    );
-  }
-  // Newest first (the inbox's order); a car checked again keeps only its newest report.
+  // Each report is kept in his inbox (push_inbox) and the newest few also ride in the collector's run reports, so
+  // the page has them even before the inbox table exists.
+  const [inbox, runs] = await Promise.all([listInbox(), listCollectorRuns(8)]);
+  if (!inbox.ok && !runs.ok) return <p className="text-bad">Couldn&apos;t load your deep checks just now. Reload to try again.</p>;
+  const found = [
+    ...(inbox.ok ? inbox.value.flatMap((n) => {
+      const report = storedReport(n.detail);
+      return report ? [report] : [];
+    }) : []),
+    ...(runs.ok ? runs.value.flatMap((x) => (Array.isArray(x.report.reports) ? x.report.reports : []).flatMap((raw) => {
+      const report = cleanReport(raw);
+      return report ? [report] : [];
+    })) : []),
+  ].sort((x, y) => y.at.localeCompare(x.at));
+  // Newest first; a car checked again keeps only its newest report.
   const seen = new Set<string>();
-  const reports = r.value.flatMap((n) => {
-    const report = storedReport(n.detail);
-    if (!report) return [];
+  const reports = found.flatMap((report) => {
     const anchor = reportAnchor(report.key);
     if (seen.has(anchor)) return [];
     seen.add(anchor);
-    return [{ report, anchor, at: n.created_at }];
+    return [{ report, anchor, at: report.at }];
   });
+  const inboxNote = !inbox.ok && inbox.error === "not-set-up" ? (
+    <p className="text-sm text-muted print-hidden">
+      Until your inbox is set up, this page shows only the reports from the collector&apos;s last few runs. To keep every report (and get them on your phone), run{" "}
+      <code className="[overflow-wrap:anywhere]">supabase/migrations/20261213_push.sql</code> and then{" "}
+      <code className="[overflow-wrap:anywhere]">20261215_share.sql</code> in the Supabase SQL editor once.
+    </p>
+  ) : null;
   if (!reports.length) {
     return (
+      <>
+      {inboxNote}
       <p className="max-w-2xl text-lg">
         No deep checks yet. After each of the collector&apos;s runs, the best cars it found get a full deep check, and each report lands here.{" "}
         <Link href="/searches" className="link">See Auto search</Link>.
       </p>
+      </>
     );
   }
   const now = new Date();
@@ -79,6 +94,7 @@ async function Reports() {
   }
   return (
     <div className="space-y-14">
+      {inboxNote}
       {days.map((g) => (
         <section key={g.label} aria-label={g.label}>
           <h2 className="text-2xl">{g.label}</h2>

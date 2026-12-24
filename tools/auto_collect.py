@@ -1780,6 +1780,11 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict, gather=None) -> list[d
                 print("Deep check:", got["stop"])
             break
         checked[result["key"]] = {"at": now, "day": day, "price": result["price"], "result": result}
+        # The whole buyer's report (Deep check v2): the next run reports carry the newest few to VinVerdict's Deep checks
+        # page (kept there too when its inbox is set up).
+        full = (got.get("report") or {}).get("full")
+        if isinstance(full, dict):
+            checked[result["key"]]["report"] = full
         state["deep"] = checked
         save(STATE, state)
         print(f"Deep check: {result['name']} ${result['price']:,}: {result['decision']}")
@@ -1790,6 +1795,13 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict, gather=None) -> list[d
             break
     state["deep"] = checked
     return kept_answers(checked)
+
+
+def kept_reports(state: dict, n: int = 3) -> list[dict]:
+    """The newest buyer's reports from the last week's deep checks (Deep check v2), newest first: a run report carries
+    them so the Deep checks page has them even before the inbox table exists (VinVerdict keeps them while they fit)."""
+    rows = sorted((v for v in (state.get("deep") or {}).values() if isinstance(v.get("report"), dict)), key=lambda v: -v.get("at", 0))
+    return [v["report"] for v in rows[:n]]
 
 
 def kept_answers(checked: dict) -> list[dict]:
@@ -2129,6 +2141,7 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         "deals": len(deals),
         "deep": deep or [],
         "listed": listed_out(state or {}, n=150),
+        "reports": kept_reports(state or {}),
     }
     if not report["pages"]:
         return set()

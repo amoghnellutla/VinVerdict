@@ -206,5 +206,18 @@ class Handshake(unittest.TestCase):
                          "Deep report: 2017 Honda Accord Hybrid Touring: Buy it (on VinVerdict's Deep checks page)")
 
 
+
+class Reports(unittest.TestCase):
+    def test_newest_reports_ride_in_the_run_report(self):
+        state = {"deep": {
+            "a": {"at": 1, "report": {"key": "a"}},
+            "b": {"at": 3, "report": {"key": "b"}},
+            "c": {"at": 2},
+            "d": {"at": 4, "report": {"key": "d"}},
+            "e": {"at": 5, "report": {"key": "e"}},
+        }}
+        self.assertEqual([r["key"] for r in ac.kept_reports(state)], ["e", "d", "b"])
+        self.assertEqual(ac.kept_reports({}), [])
+
 if __name__ == "__main__":
     unittest.main()

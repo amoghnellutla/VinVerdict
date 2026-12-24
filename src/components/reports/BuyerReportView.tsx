@@ -310,7 +310,7 @@ export function BuyerReportView({ report: r, id }: { report: BuyerReport; id?: s
               <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="rounded-md border border-border-strong bg-surface-muted p-3 print:break-inside-avoid">
                   <p className="font-semibold leading-snug">This car</p>
-                  <CarFacts mi={r.miles} price={r.price} cost={money.otd.total ?? r.price} feesIn={money.otd.total != null} />
+                  <CarFacts year={Number(/^(19|20)\d\d\b/.exec(r.name)?.[0]) || null} mi={r.miles} price={r.price} cost={money.otd.total ?? r.price} feesIn={money.otd.total != null} />
                 </div>
                 {money.alternatives.map((a: Alt, k) => (
                   <div key={k} className="rounded-md border border-border p-3 print:break-inside-avoid">

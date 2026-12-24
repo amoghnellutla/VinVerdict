@@ -264,7 +264,7 @@ export async function POST(request: Request) {
     const saved = await pushItems(db, hash, [reportNote(report, url, new Date())]);
     return NextResponse.json({
       result: { ...result, report: { call: report.call, url } },
-      report: { call: report.call, callText: CALL_TEXT[report.call], url, saved: !!saved },
+      report: { call: report.call, callText: CALL_TEXT[report.call], url, saved: !!saved, full: fitReport(report) },
       left: free ? 0 : budget.left - 1, note: budget.note, ...(free ? { free: true } : {}),
     });
   }

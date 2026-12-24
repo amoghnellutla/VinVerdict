@@ -222,7 +222,14 @@ function settle(id: FitItem["id"], page: PageRead | null): { settle: string | nu
 }
 
 /** The whole report from what the checks found. */
-export function buildReport(i: ReportInput): BuyerReport {
+/** NHTSA writes makes in capitals ("HONDA", "MERCEDES-BENZ"): written as people do, short ones (BMW, GMC) kept. */
+export function niceMake(make: string | null): string | null {
+  if (!make || make !== make.toUpperCase() || make.length <= 3) return make;
+  return make.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+}
+
+export function buildReport(input: ReportInput): BuyerReport {
+  const i: ReportInput = { ...input, car: { ...input.car, make: niceMake(input.car.make) } };
   const p = i.page;
   const life = lifeOf(i);
   // A clean title only the ad claims isn't on record (Amogh: no pick without a clean title on record).
@@ -325,11 +332,11 @@ export function buildReport(i: ReportInput): BuyerReport {
   const message = ask.length
     ? `Hi, I'm interested in the ${carLabel}${i.vin ? ` (VIN ${i.vin})` : ""} listed at ${usd(i.price)}. Before I come see it, could you send me: ${ask.map((a, k) => `${k + 1}) ${a}`).join("; ")}? Thank you.`
     : `Hi, I'm interested in the ${carLabel} listed at ${usd(i.price)}. Is it still available, and what is the out-the-door price? Thank you.`;
-  const steps: BuyerReport["steps"] = [{ text: `Send the seller the message below${p?.phone ? ` (${p.phone})` : ""}.`, href: null }];
+  const steps: BuyerReport["steps"] = [{ text: `Send the seller the message below${p?.phone ? `: ${p.phone}` : ""}.`, href: null }];
   if (p?.links.carfax || p?.links.autocheck) steps.push({ text: "Open the free history report the dealer links: check the title, accidents, owners and the odometer readings.", href: p.links.carfax ?? p.links.autocheck });
   if (i.vin) steps.push({ text: "Run the VIN through NICB VINCheck (free): theft and insurance total-loss records.", href: REF.nicbVincheck.href });
   if (i.vin && recalls.length) steps.push({ text: "Check this VIN for open recalls on NHTSA (free, one minute).", href: REF.nhtsaRecalls.href });
-  steps.push({ text: `Get an inspection before you pay${i.car.make ? ` (a ${i.car.make[0] + i.car.make.slice(1).toLowerCase()} dealer or an independent shop${i.car.hybrid ? " that knows hybrids" : ""})` : ""}${i.car.hybrid ? ", including a hybrid battery health reading" : ""}. Use the list below.`, href: null });
+  steps.push({ text: `Get an inspection before you pay${i.car.make ? ` (a ${i.car.make} dealer or an independent shop${i.car.hybrid ? " that knows hybrids" : ""})` : ""}${i.car.hybrid ? ", including a hybrid battery health reading" : ""}. Use the list below.`, href: null });
 
   const gaps = [...i.gaps];
   if (!p) gaps.push("The listing's page wasn't read this time: its description, fees and photos aren't in this report.");
