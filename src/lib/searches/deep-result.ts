@@ -17,6 +17,7 @@ import { DECISION_TEXT, type Decision, type Verdict } from "@/lib/verdict/analys
 import type { Fact, Trust } from "@/lib/verdict/evidence";
 import { fitCheck, type BuyerRules, type Fit, type FitCar } from "@/lib/rules/rules";
 import type { PriceAnswer } from "@/lib/value/answer";
+import type { Call } from "@/lib/buyer-report/report";
 
 export type DeepItem = { text: string; source: string; href: string | null };
 export type DeepAssumption = DeepItem & { why: string };
@@ -48,6 +49,8 @@ export type DeepResult = {
   /** The price check ran (MarketCheck, Auto.dev); else why not. */
   priced: boolean;
   note: string | null;
+  /** Deep check v2: the buyer's report made with it (its call, and where it is on the Deep checks page). */
+  report?: { call: Call; url?: string };
 };
 
 const CONFIRMED: Trust[] = ["official", "record", "web"];
@@ -120,6 +123,7 @@ const web = (v: unknown) => {
   }
 };
 const DECISIONS: Decision[] = ["skip", "closer-look", "strong"];
+const CALLS: Call[] = ["buy", "buy-if", "not-as-listed", "skip"];
 const TITLE = ["clean", "branded", "unknown"] as const;
 const ACCIDENT = ["none", "reported", "unknown"] as const;
 const CONF = ["high", "medium", "low"] as const;
@@ -171,6 +175,7 @@ export function cleanDeep(raw: unknown): DeepResult | null {
     m && low != null && high != null && likely != null && low <= likely && likely <= high
       ? { low, high, likely, label: text(m.label, 60) || null, open: whole(m.open), walkAway: whole(m.walkAway), basis: text(m.basis, 200), confidence: oneOf(m.confidence, CONF) ?? "low" }
       : null;
+  const rep = d.report as Record<string, unknown> | null | undefined;
   const assumptions = (Array.isArray(d.assumptions) ? d.assumptions.slice(0, 10) : []).flatMap((x) => {
     const [it] = cleanItems([x], 1);
     return it ? [{ ...it, why: text((x as Record<string, unknown>).why, 120) || "not confirmed" }] : [];
@@ -185,6 +190,7 @@ export function cleanDeep(raw: unknown): DeepResult | null {
     todo: texts(d.todo, 8, 300),
     changeMind: texts(d.changeMind, 4, 300),
     fit, priced: d.priced === true, note: text(d.note, 200) || null,
+    ...(rep && oneOf(rep.call, CALLS) ? { report: { call: oneOf(rep.call, CALLS)!, ...(web(rep.url) ? { url: web(rep.url)! } : {}) } } : {}),
   };
 }
 

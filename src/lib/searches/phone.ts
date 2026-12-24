@@ -105,8 +105,10 @@ export function digestLine(head: string, name: string, price: number, fair: [num
  */
 export function phoneNotes(deep: DeepResult[], view: RunView, since: string): PhoneNotes {
   const t = Date.parse(since);
-  const mine = deep.filter((d) => Date.parse(d.at) >= t && d.decision !== "skip");
-  const checked = new Set(mine.map((d) => d.url));
+  const ran = deep.filter((d) => Date.parse(d.at) >= t);
+  // A deep check with a buyer's report (v2) is its own note, kept with the report when it's made: not twice.
+  const mine = ran.filter((d) => d.decision !== "skip" && !d.report);
+  const checked = new Set(ran.map((d) => d.url));
   const urgent: PhoneNote[] = mine.filter((d) => d.decision === "strong").map(deepNote);
   const digest: DigestItem[] = mine.filter((d) => d.decision === "closer-look").map((d) => ({
     line: digestLine(DIGEST_HEAD["closer-look"], d.name, d.price, d.money ? [d.money.low, d.money.high] : null, d.miles ?? null,

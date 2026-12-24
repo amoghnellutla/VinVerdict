@@ -11,11 +11,14 @@ import { trainPriceModels } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
 import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
 import { deepCheck } from "@/lib/searches/deep-check";
+import { cleanPageIn } from "@/lib/searches/page-in";
+import { CALL_TEXT, fitReport, reportAnchor, type Alt, type BuyerReport, type StoredReport } from "@/lib/buyer-report/report";
+import type { Reviewed } from "@/lib/searches/review";
 import { deepSummary, headlineBody } from "@/lib/searches/deep-result";
 import { fastNotes, messagesFor, phoneNotes } from "@/lib/searches/phone";
 import { fastPlan, isClListing } from "@/lib/searches/fast-lane";
 import { pushItems, pushNotes, pushRun, rpcOf } from "@/lib/push/run";
-import { DEFAULT_TZ, withdrawnIds, type DueRow } from "@/lib/push/policy";
+import { DEFAULT_TZ, DIGEST_HOUR, nextAt, withdrawnIds, type DueRow } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
 import { deepCandidates, listingKey, runView, withdrawn, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
@@ -44,6 +47,34 @@ import { trainRows, type MarketIn } from "@/lib/value/gbm/train-rows";
  * page reads them. Answers include the new good and great deals since `since`, for the PC's notice.
  */
 
+/** Cars past the day's priced deep check that still get the free buyer's report (deep check v2). */
+const FREE_REPORTS_PER_DAY = 2;
+
+/** A car the run found, for a report's side-by-side. */
+function altOf(r: Reviewed, worth: boolean): Alt {
+  const fee = r.car.fee?.amount ?? null;
+  return {
+    name: carName(r.car) || "A car", url: r.url, year: r.car.year ?? null, miles: r.car.miles ?? null, price: r.price, cost: r.cost,
+    feesIn: fee != null || /price includes fees/i.test(r.car.adText ?? ""), tier: r.tier, note: worth ? "every check passed" : "title not on record yet",
+  };
+}
+
+/** The report as an inbox note: in the day's 12 PM digest (a Buy goes now), with the whole report kept on it. */
+function reportNote(report: BuyerReport, url: string, now: Date) {
+  const r = fitReport(report);
+  const place = r.seller[0]?.text.replace(/[.]$/, "") ?? "";
+  return {
+    kind: "digest" as const,
+    title: `Deep check: ${r.name}: ${CALL_TEXT[r.call]}`.slice(0, 120),
+    lines: [[usd(r.price), r.miles != null ? mi(r.miles) : ""].filter(Boolean).join(" · "), r.headline, place].filter(Boolean).map((l) => l.slice(0, 160)),
+    url,
+    message: r.message.slice(0, 1_500),
+    car_key: `report:${r.key}:${r.at.slice(0, 10)}`.slice(0, 300),
+    due_at: (r.call === "buy" ? now : nextAt(now, DEFAULT_TZ, DIGEST_HOUR)).toISOString(),
+    detail: { kind: "buyer-report", report: r } satisfies StoredReport,
+  };
+}
+
 /** Hours between a search's automatic dealer searches (the same as opening its page). */
 const EVERY_HOURS = 20;
 
@@ -58,7 +89,7 @@ const bad = (message: string, status = 400) => NextResponse.json({ error: messag
 export async function POST(request: Request) {
   const raw = await request.text();
   if (raw.length > MAX_BODY) return bad("Too large.", 413);
-  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown; model?: unknown; listed?: unknown; checks?: unknown; max?: unknown };
+  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown; today_paid?: unknown; page?: unknown; model?: unknown; listed?: unknown; checks?: unknown; max?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -197,20 +228,45 @@ export async function POST(request: Request) {
       }),
     );
     const today = typeof body.today === "number" && Number.isInteger(body.today) && body.today >= 0 ? Math.min(body.today, 50) : 0;
-    const budget = await deepBudget(today);
-    if (budget.left < 1) return NextResponse.json({ result: null, left: 0, stop: budget.why, note: budget.note });
+    // Deep checks today that ran the paid price check (a collector from before deep check v2 sends only `today`).
+    const paidToday = typeof body.today_paid === "number" && Number.isInteger(body.today_paid) && body.today_paid >= 0 ? Math.min(body.today_paid, today) : today;
+    const budget = await deepBudget(paidToday);
+    // Past the day's priced check, up to FREE_REPORTS_PER_DAY more cars a day get the free report (the page, the photos,
+    // NHTSA, the history report the dealer links, the cars already found): no MarketCheck or Auto.dev call.
+    const free = budget.left < 1 && today - paidToday < FREE_REPORTS_PER_DAY;
+    if (budget.left < 1 && !free) return NextResponse.json({ result: null, left: 0, stop: budget.why, note: budget.note });
     const view = runView(fits, await reviewRun(fits, 10_000));
     const next = deepCandidates(view).map((c) => c.r!).find((r) => {
       const was = done.get(listingKey(r.url));
       return was == null || r.price < was;
     });
     if (!next) return NextResponse.json({ result: null, left: budget.left, note: budget.note, stop: "No new Great or Good deal with a clean title in this run (a fair-priced car isn't worth the day's paid check)." });
+    // Deep check v2: the PC reads the listing's whole page first (its words, report links and photos), then asks again.
+    const page = cleanPageIn(body.page);
+    if (!page || listingKey(page.url) !== listingKey(next.url)) return NextResponse.json({ gather: { url: next.url, key: listingKey(next.url) }, left: budget.left, note: budget.note });
     const s = searches.find((x) => x.id === next.searchId) ?? searches[0];
     const record = async (counts: Partial<Record<Provider, number>>) => {
       for (const [p, n] of Object.entries(counts) as [Provider, number][]) if (n > 0) await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: p, p_calls: n });
     };
-    const result = await deepCheck(next, { search: s, zip: s.zip ?? searches.find((x) => x.zip)?.zip ?? null, record, untilMs: started + 54_000 });
-    return NextResponse.json({ result, left: budget.left - 1, note: budget.note });
+    // The other good cars this run found for the same search, best first: the side-by-side in the report.
+    const alternatives = [...view.worth, ...view.askTitle]
+      .map((c) => c.r!)
+      .filter((r) => r.url !== next.url && r.searchId === next.searchId && (r.tier === "great" || r.tier === "good") && !r.stop)
+      .slice(0, 3)
+      .map((r) => altOf(r, view.worth.some((c) => c.r?.url === r.url)));
+    const zip = s.zip ?? searches.find((x) => x.zip)?.zip ?? null;
+    const { result, report } = await deepCheck(next, {
+      search: s, zip, record, untilMs: started + 54_000, page, alternatives,
+      noPrice: free ? "A free report: today's priced deep check has run, so no paid price check this time." : undefined,
+    });
+    const origin = new URL(request.url).origin;
+    const url = `${origin}/reports#${reportAnchor(report.key)}`;
+    const saved = await pushItems(db, hash, [reportNote(report, url, new Date())]);
+    return NextResponse.json({
+      result: { ...result, report: { call: report.call, url } },
+      report: { call: report.call, callText: CALL_TEXT[report.call], url, saved: !!saved },
+      left: free ? 0 : budget.left - 1, note: budget.note, ...(free ? { free: true } : {}),
+    });
   }
 
   // The run's report (pages searched, listings that fit, the deep checks), shown on the Auto search page.
@@ -422,7 +478,7 @@ export async function POST(request: Request) {
     const record = async (counts: Partial<Record<Provider, number>>) => {
       for (const [p, n] of Object.entries(counts) as [Provider, number][]) if (n > 0) await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: p, p_calls: n });
     };
-    const d = await deepCheck({ url: where, price: c.price, vin: c.vin ?? null, car: c }, { search: { maxPrice: s?.maxPrice ?? null }, zip, record, untilMs: started + 46_000, noPrice });
+    const { result: d, report } = await deepCheck({ url: where, price: c.price, vin: c.vin ?? null, car: c }, { search: { maxPrice: s?.maxPrice ?? null }, zip, record, untilMs: started + 46_000, noPrice });
     const m = d.money;
     const title = `${DECISION_TEXT[d.decision]}: ${d.name}`;
     const lines = [
@@ -430,7 +486,8 @@ export async function POST(request: Request) {
       m ? `Fair ${usd(m.low)} to ${usd(m.high)}${m.open != null ? `; open at ${usd(m.open)}` : ""}${m.walkAway != null ? `, walk away above ${usd(m.walkAway)}` : ""}` : "",
       headlineBody(d) || d.reasons[0] || "",
     ];
-    const pushed = await pushItems(db, hash, [note(title, lines, d as unknown as Record<string, unknown>)]);
+    // The shared answer keeps the old deep answer (Alerts shows it) and the buyer's report rides along on the Deep checks page.
+    const pushed = await pushItems(db, hash, [note(title, lines, d as unknown as Record<string, unknown>), { ...reportNote(report, `${origin}/reports#${reportAnchor(report.key)}`, now), due_at: now.toISOString(), car_key: `report:shared:${report.key}:${started}`.slice(0, 300) }]);
     const where2 = pushed?.sent ? "On your phone now." : pushed ? "In Alerts (phone notifications aren't on)." : "It couldn't be saved to Alerts (has supabase/migrations/20261215_share.sql been run?).";
     return NextResponse.json({ ok: true, say: `${title}, ${usd(d.price)}. ${where2}`, decision: d.decision, priced: d.priced, pushed });
   }

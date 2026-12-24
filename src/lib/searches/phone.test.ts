@@ -68,6 +68,16 @@ describe("phone notifications: the car, then only the facts that decide it (Amog
       "Good deal: 2016 Camry Hybrid XLE, $12,900, 88k mi, clean title (seller says)",
     ]);
   });
+  it("a deep check with a buyer's report is its own note (kept with the report), never sent twice", () => {
+    const view = runView([fit(1), fit(2)], [car(1, { tier: "great" }), car(2)]);
+    const withReport = deep({ url: "https://x.example/2", decision: "closer-look", report: { call: "not-as-listed", url: "https://vinverdict.vercel.app/reports#r-x" } });
+    const out = phoneNotes([withReport], view, SINCE);
+    expect(out.digest.map((d) => d.line).join("\n")).not.toMatch(/Closer look/);
+    expect(out.digest.some((d) => d.url === "https://x.example/2")).toBe(false);
+    // The report link survives the collector's run report.
+    expect(cleanDeep(JSON.parse(JSON.stringify(withReport)))!.report).toEqual({ call: "not-as-listed", url: "https://vinverdict.vercel.app/reports#r-x" });
+    expect(cleanDeep(JSON.parse(JSON.stringify({ ...withReport, report: { call: "maybe", url: "javascript:x" } })))!.report).toBeUndefined();
+  });
   it("an answer saved before miles were kept still reads (no Miles line)", () => {
     const { miles: _m, ...old } = deep();
     void _m;

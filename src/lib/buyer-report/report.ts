@@ -378,3 +378,25 @@ export type StoredReport = { kind: "buyer-report"; report: BuyerReport };
 export function reportAnchor(key: string): string {
   return `r-${key.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80)}`;
 }
+
+/**
+ * The report trimmed to fit the inbox (its `detail` holds at most 16 KB): the inspection list, then the extra
+ * photo, cost and story lines go first, never the call, the rules, the money or the steps.
+ */
+export function fitReport(r: BuyerReport, maxChars = 12_000): BuyerReport {
+  let out = r;
+  const size = () => JSON.stringify(out).length;
+  const cuts: ((x: BuyerReport) => BuyerReport)[] = [
+    (x) => ({ ...x, checklist: x.checklist.slice(0, 5) }),
+    (x) => ({ ...x, photos: x.photos ? { ...x.photos, seen: x.photos.seen.slice(0, 4) } : null }),
+    (x) => ({ ...x, recalls: x.recalls.slice(0, 3) }),
+    (x) => ({ ...x, costs: x.costs.slice(0, 3), story: x.story.slice(0, 4) }),
+    (x) => ({ ...x, checklist: [], money: { ...x.money, alternatives: x.money.alternatives.slice(0, 2) } }),
+    (x) => ({ ...x, timeline: x.timeline.slice(-5), car: x.car.slice(0, 3), seller: x.seller.slice(0, 3) }),
+  ];
+  for (const cut of cuts) {
+    if (size() <= maxChars) break;
+    out = cut(out);
+  }
+  return out;
+}

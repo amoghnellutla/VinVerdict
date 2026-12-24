@@ -206,7 +206,7 @@ export async function POST(request: Request) {
     const searches = await listSearches();
     const covering = searches.ok ? searches.value.filter((s) => s.active && matches(car, s)) : [];
     const started = Date.now();
-    const d = await deepCheck(
+    const { result: d } = await deepCheck(
       { url: card.u, price: car.price, vin: car.vin, car },
       {
         search: { maxPrice: maxAskingFor(rules.rules, car).max },

@@ -42,7 +42,7 @@ describe("the deep check of one car", () => {
   });
 
   it("falls back to the code's verdict when the free AI is busy", async () => {
-    const r = await deepCheck(car, opts(50_000));
+    const { result: r } = await deepCheck(car, opts(50_000));
     expect(st.aiAsked).toBe(1);
     expect(r.by).toBe("code");
     expect(r.decision).toBe("skip"); // the reported accident
@@ -51,22 +51,34 @@ describe("the deep check of one car", () => {
     expect(r.at).toBe("2026-12-11T12:00:00.000Z");
   });
 
+  it("makes the buyer's report with it: a Skip stays Skip, with the rules, the steps and the dealer message", async () => {
+    const { result: r, report } = await deepCheck(car, opts(50_000));
+    expect(report.call).toBe("skip");
+    expect(r.report).toEqual({ call: "skip" });
+    expect(report.key).toBe(r.key);
+    expect(report.rules.length).toBeGreaterThan(0);
+    expect(report.steps.length).toBeGreaterThan(0);
+    expect(report.message).toMatch(/^Hi, I'm interested in the /);
+    // No page from the collector: said, not guessed.
+    expect(report.gaps.join(" ")).toMatch(/page wasn't read/);
+  });
+
   it("uses the AI's answer when it passes the checks", async () => {
     st.ai = { ok: true, provider: "glm", data: { decision: "skip", headline: "Skip it: a reported accident.", reasons: [{ text: "Auto.dev reports an accident.", cites: [] }], answer: null, changeMind: [], by: "ai", corrected: null, dropped: 0 } };
-    const r = await deepCheck(car, opts(50_000));
+    const { result: r } = await deepCheck(car, opts(50_000));
     expect(r.by).toBe("ai");
     expect(r.headline).toBe("Skip it: a reported accident.");
   });
 
   it("doesn't ask the AI without time left inside the server's limit", async () => {
-    const r = await deepCheck(car, opts(1_000));
+    const { result: r } = await deepCheck(car, opts(1_000));
     expect(st.aiAsked).toBe(0);
     expect(r.by).toBe("code");
   });
 
   it("says why when the price check was refused, and still answers from the free checks", async () => {
     st.price = { status: "error", message: "This month's free MarketCheck lookups are used up (480 of 500). They reset on the 1st." };
-    const r = await deepCheck(car, opts(50_000));
+    const { result: r } = await deepCheck(car, opts(50_000));
     expect(r.priced).toBe(false);
     expect(r.money).toBeNull();
     expect(r.note).toMatch(/used up/);
