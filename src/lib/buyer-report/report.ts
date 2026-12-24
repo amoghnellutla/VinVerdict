@@ -370,3 +370,11 @@ export function reportProblems(r: BuyerReport, had: { history: boolean }): strin
   if (!r.steps.length || !r.message) out.push("no next steps");
   return out;
 }
+
+/** How a report is kept: a `push_inbox` item of kind "digest" whose `detail` is this (no new table). */
+export type StoredReport = { kind: "buyer-report"; report: BuyerReport };
+
+/** The report's place on the Deep checks page (/reports#…), from its listing key. */
+export function reportAnchor(key: string): string {
+  return `r-${key.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80)}`;
+}
