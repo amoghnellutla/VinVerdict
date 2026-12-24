@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import Link from "next/link";
 import { markReadAction } from "@/app/actions/push";
 import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
@@ -36,8 +37,9 @@ function dayLabel(iso: string, now: Date): string {
  * `withdrawn`: car notes whose car is no longer worth a look, checked again when the page opens (lib/push/recheck), with
  * why. One withdrawn when it was due is stored as "sent" (the table has no withdrawn state), so it's never shown as
  * delivered good news: no green tag, no "sent", no price lines.
+ * `reports`: the Deep checks page address (/reports#…) of a note that carries a deep check's full buyer's report.
  */
-export function AlertsInbox({ items, now, answers = {}, withdrawn = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode>; withdrawn?: Record<number, string> }) {
+export function AlertsInbox({ items, now, answers = {}, withdrawn = {}, reports = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode>; withdrawn?: Record<number, string>; reports?: Record<number, string> }) {
   const live = useSyncExternalStore(noop, () => true, () => false);
   // Which were unread when the page opened: they keep their "New" mark while he's here.
   const [fresh] = useState(() => new Set(items.filter((i) => i.sent_at && !i.read_at).map((i) => i.id)));
@@ -68,7 +70,7 @@ export function AlertsInbox({ items, now, answers = {}, withdrawn = {} }: { item
           <h2 className="text-sm font-semibold text-muted" suppressHydrationWarning>{g.label}</h2>
           <ul className="mt-2 divide-y divide-border border-y border-border">
             {g.rows.map((r) => (
-              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} withdrawn={withdrawn[r.id]} />
+              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} withdrawn={withdrawn[r.id]} report={reports[r.id]} />
             ))}
           </ul>
         </section>
@@ -77,7 +79,7 @@ export function AlertsInbox({ items, now, answers = {}, withdrawn = {} }: { item
   );
 }
 
-function Note({ r, isNew, now, answer, withdrawn }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode; withdrawn?: string }) {
+function Note({ r, isNew, now, answer, withdrawn, report }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode; withdrawn?: string; report?: string }) {
   const title = split(r.title);
   // A withdrawn note's own verdict ("Strong candidate") is no longer true: the tag says Withdrawn instead.
   const head = withdrawn ? "Withdrawn" : title.head;
@@ -115,6 +117,11 @@ function Note({ r, isNew, now, answer, withdrawn }: { r: InboxRow; isNew: boolea
           <ExternalLink href={r.url} className="btn btn-primary">
             Open the listing
           </ExternalLink>
+        )}
+        {report && (
+          <Link href={report} className="btn btn-secondary">
+            Open the full report
+          </Link>
         )}
         {r.message && !withdrawn && <CopyButton text={r.message} label="Copy a message for the seller" />}
         {r.url && r.kind !== "shared" && (

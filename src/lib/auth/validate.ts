@@ -47,10 +47,10 @@ export const DEMO_PATHS = ["/", "/mine", "/shortlist", "/security", "/share", "/
 // only ask his PC to check a listing.
 
 /**
- * The owner's own tools: Auto search (and its PC collector), Alerts, Settings (collector, agent and share keys), the
+ * The owner's own tools: Auto search (and its PC collector), Alerts, Deep checks (the buyer's reports), Settings (collector, agent and share keys), the
  * research lab and the hidden Search. Other logins are sent to My cars (the proxy); every action there checks again.
  */
-const OWNER_ONLY = /^\/(?:searches|alerts|settings|lab|search)(?:\/|$)/;
+const OWNER_ONLY = /^\/(?:searches|alerts|reports|settings|lab|search)(?:\/|$)/;
 
 export function isOwnerOnlyPath(pathname: string): boolean {
   return OWNER_ONLY.test(pathname);

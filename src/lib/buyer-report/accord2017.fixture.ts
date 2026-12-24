@@ -12,7 +12,11 @@
 import type { HistoryRecord } from "@/lib/history/parse";
 import type { Recall } from "@/lib/nhtsa/parse";
 import type { PhotoRead } from "@/lib/ai/photo-read";
-import type { Alt } from "./report";
+import { summarizeHistory } from "@/lib/history/summary";
+import { fitCheck, type FitCar } from "@/lib/rules/rules";
+import { photoFindings } from "@/lib/ai/photo-read";
+import { readPage } from "./page";
+import type { Alt, ReportInput } from "./report";
 
 export const URL = "https://www.priorityonecoastal.com/Inventory/Details/7bfdc538-d1dc-4b80-9f32-52221523f158";
 export const VIN = "JHMCR6F76HC002158";
@@ -103,3 +107,24 @@ export const VERDICT = {
 };
 
 export const MONEY = { low: 9_800, high: 13_200, likely: 11_500, confidence: "low" as const, basis: "the VIN price check (similar cars: low confidence, few comparable cars have miles like this one)", label: "Good deal", open: 9_500, walkAway: 10_000, leverage: null };
+
+/** The whole report input for this car, as the deep check gathers it (his rules: under $15,000, clean title, no accidents). */
+export function accordInput(over: Partial<ReportInput> = {}): ReportInput {
+  const fit: FitCar = {
+    year: 2017, make: "HONDA", model: "Accord", hybrid: true, price: 9_995, fee: null, color: "gray",
+    title: { status: "clean", from: "the ad says so" }, accident: { status: "unknown", from: null },
+  };
+  return {
+    key: "priorityonecoastal.com/Inventory/Details/7bfdc538", url: URL, name: "2017 Honda Accord Hybrid Touring", price: 9_995, miles: 192_910, vin: VIN, at: NOW.toISOString(),
+    car: { year: 2017, make: "HONDA", model: "Accord", trim: "Touring", hybrid: true, color: "Grey", plant: "Sayama, Japan", vinOk: true, decodedTrim: "Hybrid Touring" },
+    seller: { name: "Priority One Coastal", kind: "dealer", city: "Newport", state: "NC" },
+    rules: fitCheck({ maxAsking: 15_000, cleanTitle: true, noAccidents: true, models: [], preferColor: null }, fit).items,
+    verdict: VERDICT, money: MONEY, history: summarizeHistory(HISTORY, NOW), recalls: RECALLS, complaints: COMPLAINTS,
+    battery: { text: "Hybrid battery warranty: past Honda's 8-year/100,000-mile term (192,910 miles is 92,910 past its 100,000-mile limit)", over: true, href: "https://hondanews.com/en-US/releases/2017-honda-accord-hybrid-press-kit-powertrain" },
+    breaks: [], checklist: ["Hybrid battery: ask for a health reading (state of health) from a Honda dealer's scan tool"], stops: [],
+    page: readPage(PAGE_TEXT, []),
+    photos: { total: 24, reads: PHOTO_READS, findings: photoFindings(PHOTO_READS, { miles: 192_910, vin: VIN }) },
+    alternatives: ALTERNATIVES, buyerState: "NC", gaps: [], now: NOW,
+    ...over,
+  };
+}
