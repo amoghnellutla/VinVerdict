@@ -433,9 +433,12 @@ export function reviewFound(
       // Miles never go down. The same VIN listed elsewhere with clearly more miles than this ad: a rolled-back
       // odometer, or a typo in one of the ads. Either way the buyer must see the odometer before paying.
       // A "private seller" whose car's VIN a dealer also lists: the dealer posing as a private seller (curbstoning), or
-      // someone using a dealer's car (its VIN and photos) to take a deposit. Only MarketCheck's dealer rows count as
-      // dealers here (the big sites mix dealers and private sellers).
-      const dealerToo = c.seller === "private" ? elsewhere.find((s) => s.source === "dealer") : undefined;
+      // someone using a dealer's car (its VIN and photos) to take a deposit. MarketCheck's dealer rows count as dealers,
+      // and so does a listing that says so itself: its price includes dealer fees, or it sells like a dealer (Dec 24: a
+      // "private" 2014 Accord Touring on Facebook, on Autotrader with "price includes dealer fees"). A big site's name
+      // alone doesn't: those mix dealers and private sellers.
+      const dealerToo = c.seller === "private" ? elsewhere.find((s) => s.source === "dealer")
+        ?? found.find((x) => x.url !== f.url && (x.vin ?? x.car.vin) === vin && x.car.seller === "dealer" && (x.car.feesIncluded === true || !!x.car.dealerSigns)) : undefined;
       if (dealerToo) flags.push({ level: "check", text: `${DEALER_TOO_FLAG} at ${usd(dealerToo.price)}: the "private seller" may be the dealer, or someone using the dealer's car to take a deposit. Ask to see the title in the seller's name before any money` });
       // Only when the higher-miles listing is the older one: a newer listing with more miles is just a car driven since.
       const older = (s: Sighting) => !!s.firstSeen && Date.parse(s.firstSeen) <= Date.parse(f.firstSeen);

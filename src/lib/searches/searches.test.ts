@@ -384,6 +384,18 @@ describe("a private seller whose VIN a dealer also lists", () => {
     expect(d.flags.some((x) => x.text.startsWith("A dealer lists"))).toBe(false);
     expect(sellerAsks({ ...r, alsoOn: [{ source: "Dealer (via MarketCheck)", url: "https://dealer.example/7", price: 10_000 }] }).lines[0]).toMatch(/listed by a dealer for \$10,000/);
   });
+
+  // Dec 24, 19:48 run: a 2014 Accord Touring, "private" on Facebook, on Autotrader with "price includes dealer fees".
+  it("also when a big site's listing of the VIN says it's a dealer's; the site's name alone doesn't count", () => {
+    const VIN = "1HGCR6F79EA007218";
+    const fb = found(1, { vin: VIN, year: 2014, seller: "private", cleanTitle: true }, { source: "facebook" });
+    const said = (car: Parameters<typeof found>[1]) => reviewFound([fb, found(2, { vin: VIN, year: 2014, seller: "dealer", ...car }, { source: "autotrader.com" })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })
+      .find((r) => r.url === fb.url)!.flags.some((x) => x.text.startsWith("A dealer lists this same VIN"));
+    expect(said({ feesIncluded: true })).toBe(true);
+    expect(said({ dealerSigns: "it offers financing" })).toBe(true);
+    expect(said({})).toBe(false);
+    expect(said({ feesIncluded: true, vin: "1HGCR6F79EA007219" })).toBe(false);
+  });
 });
 
 describe("counter to a dealer's quote", () => {
