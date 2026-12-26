@@ -507,11 +507,12 @@ function findDocFee(text: string): number | null {
 // A minus glued to the dollar sign ("-$1,500") is a discount; "EX-L - $11,900" is not.
 // "paid $18k for it", "KBB says it's worth $15k", "Edmunds suggested price", "total of all payments", "amount financed".
 const NOT_ASKING_BEFORE = /(?:\b(?:msrp|retail|original|list|market (?:value|price|average|avg)|kbb(?: value)?|book value|trade-in value|trade-in|imv of|imv|was|was asking|reduced from|originally|previously|save|savings|discount|rebate|owe|owe about|payoff|paid|bought (?:it )?(?:for|at)|worth|valued at|appraised at|suggested(?: price)?|fair (?:market|purchase) (?:price|value)|true market value|tmv|(?:est\.?|estimated) value|average|avg|total of (?:all )?payments|amount financed|financed|down payment|(?:total )?loan amount|interest paid|(?:estimated )?sales tax(?: \([\d.]+%\))?|with (?:est\.?|estimated) (?:taxes and )?fees|monthly payment|payment|up to)\s*:?\s*|-)$/;
+// (CarGurus prints "Fees not disclosed" under the asking price: a note about it, not a fee; it hid the price, Dec 25.)
 // "$460 below market", "$1,200 price drop", "$150/mo", "$500 deposit", "$199 processing fee", "$17,937 amount financed", "$969 delivery fee".
 const NOT_ASKING_AFTER = new RegExp(
   // A fee name with no amount of its own after it names this amount ("$969 Delivery Fee"); "$21,995 Dealer Prep Fee $699" doesn't.
   String.raw`^\s*\*?\s*(?:(?:${DEALER_FEE_WORDS}|${STATE_FEE_WORDS})(?: [a-z-]+)? fees?\b(?![^$\d]{0,12}\$?\s?\d)|` +
-    /(?:\/|per\b|a month|monthly|down|deposit|fee|doc|processing|below|under|above|over|off|less|(?:price )?drop(?:ped)?\b(?![^$\d]{0,20}\$\s?\d)|savings|in savings|to the bank|in (?:repairs|work|upgrades|mods|parts)|refundable|amount financed|financed|total of|invested|market value|value\b|trade|est(?:imated)?\.? (?:value|payment))/.source +
+    /(?:\/|per\b|a month|monthly|down|deposit|fee(?!s not (?:disclosed|included|specified)\b)|doc|processing|below|under|above|over|off|less|(?:price )?drop(?:ped)?\b(?![^$\d]{0,20}\$\s?\d)|savings|in savings|to the bank|in (?:repairs|work|upgrades|mods|parts)|refundable|amount financed|financed|total of|invested|market value|value\b|trade|est(?:imated)?\.? (?:value|payment))/.source +
     ")",
 );
 

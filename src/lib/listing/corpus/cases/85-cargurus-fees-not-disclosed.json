@@ -1,0 +1,15 @@
+{
+  "note": "Opened CarGurus page (audit of the Dec 25 collector runs), shortened, dealer renamed. Traps: 'Fees not disclosed' right under the asking price made the price read as a fee, so the car had no price and was dropped; the similar cars below say 'Price includes fees', which isn't about this car.",
+  "expect": {
+    "kind": "text",
+    "vin": "1HGCR6F34FA000112",
+    "year": 2015,
+    "make": "Honda",
+    "model": "Accord",
+    "price": 9995,
+    "miles": 136120
+  },
+  "mustNotHit": ["no-price", "shipping-only", "title-brand"],
+  "scam": false,
+  "origin": "real"
+}

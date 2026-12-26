@@ -9,7 +9,7 @@
  */
 
 import { alwaysHybrid } from "@/lib/cars/generations";
-import { parseListing, reviewsSayBranded, withoutSellerReviews } from "@/lib/listing/parse";
+import { parseListing, reviewsSayBranded, thisCarPart, withoutSellerReviews } from "@/lib/listing/parse";
 import { isStateCode } from "@/lib/geo/zip";
 import { checkVin } from "@/lib/vin";
 import { hybridFrom, type MarketCar } from "./market";
@@ -151,15 +151,27 @@ export function fewMilesFixed<C extends { miles?: number | null; year?: number |
 }
 
 /**
+ * An opened page's fee words, from this car's part of it only: "Price includes fees" on a similar car isn't this car's.
+ * One this car's own page says counts while the asking price is still the page's (a later search card, silent on fees,
+ * had erased it: audit of the Dec 25 runs).
+ */
+function feeWordsFixed<C extends { adText?: string; price?: number; feesIncluded?: boolean | null }>(car: C): C {
+  const own = thisCarPart(car.adText ?? "");
+  const says = !own.mixed && feesIncluded(own.raw);
+  if (car.feesIncluded && !says && feesIncluded(car.adText ?? "")) return { ...car, feesIncluded: null };
+  return !car.feesIncluded && says && car.price && own.raw.includes(`$${car.price.toLocaleString("en-US")}`) ? { ...car, feesIncluded: true } : car;
+}
+
+/**
  * Listings saved before Dec 11, read the way new ones are saved: a Facebook listing kept Facebook's suggestions in
  * its words (and could read as a hybrid from them): its saved words up to the suggestions, hybrid settled again; a
  * Craigslist post "for sale by dealer" was saved as a private seller's; a listing that sells like a dealer's
  * (`dealerSignsOf`) was saved as a private seller's, unsaid.
  */
-export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year"> & { seller?: MarketCar["seller"]; dealerSigns?: string; titleBranded?: true; reviewsBranded?: true; accident?: MarketCar["accident"] }>(car: C, url: string): C {
+export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "make" | "model" | "year"> & { seller?: MarketCar["seller"]; dealerSigns?: string; titleBranded?: true; reviewsBranded?: true; accident?: MarketCar["accident"]; price?: number; feesIncluded?: boolean | null }>(car: C, url: string): C {
   if (!car?.adText) return car;
   if (/craigslist\.org/.test(url) && car.seller === "private" && /^for sale by dealer\b/im.test(car.adText)) return { ...car, seller: "dealer" };
-  let out = car;
+  let out = feeWordsFixed(car);
   if (/facebook\.com/.test(url)) {
     const own = car.adText.split(FB_NOT_THIS_CAR)[0];
     if (own !== car.adText) {
@@ -241,6 +253,9 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   // The car's own words: a Facebook seller's reviews (other sales) say how the seller sells, never what this car is.
   const text = /facebook\.com/.test(card.u) ? withoutReviews(page) : page;
   const l = parseListing(text);
+  // Up to "Similar cars to consider": those cars' "Price includes fees" made a CarGurus car whose own page says "Fees
+  // not disclosed" read as fees included (audit of the Dec 25 runs).
+  const about = thisCarPart(text);
   // Autotrader's cards print the price without "$" ("Great Price / 21,591"): on a card, a line that is only a
   // comma number (not miles) is its price.
   if (!l.price) {
@@ -317,12 +332,12 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     trim: trimFrom(text),
     // A 2025+ Camry is a hybrid whatever the ad says (lib/cars/generations).
     hybrid: alwaysHybrid(l.make, l.model, l.year) ? true : (() => {
-      const f = fuelHybrid(text);
-      return f === undefined ? hybridFrom(text) : f;
+      const f = fuelHybrid(about.raw);
+      return f === undefined ? hybridFrom(about.raw) : f;
     })(),
     price: l.price,
     miles: tooFewMiles(l.miles, l.year, now) ? null : l.miles,
-    feesIncluded: feesIncluded(text) ? true : null,
+    feesIncluded: !about.mixed && feesIncluded(about.raw) ? true : null,
     color: l.exteriorColor,
     // Autolist's card cuts the dealer's name short ("Bud Clary Toyota of Yaki..."), and its address names Autolist, not
     // the dealer: no name, so the car still joins its own listing on another site (review's sameSeller).
@@ -346,7 +361,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     ...(/facebook\.com/.test(card.u) && reviewsSayBranded(page) ? { reviewsBranded: true as const } : {}),
     seenAt: now.toISOString(),
     // A listing's whole page (not a card): keep its words for the scam checks.
-    ...(card.t.length > 600 ? { adText: text.slice(0, 4_000) } : {}),
+    ...(card.t.length > 600 ? { adText: about.raw.slice(0, 4_000) } : {}),
   };
 }
 
