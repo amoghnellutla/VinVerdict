@@ -664,7 +664,7 @@ class Crawler:
                     try:
                         r = page.context.request.get(absu, timeout=30000)
                         # Only what the page shows: every page's script payload carries the not-found text.
-                        body = re.sub(r"<script\b.*?</script>", "", r.text(), flags=re.S | re.I)
+                        body = re.sub(r"<script\b.*?</script[^>]*>", "", r.text(), flags=re.S | re.I)
                         bad = re.search(r"This page could not be found|Application error|Unhandled Runtime Error", body)
                         row.status = "passed" if r.ok and not bad else "failed"
                         row.actual = f"GET {r.status}" + (f" ({bad.group(0)})" if bad else "") + f" (template {tpl} clicked through earlier)"

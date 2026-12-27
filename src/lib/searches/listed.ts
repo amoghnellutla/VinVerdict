@@ -61,7 +61,7 @@ export function listedKey(url: string): string {
   try {
     const u = new URL(url);
     const host = u.hostname.toLowerCase().replace(/^(www|m)\./, "");
-    const fb = host.endsWith("facebook.com") ? u.pathname.match(/\/marketplace\/item\/(\d+)/) : null;
+    const fb = host === "facebook.com" || host.endsWith(".facebook.com") ? u.pathname.match(/\/marketplace\/item\/(\d+)/) : null;
     return fb ? `facebook:${fb[1]}` : `${host}${u.pathname.replace(/\/+$/, "")}`;
   } catch {
     return url;
@@ -135,7 +135,7 @@ function fbSold(h1: string, main: string, expect: PageEvidence["expect"]): boole
   const h = h1.replace(/\s+/g, " ").trim();
   const names = [expect?.year ? String(expect.year) : "", (expect?.model ?? "").toLowerCase().trim()].filter(Boolean);
   if (!h || !names.some((x) => h.toLowerCase().includes(x))) return false;
-  if (/^sold\s*[·•:|-]\s*\S|\S\s*[·•|-]\s*sold$/i.test(h)) return true;
+  if (/^sold\s*[·•:|-]\s*\S/i.test(h) || /\S\s*[·•|-]\s*sold$/i.test(h)) return true;
   const ls = lines(main);
   const i = ls.findIndex((l) => l.toLowerCase() === h.toLowerCase());
   if (i < 0) return false;

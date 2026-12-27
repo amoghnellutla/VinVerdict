@@ -102,7 +102,7 @@ function keyOf(url: string): string {
   try {
     const u = new URL(url);
     const host = u.hostname.toLowerCase().replace(/^(www|m)\./, "");
-    const fb = host.endsWith("facebook.com") ? u.pathname.match(/\/marketplace\/item\/(\d+)/) : null;
+    const fb = host === "facebook.com" || host.endsWith(".facebook.com") ? u.pathname.match(/\/marketplace\/item\/(\d+)/) : null;
     return fb ? `facebook:${fb[1]}` : `${host}${u.pathname.replace(/\/+$/, "")}`;
   } catch {
     return url;
