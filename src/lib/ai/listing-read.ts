@@ -120,9 +120,15 @@ export function mergeAiRead(l: ParsedListing, read: ListingRead | null): ParsedL
   const next: ParsedListing = { ...l };
   const unsure: Unsure[] = [...(l.unsure ?? [])];
   const notes: AiNote[] = [];
+  // Year, make and model name one car together. When the page's own are open, or the AI's year or make is another car's,
+  // its model alone would build a car that doesn't exist ("Outback" from a dealer's menu, next to a Toyota's VIN).
+  const CAR = ["year", "make", "model"] as const;
+  const open = CAR.some((f) => unsure.some((u) => u.field === f));
+  const other = CAR.some((f) => l[f] != null && read[f] && !same(f, l[f], read[f].value, l));
   for (const field of AI_FIELDS) {
     const ai = read[field];
     if (!ai) continue;
+    if ((field === "year" || field === "make" || field === "model") && l[field] == null && (open || other)) continue;
     // The buyer's answer stands, and a fact the ad already gives two answers for stays the buyer's to pick.
     if (l.fixed?.includes(field) || unsure.some((u) => u.field === field)) continue;
     const mine = l[field];

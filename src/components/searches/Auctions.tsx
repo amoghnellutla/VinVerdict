@@ -1,6 +1,9 @@
 "use client";
 
+import type { ReactNode } from "react";
+import { CarOptions } from "@/components/CarOptions";
 import { ExternalLink } from "@/components/ExternalLink";
+import { carFill } from "@/lib/listing/paste";
 import { bidAtMost, daysLeft, type AuctionLot } from "@/lib/auctions/gsa";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { carName } from "@/lib/deal/market";
@@ -19,6 +22,7 @@ export type AuctionsInfo = {
 } | null;
 
 export const AUCTION_RADIUS = 300;
+const name = (l: AuctionLot) => carName({ year: l.year, make: l.make, model: l.model, trim: null, hybrid: l.hybrid }) || l.title;
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 /**
@@ -26,7 +30,7 @@ const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
  * words, within 300 miles when the buyer's ZIP is known; the current bid, the end date, and "Bid at most $X" so the
  * bid plus tax, title and registration stays under the cheapest comparable car to buy outright.
  */
-export function Auctions({ info, reviewed, home, state, otd }: { info: AuctionsInfo; reviewed: Reviewed[]; home: Point | null; state: StateCode | null; otd: (r: Reviewed) => number | null }) {
+export function Auctions({ info, reviewed, home, state, otd, options, heldBy }: { info: AuctionsInfo; reviewed: Reviewed[]; home: Point | null; state: StateCode | null; otd: (r: Reviewed) => number | null; /** A found car's own options. */ options: (r: Reviewed) => ReactNode; /** What keeps a found car off Best so far; null when it's on it. */ heldBy: (r: Reviewed) => string | null }) {
   if (!info) return null;
   const now = new Date();
   const lots = info.lots
@@ -52,7 +56,7 @@ export function Auctions({ info, reviewed, home, state, otd }: { info: AuctionsI
       <h3 className="font-semibold">Auctions (GSA, government vehicles)</h3>
       <p className="text-sm text-muted">
         {info.checked} vehicles are up for auction on GSA Auctions nationwide right now. Shown: the ones that fit this search, run and drive with no damage in the lot&apos;s own words
-        {home ? `, within ${AUCTION_RADIUS} miles of you` : " (add your ZIP to the search to limit them to 300 miles)"}. Sold as is: no test drive, you pay within days and pick it up yourself.
+        {home ? `, within ${AUCTION_RADIUS} miles of you` : " (add your ZIP to the search to limit them to 300 miles)"}. Sold as is: no test drive, you pay within days and pick it up yourself. Nobody has checked these cars&apos; titles or accident history: a bid limit is only the price math, so run the VIN before you bid.
         Government cars come with an SF-97 to register them (a branded one when sold as salvage).
       </p>
       {lots.length === 0 ? (
@@ -66,7 +70,7 @@ export function Auctions({ info, reviewed, home, state, otd }: { info: AuctionsI
             const search = vinSearchLink(l.vin);
             return (
               <li key={l.id} className="border-t border-border pt-2">
-                <p className="font-semibold [overflow-wrap:anywhere]">{carName({ year: l.year, make: l.make, model: l.model, trim: null, hybrid: l.hybrid }) || l.title}</p>
+                <p className="font-semibold [overflow-wrap:anywhere]">{name(l)}</p>
                 <p className="nums text-sm">
                   {l.bid ? <>Current bid <strong>{usd(l.bid)}</strong>{l.bidders ? ` (${l.bidders} bidder${l.bidders === 1 ? "" : "s"})` : ""}</> : "No bids yet"}
                   {" · "}
@@ -84,8 +88,8 @@ export function Auctions({ info, reviewed, home, state, otd }: { info: AuctionsI
                 <p className="nums text-sm">
                   {max != null && comp ? (
                     <>
-                      <span className="font-semibold text-good">Bid at most {usd(max)}.</span> With tax, title and registration that stays under the {usd(comp.total)} out the door of a comparable{" "}
-                      <ExternalLink href={comp.r.url} className="link">{carName(comp.r.car, { make: false })}</ExternalLink>
+                      <span className="font-semibold">Bid at most {usd(max)}.</span> With tax, title and registration that stays under the {usd(comp.total)} out the door of a comparable{" "}
+                      {carName(comp.r.car, { make: false })}
                       {comp.r.car.miles != null ? ` with ${comp.r.car.miles.toLocaleString("en-US")} miles` : ""} to buy outright. Buyer&apos;s fee: not known, check the lot&apos;s terms (any fee comes off this limit).
                     </>
                   ) : !state ? (
@@ -96,11 +100,23 @@ export function Auctions({ info, reviewed, home, state, otd }: { info: AuctionsI
                     "No comparable car in this search to set a bid limit against."
                   )}
                 </p>
-                <p className="mt-1 flex flex-wrap gap-x-3 text-sm">
-                  <ExternalLink href={l.url} className="link font-semibold">Open the lot on GSA Auctions</ExternalLink>
+                {max != null && comp && (
+                  <div className="mt-1 text-sm">
+                    <span className="text-muted">That comparable car{heldBy(comp.r) ? ` only sets the limit, it isn't a pick (${heldBy(comp.r)})` : " is on Best so far"}:</span>
+                    {options(comp.r)}
+                  </div>
+                )}
+                {/* A bid isn't an asking price: the paste leaves it out. */}
+                <CarOptions
+                  car={`auction lot, ${name(l)}`}
+                  url={l.url}
+                  fill={carFill({ name: name(l), miles: l.miles, vin: l.vin, place: [l.city, l.state].filter(Boolean).join(", "), url: l.url })}
+                  deep={null}
+                  openLabel="Open the lot on GSA Auctions"
+                >
                   {search && <ExternalLink href={NICB_VINCHECK} className="link">NICB VINCheck</ExternalLink>}
                   {search && <ExternalLink href={search} className="link">Search the VIN</ExternalLink>}
-                </p>
+                </CarOptions>
                 {l.instruction && <p className="text-xs text-muted [overflow-wrap:anywhere]">{l.instruction}</p>}
               </li>
             );

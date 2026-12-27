@@ -18,6 +18,7 @@ import type { Fact, Trust } from "@/lib/verdict/evidence";
 import { fitCheck, type BuyerRules, type Fit, type FitCar } from "@/lib/rules/rules";
 import type { PriceAnswer } from "@/lib/value/answer";
 import type { Call } from "@/lib/buyer-report/report";
+import type { DeepDone } from "./deep-complete";
 
 export type DeepItem = { text: string; source: string; href: string | null };
 export type DeepAssumption = DeepItem & { why: string };
@@ -48,9 +49,19 @@ export type DeepResult = {
   fit: FitCar;
   /** The price check ran (MarketCheck, Auto.dev); else why not. */
   priced: boolean;
+  /** False when the price check was left out on purpose (a free check): it may run the same day. Absent on older answers. */
+  priceTried?: boolean;
   note: string | null;
   /** Deep check v2: the buyer's report made with it (its call, and where it is on the Deep checks page). */
-  report?: { call: Call; url?: string };
+  report?: { call: Call; url?: string; /** Kept where the Deep checks page reads it: the inbox took it, or a stored run report carries it. */ saved?: boolean };
+  /** What the full check left to settle (lib/searches/deep-open); absent on answers made before 2026-12-26: not complete. */
+  open?: string[];
+  /** The car's VIN, so an answer is never read as another car's (an address used again); absent on older answers. */
+  vin?: string | null;
+  /** The evidence it rests on (lib/searches/eligibility `evidenceRev`): another one now, and it's out of date. */
+  rev?: string;
+  /** What this check really did (lib/searches/deep-complete); absent on answers made before 2026-12-25: not complete. */
+  done?: DeepDone;
 };
 
 const CONFIRMED: Trust[] = ["official", "record", "web"];
@@ -86,6 +97,7 @@ const httpsOrNull = (h: string | null | undefined) => {
 export function deepFrom(i: {
   key: string; url: string; name: string; price: number; at: string; miles?: number | null;
   verdict: Verdict; facts: Fact[]; answer: PriceAnswer | null; fit: FitCar; priced: boolean; note: string | null;
+  vin?: string | null; done?: DeepDone; open?: string[]; priceTried?: boolean; rev?: string;
 }): DeepResult {
   const item = (f: Fact): DeepItem => ({ text: f.text, source: f.source, href: httpsOrNull(f.href) });
   const a = i.answer;
@@ -105,6 +117,7 @@ export function deepFrom(i: {
     todo: [...new Set(open)].filter((t) => !reasons.includes(t)),
     changeMind: [...new Set(i.verdict.changeMind)].filter((t) => !reasons.includes(t) && !open.includes(t)),
     fit: i.fit, priced: i.priced, note: i.note,
+    ...(i.vin ? { vin: i.vin.toUpperCase() } : {}), ...(i.done ? { done: i.done } : {}), ...(i.open ? { open: i.open } : {}), ...(i.priceTried != null ? { priceTried: i.priceTried } : {}), ...(i.rev ? { rev: i.rev } : {}),
   };
 }
 
@@ -157,6 +170,8 @@ function cleanItems(v: unknown, n: number): DeepItem[] {
   });
 }
 
+const DONE: (keyof DeepDone)[] = ["priced", "pageRead", "pageAgrees", "vinDecoded", "milesAgree", "photos", "ai"];
+
 /** One deep result from the report, or null. */
 export function cleanDeep(raw: unknown): DeepResult | null {
   const d = raw as Record<string, unknown> | null;
@@ -190,15 +205,29 @@ export function cleanDeep(raw: unknown): DeepResult | null {
     todo: texts(d.todo, 8, 300),
     changeMind: texts(d.changeMind, 4, 300),
     fit, priced: d.priced === true, note: text(d.note, 200) || null,
-    ...(rep && oneOf(rep.call, CALLS) ? { report: { call: oneOf(rep.call, CALLS)!, ...(web(rep.url) ? { url: web(rep.url)! } : {}) } } : {}),
+    ...(rep && oneOf(rep.call, CALLS) ? { report: { call: oneOf(rep.call, CALLS)!, ...(web(rep.url) ? { url: web(rep.url)! } : {}), ...(rep.saved === true ? { saved: true } : {}) } } : {}),
+    ...(typeof d.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/.test(d.vin) ? { vin: d.vin } : {}),
+    ...(d.done && typeof d.done === "object" ? { done: Object.fromEntries(DONE.map((k) => [k, (d.done as Record<string, unknown>)[k] === true && (k !== "ai" || d.by === "ai")])) as DeepDone } : {}),
+    ...(Array.isArray(d.open) ? { open: texts(d.open, 6, 200) } : {}),
+    ...(text(d.rev, 120) ? { rev: text(d.rev, 120) } : {}),
+    ...(typeof d.priceTried === "boolean" ? { priceTried: d.priceTried } : {}),
   };
 }
 
-export const cleanDeepList = (v: unknown): DeepResult[] => (Array.isArray(v) ? v.slice(0, 10).map(cleanDeep).filter((x): x is DeepResult => x !== null) : []);
+/** Answers a run report carries at most: the week's (the collector sends the newest 10 whole, the older ones short). */
+export const DEEP_KEPT = 40;
+/** And one of its requests, which aren't stored: a week at up to 40 checks a day, the complete ones first. */
+export const DEEP_SENT = 200;
+export const cleanDeepList = (v: unknown, max = DEEP_KEPT): DeepResult[] => (Array.isArray(v) ? v.slice(0, max).map(cleanDeep).filter((x): x is DeepResult => x !== null) : []);
 
 // ---- On the page: his own rules, applied again ----
 
-export type DeepShown = DeepResult & { fitNow: Fit | null; corrected: string | null };
+export type DeepShown = DeepResult & {
+  fitNow: Fit | null;
+  corrected: string | null;
+  /** Bad news an earlier check of this car found that this one didn't mention (lib/searches/deep-lookup): it isn't cleared. */
+  earlier?: { at: string; text: string } | null;
+};
 
 /**
  * His saved rules always win (plan: "a broken rule always means Skip"): a rule this car breaks makes it Skip, with that

@@ -1,0 +1,19 @@
+{
+  "note": "Synthetic (Dec 24 audit family): the dealer says its doc fee is already in the price. The fee used to be added on top ($16,499, a double count). Also: the line 'Doc fee $599 included in price' followed by '62,410 miles' made 'price 62,410' a second price (price and miles both lost; this predates the audit).",
+  "expect": {
+    "kind": "text",
+    "year": 2018,
+    "make": "Toyota",
+    "model": "Camry",
+    "price": 15900,
+    "docFee": null,
+    "miles": 62410,
+    "sellerType": "dealer"
+  },
+  "mustNotHit": [
+    "no-price",
+    "pay-wire"
+  ],
+  "scam": false,
+  "origin": "synthetic"
+}

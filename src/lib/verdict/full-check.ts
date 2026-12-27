@@ -10,6 +10,7 @@
 
 import type { Analysis } from "@/lib/analyze";
 import { powertrainOf } from "@/lib/cars/draft";
+import { carIdentity } from "@/lib/identity";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { atMiles, breaksFact } from "@/lib/breaks/breaks";
 import { milesPerYear } from "@/lib/deal/insights";
@@ -130,7 +131,7 @@ export function verdictAndValue(i: VerdictInput) {
  * history shows a rollback or lower miles later. Every price for the car rests on its miles, so while one of these is
  * open there's no fair price, label, opening offer or walk-away (Dec 16 review, P0.2); the asking price stays.
  */
-const MILES_DISPUTE = new Set(["msg-story-miles", "history-rollback", "history-miles-lower", "live-miles-lower", "proof-odometer", "proof-miles-lower"]);
+const MILES_DISPUTE = new Set(["msg-story-miles", "history-rollback", "history-miles-lower", "live-miles-lower", "proof-odometer", "proof-miles-lower", "ad-miles-lower"]);
 export const milesDispute = (hits: readonly RuleHit[]): RuleHit | null => hits.find((h) => MILES_DISPUTE.has(h.id)) ?? null;
 /** The line every price surface shows instead of a price while the miles are disputed. */
 export const milesHoldText = (h: RuleHit) => `${h.title.replace(/\.$/, "")}: no fair price or offer until the real miles are proven (an odometer photo, a dated report or service record)`;
@@ -145,10 +146,15 @@ export function answerFor(i: { selling: boolean; m: Analysis; valuation: Valuati
   const ans = priceAnswer({ price: i.m.listing.price, privateSeller: i.m.listing.sellerType === "private", valuation: i.valuation, cohort: i.cohort, ...check });
   // Money asked for before the car is seen: the market range stays as information, but no offer or walk-away
   // (negotiating isn't the next step while that warning stands).
+  if (ans && i.hits?.some((h) => h.id === "live-price-differs")) {
+    // The same VIN listed at another price (R11): the range stays as information; no label, offer or walk-away rests
+    // on a price that isn't settled.
+    return { ...ans, label: null, labelText: "Price not settled (same VIN at another price)", pctUnder: null, open: null, walkAway: null, openWhy: null };
+  }
   return ans && i.hits && paymentWarning(i.hits) ? { ...ans, open: null, walkAway: null, openWhy: null } : ans;
 }
 /** A serious warning about paying (money before viewing, an inspection only after paying): no negotiation advice. */
-const PAYMENT_WARNING = /^(?:msg-)?(?:pay-gift-card|pay-wire|pay-app-upfront|deposit-first|inspection-after-payment)$/;
+const PAYMENT_WARNING = /^(?:msg-)?(?:pay-gift-card|pay-wire|pay-app-upfront|deposit-first|inspection-after-payment|pay-third-party)$/;
 export const paymentWarning = (hits: readonly { id: string }[]) => hits.some((h) => PAYMENT_WARNING.test(h.id));
 
 /** What the web research found for this VIN, as findings in the verdict itself. */
@@ -198,6 +204,16 @@ export function decisionFrom(i: {
 
 const adSaysPrice = (m: Analysis) => adSays(m.listing, "price");
 
+/** What the ad leaves open that could still be added to its price, in words, or null (shared with the buyer's price rule). */
+export function openCharges(l: Analysis["listing"]): string | null {
+  const unclear = [...(l.addonsUnclear ?? []), ...(l.priceTerms?.addons.filter((x) => x.status === "unclear") ?? [])];
+  const parts = [
+    l.feeUnstated ? "its dealer fees (the ad adds them without an amount)" : null,
+    unclear.length ? `${unclear.map((x) => `the $${x.amount.toLocaleString("en-US")} ${x.label}`).join(" and ")}, if required` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join("; ") : null;
+}
+
 /**
  * Everything the check knows, as facts with their trust: what the final verdict (VerdictSummary) and the AI analyst
  * reason over (lib/verdict/). Also the car's facts for the buyer's rules and the hybrid battery warranty left.
@@ -220,18 +236,19 @@ export function evidenceFrom(i: {
   const { a, original, m, live, history, web } = i;
   // This car's facts for the rules: the history report read here first, then the seller, the feed (bad news only), the ad.
   const pt = powertrainOf(a).value;
+  const car = carIdentity({ listing: m.listing, decoded: a.decoded, vinCheck: a.vinCheck });
   const fitCar = fitFacts({
-    year: a.decoded?.year ?? m.listing.year, make: a.decoded?.make ?? m.listing.make, model: m.listing.model ?? a.decoded?.model ?? null,
+    ...car,
     hybrid: pt === "hybrid" || pt === "plug-in hybrid" ? true : pt ? false : original.listing.adHybrid ? true : null,
-    price: m.listing.price, fee: m.listing.docFee, color: m.listing.exteriorColor, terms: m.listing.priceTerms ?? null,
+    price: m.listing.price, fee: m.listing.docFee, color: m.listing.exteriorColor, terms: m.listing.priceTerms ?? null, open: openCharges(m.listing),
     adTitle: original.listing.titleStatus, adAccident: original.listing.accident, adAccidentOrDamage: !!original.listing.accidentOrDamage,
     report: i.answers, sellerSaysAccident: i.checklist.anyAccidents ?? null,
     feed: live ? { name: live.source, accidentCount: live.accidentCount } : null,
   });
   const fit = i.rules ? fitCheck(i.rules, fitCar) : null;
   // The maker's hybrid battery warranty left (published terms only; lib/deal/battery).
-  const battery = pt === "hybrid" ? batteryFor({ make: m.decoded?.make ?? m.listing.make, model: m.decoded?.model ?? m.listing.model, year: m.decoded?.year ?? m.listing.year, hybrid: true, miles: m.listing.miles }) : null;
-  const carYear = a.decoded?.year ?? m.listing.year;
+  const battery = pt === "hybrid" ? batteryFor({ ...car, hybrid: true, miles: m.listing.miles }) : null;
+  const carYear = car.year;
   // One name per business: the feed spells the same dealer differently ("GMC" / "Gmc").
   const historySellers = history ? history.stints.map((x) => x.seller).filter((n, k, all) => all.findIndex((o) => o.toLowerCase() === n.toLowerCase() || sameSeller(o, n)) === k) : [];
   const facts = buildEvidence({
@@ -268,7 +285,8 @@ export function fullCheck(i: { a: Analysis; done: PriceDone | null; web: WebFind
   const { result, valuation } = verdictAndValue({
     a, m, done, history, checklist: {}, phoneMatches: [], answers: EMPTY_REPORT, proofHits: [], milesUsed: known.miles, trimUsed: known.trim, vinOnly, deal: null, guide: null, zip: i.zip,
   });
-  const answer = answerFor({ selling: false, m, valuation, cohort: null, priced: !!done?.sources, guide: null });
+  // The same holds as on the page: disputed miles, a payment warning or a same-VIN price conflict pause the label and offer.
+  const answer = answerFor({ selling: false, m, valuation, cohort: null, priced: !!done?.sources, guide: null, hits: result.hits });
   const decision = decisionFrom({ a, m, hits: result.hits, web: i.web, answers: EMPTY_REPORT, checklist: {}, priced: !!done?.sources, valuation, dealChecked: null });
   const ev = evidenceFrom({ a, original: a, m, decision, answers: EMPTY_REPORT, checklist: {}, live: done?.live ?? null, history, answer, rules: i.rules, web: i.web, dealerWeb: i.dealerWeb });
   return { m, known, history, result, valuation, answer, decision, ...ev };

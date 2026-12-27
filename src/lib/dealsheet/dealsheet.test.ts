@@ -656,3 +656,32 @@ describe("found by the generated papers", () => {
     expect(s.loan.amountFinanced).toBe(15605);
   });
 });
+
+describe("an ad whose price is the balance after a required down payment", () => {
+  // The paper's full price is the ad's balance plus its required down: not "over the ad" by the down payment.
+  const sheet = parseDealSheet("Selling price $19,990\nDocumentation fee $799\nProtection package $1,495");
+  const priceNote = (ad: Parameters<typeof checkDealSheet>[0]["ad"]) =>
+    checkDealSheet({ sheet, ad, state: null, modelYear: 2019 }).rows.find((l) => l.line.kind === "price")!;
+
+  it("compares the paper with balance + down, and says so", () => {
+    const r = priceNote({ price: 16_995, docFee: 799, sellerType: "dealer", down: 2_995 });
+    expect(r.verdict).toBe("right");
+    expect(r.note).toContain("$19,990: the ad's $16,995 plus its required $2,995 down payment");
+    expect(r.note).not.toMatch(/more than/);
+  });
+
+  it("controls: without a required down the same paper is $2,995 over; a real overcharge above balance + down still shows", () => {
+    expect(priceNote({ price: 16_995, docFee: 799, sellerType: "dealer" }).note).toMatch(/\$2,995 more than the ad's price \(\$16,995\)/);
+    const over = priceNote({ price: 15_995, docFee: 799, sellerType: "dealer", down: 2_995 });
+    expect(over.note).toMatch(/\$1,000 more than the ad's price \(\$18,990: the ad's \$15,995 plus its required \$2,995 down payment\)/);
+  });
+
+  it("the negotiation target starts from balance + down, not the balance alone", () => {
+    const ad = { price: 16_995, docFee: 799, sellerType: "dealer" as const, down: 2_995 };
+    const check = checkDealSheet({ sheet, ad, state: null, modelYear: 2019 });
+    const plan = negotiationPlan({ sheet, check, ad, state: null, modelYear: 2019 });
+    const noDown = negotiationPlan({ sheet, check: checkDealSheet({ sheet, ad: { ...ad, down: null }, state: null, modelYear: 2019 }), ad: { ...ad, down: null }, state: null, modelYear: 2019 });
+    expect(plan.target).not.toBeNull();
+    expect(plan.target! - noDown.target!).toBe(2_995);
+  });
+});

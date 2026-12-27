@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessWeightClass, isRecentModel } from "./nj";
+import { njAssumed, guessWeightClass, isRecentModel } from "./nj";
 import { outTheDoor } from "./outTheDoor";
 
 const NOW = new Date("2026-11-08T12:00:00Z");
@@ -41,5 +41,18 @@ describe("helpers", () => {
     expect(guessWeightClass(3100, "Sport Utility Vehicle")).toEqual({ value: "light", estimated: false });
     expect(guessWeightClass(null, "Sport Utility Vehicle (SUV)/Multi-Purpose Vehicle (MPV)")).toEqual({ value: "heavy", estimated: true });
     expect(guessWeightClass(null, null)).toEqual({ value: "light", estimated: true });
+  });
+});
+
+describe("what the New Jersey fees assume, said in words", () => {
+  const now = new Date("2026-12-24T17:00:00Z");
+  const say = (o: Partial<Parameters<typeof njAssumed>[0]> = {}) => njAssumed({ modelYear: 2014, weightClass: "light", financed: false, now, ...o });
+  it("cash, under 3,500 lb: $60 title and $46.50 registration, with what a loan, a heavier car or moved plates change", () => {
+    expect(say()).toBe("The $106.50 in New Jersey fees is $60.00 title and $46.50 registration, 1 year (plates included). Assumed: a cash purchase ($85.00 title with a loan), a shipping weight under 3,500 lb ($71.50 registration over it), and new plates (moving yours is $4.50 plus any weight-class difference).");
+  });
+  it("a loan, and a heavier car, change the total", () => {
+    expect(say({ financed: true })).toContain("The $131.50 in New Jersey fees is $85.00 title (with a lien)");
+    expect(say({ weightClass: "heavy" })).toContain("The $131.50 in New Jersey fees is $60.00 title and $71.50 registration");
+    expect(say({ modelYear: 2026 })).toContain("$59.00 registration");
   });
 });

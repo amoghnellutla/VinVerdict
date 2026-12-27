@@ -211,7 +211,7 @@ export async function POST(request: Request) {
       {
         search: { maxPrice: maxAskingFor(rules.rules, car).max },
         zip: covering[0]?.zip ?? null,
-        record: async () => {},
+        claim: async () => "Lens makes no metered lookup.",
         untilMs: started + 45_000,
         noPrice: "Lens runs the free checks only. For the price check and the car's listing history, open it in VinVerdict and press Check price & history.",
       },

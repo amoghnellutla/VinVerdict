@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bundle, carKey, nextAt, quietHours, toInbox, validTz, zoned, type DueRow } from "./policy";
+import { CALL_TEXT } from "@/lib/buyer-report/report";
+import { bundle, carKey, carOnly, nextAt, quietHours, recommends, toInbox, validTz, zoned, type DueRow } from "./policy";
 import { wire } from "./send";
 
 const NY = "America/New_York";
@@ -36,9 +37,15 @@ describe("when a phone note is due (urgent now but never at night, the rest at 1
     const now = at("2026-12-13T19:48:00Z"); // 2:48 PM in NY
     const items = toInbox({ urgent: [strong], digest: [digestItem], messages: { [strong.url]: "Hi, is it still available?" } }, now, NY);
     expect(items).toEqual([
-      { kind: "urgent", title: strong.title, lines: strong.lines, url: strong.url, message: "Hi, is it still available?", car_key: "craigslist.org/view/d/x/1", due_at: now.toISOString() },
-      { kind: "digest", title: digestItem.line, lines: [], url: digestItem.url, message: null, car_key: "facebook.com/marketplace/item/123", due_at: "2026-12-14T17:00:00.000Z" },
+      { kind: "urgent", title: strong.title, lines: strong.lines, url: strong.url, message: "Hi, is it still available?", car_key: "deal:15000:craigslist.org/view/d/x/1", due_at: now.toISOString() },
+      { kind: "digest", title: digestItem.line, lines: [], url: digestItem.url, message: null, car_key: "deal:13300:facebook.com/marketplace/item/123", due_at: "2026-12-14T17:00:00.000Z" },
     ]);
+  });
+  it("a car noted as To check can still be announced when it qualifies, and again when it gets cheaper", () => {
+    const key = (line: string) => toInbox({ urgent: [], digest: [{ line, url: digestItem.url }] }, at("2026-12-13T19:48:00Z"), NY)[0].car_key;
+    const keys = ["To check: 2016 Camry Hybrid, $12,100", "Good deal: 2016 Camry Hybrid, $12,100", "Good deal: 2016 Camry Hybrid, $11,900"].map(key);
+    expect(new Set(keys).size).toBe(3);
+    expect(key("Good deal: 2016 Camry Hybrid, $11,900, 90k mi")).toBe(keys[2]);
   });
   it("at night an urgent note waits for 7 AM, and the morning's digest is today's 12 PM", () => {
     const now = at("2026-12-13T06:48:00Z"); // 1:48 AM in NY
@@ -89,4 +96,11 @@ describe("what the phone is sent", () => {
     expect(JSON.parse(wire(p, 400)).badge).toBe(99);
     expect(JSON.parse(wire(p, 0)).badge).toBeUndefined();
   });
+});
+
+it("a deep check that speaks for buying is a recommendation, held to the board; one that doesn't isn't", () => {
+  const said = [CALL_TEXT.buy, CALL_TEXT["buy-if"], CALL_TEXT["not-as-listed"], CALL_TEXT.skip].map((c) => `2014 Toyota Camry Hybrid XLE: ${c}`);
+  expect(said.map((t) => recommends(`Deep check: ${t}`))).toEqual([true, true, false, false]);
+  // The good calls are what a withdrawn note's title leaves out; a call against buying stays.
+  expect(said.map(carOnly)).toEqual(["2014 Toyota Camry Hybrid XLE", "2014 Toyota Camry Hybrid XLE", said[2], said[3]]);
 });

@@ -5,7 +5,7 @@ import { startTransition, useActionState, useEffect, useRef, useState, useSyncEx
 import { analyzeAction, type AnalyzeState } from "@/app/actions/analyze";
 import type { ListingRead } from "@/lib/ai/listing-read";
 import type { ListingFixes } from "@/lib/listing/fixes";
-import { readListingHash } from "@/lib/bookmarklet";
+import { LISTING_HASH, readListingHash } from "@/lib/bookmarklet";
 import { loadLot, rankLot, saveLot, upsertLot, type LotCar } from "@/lib/lot";
 import { VinScanner } from "./VinScanner";
 import { EXAMPLES, loadExample, type DemoData, type ExampleId } from "@/lib/demo/examples";
@@ -97,6 +97,8 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
   const [another, setAnother] = useState(false);
   // Controlled so the text survives React's automatic form reset after submit.
   const [text, setText] = useState("");
+  // A listing sent here by a link waits in the box (see below).
+  const [received, setReceived] = useState(false);
   const [pasteNote, setPasteNote] = useState<string | null>(null);
   const [ocr, setOcr] = useState<OcrProgress | null>(null);
   // Demo example being shown (recorded data, no server call), or null.
@@ -129,6 +131,7 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
     setText(t);
     setPasteNote(null);
     setExample(null);
+    setReceived(false);
     const data = new FormData();
     data.set("listing", t);
     if (fixes) data.set("fixes", JSON.stringify(fixes));
@@ -219,20 +222,38 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
     check(pasted);
   }
 
-  // Opened from the bookmark, the phone's Share menu (/share) or "Check it
-  // again": the listing arrives in the URL fragment. Any website can link here
+  // The last result shown, for Back and Forward; `leftResult`: the page opened again with a
+  // pasted car, so the old result it still holds mustn't claim the address.
+  const lastExample = useRef<typeof example>(null);
+  const lastDoneId = useRef<number | null>(null);
+  const leftResult = useRef(false);
+
+  // Opened from the bookmark, the phone's Share menu (/share), "Check it
+  // again" or a car's "Paste in VinVerdict": the listing arrives in the URL fragment. Any website can link here
   // with a fragment, so it only fills the box: nothing runs or gets saved to
   // My cars until you press Check. The fragment is cleared so a reload
-  // doesn't bring it back.
-  const [received, setReceived] = useState(false);
+  // doesn't bring it back. It's read when the page opens, when it's shown
+  // again (Next keeps a page you left, with its last result, and brings it
+  // back), and when a car on this very page is pasted (only the fragment changes).
   useEffect(() => {
-    const fromLink = readListingHash(window.location.hash, MAX_LISTING_CHARS);
-    if (!fromLink) return;
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    // Syncing from the URL, an outside source, is what effects are for.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setText(fromLink);
-    setReceived(true);
+    const receive = (opened: boolean) => {
+      if (!window.location.hash.startsWith(LISTING_HASH)) return;
+      const fromLink = readListingHash(window.location.hash, MAX_LISTING_CHARS);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      if (!fromLink) return;
+      // A result already here makes way for the box, or the listing would land out of sight.
+      leftResult.current = opened;
+      setExample(null);
+      setHiddenId(lastDoneId.current);
+      setPasteNote(null);
+      setText(fromLink);
+      setReceived(true);
+      requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("sent-here")?.scrollIntoView({ block: "center" })));
+    };
+    receive(true);
+    const changed = () => receive(false);
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
   }, []);
 
   const busy = pending || ocr !== null;
@@ -251,20 +272,24 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
 
   // Back goes to the home page instead of leaving the site; Forward brings the result back.
   // A result adds one "#result" history entry; leaving it hides the result.
-  const lastExample = useRef<typeof example>(null);
-  const lastDoneId = useRef<number | null>(null);
   useEffect(() => {
     if (example) lastExample.current = example;
     if (doneId && !example) lastExample.current = null;
     lastDoneId.current = doneId;
   }, [example, doneId]);
   useEffect(() => {
+    if (leftResult.current) {
+      leftResult.current = false;
+      return;
+    }
     if (showing && window.location.hash !== "#result") window.history.pushState(null, "", "#result");
   }, [showing, doneId, example?.id]);
   useEffect(() => {
     // A reload on "#result" has nothing to show: drop the leftover hash.
     if (window.location.hash === "#result") window.history.replaceState(null, "", window.location.pathname + window.location.search);
     const pop = () => {
+      // A car pasted from this page: `receive` above takes it.
+      if (window.location.hash.startsWith(LISTING_HASH)) return;
       // A section link inside the result ("#history", "#price") is still the result, not Back to the paste box.
       const h = window.location.hash.slice(1);
       if (h && h !== "result" && document.getElementById("result")?.contains(document.getElementById(decodeURIComponent(h)))) return;
@@ -341,7 +366,7 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
         id="check-form"
         action={formAction}
         // A new check replaces any open example.
-        onSubmit={() => { setExample(null); setPasteNote(null); setAnother(false); }}
+        onSubmit={() => { setReceived(false); setExample(null); setPasteNote(null); setAnother(false); }}
         className={`card print:hidden ${showing ? `sm:py-4 ${another || pending || busy || state.status === "error" ? "" : "hidden"}` : "rise d2"} ${dragging ? "outline-2 outline-dashed outline-accent" : ""}`}
         onDragOver={onDragOver}
         onDragLeave={() => setDragging(false)}
@@ -404,8 +429,8 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
         {ocr?.loading && ocr.image === 1 && (
           <p className="mt-2 text-sm text-muted">The first time, the reader downloads about 7 MB. After that it&apos;s quick.</p>
         )}
-        {received && !pending && state.status === "idle" && (
-          <div role="status" className="mt-4 rounded-md border-l-4 border-l-accent bg-accent-soft px-4 py-3">
+        {received && !pending && !showing && (
+          <div id="sent-here" role="status" className="mt-4 rounded-md border-l-4 border-l-accent bg-accent-soft px-4 py-3">
             <p>A listing was sent here from another page. It&apos;s in the box below: look it over, then check it.</p>
             <button type="button" className="btn btn-primary mt-2" onClick={() => check(text)}>
               Check this listing
@@ -446,7 +471,7 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
             <p className="text-sm text-muted">Menus and ads in a copied page are ignored.</p>
             <p className="text-sm text-muted">
               After the check, keep going: paste the seller&apos;s messages or the Carfax (or screenshots of them), or say what you learn
-              (&quot;he&apos;d take 13,500&quot;, &quot;KBB says 13,200&quot;), and the whole result updates.
+              (&quot;he&apos;d take 13,500&quot;, &quot;Edmunds says 13,200&quot;), and the whole result updates.
             </p>
             <button type="submit" disabled={busy} className="btn btn-secondary">
               {pending ? "Checking…" : "Check"}

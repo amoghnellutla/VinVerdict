@@ -4,7 +4,8 @@ import { SaveCard } from "@/components/cars/SaveCard";
 import type { PendingSave } from "@/lib/cars/draft";
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveProofAction } from "@/app/actions/cars";
-import { adSays, dealerFee, disputeLine, makeName, mpgLine, notSure, priceWithFee } from "@/lib/format";
+import { carIdentity } from "@/lib/identity";
+import { adSays, dealerFee, disputeLine, makeName, mpgLine, notSure } from "@/lib/format";
 import type { ListingRead } from "@/lib/ai/listing-read";
 import type { ListingFixes } from "@/lib/listing/fixes";
 import { toldGuide, toldInspection, toldReplies, applyTold, auctionHits, toldAuction, type Told } from "@/lib/assistant/apply";
@@ -37,7 +38,7 @@ import { ReportPartsContext, type SetReportPart } from "./report-parts";
 import { priceCheckAction, type PriceState } from "@/app/actions/price";
 import { ExternalLink } from "@/components/ExternalLink";
 import type { Analysis } from "@/lib/analyze";
-import { forThisCar, newProofs, savedProof, summarizeProof } from "@/lib/evidence/combine";
+import { newProofs, savedProof, summarizeProof } from "@/lib/evidence/combine";
 import { evidenceRequests, sellerDraft, sellerWord, type Received } from "@/lib/evidence/requests";
 import { DAMAGE_LABEL, EMPTY_REPORT, mergeAnswers, TITLE_LABEL, type ReportAnswers } from "@/lib/history-report";
 import { sameSeller, summarizeHistory, type HistorySummary } from "@/lib/history/summary";
@@ -92,6 +93,7 @@ import { VerdictSummary } from "./VerdictSummary";
 import { answerFor, decisionFrom, evidenceFrom, knownFrom, milesDispute, milesHoldText, verdictAndValue } from "@/lib/verdict/full-check";
 import { changeNote, nextStep, type Snapshot } from "@/lib/verdict/next-step";
 import { termsTotals } from "@/lib/listing/parse";
+import { priceFacts } from "@/lib/listing/headline";
 import { Assistant } from "./Assistant";
 import { ReadPanel } from "./ReadPanel";
 import { DealSheet } from "./DealSheet";
@@ -246,10 +248,18 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   // What's known about miles and trim: the listing, then the live listing, then its listing history.
   // A VIN-only check can correct them; the price follows instantly (revalue).
   const known = useMemo(() => knownFrom(a, done), [a, done]);
+  // The proof that counts for this car: a record for another car (or naming one) is set aside before anything is read
+  // from it, and a document naming several cars gives only this car's part (lib/evidence/combine).
+  const proofCar = useMemo(() => carIdentity(a), [a]);
+  const proofSum = useMemo(() => summarizeProof(proofs, a.vinCheck?.ok ? a.listing.vin : null, known.merged.miles, proofCar), [proofs, a, known, proofCar]);
+  const counted = useMemo(() => proofs.flatMap((p) => {
+    const c = proofSum.counted.find((x) => x.id === p.id);
+    return c ? [{ ...p, read: c.read }] : [];
+  }), [proofs, proofSum]);
   const reportMiles = useMemo(() => {
-    const p = [...proofs].reverse().find((x) => x.read.odometer?.miles);
+    const p = [...counted].reverse().find((x) => x.read.odometer?.miles);
     return p ? { miles: p.read.odometer!.miles, source: SOURCE_NAME[p.read.source] } : null;
-  }, [proofs]);
+  }, [counted]);
 
   // The ad's miles first, then a history report's last odometer reading (a dealer page often leaves miles out;
   // the Carfax has them), so the price and the high-miles check use real miles.
@@ -300,7 +310,6 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
 
   const deviceDraft = useMemo(() => draftFields(a), [a]);
   const [inList] = useState(() => loadList().cars.some((c) => c.id === listCarId(goodVin, a.text)));
-  const proofSum = useMemo(() => summarizeProof(proofs, goodVin, known.merged.miles), [proofs, goodVin, known]);
   // Your answers plus the proof: bad news wins (lib/history-report.ts).
   const answers = useMemo(() => mergeAnswers(report, proofSum.report), [report, proofSum]);
 
@@ -313,10 +322,10 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     if (!savedId || (!proofs.length && !proofTouched.current)) return;
     proofTouched.current = true;
     const t = setTimeout(() => {
-      void saveProofAction(savedId, JSON.stringify(savedProof(proofs, goodVin))).then((r) => setProofSaved(r.ok));
+      void saveProofAction(savedId, JSON.stringify(savedProof(proofs, goodVin, proofCar))).then((r) => setProofSaved(r.ok));
     }, 800);
     return () => clearTimeout(t);
-  }, [savedId, proofs, goodVin]);
+  }, [savedId, proofs, goodVin, proofCar]);
 
   // At the car (AtTheCar): the VINs on the car and its title, and the dashboard photo.
   // Kept on the device per car (a phone can unload the page while the camera is open).
@@ -334,10 +343,10 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     const earlier = [
       history?.maxMiles ? { miles: history.maxMiles.miles, source: "listing history" } : null,
       auction?.record?.odometer ? { miles: auction.record.odometer, source: "the auction record" } : null,
-      ...proofs.map((p) => (p.read.odometer ? { miles: p.read.odometer.miles, source: SOURCE_NAME[p.read.source] } : null)),
+      ...counted.map((p) => (p.read.odometer ? { miles: p.read.odometer.miles, source: SOURCE_NAME[p.read.source] } : null)),
     ].filter((x): x is { miles: number; source: string } => !!x).sort((x, y) => y.miles - x.miles)[0] ?? null;
     return dashHits(dash, { adMiles: original.listing.miles ?? live?.miles ?? null, earlier });
-  }, [dash, history, auction, proofs, original, live]);
+  }, [dash, history, auction, counted, original, live]);
   // The walk-around: this car's checklist, marked at the car (kept on the device like the rest).
   const walkList = useMemo(() => walkItems(checklistFor(m)), [m]);
   const [walkMarks, setWalkMarks] = useState<WalkMarks>(() => loadWalk(toldKeyFor));
@@ -353,12 +362,12 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     const listed = original.listing.miles ?? live?.miles ?? null;
     if (listed) readings.push({ source: "This listing", miles: listed });
     if (auction?.record?.odometer) readings.push({ source: "Auction record", miles: auction.record.odometer });
-    for (const p of proofs) if (p.read.odometer) readings.push({ source: SOURCE_NAME[p.read.source], miles: p.read.odometer.miles });
+    for (const p of counted) if (p.read.odometer) readings.push({ source: SOURCE_NAME[p.read.source], miles: p.read.odometer.miles });
     const onDash = dash ? dashMiles(dash) : null;
     if (onDash) readings.push({ source: "Dashboard photo", miles: onDash });
     const hit = milesAgree(readings);
     return hit ? [hit] : [];
-  }, [original, live, auction, proofs, dash]);
+  }, [original, live, auction, counted, dash]);
 
   const { result, valuation, sellV } = useMemo(
     () =>
@@ -443,7 +452,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       })(),
       proofs: [
         ...(dash && dashMiles(dash) ? [{ source: "Dashboard photo", miles: dashMiles(dash)!, kind: "odometer-photo" as const }] : []),
-        ...proofs.filter((p) => forThisCar(p, goodVin) && p.read.odometer?.date).map((p) => ({ source: SOURCE_NAME[p.read.source], miles: p.read.odometer!.miles, date: p.read.odometer!.date, kind: "dated-record" as const })),
+        ...counted.filter((p) => p.read.odometer?.date).map((p) => ({ source: SOURCE_NAME[p.read.source], miles: p.read.odometer!.miles, date: p.read.odometer!.date, kind: "dated-record" as const })),
       ],
     },
     received: [
@@ -461,7 +470,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     ],
   });
   const draft = sellerDraft(requests, { car: carName(m), level: decision.level });
-  const make = a.decoded?.make ?? a.listing.make;
+  const { make } = carIdentity(a);
   const recordedAt = recorded?.recordedAt ?? null;
 
   /** The full report as Markdown, built from what's on the page right now (only when asked for). */
@@ -475,7 +484,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
         stateSaved: zip.saved,
         name: carName(m),
         a, m, decision, hits, goodVin, make, live, history, rawHistory, sources, valuation, milesUsed, recordedAt, answers, proofSum,
-        proofs: proofs.map((x) => ({ kind: x.kind, findings: x.read.findings, source: x.read.source, screenshot: !!x.thumb })),
+        proofs: counted.map((x) => ({ kind: x.kind, findings: x.read.findings, source: x.read.source, screenshot: !!x.thumb })),
         checklist, replies: allReplies, replyHits, knownIssues, phrase, selling,
         parts: parts.current,
         told: told.map((t) => t.label),
@@ -619,9 +628,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       recalls: a.recalls?.length ?? null,
       questions: decision.areas.flatMap((r) => r.unknown),
       amounts: [
-        m.listing.price != null ? { label: "Asking price", value: priceWithFee(m.listing) ?? money(m.listing.price)! } : null,
-        totals ? { label: "The ad's total before tax and registration", value: `${money(totals.total)} (${money(totals.over)} more than the advertised ${money(m.listing.priceTerms!.advertised)})` } : null,
-        totals?.revised != null ? { label: "Seller-reported total, not in writing yet", value: money(totals.revised)! } : null,
+        // The same figures and words as the page's header (lib/listing/headline): "at least" and labelled choices kept.
+        ...priceFacts(m.listing).map((f, i) => ({ label: m.listing.price != null ? (i === 0 ? "Asking price" : "Other price") : "The ad's total", value: `${f.value} (${f.label})` })),
         m.listing.price == null && !totals && notSure(m.listing, "price") ? { label: "Price", value: notSure(m.listing, "price")! } : null,
         milesHold ? { label: "Price estimate", value: "Paused: the mileage is disputed" } : pageCtx.estimate ? { label: "Price estimate", value: `${money(pageCtx.estimate.low)}–${money(pageCtx.estimate.high)} (from ${pageCtx.estimate.basis}; an estimate)` } : null,
         pageCtx.otd ? { label: "Out-the-door estimate", value: `${money(Math.round(pageCtx.otd.total))} in ${pageCtx.otd.state} (an estimate)` } : null,
@@ -630,7 +638,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       evidence: [
         a.checkedAt ? { what: "NHTSA records read (VIN decode, recalls, complaints)", date: day(a.checkedAt) } : null,
         sources ? { what: "Price check against similar cars for sale", date: recordedAt ? day(recordedAt) : today } : null,
-        ...proofs.map((p) => ({
+        ...counted.map((p) => ({
           what: `${SOURCE_NAME[p.read.source]} you attached${p.read.odometer ? `, last odometer reading ${p.read.odometer.miles.toLocaleString("en-US")}` : ""}`,
           date: p.read.odometer?.date ?? null,
         })),
@@ -687,9 +695,10 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
       summary={proofSum}
       savedNote={savedId ? (proofSaved ? "The findings (not the images) are saved with this car in My cars." : "The findings (not the images) are saved with this car in My cars as you add them.") : null}
       ai={AI_MODE ? { guest } : null}
+      verdict={{ title: decision.title, findings: decision.findings.map((f) => f.title) }}
     />
   );
-  const sourcesList = <ReportSources a={m} hits={selling ? [] : hits} live={live} sources={sources} history={rawHistory} recordedAt={recordedAt} report={answers} proofs={proofs} />;
+  const sourcesList = <ReportSources a={m} hits={selling ? [] : hits} live={live} sources={sources} history={rawHistory} recordedAt={recordedAt} report={answers} proofs={counted} />;
 
   // A pasted ad without a VIN: one close match among the dealer cars for sale nearby (no extra lookup).
   const sameCar = !goodVin && !selling && sources?.comps ? findSameCar(m.listing, a.decoded?.year ?? m.listing.year, sources.comps.active) : null;
@@ -781,7 +790,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     miles: m.listing.miles ?? reportMiles?.miles ?? null,
     milesFrom: m.listing.miles ? null : reportMiles ? `${reportMiles.source}'s last reading` : null,
     history: answers.damage !== "unknown" || answers.title !== "unknown"
-      ? { damage: answers.damage === "unknown" ? "accidents not read" : DAMAGE_LABEL[answers.damage], title: answers.title === "unknown" ? "" : TITLE_LABEL[answers.title], owners: [...proofs].reverse().find((p) => p.read.owners)?.read.owners ?? m.listing.ownerCount }
+      ? { damage: answers.damage === "unknown" ? "accidents not read" : DAMAGE_LABEL[answers.damage], title: answers.title === "unknown" ? "" : TITLE_LABEL[answers.title], owners: [...counted].reverse().find((p) => p.read.owners)?.read.owners ?? m.listing.ownerCount }
       : null,
     carfax: live?.carfaxUrl ?? null,
     estimate: answer ? { low: answer.low, high: answer.high, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? null : `your ${guide?.name ?? "price guide"} number` } : null,
@@ -954,6 +963,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     level: decision.level,
     hitIds: hits.map((h) => h.id),
     priceUnclear: m.listing.price == null && !!m.listing.unsure?.some((u) => u.field === "price"),
+    // Two prices or a range (no conditional terms): "which is the price?", not "isn't the cash price".
+    priceConflict: m.listing.price == null && !m.listing.priceTerms && !!m.listing.unsure?.some((u) => u.field === "price" && (u.values.length > 1 || /^a range\b/.test(String(u.values[0])))),
     priceMissing: m.listing.price == null && !m.listing.unsure?.some((u) => u.field === "price"),
     dealer: isDealer,
     sellerStop: sellerArea.status === "stop",
@@ -1153,9 +1164,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
                 // Where they came from, so the ad's "clean title" stays the seller's word in My list.
                 ...(fields.titleStatus !== "unknown" && from.titleStatus ? { titleFrom: from.titleStatus } : {}),
                 ...(fields.accident !== "unknown" && from.accident ? { accidentFrom: from.accident } : {}),
-                year: m.decoded?.year ?? m.listing.year ?? null,
-                make: m.decoded?.make ? makeName(m.decoded.make) : m.listing.make ?? null,
-                model: m.decoded?.model ?? m.listing.model ?? null,
+                ...((c) => ({ ...c, make: c.make ? makeName(c.make) : null }))(carIdentity(m)),
                 ...(deal ? { deal } : {}),
               },
             };
@@ -1310,33 +1319,28 @@ function carName(a: Analysis): string {
   const l = a.listing;
   // A VIN that fails its check digit decodes to some other car: the ad names it then (see analyze.ts).
   const d = a.vinCheck?.ok ? a.decoded : null;
-  const any = a.decoded;
-  const model = d?.model ?? l.model ?? any?.model;
+  const { year, make, model } = carIdentity(a);
   // Without a decoded trim, the ad's own ("XLE"), and "Hybrid" when only its spec line says so ("Hybrid: Gas/Electric").
   const trim = d?.trim ?? l.trim ?? null;
   const hybrid = l.adHybrid && model && !/hybrid/i.test(`${model} ${trim ?? ""}`) ? "Hybrid" : null;
-  return [d?.year ?? l.year ?? any?.year, d?.make ? makeName(d.make) : l.make ?? (any?.make ? makeName(any.make) : null), model, hybrid, trim].filter(Boolean).join(" ") || "car";
+  return [year, make ? makeName(make) : null, model, hybrid, trim].filter(Boolean).join(" ") || "car";
 }
 
 /** What the result is about: the car's name as the title, then its asking price and miles. */
 function CarLine({ a }: { a: Analysis }) {
   const l = a.listing;
   const name = carName(a);
-  // With a dealer fee, the headline matches the ad's total ("$22,097"), and says what it's made of.
-  const fee = dealerFee(l);
   // What the buyer corrected is theirs, not the ad's.
   const entered = (f: "price" | "miles") => (l.fixed?.includes(f) ? " (you entered)" : "");
   const totals = l.priceTerms && l.price == null ? termsTotals(l.priceTerms) : null;
   const facts = [
-    l.price != null &&
-      (fee
-        ? { value: money(l.price + fee), label: `asking with the ${money(fee)} dealer fee (${money(l.price)} before it)${entered("price")}` }
-        : { value: money(l.price), label: `asking${entered("price")}` }),
-    // The ad gives two prices or two mileages: say so instead of picking one.
+    // With a dealer fee, the headline matches the ad's total ("$22,097"), and says what it's made of; a charge the ad
+    // leaves open makes it "at least"; a cash and a dealer-financing price stay two labelled choices (lib/listing/headline).
     // The ad's own arithmetic, in one total: the breakdown is in the price row.
-    l.price == null && totals && { value: `${money(totals.total)} before tax and registration`, label: `${money(totals.over)} above the advertised ${l.priceTerms!.down != null ? "balance" : "price"} of ${money(l.priceTerms!.advertised)}${totals.revised != null ? `; ${money(totals.revised)} if the seller's removal is confirmed in writing` : ""}` },
+    ...priceFacts(l, entered("price")),
+    // The ad gives two prices or two mileages: say so instead of picking one.
     l.price == null && !totals && adSays(l, "price") && { value: "Price not sure", label: `the ad shows ${adSays(l, "price")}` },
-    l.miles != null && { value: miles(l.miles)?.replace(" mi", ""), label: `${l.miles === 1 ? "mile" : "miles"}${entered("miles")}` },
+    l.miles != null && { value: miles(l.miles)?.replace(" mi", ""), label: `${l.miles === 1 ? "mile" : "miles"}${l.odometerKm ? ` (the ad gives ${l.odometerKm.toLocaleString("en-US")} km)` : ""}${entered("miles")}` },
     // The seller's readings against the ad's: neither is the car's yet, and every price figure waits.
     l.miles == null && disputeLine(l, "miles") && { value: "Mileage disputed · pricing paused", label: disputeLine(l, "miles")! },
     l.miles == null && !disputeLine(l, "miles") && adSays(l, "miles") && { value: "Miles not sure", label: `the ad shows ${adSays(l, "miles")}` },

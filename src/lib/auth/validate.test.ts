@@ -22,6 +22,26 @@ describe("safeNext", () => {
     }
   });
 
+  it("blocks dot segments that rebuild a //host path after normalising (found 2026-12-18: /mfa?next=/.//evil.example)", () => {
+    for (const bad of ["/.//evil.example", "/..//evil.example", "/a/..//evil.example", "/%2e//evil.example", "/./%2e//evil.example?x=1"]) {
+      expect(safeNext(bad)).toBe("/");
+    }
+    // Encoded slashes stay a single path on this site.
+    expect(safeNext("/%2F%2Fevil.example")).toBe("/%2F%2Fevil.example");
+    // Every answer is a same-site path a browser can't read as another host.
+    for (const raw of ["/.//x", "/./\\x", "/searches/12?next=//evil", "/a/../b", "/\t/evil", "/%5C%5Cevil"]) {
+      const out = safeNext(raw);
+      expect(out.startsWith("/")).toBe(true);
+      expect(out.startsWith("//") || out.startsWith("/\\")).toBe(false);
+      expect(new URL(out, "https://vinverdict.example").origin).toBe("https://vinverdict.example");
+    }
+  });
+
+  it("returns the owner to the page they asked for", () => {
+    expect(safeNext("/searches/12")).toBe("/searches/12");
+    expect(safeNext("/searches/12?sort=price")).toBe("/searches/12?sort=price");
+  });
+
   it("never sends you back to the login page", () => {
     expect(safeNext("/login")).toBe("/");
     expect(safeNext("/login?next=/x")).toBe("/");
@@ -69,7 +89,7 @@ describe("two-step login input", () => {
 
 describe("isOwnerOnlyPath (the owner's own tools; other logins go to My cars)", () => {
   it("covers Auto search, Alerts, Settings, the lab and Search, and nothing else", () => {
-    for (const p of ["/searches", "/searches/12", "/searches/market", "/alerts", "/reports", "/settings", "/lab/research", "/search"]) expect(isOwnerOnlyPath(p)).toBe(true);
+    for (const p of ["/searches", "/searches/12", "/searches/market", "/alerts", "/reports", "/reports/car", "/settings", "/lab/research", "/search"]) expect(isOwnerOnlyPath(p)).toBe(true);
     for (const p of ["/", "/checked", "/car/3", "/shortlist", "/compare", "/deal", "/searchesx", "/reportsx", "/mine"]) expect(isOwnerOnlyPath(p)).toBe(false);
   });
 });

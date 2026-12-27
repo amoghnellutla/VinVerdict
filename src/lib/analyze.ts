@@ -3,11 +3,13 @@ import { makeName } from "@/lib/format";
 import { mergeAiRead, type ListingRead } from "@/lib/ai/listing-read";
 import { applyFixes, type ListingFixes } from "@/lib/listing/fixes";
 import { parseListing, type ParsedListing } from "@/lib/listing/parse";
+import { sameCar } from "@/lib/listing/subject";
 import { decodeVin, getComplaintSummary, getRecalls, getSafetyRatings, type VehicleKey } from "@/lib/nhtsa/client";
 import { nhtsaModelName, type ComplaintSummary, type DecodedVin, type Recall, type SafetyRating } from "@/lib/nhtsa/parse";
 import { findFuelEconomy, type FuelMatch } from "@/lib/fuel/client";
 import { driveOf, type FuelTarget } from "@/lib/fuel/parse";
 import { checkVin, type VinCheck } from "@/lib/vin";
+import { carIdentity } from "@/lib/identity";
 import { loadBreaks } from "@/lib/breaks/data";
 import type { BreaksReport } from "@/lib/breaks/breaks";
 import { powertrainOf } from "@/lib/cars/draft";
@@ -80,9 +82,9 @@ export async function analyzeListing(text: string, fixes: ListingFixes | null = 
   // which one this is, when its answer is one of them. Otherwise the question stays (a VIN for a car the ad
   // doesn't name is a mismatch the checks below must see).
   const listing = trusted ? settleByVin(read, trusted, makeName, notices) : read;
-  const year = trusted?.year ?? listing.year ?? decoded?.year ?? null;
-  const make = trusted?.make ? makeName(trusted.make) : listing.make ?? (decoded?.make ? makeName(decoded.make) : null);
-  const model = trusted?.model ?? listing.model ?? decoded?.model ?? null;
+  const car = carIdentity({ listing, decoded, vinCheck });
+  const { year, model } = car;
+  const make = car.make ? makeName(car.make) : null;
   const vehicle: VehicleKey | null = year && make && model ? { year, make, model } : null;
 
   let recalls: Recall[] | null = null;
@@ -156,8 +158,27 @@ export async function analyzeListing(text: string, fixes: ListingFixes | null = 
   return { text, listing, vinCheck, decoded, vehicle, recalls, ratings, complaints, nhtsaVehicle, years, checkedAt, fuel, notices, breaks };
 }
 
+/**
+ * A page that names several cars with nothing saying which is for sale (`carsNamed`): when the VIN's car is one of them,
+ * the page is about that one. The first car named could be a menu's, so it's never held against the VIN.
+ */
+function settleNamed(l: ParsedListing, d: DecodedVin, makeOf: (m: string) => string | null, notices: string[]): ParsedListing {
+  const make = d.make ? makeOf(d.make) : null;
+  if (!l.carsNamed?.length || !d.year || !make || !d.model || l.fixed?.some((f) => f === "year" || f === "make" || f === "model")) return l;
+  const byVin = { year: d.year, make, model: d.model };
+  const mine = l.carsNamed.find((c) => c.model && sameCar(c, byVin));
+  if (!mine || (l.year === mine.year && l.make === mine.make && l.model === mine.model)) return l;
+  const unsure = l.unsure?.filter((u) => u.field !== "year" && u.field !== "make" && u.field !== "model");
+  notices.push(`The page names more than one car (${l.carsNamed.slice(0, 4).map((c) => [c.year, c.make, c.model].filter(Boolean).join(" ")).join(", ")}); the VIN says ${mine.year} ${mine.make} ${mine.model}, so that's the car checked.`);
+  const out: ParsedListing = { ...l, year: mine.year, make: mine.make, model: mine.model, trim: null, adHybrid: null };
+  if (unsure?.length) out.unsure = unsure;
+  else delete out.unsure;
+  return out;
+}
+
 /** The ad's "not sure" year, make and model answered by the VIN, when the VIN's answer is one of the ad's. */
-export function settleByVin(l: ParsedListing, d: DecodedVin, makeOf: (m: string) => string | null, notices: string[]): ParsedListing {
+export function settleByVin(listing: ParsedListing, d: DecodedVin, makeOf: (m: string) => string | null, notices: string[]): ParsedListing {
+  const l = settleNamed(listing, d, makeOf, notices);
   if (!l.unsure?.length) return l;
   const key = (v: unknown) => String(v).toLowerCase().replace(/[^a-z0-9]/g, "");
   const answer: Partial<Record<"year" | "make" | "model", string | number>> = {
@@ -166,6 +187,13 @@ export function settleByVin(l: ParsedListing, d: DecodedVin, makeOf: (m: string)
     ...(d.model ? { model: d.model } : {}),
   };
   const out: ParsedListing = { ...l };
+  // All of them or none: a year that happens to match says nothing about a page whose make doesn't.
+  const known = l.unsure.every((u) => {
+    if (u.field !== "year" && u.field !== "make" && u.field !== "model") return true;
+    const a = answer[u.field];
+    return a !== undefined && u.values.some((v) => key(v) === key(a));
+  });
+  if (!known) return l;
   const left = l.unsure.filter((u) => {
     if (u.field !== "year" && u.field !== "make" && u.field !== "model") return true;
     const a = answer[u.field];

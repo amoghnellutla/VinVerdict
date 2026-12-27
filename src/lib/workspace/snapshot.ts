@@ -24,9 +24,13 @@ export type PriceBasis = {
   sellerTotal: number | null;
   /** Why there's no figure, when scope is `none`. */
   gap: string | null;
+  /** What the ad leaves open that could still be added ("its dealer fees"), so the figure isn't certain. Older saves: absent. */
+  open?: string | null;
 };
 
-export type Concern = { title: string; severity: "stop" | "verify" };
+/** A concern as saved: its title, how serious, and (saves since VV-R1) the finding's id, so the same fact said
+ * different ways groups without reading its words (lib/workspace/issues.ts). */
+export type Concern = { title: string; severity: "stop" | "verify"; code?: string };
 
 export type CompareSnapshot = {
   price: PriceBasis;
@@ -65,6 +69,7 @@ export function parseSnapshot(raw: unknown): CompareSnapshot | undefined {
     what,
     sellerTotal: amount(p.sellerTotal),
     gap: str(p.gap) ?? (scope !== "none" && subtotal == null ? "No price figure saved" : null),
+    ...(str(p.open) ? { open: str(p.open) } : {}),
   };
   const run = (r.running ?? null) as Record<string, unknown> | null;
   const perYear = run && typeof run === "object" ? amount(run.perYear) : null;
@@ -77,7 +82,8 @@ export function parseSnapshot(raw: unknown): CompareSnapshot | undefined {
       ? r.concerns.flatMap((c) => {
           const x = c as Record<string, unknown>;
           const title = str(x?.title, 300);
-          return title && (x.severity === "stop" || x.severity === "verify") ? [{ title, severity: x.severity as Concern["severity"] }] : [];
+          const code = typeof x.code === "string" && /^[a-z0-9-]{1,40}$/.test(x.code) ? x.code : null;
+          return title && (x.severity === "stop" || x.severity === "verify") ? [{ title, severity: x.severity as Concern["severity"], ...(code ? { code } : {}) }] : [];
         }).slice(0, 12)
       : [],
     running: perYear != null && perYear > 0 && label ? { perYear, label } : null,

@@ -6,15 +6,25 @@
 
 import type { RankedCar } from "./rank";
 
+/** A price that isn't the asking price: a fee in the total, or out the door, is still on top of what the ad asks. */
+export const TOTAL_PRICE = /\b(?:out[- ]the[- ]door|otd|total|final|drive[- ]?(?:away|off|out|home)|walk[- ]?out|all[- ]?in)\b/i;
+
+/** Whether a sentence is about such a price: it says so, or it's "That price includes…" right after one that does. */
+export const aboutTotal = (s: string, before = "") => TOTAL_PRICE.test(s) || (/^\W*(?:that|this|it|which|the price)\b/i.test(s) && TOTAL_PRICE.test(before));
+
 /**
  * "Price includes fees" (CarGurus), "includes all dealer fees", "price includes all costs … except …", and a price's
  * own footnote line "*Includes Dealer Fees" (dealer sites). Not Autotrader's "Estimate includes dealer fees: $799",
  * which is a payment estimate adding a fee the price leaves out. TrueCar's card line "Dealer fees/add-ons included"
- * (since May 2026 its advertised prices carry the dealer's mandatory fees, doc and prep fees included).
+ * (since May 2026 its advertised prices carry the dealer's mandatory fees, doc and prep fees included). Never from a
+ * sentence about the total or the out-the-door price: that isn't the price the ad asks.
  */
 export function feesIncluded(text: string): boolean {
-  return /\bprice includes (?:all )?(?:dealer |doc(?:umentation)? )?fees\b|\bincludes all (?:dealer |doc(?:umentation)? )?fees\b|\bprice includes all costs\b|(?:^|\*)[ \t]*includes (?:all )?dealer fees\b(?![ \t]*:)|^[ \t]*dealer fees(?:\/add-ons)? included[ \t]*$/im.test(text);
+  return FEES_IN.test(text) && text.split(/\n+|(?<=[.!?])\s+/).some((s, k, all) => FEES_IN.test(s) && !aboutTotal(s, all[k - 1]));
 }
+/** Fees said to be in some price, the out-the-door one included: words an older reading took for the asking price's. */
+export const saysFeesIn = (text: string) => FEES_IN.test(text);
+const FEES_IN = /\bprice includes (?:all )?(?:dealer |doc(?:umentation)? )?fees\b|\bincludes all (?:dealer |doc(?:umentation)? )?fees\b|\bprice includes all costs\b|(?:^|\*)[ \t]*includes (?:all )?dealer fees\b(?![ \t]*:)|^[ \t]*dealer fees(?:\/add-ons)? included[ \t]*$/im;
 
 // Extras dealers add at signing that a buyer can refuse (not taxes or the state's own fees).
 const ADD_ONS: [RegExp, string][] = [

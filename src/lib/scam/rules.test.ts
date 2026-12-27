@@ -118,7 +118,9 @@ describe("evaluateScamRules", () => {
     const r = run("2019 Toyota Camry $9,000 clean title VIN 1HGCR2F8XHA000123", { decoded: DECODED });
     const hit = r.hits.find((h) => h.id === "vin-mismatch");
     expect(hit?.action).toBe("hide");
-    expect(hit?.reason).toContain("year 2019 vs 2017");
+    // Which side says what, and no accusation: the reason may be a typing mistake.
+    expect(hit?.reason).toContain("The listing says 2019 Toyota Camry. NHTSA says this VIN is a 2017 Honda Accord.");
+    expect(hit?.reason).not.toMatch(/copied/);
   });
 
   it("matches model names loosely (CR-V vs CRV)", () => {

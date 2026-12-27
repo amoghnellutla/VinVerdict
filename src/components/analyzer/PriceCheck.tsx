@@ -3,7 +3,9 @@
 import { ManualCompare } from "./ManualCompare";
 import { useEffect, useRef, useState } from "react";
 import type { PriceState } from "@/app/actions/price";
+import { CarOptions } from "@/components/CarOptions";
 import { ExternalLink } from "@/components/ExternalLink";
+import { carFill } from "@/lib/listing/paste";
 import { Turnstile, type TurnstileStatus } from "@/components/Turnstile";
 import type { Analysis } from "@/lib/analyze";
 import { readBuyerZip } from "@/lib/buyer-zip";
@@ -15,6 +17,7 @@ import { dealText, fmt, TOO_CHEAP_PCT, type DealLabel, type PriceSources, type V
 import type { PriceAnswer } from "@/lib/value/answer";
 import { basisText, priceBasis } from "@/lib/value/basis";
 import { dealerFee } from "@/lib/format";
+import { carIdentity } from "@/lib/identity";
 import { LiveFacts } from "./LiveListing";
 import { LookupProgress, useElapsed } from "./LookupProgress";
 import { SellValue } from "./SellValue";
@@ -59,11 +62,10 @@ const TONE: Record<DealLabel, string> = {
   over: "text-bad",
 };
 
-// Free places to compare by hand. KBB tends to read high (forums and buyer guides agree), so it's listed as a reference only.
+// Free places to compare by hand. No Kelley Blue Book: its values are too far from real prices (the owner, 2026-12-27).
 const CHECK_YOURSELF = [
   { name: "CarGurus price trends", href: "https://www.cargurus.com/research/price-trends" },
   { name: "Edmunds appraisal", href: "https://www.edmunds.com/appraisal/" },
-  { name: "Kelley Blue Book", href: "https://www.kbb.com/whats-my-car-worth/" },
 ];
 
 /**
@@ -83,9 +85,7 @@ export function PriceCheck(props: Props) {
   const [attempt, setAttempt] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const fired = useRef(false);
-  const year = d?.year ?? l.year;
-  const make = d?.make ?? l.make;
-  const model = d?.model ?? l.model;
+  const { year, make, model } = carIdentity(a);
   const vinOk = !!(l.vin && a.vinCheck?.ok);
   const done = state.status === "done" ? state : null;
   const selling = purpose === "sell";
@@ -211,9 +211,8 @@ export function PriceCheck(props: Props) {
       {!done && !v && !selling && (
         <p className="text-sm text-muted">
           No lookup needed: get a value from{" "}
-          <ExternalLink href={CHECK_YOURSELF[1].href} className="link">Edmunds</ExternalLink> or{" "}
-          <ExternalLink href={CHECK_YOURSELF[2].href} className="link">Kelley Blue Book</ExternalLink> and tell it to VinVerdict in the box at the top
-          (&quot;KBB private party 12,500&quot;). The price, the offer and the costs are worked out from it.
+          <ExternalLink href={CHECK_YOURSELF[1].href} className="link">Edmunds</ExternalLink> and tell it to VinVerdict in the box at the top
+          (&quot;Edmunds private party 12,500&quot;). The price, the offer and the costs are worked out from it.
         </p>
       )}
     </form>
@@ -466,7 +465,7 @@ function SimilarCars({ comps }: { comps: Comp[] }) {
       <p className="text-sm text-muted">The closest matches by year and miles. Their prices are before any accident or seller adjustment.</p>
       <ul className="nums mt-2 divide-y divide-border border-y border-border">
         {list.map((c, i) => (
-          <li key={i} className="flex items-center justify-between gap-x-4 py-2">
+          <li key={i} className="flex flex-wrap items-center justify-between gap-x-4 py-2">
             {c.photos?.[0] && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={c.photos[0]} alt="" width={64} height={40} loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = "none")} className="h-10 w-16 shrink-0 rounded object-cover" />
@@ -479,8 +478,15 @@ function SimilarCars({ comps }: { comps: Comp[] }) {
               </span>
             </span>
             <span>
-              {c.url ? <ExternalLink href={c.url} className="link font-semibold">{fmt(c.price)}</ExternalLink> : <strong>{fmt(c.price)}</strong>}
+              <strong>{fmt(c.price)}</strong>
             </span>
+            <CarOptions
+              className="basis-full"
+              car={`${[c.year, c.trim].filter(Boolean).join(" ")}, ${fmt(c.price)}`}
+              url={c.url}
+              fill={carFill({ name: [c.year, c.trim].filter(Boolean).join(" "), price: c.price, miles: c.miles, vin: c.vin, place: [c.city, c.state].filter(Boolean).join(", "), url: c.url })}
+              gone={c.sold}
+            />
           </li>
         ))}
       </ul>

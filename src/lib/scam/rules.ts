@@ -123,6 +123,10 @@ function expandShorthand(t: string): string {
     .replace(/\bim\b/g, "i'm");
 }
 
+const REVIEW_TALK = /\b(?:some (?:owners |drivers |customers |people )?report|(?:customers|owners|drivers|reviewers|reviews) (?:praise|say|report|mention|complain)|consumer reviews?|mixed feedback|negative feedback)\b/;
+/** Without the sentences about what reviewers say. One sentence at a time: one pattern over the whole text started again at every letter (a sixth of the board's time, 2026-12-26). */
+const withoutReviews = (t: string) => t.replace(/[^.!?]+[.!?]?/g, (s) => (REVIEW_TALK.test(s) ? " " : s));
+
 export function evaluateScamRules(input: ScamInput): ScamResult {
   const { listing: l, decoded, checklist: c = {} } = input;
   // Only this car's part of the page: another car's "Current bid", "Lien reported" or "TMU" badge in a
@@ -172,18 +176,41 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
     const v = checkVin(l.vin);
     if (!v.ok) add("vin-invalid", "hide", "VIN is invalid", v.message);
   }
+  // A reading the ad itself dates in the past that's above today's: odometers don't count down. Explained, with the
+  // gap, never called fraud (a typo, another car's record or a documented cluster swap are possible); the dated record
+  // settles it. Kilometers are converted first, so "136,710 km" before "87,420 miles" (84,947 mi) is in order.
+  const higherBefore = l.miles != null ? (l.earlierMiles ?? []).filter((e) => e.miles > l.miles! + Math.max(1_000, l.miles! * 0.02)).sort((x, y) => y.miles - x.miles)[0] : undefined;
+  if (higherBefore && l.miles != null) {
+    const fmt = (n: number) => n.toLocaleString("en-US");
+    const given = higherBefore.unit === "km" ? `${fmt(higherBefore.asGiven)} km (about ${fmt(higherBefore.miles)} miles)` : `${fmt(higherBefore.asGiven)} miles`;
+    add("ad-miles-lower", "flag", "An earlier dated reading is higher than today's miles",
+      `The ad gives ${fmt(l.miles)} miles now, and says the ${higherBefore.event} on ${higherBefore.date} recorded ${given}: ${fmt(higherBefore.miles - l.miles)} miles more than today. An odometer doesn't count down, so one of the two is wrong. It may be a typo, another car's record or a replaced instrument cluster (which should be documented), or the miles may have been rolled back. Ask for the dated record itself and any other dated service records, and check the odometer statement on the title. The price figures wait until the miles are settled.`);
+  }
   // An ad that shows two prices without saying which is the asking price has a price; it's just not clear which.
   if (l.price === null && !l.unsure?.some((u) => u.field === "price")) {
     add("no-price", "hide", "No price", "The listing has no clear asking price.");
   }
   if (decoded) {
-    const mismatches: string[] = [];
-    if (l.year && decoded.year && l.year !== decoded.year) mismatches.push(`year ${l.year} vs ${decoded.year}`);
-    if (l.make && decoded.make && !sameName(l.make, decoded.make)) mismatches.push(`make ${l.make} vs ${decoded.make}`);
-    if (l.model && decoded.model && !sameName(l.model, decoded.model)) mismatches.push(`model ${l.model} vs ${decoded.model}`);
+    const mismatches: ("year" | "make" | "model")[] = [];
+    if (l.year && decoded.year && l.year !== decoded.year) mismatches.push("year");
+    if (l.make && decoded.make && !sameName(l.make, decoded.make)) mismatches.push("make");
+    if (l.model && decoded.model && !sameName(l.model, decoded.model)) mismatches.push("model");
     if (mismatches.length) {
+      // Each side by its name, and no motive: a wrong VIN can be a typo, another ad's, or copied on purpose.
+      const said = (c: { year: number | null; make: string | null; model: string | null }) => [c.year, c.make && c.make === c.make.toUpperCase() && c.make.length > 3 ? c.make[0] + c.make.slice(1).toLowerCase() : c.make, c.model].filter(Boolean).join(" ");
       add("vin-mismatch", "hide", "VIN doesn't match the listing",
-        `NHTSA decodes this VIN differently (${mismatches.join("; ")}). The VIN may be copied from another car.`);
+        `The listing says ${said(l)}. NHTSA says this VIN is a ${said(decoded)}. The ${mismatches.join(", ").replace(/, ([^,]*)$/, " and $1")} ${mismatches.length > 1 ? "don't" : "doesn't"} match. Don't pay anything until the VIN on the dashboard and the title matches the car: it can be a typing mistake or a VIN from another car.`);
+    }
+    // A page naming several cars, with nothing saying which is for sale, has no year, make or model to compare. The VIN
+    // still has to be one of them: another car's VIN isn't hidden by the page being unclear.
+    const named = !mismatches.length && decoded.year && decoded.make && decoded.model ? l.carsNamed ?? [] : [];
+    const among = (c: { year: number; make: string | null; model: string | null }) => c.year === decoded.year && (!c.make || sameName(c.make, decoded.make!)) && (!c.model || sameName(c.model, decoded.model!));
+    // Not when the page also gives the VIN's year and make together (a car the reader couldn't list).
+    const nearby = new RegExp(`\\b${decoded.year}\\b[^\\n]{0,40}\\b${decoded.make}\\b|\\b${decoded.make}\\b[^\\n]{0,40}\\b${decoded.year}\\b`, "i").test(input.text);
+    if (named.length && !nearby && !named.some(among)) {
+      const list = named.slice(0, 4).map((c) => [c.year, c.make, c.model].filter(Boolean).join(" ")).join(", ");
+      add("vin-mismatch", "hide", "VIN doesn't match the listing",
+        `The listing names ${list}. NHTSA says this VIN is a ${[decoded.year, decoded.make, decoded.model].filter(Boolean).join(" ")}, which isn't one of them. Don't pay anything until the VIN on the dashboard and the title matches the car: it can be a typing mistake or a VIN from another car.`);
     }
     if (!decoded.clean && decoded.errorCode !== "1") {
       // Code 1 (bad check digit) is already covered by vin-invalid.
@@ -204,9 +231,26 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
     add("pay-gift-card", "hide", "Gift card payment", "No real car seller asks for gift cards. This is a scam pattern.");
   }
   // Dealers take wires at signing; from a private seller, or before seeing the car, it's the scam.
-  const wireAsked = /\bwire (transfer|the money|payment)/.test(t) && (l.sellerType !== "dealer" || /\b(before|in advance|upfront|up front)\b/.test(t));
-  if (wireAsked || /western union|moneygram\b/.test(t)) {
+  // A refusal ("No wire transfers", "we never accept Western Union") is the opposite of a demand: not a finding.
+  const wireAsked = hasUnnegated(t, /\bwire (transfer|the money|payment)/) && (l.sellerType !== "dealer" || /\b(before|in advance|upfront|up front)\b/.test(t));
+  if (wireAsked || hasUnnegated(t, /western union|moneygram\b/)) {
     add("pay-wire", "hide", "Wire transfer", "Wired money can't be recovered. Pay only in person, at a bank, after seeing the car and title.");
+  }
+  // Payment sent somewhere other than the business or the titled owner ("make the check payable to my cousin instead of
+  // the dealership"), or changed instructions with a request not to confirm them: the diverted-payment scam. A dealer's
+  // own words don't make it safe; the business's own published number does.
+  const payDiverted = sentences(t).find((x) =>
+    !/\?\s*$/.test(x) &&
+    (/\b(?:payable|pay(?:ment)?s?|send (?:the )?(?:money|payment|funds|check|deposit)|wire|zelle|venmo|cash ?app|deposit)\b[^.!?]{0,40}\bto (?:my|his|her|our|their|a|the owner'?s) (?:cousin|brother|sister|friend|wife|husband|uncle|aunt|son|daughter|partner|associate|mother|father|mom|dad|relative|nephew|niece|assistant|personal account|personal (?:bank )?account|other account|private account)\b/.test(x) ||
+      /\b(?:payable|pay(?:ment)?s?|check|send|wire|deposit)\b[^.!?]{0,60}\binstead of (?:to )?(?:the |our )?(?:dealer(?:ship)?|company|business|store|lot|us|seller)\b/.test(x)) &&
+    !/\b(?:never|not|don'?t|do not|won'?t)\b[^.!?]{0,20}\b(?:payable|pay|send|wire)\b/.test(x),
+  );
+  const instructionsChanged = /\bpayment (?:instructions|details|info(?:rmation)?|method|account|address) (?:have |has )?(?:changed|been (?:changed|updated)|updated)\b|\bnew (?:payment|bank|account|wiring|wire) (?:instructions|details|info)\b/.test(t);
+  const noCallback = /\b(?:do not|don'?t|no need to|please don'?t|never|you (?:shouldn'?t|should not)) (?:call|contact|phone|email|reach out to|check with|ask) (?:our |the |my )?(?:main |head |front |corporate |business |sales )?(?:office|dealership|dealer|store|company|manager|finance (?:office|department)|anyone)\b/.test(t);
+  if (payDiverted || (instructionsChanged && noCallback)) {
+    const stock = /\bstock ?(?:#|number|no\.?)\s*:?\s*([a-z0-9-]*\d[a-z0-9-]*)/.exec(t)?.[1]?.toUpperCase();
+    add("pay-third-party", "hide", "Payment redirected away from the seller",
+      `The payment is to go ${payDiverted ? "to someone other than the business or the person on the title" : "by changed instructions"}${noCallback ? ", and they ask you not to confirm it with the business" : ""}. That's how diverted-payment scams work, and money paid that way usually can't be recovered. Pause any payment. Confirm the payee through a number you look up yourself (the business's own website or a directory, not one in the ad or the message)${stock ? `, quoting stock #${stock}` : ", quoting the car's stock number or VIN"}. Pay only the business or the titled owner, in person or at a bank.`);
   }
   if (hiddenEmail(thisCarPart(input.text).raw)) {
     add("email-hidden", "hide", "Email written to dodge the site's filters",
@@ -387,7 +431,7 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
     [/\bmechanic(?:'?s)? special\b|\bneeds (?:some )?(?:work|tlc|repairs?)\b|\bproject car\b/, "needs work"],
   ];
   // Review summaries on dealer sites ("some report transmission issues") are about the model, not this car.
-  const ownWords = t.replace(/[^.!?]*\b(?:some (?:owners |drivers |customers |people )?report|(?:customers|owners|drivers|reviewers|reviews) (?:praise|say|report|mention|complain)|consumer reviews?|mixed feedback|negative feedback)\b[^.!?]*[.!?]?/g, " ");
+  const ownWords = withoutReviews(t);
   const problems = PROBLEMS.filter(([re]) => hasUnnegated(ownWords, re)).map(([, label]) => label);
   if (problems.length) {
     add("seller-problem", "flag", `Seller mentions a problem: ${problems.slice(0, 3).join(", ")}`,

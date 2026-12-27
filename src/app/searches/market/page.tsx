@@ -6,6 +6,7 @@ import { OwnerHub } from "@/components/cars/OwnerHub";
 import { MarketRows } from "@/components/market/MarketRows";
 import { MARKET_MODELS } from "@/lib/market/rows";
 import { listMarket } from "@/lib/market/store";
+import { deepLinks } from "../board-data";
 
 export const metadata: Metadata = { title: "Market data" };
 
@@ -31,7 +32,7 @@ const SHOW = 500;
 async function Market({ model, q }: { model: string; q: string }) {
   // The dates read the clock: render per request.
   await connection();
-  const r = await listMarket(180, 20_000);
+  const [r, deep] = await Promise.all([listMarket(180, 20_000), deepLinks()]);
   if (!r.ok)
     return r.reason === "not-set-up" ? (
       <p className="text-muted">The market data appears here once supabase/migrations/20261209b_market_listings.sql has been run in Supabase.</p>
@@ -72,7 +73,7 @@ async function Market({ model, q }: { model: string; q: string }) {
       {rows.length === 0 ? (
         <p className="text-muted">Nothing yet: the collector adds listings here on its next run.</p>
       ) : (
-        <MarketRows rows={rows.slice(0, SHOW)} />
+        <MarketRows rows={rows.slice(0, SHOW)} deep={deep} />
       )}
     </section>
   );

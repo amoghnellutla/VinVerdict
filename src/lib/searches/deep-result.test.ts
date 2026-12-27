@@ -98,7 +98,7 @@ describe("his saved rules, applied again on the page", () => {
   it("a car inside its generation's limit isn't broken, but no accidents isn't confirmed: never Strong", () => {
     const d = withRules(strong, rules);
     expect(d.decision).toBe("closer-look");
-    expect(d.headline).toBe("One of your rules isn't confirmed yet.");
+    expect(d.headline).toBe("2 of your rules aren't confirmed yet.");
     expect(d.corrected).toBe("The deep check said Strong candidate; your saved rules change it.");
   });
   it("a broken rule makes it Skip, with the rule first", () => {

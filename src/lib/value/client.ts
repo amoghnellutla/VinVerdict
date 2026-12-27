@@ -1,6 +1,7 @@
 import "server-only";
 import { cacheLife } from "next/cache";
 import { withinBudget } from "@/lib/budget";
+import { metered, type Claim } from "@/lib/meter";
 import { powertrainBatch } from "@/lib/nhtsa/client";
 import { estimateFromComps, type Comp, type CompTarget } from "./comps";
 import type { PriceSources } from "./estimate";
@@ -67,9 +68,9 @@ async function forSaleNearby(year: number, make: string, model: string, zip: str
 }
 
 /** MarketCheck's sold-price model alone (owner checks whose miles were only found during the lookup). */
-export async function fetchPredicted(vin: string, miles: number, zip: string): Promise<number | null> {
+export async function fetchPredicted(claim: Claim, vin: string, miles: number, zip: string): Promise<number | null> {
   try {
-    return await marketCheckPrice(vin, Math.round(miles / 1000) * 1000, zip);
+    return await metered(claim, "marketcheck", () => marketCheckPrice(vin, Math.round(miles / 1000) * 1000, zip));
   } catch {
     return null;
   }
@@ -109,15 +110,16 @@ export async function sameKindOnly(lists: Comp[][], hybrid: boolean | null): Pro
   };
 }
 
-export async function fetchPriceSources(car: PriceCar, opts: { skipPriceModel?: boolean } = {}): Promise<PriceCheck> {
+export async function fetchPriceSources(claim: Claim, car: PriceCar, opts: { skipPriceModel?: boolean } = {}): Promise<PriceCheck> {
   const target: CompTarget = { year: car.year, miles: car.miles, trim: car.trim };
   const failed: string[] = [];
   const make = car.make.toLowerCase();
   const model = car.model.toLowerCase();
+  const priced = car.vin && car.miles !== null && !opts.skipPriceModel ? { vin: car.vin, miles: car.miles } : null;
   const [p, s, a] = await Promise.allSettled([
-    car.vin && car.miles !== null && !opts.skipPriceModel ? marketCheckPrice(car.vin, Math.round(car.miles / 1000) * 1000, car.zip) : Promise.resolve(null),
-    soldNearby(car.year, make, model, car.zip, car.hybrid ?? null),
-    forSaleNearby(car.year, make, model, car.zip, car.hybrid ?? null),
+    priced ? metered(claim, "marketcheck", () => marketCheckPrice(priced.vin, Math.round(priced.miles / 1000) * 1000, car.zip)) : Promise.resolve(null),
+    metered(claim, "marketcheck", () => soldNearby(car.year, make, model, car.zip, car.hybrid ?? null)),
+    metered(claim, "autodev", () => forSaleNearby(car.year, make, model, car.zip, car.hybrid ?? null)),
   ]);
   if (p.status === "rejected") failed.push("MarketCheck Price");
   if (s.status === "rejected") failed.push("recently ended listings");
@@ -141,6 +143,6 @@ export async function fetchPriceSources(car: PriceCar, opts: { skipPriceModel?: 
     },
     failed,
     powertrainNote: same.note,
-    calls: (car.vin && car.miles !== null && !opts.skipPriceModel ? 1 : 0) + 2,
+    calls: (priced ? 1 : 0) + 2,
   };
 }

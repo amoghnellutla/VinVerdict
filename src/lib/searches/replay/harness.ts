@@ -1,7 +1,7 @@
 /**
  * The Auto search offline replay (overnight brief AS-01): synthetic listings arrive as events, are stored the way the
  * collector route and `collector_add` store them, and every surface is worked out by the real selectors (`reviewFound`,
- * `runView`, `bestAcross`, `askFirst`, `recommend`, `phoneNotes`, `checkBoard`). Test-only: nothing in the app imports
+ * `runView`, `bestAcross`, `askFirst`, `recommend`, `phoneNotes`). Test-only: nothing in the app imports
  * it, no network, no clock but the one passed in, no special ids in production code.
  *
  * The adapter is the only place that knows the fixtures' shape: `observe` turns a semantic listing into the stored
@@ -18,15 +18,16 @@
 
 import type { MarketCar } from "@/lib/deal/market";
 import { vinCheckDigit } from "@/lib/vin";
-import { BOARD_MAX, checkBoard, type BoardCar } from "../board";
 import { askFirst, bestAcross } from "../best";
 import type { RunFit } from "../collector-run";
+import { allDeep, deepOk } from "../fixtures/deep-ok";
 import { keepPageReads, matches, nearMiss, whyNot, type SavedSearch, type Track } from "../match";
 import { phoneNotes } from "../phone";
 import type { PriceModel } from "../price-model";
 import { cleanTitleFrom, reviewFound, type ResearchNote, type Reviewed, type Sighting, type VinInfo } from "../review";
 import { listingKey, runView, type RunView } from "../run-view";
 import { foundFrom, type FoundListing, type FoundRow } from "../store";
+import { decide } from "../eligibility";
 import { recommend } from "../workbook";
 
 /** The replay's fixed clock: Thursday 17 December 2026, 08:00 UTC (the brief's event table). */
@@ -86,8 +87,14 @@ export type Obs = {
   storedIn?: SearchName[];
 };
 
-/** The base vehicle: a 2020 Camry Hybrid LE, 90,000 mi, a dealer, clean title on Carfax's record, no accident reported. */
+/**
+ * The base vehicle: a 2020 Camry Hybrid LE, 90,000 mi, a dealer, clean title on Carfax's record, no accident reported.
+ * Since the Dec 24 Best so far fix a pick needs a named, dated "no accidents" and the fee basis, so the base dealer's
+ * feed carries both (Carfax's summary of Dec 16, fees included). A listing from any other source (another site, a
+ * private seller, an auction) carries neither unless its row says so: the ad's word is never a record.
+ */
 export function base(o: Omit<Obs, "source" | "url"> & { url?: string; source?: string }): Obs {
+  const dealerFeed = (o.source ?? "dealer") === "dealer";
   return {
     url: o.url ?? `https://dealer-${o.id.toLowerCase()}.example/inventory/${o.id.toLowerCase()}`,
     source: o.source ?? "dealer",
@@ -97,6 +104,7 @@ export function base(o: Omit<Obs, "source" | "url"> & { url?: string; source?: s
       id: o.id, source: "marketcheck", vin: null, year: 2020, make: "Toyota", model: "Camry", trim: "LE", hybrid: true, price: o.price, miles: 90_000,
       feesIncluded: null, color: "Black", dealer: `Synthetic Motors ${o.id}`, city: "Trenton", state: "NJ", lat: null, lng: null, url: null, carfaxUrl: null,
       cleanTitle: true, accident: "none", daysListed: 10, seller: "dealer",
+      ...(dealerFeed ? { feesIncluded: true, history: { accidents: 0, title: "clean", provider: "Carfax", asOf: "2026-12-16", channel: "history-section" } } : {}),
       ...o.car,
     } as MarketCar,
   };
@@ -123,7 +131,7 @@ const emptyStore = (): Store => ({ rows: new Map(Object.values(SEARCHES).map((s)
  */
 function store(st: Store, o: Obs) {
   const now = o.arrives ?? o.observed;
-  const card = { ...o.car!, price: o.price, url: o.url } as MarketCar;
+  const card = { ...o.car!, price: o.price, url: o.url, seenAt: o.observed } as MarketCar;
   for (const k of Object.keys(SEARCHES) as SearchName[]) {
     const s = SEARCHES[k];
     const rows = st.rows.get(s.id)!;
@@ -131,7 +139,7 @@ function store(st: Store, o: Obs) {
     const car = merged.car;
     if (o.storedIn ? !o.storedIn.includes(k) : !s.active || !(matches(car, s) || nearMiss(car, s) || car.adText)) continue;
     const miss = whyNot(car, s) ? nearMiss(car, s) : null;
-    const row = { url: o.url, source: o.source, car: miss ? { ...car, miss } : car, price: Math.round(o.price), vin: merged.vin };
+    const row = { url: o.url, source: o.source, car: miss ? { ...car, miss } : car, price: Math.round(car.price), vin: merged.vin };
     const was = rows.get(o.url);
     if (!was) {
       rows.set(o.url, { id: st.nextId++, search_id: s.id, url: row.url, source: row.source, car: row.car, price: row.price, vin: row.vin, prices: [{ p: row.price, at: now }], first_seen: now, last_seen: now, track: null });
@@ -177,12 +185,10 @@ export type Surfaces = {
   view: RunView;
   /** The phone: urgent and digest listing addresses (phoneNotes, the run's own notes). */
   alerts: { urgent: string[]; digest: string[] };
-  /** Cars the board's AI may name first: the finalists `checkBoard` accepts as "first". */
-  aiWinners: string[];
 };
 type BestCarLite = { search: SearchName; r: Reviewed; verified: boolean };
 
-/** Every surface, from what's stored, as the pages and the collector route work them out. */
+/** Every surface, from what's stored (each car with a complete deep check, which these rules come before), as the pages and the collector route work them out. */
 export function surfaces(st: Store, o: { now: Date; since?: string; state?: SearchState; fits?: RunFit[] }): Surfaces {
   const s = (k: SearchName): SavedSearch => ({ ...SEARCHES[k], ...o.state?.[k] });
   const all = (Object.keys(SEARCHES) as SearchName[]).map(s);
@@ -199,16 +205,17 @@ export function surfaces(st: Store, o: { now: Date; since?: string; state?: Sear
     const found = [...own, ...paused.filter((f) => !have.has(listingKey(f.url)) && matches({ ...f.car, price: f.price, url: f.url }, x, o.now))];
     return { search: { id: x.id, name: x.name }, reviewed: review(x, found) };
   });
-  const best = bestAcross(items, 8);
+  const best = bestAcross(items, 8, allDeep(o.now), { now: o.now });
   const top = best.map((b) => ({ search: NAME_OF.get(b.search.id)!, r: b.r, verified: b.verified }));
   const ask = askFirst(items).map((a) => ({ search: NAME_OF.get(a.search.id)!, r: a.r }));
-  const workbookPick = Object.fromEntries(all.map((x) => [NAME_OF.get(x.id)!, recommend(reviewed[NAME_OF.get(x.id)!]).pick])) as Surfaces["workbookPick"];
+  const workbookPick = Object.fromEntries(all.map((x) => [NAME_OF.get(x.id)!, recommend(reviewed[NAME_OF.get(x.id)!], (r) => decide(r, { now: o.now, deep: deepOk(r, o.now) }).outcome === "best").pick])) as Surfaces["workbookPick"];
   // The run card and the phone read every search the collector has (active ones only: collector_searches).
-  const view = runView(o.fits ?? st.fits, all.filter((x) => x.active).flatMap((x) => reviewed[NAME_OF.get(x.id)!]));
-  const notes = phoneNotes([], view, o.since ?? new Date(T0 - 3_600_000).toISOString());
-  const boardCars: BoardCar[] = best.slice(0, BOARD_MAX).map((b, i) => ({ id: `c${i + 1}`, name: `car ${i + 1}`, verified: b.verified, facts: ["dealer"] }));
-  const aiWinners = boardCars.filter((c) => checkBoard({ first: c.id, why: "It has the most checks done of these cars.", notes: [] }, boardCars)).map((c) => keyOf(best[Number(c.id.slice(1)) - 1].r));
-  return { now: o.now, reviewed, top, ask, workbookPick, view, alerts: { urgent: notes.urgent.map((n) => n.url), digest: notes.digest.map((d) => d.url) }, aiWinners };
+  const active = all.filter((x) => x.active).flatMap((x) => reviewed[NAME_OF.get(x.id)!]);
+  const view = runView(o.fits ?? st.fits, active, undefined, allDeep(o.now));
+  // Checked just before the run, so each car's own note is still the run's to make.
+  const since = o.since ?? new Date(T0 - 3_600_000).toISOString();
+  const notes = phoneNotes(active.map((r) => deepOk(r, new Date(Date.parse(since) - 60_000))), view, since);
+  return { now: o.now, reviewed, top, ask, workbookPick, view, alerts: { urgent: notes.urgent.map((n) => n.url), digest: notes.digest.map((d) => d.url) } };
 }
 
 /** A car's key on every surface: its VIN, else its listing. */
@@ -221,7 +228,6 @@ export function recommended(x: Surfaces) {
     top: k(x.top.map((t) => t.r)),
     workbookPick: k(Object.values(x.workbookPick)),
     positiveAlerts: [...new Set([...x.alerts.urgent, ...x.alerts.digest].map((u) => carOfUrl(x, u)))].sort(),
-    aiWinner: [...x.aiWinners].sort(),
     worth: k(x.view.worth.map((c) => c.r)),
   };
 }

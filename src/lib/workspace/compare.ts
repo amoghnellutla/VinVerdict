@@ -8,6 +8,9 @@
  *  - A disputed mileage shows as disputed, never as a number, and isn't used to compare.
  *  - Missing evidence never wins: a car with fewer findings because less was checked doesn't rank above one that was
  *    checked more and holds up.
+ *  - Lines are never counted (VV-R1): concerns are grouped into one issue per fact (lib/workspace/issues.ts), and a car
+ *    leads only when every open issue it has, the other car has too. Who can sell it, a lien, a branded title, an
+ *    identity conflict or payment pressure keep a car from leading. Price, paperwork and readiness are said apart.
  *
  * Pure and browser-safe: no lookups, no provider. A pasted listing is read by the same parser and rules as a check,
  * without the VIN decode or any price lookup, and says so.
@@ -20,6 +23,7 @@ import { parseListing, termsTotals, type ParsedListing } from "@/lib/listing/par
 import { normalizeText } from "@/lib/listing/text";
 import { buildVerdict } from "@/lib/verdict";
 import { checkVin } from "@/lib/vin";
+import { groupIssues, nextAction, type Issue } from "./issues";
 import type { SavedCar } from "./local";
 import type { CompareSnapshot, Concern, PriceBasis, PriceScope } from "./snapshot";
 
@@ -28,6 +32,8 @@ export const MAX_FINALISTS = 3;
 export type CompareCar = {
   id: string;
   title: string;
+  /** What the comparison's sentences call it: the model ("Civic") when that tells the cars apart, else the title. */
+  name?: string;
   from: "saved" | "pasted";
   level: Level;
   verdict: string;
@@ -77,17 +83,28 @@ export function priceBasisOf(l: ParsedListing, text: string): PriceBasis {
       t.fee ? `${usd(t.fee)} dealer fee` : null,
       ...t.addons.filter((x) => x.status === "required").map((x) => `${usd(x.amount)} ${x.label} (required)`),
     ].filter(Boolean);
-    return { scope: "before-tax", advertised: t.advertised, subtotal: total, what: `${parts.join(" + ")}, before tax and registration`, sellerTotal: revised, gap: null };
+    const unclear = t.addons.filter((x) => x.status === "unclear");
+    return {
+      scope: "before-tax", advertised: t.advertised, subtotal: total, what: `${parts.join(" + ")}, before tax and registration`, sellerTotal: revised, gap: null,
+      ...(unclear.length ? { open: `whether ${unclear.map((x) => `the ${usd(x.amount)} ${x.label}`).join(" and ")} ${unclear.length > 1 ? "are" : "is"} required on top` } : {}),
+    };
   }
   if (l.price != null) {
     const fee = dealerFee(l);
+    const unclear = l.addonsUnclear ?? [];
+    // What could still be added that the ad doesn't settle: an unstated dealer fee, a product of unknown status.
+    const open = [
+      l.feeUnstated ? "its dealer fees (the ad adds them without an amount)" : null,
+      unclear.length ? `whether ${unclear.map((x) => `the ${usd(x.amount)} ${x.label}`).join(" and ")} ${unclear.length > 1 ? "are" : "is"} required on top` : null,
+    ].filter(Boolean);
     return {
       scope: "before-tax",
       advertised: l.price,
       subtotal: l.price + fee,
-      what: fee ? `${usd(l.price)} advertised + ${usd(fee)} dealer fee, before tax and registration` : `${usd(l.price)} advertised, before tax and registration`,
+      what: `${fee ? `${usd(l.price)} ${l.priceOptions ? "cash price" : "advertised"} + ${usd(fee)} dealer fee` : `${usd(l.price)} ${l.priceOptions ? "cash price" : "advertised"}`}, before tax and registration${l.priceOptions ? ` (${usd(l.priceOptions.financing + fee)} with dealer financing, before finance charges, ${l.priceOptions.condition})` : ""}`,
       sellerTotal: null,
       gap: null,
+      ...(open.length ? { open: open.join("; ") } : {}),
     };
   }
   const unsure = notSure(l, "price");
@@ -105,7 +122,7 @@ export function priceBasisOf(l: ParsedListing, text: string): PriceBasis {
 export function snapshotFrom(i: {
   listing: ParsedListing;
   text: string;
-  findings: Pick<Finding, "title" | "severity">[];
+  findings: (Pick<Finding, "title" | "severity"> & { id?: string })[];
   running: { perYear: number; label: string } | null;
   historyRead: boolean;
   sellerAnswered: boolean;
@@ -116,7 +133,7 @@ export function snapshotFrom(i: {
   for (const f of i.findings) {
     if (f.severity === "note" || seen.has(f.title)) continue;
     seen.add(f.title);
-    concerns.push({ title: f.title, severity: f.severity });
+    concerns.push({ title: f.title, severity: f.severity, ...(f.id && /^[a-z0-9-]{1,40}$/.test(f.id) ? { code: f.id } : {}) });
   }
   return {
     price: priceBasisOf(i.listing, i.text),
@@ -157,6 +174,7 @@ export function pastedCar(text: string, id: string): CompareCar {
   return {
     id,
     title: carName(listing),
+    ...(listing.model ? { name: listing.model } : {}),
     from: "pasted",
     level: d.level,
     verdict: d.title,
@@ -170,7 +188,9 @@ export function pastedCar(text: string, id: string): CompareCar {
  * findings), plus the warnings saved with them, so nothing they were warned about drops out.
  */
 export function savedCar(c: SavedCar): CompareCar {
-  if (c.compare) return { id: c.id, title: c.title, from: "saved", level: c.level, verdict: c.verdict, hasVin: !!c.vin, snap: c.compare };
+  const model = c.details?.model ?? parseListing(c.title).model ?? parseListing(c.text).model;
+  const name = model ? { name: model } : {};
+  if (c.compare) return { id: c.id, title: c.title, ...name, from: "saved", level: c.level, verdict: c.verdict, hasVin: !!c.vin, snap: c.compare };
   const again = pastedCar(c.text, c.id);
   const have = new Set(again.snap.concerns.map((x) => x.title));
   const extra: Concern[] = c.warnings.filter((w) => !have.has(w)).map((title) => ({ title, severity: "verify" }));
@@ -179,6 +199,7 @@ export function savedCar(c: SavedCar): CompareCar {
   return {
     id: c.id,
     title: c.title,
+    ...name,
     from: "saved",
     level: c.level,
     verdict: c.verdict,
@@ -236,40 +257,198 @@ export const SCOPE_LABEL: Record<PriceScope, string> = {
   none: "No usable price",
 };
 
+/** A car's concerns as issues: one per underlying fact, whatever order or wording they were saved in (VV-R1). */
+export const issuesOf = (c: CompareCar): Issue[] => groupIssues(c.snap.concerns);
+
+export type CarStanding = {
+  id: string;
+  /** What the sentences call it ("Civic"). */
+  name: string;
+  issues: Issue[];
+  /** A serious warning (the car's own check says stop, or a stop-level issue). */
+  serious: boolean;
+  /** Title authority, lien, a branded title, an identity conflict or payment pressure: no overall win until settled. */
+  blocked: boolean;
+  /** No usable price, no agreed miles or no VIN. */
+  coreMissing: boolean;
+  /** The one next step most likely to change the decision on it, or null when nothing is open. */
+  next: string | null;
+  /** Nothing open, the core facts in hand: ready for the next step (see it, with an inspection). */
+  ready: boolean;
+};
+
 export type Comparison = {
-  /** Fewest serious problems, then the most evidence, then the fewest open questions, then the lower figure of the same scope. */
+  /** Serious warnings last, then blocked cars, then the most checked, then the lower figure of the same scope, then by name. */
   order: CompareCar[];
-  /** The car that leads, only when it has the core facts and is ahead on something real; else null with `noLead`. */
+  /** The car that leads, only when it has the core facts, nothing blocking, and is ahead of every other car on something
+   * real: every open issue it has, the other has too (never a count of lines), and it's checked at least as far. */
   lead: { id: string; why: string } | null;
   noLead: string | null;
+  /** The one sentence group the page, the copied text and the export all show: the outcome, the price fact, next steps. */
+  headline: string;
   /** Set when the price figures cover different things (an out-the-door quote next to a before-tax price). */
   scopeNote: string | null;
   /** Per scope, the car with the lowest figure, when at least two cars share that scope. */
   lowest: Partial<Record<PriceScope, string>>;
+  /** The price difference in words ("The 2017 Honda Civic LX is $400 less before tax and registration"), or why there's no certain one. */
+  priceGap: string | null;
+  /** Per car, the open checks grouped by what they're about (one accident said three ways is one "damage history"). */
+  unresolved: { id: string; title: string; topics: string[] }[];
+  /** Kept apart, so a lower price never hides a paperwork problem and the reverse. */
+  dimensions: {
+    /** Cheapest known price (same scope only), said as a fact. */
+    cheapest: { id: string; text: string } | null;
+    /** Most complete paperwork: VIN, history report, seller's answers. */
+    paperwork: { id: string | null; text: string };
+    /** Ready for the next step, per car, in `order`. */
+    ready: CarStanding[];
+  };
 };
 
-const stopsOf = (c: CompareCar) => c.snap.concerns.filter((x) => x.severity === "stop").length;
-const checksOf = (c: CompareCar) => c.snap.concerns.filter((x) => x.severity === "verify").length;
-
-function rankKey(c: CompareCar): number[] {
-  // A car whose own check says stop is last, whatever else it has; a missing input counts against a car, never for it.
-  return [stopsOf(c) || c.level === "stop" ? 1 : 0, stopsOf(c), missingInputs(c).length, checksOf(c)];
+/** What an open question is about, so the same issue said several ways counts once and unlike issues stay named. */
+const TOPICS: [string, RegExp][] = [
+  ["payment safety", /\b(?:pay|payment|wire|deposit|gift card|zelle|venmo|cash ?app|money)\b/i],
+  ["damage history", /\b(?:accident|damage|collision|crash|frame|airbag|flood|hail|repair)\b/i],
+  ["loan on the car", /\b(?:lien|loan|payoff|lender)\b/i],
+  ["title and ownership", /\b(?:title|owner|name on|curbston|seller'?s name|registration)\b/i],
+  ["mileage", /\b(?:miles|mileage|odometer)\b/i],
+  ["pressure to rush", /\b(?:rush|hurry|today only|pressure|fast)\b/i],
+  ["past use (rental, fleet)", /\b(?:fleet|rental|commercial|taxi|rideshare|lease)\b/i],
+  ["inspection", /\b(?:inspect|mechanic|scanner|test drive)\b/i],
+  ["recalls", /\brecall/i],
+  ["VIN", /\bvin\b/i],
+];
+export function topicsOf(titles: string[]): string[] {
+  const out: string[] = [];
+  for (const t of titles) {
+    const hit = TOPICS.find(([, re]) => re.test(t))?.[0] ?? t.replace(/\.$/, "");
+    if (!out.includes(hit)) out.push(hit);
+  }
+  return out;
 }
 
-function cmp(a: CompareCar, b: CompareCar): number {
-  const ka = rankKey(a);
-  const kb = rankKey(b);
-  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
-  // Only figures of the same scope are compared.
+const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
+const missingKeys = (c: CompareCar) => new Set(missingInputs(c).map((x) => x.split(":")[0]));
+const isSerious = (c: CompareCar) => c.level === "stop" || c.snap.concerns.some((x) => x.severity === "stop");
+
+/** Short names that tell the cars apart: the model when every car's differs, else the full title. */
+function namesOf(cars: CompareCar[]): Map<string, string> {
+  const short = cars.map((c) => (c.name ?? "").trim());
+  const unique = short.every((n, i) => n && short.findIndex((m) => m.toLowerCase() === n.toLowerCase()) === i);
+  return new Map(cars.map((c, i) => [c.id, unique ? short[i] : c.title]));
+}
+
+function standingOf(c: CompareCar, name: string): CarStanding {
+  const issues = issuesOf(c);
+  const serious = isSerious(c);
+  const blocked = issues.some((i) => i.blocks);
+  const core = coreMissing(c);
+  const next = nextAction(issues, name) ?? (core ? `Get the ${name}'s ${missingInputs(c).filter((x) => /^(A usable price|Agreed mileage|The mileage|The VIN)/.test(x)).map((x) => x.split(":")[0].replace(/^(A|The) /, "").toLowerCase()).join(" and ")}.` : null);
+  return { id: c.id, name, issues, serious, blocked, coreMissing: core, next, ready: !serious && !blocked && !core && issues.length === 0 };
+}
+
+/** Is `a` ahead of `b` on something real? Returns the reason in words, or null. Never counts lines. */
+function aheadOf(a: CompareCar, sa: CarStanding, b: CompareCar, sb: CarStanding): string | null {
+  if (sb.serious) return `the ${sb.name} has a serious warning`;
+  if (sb.coreMissing) return `the ${sb.name} is still missing ${missingInputs(b).filter((x) => /^(A usable price|Agreed mileage|The mileage|The VIN)/.test(x)).map((x) => x.split(":")[0].toLowerCase()).join(", ")}`;
+  const mine = new Set(sa.issues.map((i) => i.code));
+  const theirs = new Set(sb.issues.map((i) => i.code));
+  // Every open issue of the leader, the other has too; and nothing the other has checked is missing on the leader.
+  if (![...mine].every((c) => theirs.has(c))) return null;
+  const ma = missingKeys(a);
+  const mb = missingKeys(b);
+  if (![...ma].every((k) => mb.has(k))) return null;
+  const extra = sb.issues.filter((i) => !mine.has(i.code));
+  if (extra.length) return `the ${sb.name} also has ${extra.map((i) => `"${i.text}"`).join(" and ")} to settle`;
+  if (ma.size < mb.size) return `more of it is checked (the ${sb.name} still needs ${[...mb].filter((k) => !ma.has(k)).map((k) => k.replace(/^(A|The) /, "the ").toLowerCase()).join(", ")})`;
+  // Only a certain price difference counts: a figure the ad leaves open (an unstated fee, a product of unknown status) could still go up.
+  const sure = certainPrices(a, b);
+  if (sure && sure[0] < sure[1]) {
+    return `the same open questions, at a ${usd(sure[1] - sure[0])} lower ${SCOPE_LABEL[a.snap.price.scope].toLowerCase()} figure`;
+  }
+  return null;
+}
+
+function sortKey(c: CompareCar): number[] {
+  return [isSerious(c) ? 1 : 0, issuesOf(c).some((i) => i.blocks) ? 1 : 0, missingInputs(c).length];
+}
+
+/** Two same-scope figures, when both are certain (nothing the ad leaves open could still be added to either). */
+const certainPrices = (a: CompareCar, b: CompareCar) => {
   const pa = a.snap.price;
   const pb = b.snap.price;
-  if (pa.scope === pb.scope && pa.scope !== "none" && pa.subtotal != null && pb.subtotal != null) return pa.subtotal - pb.subtotal;
-  return 0;
+  return pa.scope === pb.scope && pa.scope !== "none" && pa.subtotal != null && pb.subtotal != null && !pa.open && !pb.open ? [pa.subtotal, pb.subtotal] : null;
+};
+
+function cmp(a: CompareCar, b: CompareCar): number {
+  const ka = sortKey(a);
+  const kb = sortKey(b);
+  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+  // Only figures of the same scope are compared; then a fixed order, so the cards' order never changes the outcome.
+  const pa = a.snap.price;
+  const pb = b.snap.price;
+  if (pa.scope === pb.scope && pa.scope !== "none" && pa.subtotal != null && pb.subtotal != null && pa.subtotal !== pb.subtotal) return pa.subtotal - pb.subtotal;
+  return a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+}
+
+/** The price difference between two cars in words, only for same-scope figures, and only as certain as the ads are. */
+export function priceGapText(a: CompareCar, b: CompareCar): string | null {
+  const pa = a.snap.price;
+  const pb = b.snap.price;
+  if (pa.scope === "none" || pb.scope === "none" || pa.subtotal == null || pb.subtotal == null || pa.scope !== pb.scope) return null;
+  const scope = SCOPE_LABEL[pa.scope].toLowerCase();
+  const open = [a, b].filter((c) => c.snap.price.open).map((c) => `${c.title}: ${c.snap.price.open}`);
+  if (open.length) return `No certain price winner yet: ${open.join("; ")}. Ask for an itemized out-the-door price in writing.`;
+  const sure = certainPrices(a, b)!;
+  if (sure[0] === sure[1]) return `Same figure, ${scope}: ${usd(sure[0])} each.`;
+  const [lo, hi] = sure[0] < sure[1] ? [a, b] : [b, a];
+  return `The ${lo.title} is ${usd(Math.abs(sure[0] - sure[1]))} less than the ${hi.title}, ${scope}.`;
+}
+
+/** The price fact: which car is cheaper on figures that cover the same thing, by how much. Null when none can be said. */
+function cheapestOf(list: CompareCar[], names: Map<string, string>): { id: string; text: string } | null {
+  for (const scope of ["before-tax", "otd"] as const) {
+    const same = list.filter((c) => c.snap.price.scope === scope && c.snap.price.subtotal != null).sort((a, b) => a.snap.price.subtotal! - b.snap.price.subtotal! || a.title.localeCompare(b.title));
+    if (same.length < 2) continue;
+    // A figure the ad leaves open can still go up: no "cheaper" claim (the price gap says why instead).
+    if (same.some((c) => c.snap.price.open)) return null;
+    const [lo, next] = same;
+    const diff = next.snap.price.subtotal! - lo.snap.price.subtotal!;
+    if (diff <= 0) return null;
+    const plain = same.every((c) => c.snap.price.subtotal === c.snap.price.advertised);
+    const what = scope === "otd" ? "out-the-door quotes" : plain ? "advertised prices" : "prices plus the fees the ads name, before tax and registration";
+    const name = names.get(lo.id)!;
+    const text = list.length === 2 && same.length === 2
+      ? `The ${name} is ${usd(diff)} cheaper on the ${what}.`
+      : `The ${name} has the lowest ${what.replace(/s\b/, "")}, ${usd(diff)} below the next.`;
+    return { id: lo.id, text };
+  }
+  return null;
+}
+
+/** Most complete paperwork: the VIN, a history report, the seller's answers. A car leads only when it has all the others have. */
+function paperworkOf(list: CompareCar[], names: Map<string, string>): { id: string | null; text: string } {
+  const ITEMS = [
+    { word: "the VIN", has: (c: CompareCar) => c.hasVin },
+    { word: "a history report", has: (c: CompareCar) => c.snap.historyRead },
+    { word: "the seller's answers", has: (c: CompareCar) => c.snap.sellerAnswered },
+  ];
+  const haves = list.map((c) => ITEMS.filter((x) => x.has(c)));
+  const best = list.findIndex((_, i) => haves.every((h, j) => j === i || (h.every((x) => haves[i].includes(x)) && h.length < haves[i].length)));
+  if (best >= 0) return { id: list[best].id, text: `The ${names.get(list[best].id)} has the most paperwork in hand: ${haves[best].map((x) => x.word).join(", ")}.` };
+  const all = ITEMS.filter((x) => list.every(x.has)).map((x) => x.word);
+  const none = ITEMS.filter((x) => !list.some(x.has)).map((x) => x.word);
+  const each = list.length === 2 ? "both have" : "each has";
+  const neither = list.length === 2 ? "neither has" : "none has";
+  const parts = [all.length ? `${each} ${all.join(" and ")}` : null, none.length ? `${all.length ? neither : sentence(neither)} ${none.join(" or ")} yet` : null].filter(Boolean);
+  return { id: null, text: `No car is ahead on paperwork${parts.length ? `: ${parts.join("; ")}` : ""}.` };
 }
 
 export function compareFinalists(cars: CompareCar[]): Comparison {
   const list = cars.slice(0, MAX_FINALISTS);
   const order = [...list].sort(cmp);
+  const names = namesOf(list);
+  const standing = new Map(list.map((c) => [c.id, standingOf(c, names.get(c.id)!)]));
 
   // Scopes: say when the figures can't be set side by side.
   const priced = list.filter((c) => c.snap.price.scope !== "none");
@@ -287,38 +466,93 @@ export function compareFinalists(cars: CompareCar[]): Comparison {
   const lowest: Partial<Record<PriceScope, string>> = {};
   for (const s of ["before-tax", "otd"] as const) {
     const same = priced.filter((c) => c.snap.price.scope === s && c.snap.price.subtotal != null);
-    if (same.length < 2) continue;
+    // A figure the ad leaves open (an unstated fee, a product of unknown status) can't be "lowest".
+    if (same.length < 2 || same.some((c) => c.snap.price.open)) continue;
     const min = Math.min(...same.map((c) => c.snap.price.subtotal!));
     const at = same.filter((c) => c.snap.price.subtotal === min);
     if (at.length === 1) lowest[s] = at[0].id;
   }
 
-  // The lead: only a car with the core facts (a price, agreed miles, a VIN) and no serious warning, and only when it's
-  // actually ahead of the next car (not tied).
+  // The lead: a car with the core facts, nothing serious and nothing blocking, ahead of every other car on something real.
   let lead: Comparison["lead"] = null;
   let noLead: string | null = null;
-  const first = order[0];
-  const second = order[1];
-  if (!first || !second) {
+  if (list.length < 2) {
     noLead = "Add at least two cars.";
-  } else if (rankKey(first)[0] === 1) {
-    noLead = "Every car here has a serious warning. Settle those first.";
-  } else if (coreMissing(first)) {
-    const gaps = missingInputs(first).filter((x) => /^(A usable price|Agreed mileage|The mileage|The VIN)/.test(x));
-    noLead = `No car leads yet: ${first.title} is missing ${gaps.map((x) => x.split(":")[0].replace(/^A /, "a ").replace(/^The /, "the ").replace(/^Agreed/, "agreed")).join(", ")}. Missing facts never count in a car's favor.`;
-  } else if (cmp(first, second) === 0) {
-    noLead = "No car leads: they're even on what's known so far.";
   } else {
-    const k = rankKey(first);
-    const reasons = [
-      stopsOf(second) || second.level === "stop" ? `no serious warning (${second.title} has one)` : null,
-      k[2] < rankKey(second)[2] ? `more of it checked (${k[2]} input${k[2] === 1 ? "" : "s"} missing, against ${rankKey(second)[2]})` : null,
-      k[2] === rankKey(second)[2] && k[3] < rankKey(second)[3] ? `fewer open questions (${k[3]} against ${rankKey(second)[3]})` : null,
-      k.every((x, i) => x === rankKey(second)[i]) ? `a lower ${SCOPE_LABEL[first.snap.price.scope].toLowerCase()} figure` : null,
-    ].filter(Boolean);
-    lead = { id: first.id, why: `${first.title} leads on what's known: ${reasons.join("; ")}.` };
+    for (const a of order) {
+      const sa = standing.get(a.id)!;
+      if (sa.serious || sa.blocked || sa.coreMissing) continue;
+      const reasons = order.filter((b) => b.id !== a.id).map((b) => aheadOf(a, sa, b, standing.get(b.id)!));
+      if (reasons.every(Boolean)) {
+        lead = { id: a.id, why: `The ${sa.name} leads on what's known: ${reasons.join("; ")}.` };
+        break;
+      }
+    }
+    if (!lead) {
+      const st = order.map((c) => standing.get(c.id)!);
+      const first = order[0];
+      if (st.every((s) => s.serious)) noLead = "Every car here has a serious warning. Settle those first.";
+      else if (st.every((s) => s.serious || s.coreMissing) && st.some((s) => s.coreMissing)) {
+        const c = order.find((x) => standing.get(x.id)!.coreMissing)!;
+        const gaps = missingInputs(c).filter((x) => /^(A usable price|Agreed mileage|The mileage|The VIN)/.test(x));
+        noLead = `No car leads yet: ${c.title} is missing ${gaps.map((x) => x.split(":")[0].replace(/^A /, "a ").replace(/^The /, "the ").replace(/^Agreed/, "agreed")).join(", ")}. Missing facts never count in a car's favor.`;
+      } else if (st.every((s) => s.ready) || (order.length > 1 && order.every((c) => cmp(c, first) === 0 || sameStanding(c, first)))) {
+        noLead = "No car leads: they're even on what's known so far.";
+      } else {
+        noLead = `${list.length === 2 ? "Neither car" : "No car"} is ready to choose.`;
+      }
+    }
   }
-  return { order, lead, noLead, scopeNote, lowest };
+
+  const cheapest = cheapestOf(list, names);
+  // Next steps: cheapest first, as the price fact reads; then by name. Each car's one most decisive step.
+  const byPrice = [...list].sort((a, b) => (a.snap.price.subtotal ?? Infinity) - (b.snap.price.subtotal ?? Infinity) || a.title.localeCompare(b.title));
+  const steps = byPrice.map((c) => standing.get(c.id)!.next).filter((x): x is string => !!x);
+  const head = lead ? lead.why : noLead!;
+  const priceGap = order.length >= 2 ? priceGapText(order[0], order[1]) : null;
+  const unresolved = order.map((c) => ({ id: c.id, title: c.title, topics: topicsOf(c.snap.concerns.map((x) => x.title)) }));
+  // With a figure still open, the headline says there's no certain price winner, never which car is cheaper.
+  const priceFact = cheapest?.text ?? (priceGap?.startsWith("No certain price winner") ? priceGap : null);
+  const headline = list.length < 2 ? head : [head, priceFact, ...steps].filter(Boolean).join(" ");
+
+  return {
+    order, lead, noLead, headline, scopeNote, lowest, priceGap, unresolved,
+    dimensions: { cheapest, paperwork: list.length < 2 ? { id: null, text: "" } : paperworkOf(list, names), ready: order.map((c) => standing.get(c.id)!) },
+  };
+}
+
+/** Two cars with the same open issues, the same inputs missing and no lower same-scope figure: even. */
+function sameStanding(a: CompareCar, b: CompareCar): boolean {
+  const ca = issuesOf(a).map((i) => i.code).sort().join();
+  const cb = issuesOf(b).map((i) => i.code).sort().join();
+  const ma = [...missingKeys(a)].sort().join();
+  const mb = [...missingKeys(b)].sort().join();
+  const pa = a.snap.price;
+  const pb = b.snap.price;
+  const priceEven = !(pa.scope === pb.scope && pa.scope !== "none" && pa.subtotal != null && pb.subtotal != null && pa.subtotal !== pb.subtotal);
+  return ca === cb && ma === mb && priceEven && isSerious(a) === isSerious(b);
+}
+
+/**
+ * The comparison as plain text for copying or saving (the same data the page shows): the headline, the price note, and
+ * per car its price figure, miles, issues (with how many saved lines back each) and next step. No VIN, no seller
+ * contact, no listing text.
+ */
+export function comparisonText(r: Comparison, date = new Date()): string {
+  const lines = [`VinVerdict comparison, ${date.toISOString().slice(0, 10)}`, "", r.headline];
+  if (r.scopeNote) lines.push("", r.scopeNote);
+  lines.push("", r.dimensions.paperwork.text);
+  for (const c of r.order) {
+    const s = r.dimensions.ready.find((x) => x.id === c.id)!;
+    const p = c.snap.price;
+    lines.push("", c.title);
+    lines.push(`- Price: ${p.scope === "none" ? `no usable price (${p.gap ?? "none given"})` : `${usd(p.subtotal)} (${p.what})`}`);
+    lines.push(`- Miles: ${milesCell(c).text}`);
+    if (s.issues.length) for (const i of s.issues) lines.push(`- ${i.severity === "stop" ? "Serious: " : ""}${i.text}${i.evidence.length > 1 ? ` (${i.evidence.length} saved mentions, one issue)` : ""}`);
+    else lines.push("- No open questions found so far");
+    lines.push(`- Next step: ${s.ready ? "go see it, with a mechanic's inspection" : s.next ?? "settle what's still missing"}`);
+  }
+  return lines.join("\n");
 }
 
 /** The miles cell: a number only when the ad gives one and nobody disputes it. */

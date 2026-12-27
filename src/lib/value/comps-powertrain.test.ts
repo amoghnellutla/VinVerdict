@@ -47,7 +47,7 @@ describe("a price check compares a hybrid with hybrids only (Dec 16: a 2015 Acco
   it("asks MarketCheck's sold listings for hybrids (HEV) and Auto.dev for hybrid fuel", async () => {
     process.env.MARKETCHECK_API_KEY = "test";
     process.env.AUTODEV_API_KEY = "test";
-    await fetchPriceSources({ vin: null, year: 2015, make: "Honda", model: "Accord", trim: "Touring", miles: 101_797, zip: "08831", hybrid: true });
+    await fetchPriceSources(async () => null, { vin: null, year: 2015, make: "Honda", model: "Accord", trim: "Touring", miles: 101_797, zip: "08831", hybrid: true });
     const mc = new URL(urls.find((u) => u.includes("marketcheck"))!);
     const ad = new URL(urls.find((u) => u.includes("auto.dev"))!);
     expect(mc.searchParams.get("powertrain_type")).toBe("HEV");
@@ -56,11 +56,11 @@ describe("a price check compares a hybrid with hybrids only (Dec 16: a 2015 Acco
   });
 
   it("a gas car against gas cars; unknown asks for either, as before", async () => {
-    await fetchPriceSources({ vin: null, year: 2014, make: "Honda", model: "Accord", trim: "EX-L", miles: 90_000, zip: "08831", hybrid: false });
+    await fetchPriceSources(async () => null, { vin: null, year: 2014, make: "Honda", model: "Accord", trim: "EX-L", miles: 90_000, zip: "08831", hybrid: false });
     expect(new URL(urls.find((u) => u.includes("marketcheck"))!).searchParams.get("powertrain_type")).toBe("Combustion");
     expect(new URL(urls.find((u) => u.includes("auto.dev"))!).searchParams.get("vehicle.fuel")).toBeNull();
     urls.length = 0;
-    await fetchPriceSources({ vin: null, year: 2013, make: "Honda", model: "Accord", trim: null, miles: 90_000, zip: "08831" });
+    await fetchPriceSources(async () => null, { vin: null, year: 2013, make: "Honda", model: "Accord", trim: null, miles: 90_000, zip: "08831" });
     expect(new URL(urls.find((u) => u.includes("marketcheck"))!).searchParams.get("powertrain_type")).toBeNull();
     expect(new URL(urls.find((u) => u.includes("auto.dev"))!).searchParams.get("vehicle.fuel")).toBeNull();
   });

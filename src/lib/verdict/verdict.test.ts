@@ -87,7 +87,9 @@ describe("the fact-checker", () => {
     expect(v.reasons.map((r) => r.text)).not.toContain("There's an unresolved safety recall that needs checking for this specific VIN.");
     expect(v.reasons.map((r) => r.text)).toContain("A recall is on record for this model: check whether it's open for this VIN.");
     expect(v.headline).not.toMatch(/unresolved/);
-    expect(v.changeMind).toEqual([]);
+    // Only the approved next step is left (lib/verdict/analyst-next).
+    expect(v.changeMind).toHaveLength(1);
+    expect(v.changeMind.join(" ")).not.toMatch(/recall/i);
   });
 
   it("reads ids written with the prompt's brackets (GLM's live reply), and still corrects its decision", () => {

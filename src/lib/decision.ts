@@ -63,11 +63,13 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 
 /** Known scam patterns and problems serious enough to stop before paying anything. */
 const STOP = new Set([
-  "pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "shipping-only", "seller-remote", "email-hidden",
+  "pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "pay-third-party", "shipping-only", "seller-remote", "email-hidden",
   "no-inspection", "inspection-after-payment", "title-brand", "report-title", "vin-invalid", "vin-mismatch", "too-good-plus-flags",
   "auction", "odometer-unknown", "story-title", "proof-stolen", "proof-total-loss", "proof-auction", "proof-odometer", "history-rollback", "live-cloned",
   // A salvage-auction, total-loss, theft, flood or brand record on a web page showing this VIN (lib/ai/vin-research).
   "web-record",
+  // A flood, fire or hail damage record in a history report the buyer attached.
+  "proof-flood",
   "proof-vin-mismatch", "proof-dash-rollback",
   // A brand read on the paper title's photo (lib/title-read).
   "proof-title-paper-brand",
@@ -90,13 +92,13 @@ const AREA: Record<string, Area> = {
   "accident-reported": "car", "owners-multiple": "car", "accident-unknown": "car", "live-accident": "car", "report-damage": "car",
   "report-commercial": "car", fleet: "car", "title-brand": "car", "reviews-title-brand": "car", "report-title": "car", "title-washing": "car",
   auction: "car", "odometer-unknown": "car", "miles-near-zero": "car", "seller-problem": "car", "miles-agree": "car", "mileage-low": "car", "high-miles": "car", manual: "car", "vin-decode-warning": "car",
-  "history-rollback": "car", "history-miles-lower": "car", "live-miles-lower": "car", "history-turnover": "car",
+  "history-rollback": "car", "history-miles-lower": "car", "live-miles-lower": "car", "history-turnover": "car", "ad-miles-lower": "car",
   "history-dealer-recent": "car", "proof-stolen": "car", "proof-total-loss": "car", "proof-auction": "car",
-  "proof-odometer": "car", "proof-open-recalls": "car", "proof-miles-lower": "car", "proof-reports-differ": "car",
+  "proof-odometer": "car", "proof-open-recalls": "car", "proof-flood": "car", "proof-auction-listed": "car", "proof-unconfirmed": "car", "proof-miles-lower": "car", "proof-reports-differ": "car",
   // Is the price right?
   "history-price-cut": "price", "price-whole": "price",
   // Is it safe to hand over money?
-  curbstoning: "deal", lien: "deal", "no-inspection": "deal", "inspection-agreed": "deal", "inspection-after-payment": "deal", "check-restricted": "deal", "finance-gap": "deal",
+  curbstoning: "deal", lien: "deal", "pay-third-party": "deal", "no-inspection": "deal", "inspection-agreed": "deal", "inspection-after-payment": "deal", "check-restricted": "deal", "finance-gap": "deal",
 };
 
 /** Rules that can fire from the ad's words or from the seller's answer to a checklist question. */
@@ -275,6 +277,9 @@ export function decide(d: DecisionInput): Decision {
   } else if (d.milesHold) {
     // Every price estimate rests on the miles: while they're disputed, a "Good price" would rest on the wrong car.
     price = { area: "price", status: "verify", line: `Price on hold: ${d.milesHold}`, unknown: [] };
+  } else if (findings.some((f) => f.id === "live-price-differs")) {
+    // The same VIN at two prices: which one is real decides every label, so none is given until the seller says in writing.
+    price = { area: "price", status: "verify", line: "Price not settled: this VIN is listed at another price. No deal label or offer until the seller confirms the real price in writing", unknown: [] };
   } else if (p?.unpriced) {
     price = { area: "price", status: "verify", line: "Can't be priced from listing data: needs an in-person appraisal", unknown: [] };
   } else if (p?.label) {
@@ -337,6 +342,15 @@ export function decide(d: DecisionInput): Decision {
   const stops = findings.filter((f) => f.severity === "stop");
   const verifies = findings.filter((f) => f.severity === "verify");
 
+  // A report that settles one half (no damage reported, or a clean title) says so instead of "not checked yet";
+  // the other half stays open. "No damage reported" is the report's words, not a verified-clean car.
+  const partialHistory = clean
+    ? null
+    : d.report.damage === "none" && d.report.title !== "clean"
+      ? { known: "no damage reported", open: "its title isn't checked yet: run the VIN through NICB VINCheck (free) or get a report that lists title brands" }
+      : d.report.title === "clean" && d.report.damage !== "none"
+        ? { known: "a clean title", open: "its accident history isn't checked yet: get a report that lists accidents and damage" }
+        : null;
   let level: Level;
   let title: string;
   let text: string;
@@ -365,10 +379,14 @@ export function decide(d: DecisionInput): Decision {
     text = d.kind === "vin"
       ? clean
         ? "Your history report shows a clean title and no damage, and NHTSA's records show no problem. Paste the ad too for the seller and scam checks."
-        : "NHTSA's records show no problem, but its title and accident history aren't checked yet: a total-loss or rebuilt car passes NHTSA. Get the history report before anything else, and paste the ad for the seller and scam checks."
+        : partialHistory
+          ? `NHTSA's records show no problem and your history report shows ${partialHistory.known}, but ${partialHistory.open}. Paste the ad too for the seller and scam checks.`
+          : "NHTSA's records show no problem, but its title and accident history aren't checked yet: a total-loss or rebuilt car passes NHTSA. Get the history report before anything else, and paste the ad for the seller and scam checks."
       : clean
         ? "Nothing wrong found, and your history report shows a clean title and no damage. Still see it in person with a mechanic."
-        : "Nothing wrong found in the ad and NHTSA's records, but its title and accident history aren't checked yet: get the history report before anything else.";
+        : partialHistory
+          ? `Nothing wrong found in the ad and NHTSA's records, and your history report shows ${partialHistory.known}, but ${partialHistory.open}.`
+          : "Nothing wrong found in the ad and NHTSA's records, but its title and accident history aren't checked yet: get the history report before anything else.";
   }
   return { level, title, text, areas, findings };
 }

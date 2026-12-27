@@ -46,6 +46,7 @@ describe.skipIf(!RUN)("record demo examples (spends API quota)", () => {
     const { lookupLiveListing } = await import("@/lib/live/client");
     const { fetchVinHistory } = await import("@/lib/history/client");
     const { fetchPriceSources } = await import("@/lib/value/client");
+    const { COUNTED_BY_ALLOWANCE: uncounted } = await import("@/lib/meter"); // Run by hand, with no meter to write to.
     const { recentMiles } = await import("@/lib/history/summary");
     const { checkVin } = await import("@/lib/vin");
 
@@ -74,7 +75,7 @@ describe.skipIf(!RUN)("record demo examples (spends API quota)", () => {
       let live = null;
       let history = null;
       if (vin) {
-        const [r, h] = await Promise.all([lookupLiveListing(vin), fetchVinHistory(vin)]);
+        const [r, h] = await Promise.all([lookupLiveListing(vin, uncounted), fetchVinHistory(vin)]);
         live = r.listing;
         history = h;
       }
@@ -84,7 +85,7 @@ describe.skipIf(!RUN)("record demo examples (spends API quota)", () => {
       let miles = l.miles ?? live?.miles ?? null;
       if (miles === null && history) miles = recentMiles(history)?.miles ?? null;
       expect(year && make && model, `${ex.id}: year/make/model`).toBeTruthy();
-      const sources = await fetchPriceSources({ vin, year: year!, make: make!, model: model!, trim: d?.trim ?? live?.trim ?? null, miles, zip: ZIP });
+      const sources = await fetchPriceSources(uncounted, { vin, year: year!, make: make!, model: model!, trim: d?.trim ?? live?.trim ?? null, miles, zip: ZIP });
       if (sources.failed.length) notes.push(`Couldn't reach ${sources.failed.join(", ")} when this example was recorded.`);
       const price = { status: "done", live, history, sources, car: { year, make, model, trim: d?.trim ?? live?.trim ?? null, miles }, notes };
       writeFileSync(join(DIR, `${ex.id}.json`), JSON.stringify({ recordedAt: new Date().toISOString().slice(0, 10), zip: ZIP, analysis, price }) + "\n");

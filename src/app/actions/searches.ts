@@ -6,13 +6,14 @@ import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { readSearchForm, readTrack, type Track } from "@/lib/searches/match";
 import { baseModel, judgeOneCar, type ModelVerdict } from "@/lib/searches/price-model";
-import { createSearch, deleteSearch, editSearch, getSearch, keepListed, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
+import { addReport, createSearch, deleteSearch, dropReport, editSearch, foundVin, getSearch, keepListed, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
 import { searchesFromRules } from "@/lib/searches/from-rules";
 import { myRulesAction } from "./rules";
 import { cheaperFound, type SimilarCar } from "@/lib/searches/similar";
 import { isVinFormat, normalizeVin } from "@/lib/vin";
-import { dealerBlock, recordUsage } from "@/lib/usage";
+import { readPaste } from "@/lib/evidence/paste";
+import { claimUsage, dealerBlock } from "@/lib/usage";
 
 export type SearchFormState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; id: number };
 
@@ -90,8 +91,7 @@ export async function runSearchAction(id: number, now = false): Promise<RunState
   // Deep checks first: a dealer search runs only with what their share of the month leaves (lib/usage `dealerBlock`).
   const blocked = await dealerBlock(dealerCalls(s));
   if (blocked) return { status: "error", message: blocked };
-  const r = await dealerRun(s);
-  await recordUsage({ marketcheck: r.calls });
+  const r = await dealerRun(s, claimUsage);
   const up = await upsertFound(id, r.rows);
   if (!up.ok) return { status: "error", message: up.reason === "not-set-up" ? notSetUp : "Couldn't save what was found just now." };
   await updateSearch(id, { lastDealerRun: new Date().toISOString(), market: r.market });
@@ -149,6 +149,40 @@ export async function trackAction(id: number, raw: { status?: unknown; quote?: u
     return { ok: false, message: missing ? "The tracker isn't set up yet: run supabase/migrations/20261206d_listing_tracker.sql once in Supabase's SQL editor." : "Couldn't save just now. Try again." };
   }
   return { ok: true, track };
+}
+
+/**
+ * "Paste the history report" on a car's report (owner only): the text is read for facts (lib/evidence/history-facts),
+ * which are all that's kept, never the text. Bound to the car's VIN: a report naming another VIN is refused; one naming
+ * no VIN needs his confirmation that it's this car's.
+ */
+export async function attachReportAction(id: number, raw: unknown, noVinOk: unknown, from?: unknown): Promise<{ ok: true; summary: string } | { ok: false; message: string; confirm?: true }> {
+  const user = await ownerAccount();
+  if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  if (!rateLimit(`attach:${user.id}`, 10, 60_000)) return { ok: false, message: "Too many in a minute. Wait a moment." };
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, message: "That car wasn't found." };
+  if (typeof raw !== "string" || raw.trim().length < 20) return { ok: false, message: "Paste the report's text (its summary and accident sections)." };
+  if (raw.length > 30_000) return { ok: false, message: "That's longer than a history report (30,000 characters at most)." };
+  const own = await foundVin(id);
+  if (!own.ok) return { ok: false, message: own.reason === "not-found" ? "That car wasn't found (reload the page)." : "Couldn't save just now. Try again." };
+  const read = readPaste(raw, { ownVin: own.value, from, noVinOk: noVinOk === true });
+  if (!read.ok) return read;
+  const r = await addReport(id, read.report);
+  if (!r.ok) return { ok: false, message: r.reason === "not-found" ? "That car wasn't found (reload the page)." : "Couldn't save just now. Try again." };
+  revalidatePath("/searches");
+  return { ok: true, summary: read.summary };
+}
+
+/** Takes one pasted report off a found car (owner only), by when it was saved: its facts stop counting at once. */
+export async function dropReportAction(id: number, at: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  const user = await ownerAccount();
+  if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  if (!rateLimit(`attach:${user.id}`, 10, 60_000)) return { ok: false, message: "Too many in a minute. Wait a moment." };
+  if (!Number.isInteger(id) || id <= 0 || typeof at !== "string" || at.length > 40 || Number.isNaN(Date.parse(at))) return { ok: false, message: "That report wasn't found." };
+  const r = await dropReport(id, at);
+  if (!r.ok) return { ok: false, message: r.reason === "not-found" ? "That report wasn't found (reload the page)." : "Couldn't take it off just now. Try again." };
+  revalidatePath("/searches");
+  return { ok: true };
 }
 
 /**

@@ -17,7 +17,7 @@ export async function vinInfo(vins: string[], max = 60, budget = NHTSA_PAGE_BUDG
   const out: Record<string, VinInfo> = {};
   const byVin = new Map<string, string>();
   for (const v of [...new Set(vins)].slice(0, max)) {
-    if (!checkVin(v).ok) out[v] = { valid: false };
+    if (!checkVin(v).ok) out[v] = { valid: false, status: "invalid" };
     else byVin.set(normalizeVin(v), v);
   }
   // Sorted, so the same cars make the same request (and hit the cache).
@@ -27,7 +27,7 @@ export async function vinInfo(vins: string[], max = 60, budget = NHTSA_PAGE_BUDG
   const all = Object.assign({}, ...decoded.filter(Boolean)) as Awaited<ReturnType<typeof decodeVinBatch>>;
   for (const [norm, v] of byVin) {
     const d = all[norm];
-    out[v] = d ? { valid: true, year: d.year, make: d.make, model: d.model, decoded: d } : { valid: true };
+    out[v] = d ? { valid: true, status: d.year && d.make && d.model ? "decoded" : "partial", year: d.year, make: d.make, model: d.model, decoded: d } : { valid: true, status: "no-answer" };
   }
   return out;
 }

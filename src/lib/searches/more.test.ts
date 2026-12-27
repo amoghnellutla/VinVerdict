@@ -1,14 +1,16 @@
+import { allDeep, withReport } from "./fixtures/deep-ok";
 import { describe, expect, it } from "vitest";
 import { moreFor } from "./more";
 import { bestAcross } from "./best";
-import type { Reviewed } from "./review";
+import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 
-const car = (id: number, o: Partial<Omit<Reviewed, "car">> & { car?: object } = {}): Reviewed =>
+const bare = (id: number, o: Partial<Omit<Reviewed, "car">> & { car?: object } = {}): Reviewed =>
   ({
-    id, url: `https://d${id}.example.com`, vin: `VIN${id}`, price: 15_500, cost: 15_500, below: 500, perYear: 14_000, stop: false, titleRisk: false, maybeSold: false, tier: "good", flags: [], research: null, track: null, dealerReport: null, source: "dealer",
+    id, url: `https://d${id}.example.com`, vin: `VIN${id}`, price: 15_500, cost: 15_500, below: 500, perYear: 14_000, stop: false, titleRisk: false, maybeSold: false, tier: "good", flags: [], research: null, track: null, dealerReport: null, source: "dealer", alsoOn: [], lastSeen: "2026-12-07T12:00:00Z",
     ...o,
     car: { vin: `VIN${id}`, cleanTitle: null, accident: null, miss: undefined, miles: 80_000, ...(o.car ?? {}) },
   }) as unknown as Reviewed;
+const car = (...a: Parameters<typeof bare>) => withReport(bare(...a));
 const searched = { research: { verdict: "none" as const, headline: "x", at: "2026-12-07T12:00:00Z", seen: 3 } };
 
 describe("what a little more buys you", () => {
@@ -29,7 +31,12 @@ describe("what a little more buys you", () => {
   });
 
   it("Best for you never lists a car without a VIN", () => {
-    const best = bestAcross([{ search: { id: 1, name: "s" }, reviewed: [car(1, { vin: null, car: { vin: null, cleanTitle: true } }), car(2, { car: { cleanTitle: true } })] }]);
+    // Car 2 carries what a pick needs since the Dec 24 Best so far fix: a VIN NHTSA matched, a typical price, the fee
+    // basis and his own clean history check; car 1 has all of it but a VIN.
+    const at = "2026-12-07T12:00:00Z";
+    const ready = { flags: [{ level: "good" as const, text: VIN_MATCH_TEXT }], typical: 16_000, checkedAt: at, track: { status: null, quote: null, note: "", at, history: "clean" as const } };
+    const best = bestAcross([{ search: { id: 1, name: "s" }, reviewed: [car(1, { ...ready, vin: null, car: { vin: null, cleanTitle: true, feesIncluded: true } }),
+      car(2, { ...ready, vin: "TSTVN000000000002", car: { vin: "TSTVN000000000002", cleanTitle: true, feesIncluded: true } })] }], undefined, allDeep(at));
     expect(best.map((b) => b.r.id)).toEqual([2]);
   });
 });

@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { runSearchAction } from "@/app/actions/searches";
+import { CarOptions } from "@/components/CarOptions";
 import { ExternalLink } from "@/components/ExternalLink";
 import { readBuyerZip } from "@/lib/buyer-zip";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
@@ -14,23 +15,25 @@ import { mi, usd } from "@/lib/format";
 import { aboutMiles, milesBetween, zipPoint } from "@/lib/geo/distance";
 import { STATES, zipToState } from "@/lib/geo/zip";
 import type { SavedSearch } from "@/lib/searches/match";
-import { NICB_VINCHECK, titleText, vinSearchLink, yearRecordText } from "@/lib/searches/export";
-import { order, searchWorkbook } from "@/lib/searches/workbook";
+import { NICB_VINCHECK, vinSearchLink, yearRecordText } from "@/lib/searches/export";
+import { checkShown, flagsShown, type Standing } from "@/lib/searches/standing";
+import { standingWorkbook } from "@/lib/searches/standing-workbook";
 import { writeXlsx } from "@/lib/xlsx";
-import { cleanTitleFrom, counterOffer, freeChecks, fraudDoubt, PAGE_WORDS_FLAG, noAccidentSeen, SEARCH_TIER_TEXT, sellerMessage, sourceName, titleSearched, type Reviewed } from "@/lib/searches/review";
+import { cleanTitleFrom, counterOffer, PAGE_WORDS_FLAG, SEARCH_TIER_TEXT, sellerMessage, sourceName, titleSearched, type Reviewed } from "@/lib/searches/review";
 import { CopyButton } from "@/components/CopyButton";
+import { HELD_HREF } from "./BestBoard";
 import { NewSearchForm } from "./SearchControls";
 import { TrackBox } from "./TrackBox";
 import { Auctions, type AuctionsInfo } from "./Auctions";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { moreFor } from "@/lib/searches/more";
 import { REF } from "@/lib/sources";
+import { listingFill, type DeepOption } from "@/lib/searches/car-options";
 import { checkText } from "@/lib/searches/check-text";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
 import { listingFacts } from "@/lib/ai/research-facts";
 import { ValueChart } from "./ValueChart";
 import { YearsCard } from "./YearsCard";
-import { saveSummary } from "./LastLook";
 import { nextVisit, sinceLast } from "@/lib/searches/since";
 import { yearWarnings, type YearRow } from "@/lib/searches/years";
 import { TRACK_TEXT, type Track } from "@/lib/searches/match";
@@ -38,12 +41,22 @@ import { TRACK_TEXT, type Track } from "@/lib/searches/match";
 type Source = "all" | "dealer" | "private" | "facebook" | "craigslist";
 type Sort = "value" | "otd" | "new" | "drop";
 
-const TONE = { stop: "text-bad", check: "text-warn", good: "text-good" } as const;
-const MARK = { stop: "Serious", check: "Check", good: "Good" } as const;
+const TONE = { stop: "text-bad", check: "text-warn", good: "text-good", note: "text-muted" } as const;
+const MARK = { stop: "Serious", check: "Check", good: "Good", note: "Noted" } as const;
+
+const NOT_CHECKED: Standing = { best: false, rank: null, status: "Not checked", reason: "Best so far hasn't checked this listing yet", title: null, accident: null, next: null };
 
 type ModelInfo = { n: number; left: number; errorPct: number; trims: string[]; coef: number[]; features: string[] } | null;
 
-export function SearchResults({ search, reviewed, model = null, years = [], canResearch = false, auctions = null, researchOffFor = null }: { search: SavedSearch; reviewed: Reviewed[]; model?: ModelInfo; years?: YearRow[]; canResearch?: boolean; auctions?: AuctionsInfo; researchOffFor?: string | null }) {
+/**
+ * One search's results, every car it found. Only a car on Best so far (`standing`, the board's own decision) gets a deal
+ * label, a saving, green or a place in Top picks; any other shows its status and the first thing that holds it (the
+ * owner, 2026-12-26). `standing` is required, and a car without one counts as not checked.
+ */
+export function SearchResults({ search, reviewed, standing, model = null, years = [], canResearch = false, auctions = null, researchOffFor = null, deepLinks = {} }: { search: SavedSearch; reviewed: Reviewed[]; /** Each row's standing, by its id. */ standing: Record<number, Standing>; model?: ModelInfo; years?: YearRow[]; canResearch?: boolean; auctions?: AuctionsInfo; researchOffFor?: string | null; /** Each deep-checked car's results, by its row. */ deepLinks?: Record<number, DeepOption> }) {
+  const options = (r: Reviewed, more?: ReactNode) => <CarOptions car={carName(r.car) || "this car"} url={r.url} fill={listingFill(r)} deep={deepLinks[r.id] ?? null} gone={!!r.gone}>{more}</CarOptions>;
+  const standingOf = (r: Reviewed) => standing[r.id] ?? NOT_CHECKED;
+  const isBest = (r: Reviewed) => standingOf(r).best;
   const router = useRouter();
   const [zip, setZip] = useState<string | null>(search.zip);
   useEffect(() => {
@@ -82,7 +95,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
   const [hideStops, setHideStops] = useState(false);
   const [hideOutside, setHideOutside] = useState(false);
   const [hideGone, setHideGone] = useState(false);
-  const [goodOnly, setGoodOnly] = useState(false);
+  const [bestOnly, setBestOnly] = useState(false);
   // Amogh, 2026-12-07: "in the listing VIN should be present". On by default; a car without a VIN can't be checked.
   const [vinOnly, setVinOnly] = useState(true);
   const [maxAway, setMaxAway] = useState<number | null>(null);
@@ -136,7 +149,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
     .filter((r) => !hideStops || !r.stop)
     .filter((r) => !hideOutside || !r.car.miss)
     .filter((r) => !hideGone || !r.maybeSold)
-    .filter((r) => !goodOnly || r.tier === "great" || r.tier === "good")
+    .filter((r) => !bestOnly || isBest(r))
     .filter((r) => maxAway == null || (away(r) ?? Infinity) <= maxAway)
     .filter((r) => otdCap == null || (otd(r) ?? r.cost) <= otdCap)
     .filter((r) => !starredOnly || stars.includes(r.url));
@@ -153,24 +166,18 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
   const download = (rows: Reviewed[]) => {
     const byYear = new Map(years.map((y) => [y.year, y]));
     const exportRows = rows.map((r) => ({ ...r, track: tracks[r.id] ?? r.track, otd: otd(r), distance: away(r), message: sellerMessage(r, reviewed, otdAt(r)), yearRecord: r.car.year != null ? yearRecordText(byYear.get(r.car.year)) : "", yearWarning: r.car.year != null ? yearWarn.get(r.car.year) : undefined }));
-    // An Excel workbook: "Our pick", then dealers and private sellers on their own tabs.
-    const file = writeXlsx(searchWorkbook({ searchName: search.name, rows: exportRows, site: window.location.origin, state: state ? STATES[state] ?? state : null, when: new Date() }));
+    // An Excel workbook: the cars on Best so far, then dealers and private sellers on their own tabs.
+    const file = writeXlsx(standingWorkbook({ standing: Object.fromEntries(rows.map((r) => [r.id, standingOf(r)])), searchName: search.name, rows: exportRows, site: window.location.origin, state: state ? STATES[state] ?? state : null, when: new Date() }));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([file as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     a.download = `vinverdict-${search.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "search"}-${new Date().toISOString().slice(0, 10)}.xlsx`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5_000);
   };
-  const checkRank = (r: Reviewed) => (r.check?.level === "ok" ? 0 : r.check?.level === "ask" ? 1 : 2);
-  // Good and great deals; only those with a clean title on record and no accident seen are picks (three "deals" with
-  // nothing on record turned out salvage, rebuilt and a total loss): the rest are to title-check first.
-  const pool = vinOnly ? reviewed.filter((r) => !!(r.vin ?? r.car.vin)) : reviewed;
   const noVinCount = reviewed.length - reviewed.filter((r) => !!(r.vin ?? r.car.vin)).length;
   const more = moreFor(reviewed);
-  const goodDeals = pool.filter((r) => !r.stop && !r.titleRisk && !r.maybeSold && !r.car.miss && r.check?.level !== "stop" && !fraudDoubt(r) && (r.tier === "great" || r.tier === "good"));
-  // The workbook's order: not heavy use (fewer miles a year among heavy ones), then a checked VIN, then the saving.
-  const pickable = goodDeals.filter((r) => cleanTitleFrom(r) != null && noAccidentSeen(r)).sort((a, b) => order(a, b) || checkRank(a) - checkRank(b));
-  const toTitleCheck = goodDeals.length - pickable.length;
+  // This search's cars on Best so far, in its order.
+  const picks = reviewed.filter(isBest).sort((a, b) => standingOf(a).rank! - standingOf(b).rank!);
   // What VinVerdict did for this search, said plainly (the work behind the labels).
   const vinOf = (r: Reviewed) => r.vin ?? r.car.vin;
   const work = {
@@ -182,26 +189,6 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
     pages: reviewed.filter((r) => r.flags.some((f) => f.text.startsWith(PAGE_WORDS_FLAG))).length,
     reports: reviewed.filter((r) => r.dealerReport).length,
   };
-  // The good deals without a clean title on record, the most free checks done first: what's done and what's left.
-  const closest = goodDeals
-    .filter((r) => !pickable.includes(r))
-    .map((r) => ({ r, c: freeChecks(r) }))
-    .filter((x) => x.c.done.length > 0)
-    .sort((a, b) => b.c.done.length - a.c.done.length || order(a.r, b.r))
-    .slice(0, 3);
-  const nearest = pickable.find((r) => (away(r) ?? Infinity) <= 250);
-  const picks = [...pickable.slice(0, 3), ...(nearest && !pickable.slice(0, 3).includes(nearest) ? [nearest] : [])];
-  // This search's headline, kept on the device for the Auto search list ("When you last looked").
-  const top = picks[0] ?? null;
-  const topOtd = top ? otd(top) : null;
-  const summary = JSON.stringify({
-    great: reviewed.filter((r) => r.tier === "great" && !r.stop).length,
-    good: reviewed.filter((r) => r.tier === "good" && !r.stop).length,
-    best: top ? { title: carName(top.car, { make: false }), price: topOtd ?? top.cost, otd: topOtd != null, url: top.url, tier: top.tier ?? "" } : null,
-  });
-  useEffect(() => {
-    saveSummary(search.id, { ...JSON.parse(summary), at: new Date().toISOString() });
-  }, [search.id, summary]);
   const counts = { all: reviewed.length, stops: reviewed.filter((r) => r.stop).length, fresh: reviewed.filter(isNew).length, fb: reviewed.filter((r) => r.source === "facebook").length, cl: reviewed.filter((r) => r.source === "craigslist").length };
 
   return (
@@ -240,12 +227,12 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
             {canResearch && (
               <li>
                 <strong>{work.searched}</strong> of {work.withVin} VINs searched online for auction, salvage and damage records
-                {work.caught ? <>: <strong className="text-bad">{work.caught} had one</strong> and {work.caught === 1 ? "is" : "are"} marked Too risky (never a deal or a pick)</> : ": none had a record (not proof: a search can miss one)"}.
+                {work.caught ? <>: <strong className="text-bad">{work.caught} had one</strong> and {work.caught === 1 ? "is" : "are"} marked with a serious warning</> : ". No record turned up, which isn't proof: a search can miss one"}.
               </li>
             )}
             {work.pages > 0 && <li><strong className="text-bad">{work.pages}</strong> dealer page{work.pages === 1 ? "" : "s"} say something about the title, quoted on the car{work.pages === 1 ? "" : "s"}.</li>}
             {work.reports > 0 && <li><strong>{work.reports}</strong> free Carfax or AutoCheck report{work.reports === 1 ? "" : "s"} found on the dealers&apos; own pages, linked on each car.</li>}
-            {canResearch && work.waiting > 0 && <li className="text-warn">{work.waiting} with a VIN not searched yet: VinVerdict searches up to 10 each visit, the best deals first; until then they read &ldquo;Title not checked yet&rdquo;, never a green deal.</li>}
+            {canResearch && work.waiting > 0 && <li className="text-warn">{work.waiting} with a VIN not searched yet: VinVerdict searches up to 10 each visit, the lowest priced for their year and miles first; until then they read &ldquo;Title not checked yet&rdquo;.</li>}
             {work.noVin > 0 && <li className="text-muted">{work.noVin} without a VIN in the listing (mostly the big sites): their title can&apos;t be checked until the seller gives the VIN.</li>}
           </ul>
         </div>
@@ -261,15 +248,14 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
         </div>
       )}
 
-      {lastLook && <SinceLastLook reviewed={reviewed} since={lastLook} otd={otd} />}
+      {lastLook && <SinceLastLook reviewed={reviewed} since={lastLook} otd={otd} options={options} isBest={isBest} />}
 
       {more.length > 0 && (
         <div className="card">
-          <h3 className="font-semibold">What a little more buys you</h3>
-          <p className="text-sm text-muted">Good cars with a VIN just outside this search, nothing serious and no title question. Change the search (above) to take them in.</p>
+          <h3 className="font-semibold">Just outside this search</h3>
+          <p className="text-sm text-muted">Cars with a VIN that miss one of your limits by a little. Best so far leaves them out for that; change the search (above) to have them checked against new limits.</p>
           <ul className="mt-2 space-y-2 text-sm">
             {more.map((g) => {
-              const b = g.best;
               const reach =
                 g.miss === "price"
                   ? `Up to ${usd(g.reach ?? 0)}${search.maxPrice ? ` instead of ${usd(search.maxPrice)}` : ""}`
@@ -278,11 +264,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                     : `Up to ${mi(g.reach ?? 0)}${search.maxMiles ? ` instead of ${mi(search.maxMiles)}` : ""}`;
               return (
                 <li key={g.miss} className="nums">
-                  <strong>{reach}</strong>: {g.cars.length} more car{g.cars.length === 1 ? "" : "s"}
-                  {g.verified ? <span className="text-good">, {g.verified} with a clean title on record</span> : ""}. Best: {usd(otd(b) ?? b.cost)}{otd(b) ? " out the door" : ""}, {carName(b.car, { make: false })}, {b.car.miles != null ? mi(b.car.miles) : "miles not shown"}
-                  {b.perYear != null ? ` (${b.perYear.toLocaleString("en-US")} a year)` : ""}, {[b.car.city, b.car.state].filter(Boolean).join(", ")}
-                  {away(b) != null ? ` (${aboutMiles(away(b)!)})` : ""} <ExternalLink href={b.url} className="link">Open</ExternalLink>
-                  <span className="block text-muted">{[...freeChecks(b).done.map((x) => `✓ ${x}`), cleanTitleFrom(b) ? `Title: ${titleText(b)}` : null].filter(Boolean).join(" · ")}</span>
+                  <strong>{reach}</strong>: {g.cars.length} more car{g.cars.length === 1 ? "" : "s"}, in the list below.
                 </li>
               );
             })}
@@ -290,52 +272,32 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
         </div>
       )}
 
-      {(picks.length > 0 || toTitleCheck > 0) && (
+      {picks.length > 0 ? (
         <div className="card">
           <h3 className="font-semibold">Top picks</h3>
           <p className="text-sm text-muted">
-            {picks.length
-              ? `The best value for their year and miles with a clean title on record, no serious warning, and seen in the latest searches${nearest ? "; and the best within 250 miles of you" : ""}.`
-              : "No good deal has a clean title on record yet."}
-            {toTitleCheck > 0 ? ` ${toTitleCheck} other good deal${toTitleCheck === 1 ? " has" : "s have"} no title on record: check ${toTitleCheck === 1 ? "it" : "them"} free (NICB VINCheck and a web search of the VIN, on each car below) and set its History check to make it a pick.` : ""}
+            {picks.length === 1 ? "The one car here that is" : `The ${picks.length} cars here that are`} on <Link href="/searches" className="link">Best so far</Link>: every check a pick needs is in.
           </p>
           <ol className="mt-2 space-y-1.5">
             {picks.map((r) => (
               <li key={r.id} className="nums">
-                <span className="tag mr-2 bg-good-soft text-good">{r.tier ? SEARCH_TIER_TEXT[r.tier] : ""}</span>
+                {r.tier ? <span className="tag mr-2 bg-good-soft text-good">{SEARCH_TIER_TEXT[r.tier]}</span> : null}
                 <strong>{usd(otd(r) ?? r.cost)}</strong> {otd(r) ? "out the door" : ""}: {carName(r.car, { make: false })}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}
                 {r.perYear != null ? ` (${r.perYear.toLocaleString("en-US")} a year${r.perYear > HEAVY_USE_PER_YEAR ? ": heavy use" : ""})` : ""}
                 {r.below != null && r.below > 0 ? `, about ${usd(r.below)} under typical` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}
-                {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}{" "}
-                <ExternalLink href={r.url} className="link">Open</ExternalLink>
-                <span className="block text-sm text-good">Title: {titleText(r)}</span>
+                {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}
+                <span className="block text-sm text-good">{[standingOf(r).accident, standingOf(r).title].filter(Boolean).join(". ")}.</span>
                 {r.car.year != null && yearWarn.has(r.car.year) ? <span className="block text-sm text-warn">{yearWarn.get(r.car.year)}</span> : null}
+                {options(r)}
               </li>
             ))}
           </ol>
-          {closest.length > 0 && (
-            <>
-              <h4 className="mt-4 font-semibold">Closest to verified</h4>
-              <p className="text-sm text-muted">No clean title on record yet, so not picks: these have passed the most free checks. What&apos;s left is listed; once the history report shows a clean title and no accidents, set its History check and it becomes a pick.</p>
-              <ol className="mt-2 space-y-2">
-                {closest.map(({ r, c }) => (
-                  <li key={r.id} className="nums">
-                    <strong>{usd(otd(r) ?? r.cost)}</strong> {otd(r) ? "out the door" : ""}: {carName(r.car, { make: false })}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}
-                    {r.perYear != null ? ` (${r.perYear.toLocaleString("en-US")} a year${r.perYear > HEAVY_USE_PER_YEAR ? ": heavy use" : ""})` : ""}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}
-                    {away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}{" "}
-                    <ExternalLink href={r.url} className="link">Open</ExternalLink>
-                    <span className="block text-sm text-good">{c.done.map((x) => `✓ ${x}`).join(" · ")}</span>
-                    <span className="block text-sm text-warn">
-                      Left: {c.left.filter((x) => !(r.dealerReport && x.startsWith("Open the dealer's free"))).join(" · ")}
-                      {r.dealerReport ? <> · <ExternalLink href={r.dealerReport.url} className="link">open the dealer&apos;s free {r.dealerReport.label}</ExternalLink> (clean title, no accidents?)</> : null}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
         </div>
-      )}
+      ) : reviewed.length > 0 ? (
+        <p className="max-w-[68ch]">
+          None of these cars is on Best so far. Each one below says what holds it; <Link href={HELD_HREF} className="link">Why cars were held</Link> has the full list.
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap items-end gap-4 text-[0.95rem]">
         <label className="flex flex-col gap-1">
@@ -351,7 +313,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
         <label className="flex flex-col gap-1">
           <span className="text-sm text-muted">Order</span>
           <select className="field py-1" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            <option value="value">Best value for its year and miles</option>
+            <option value="value">Price against typical, lowest first</option>
             <option value="otd">Lowest out the door</option>
             <option value="new">Newest found</option>
             <option value="drop">Biggest price drop</option>
@@ -371,7 +333,7 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
         <div className="flex flex-col gap-1 text-[0.95rem]">
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={starredOnly} onChange={(e) => setStarredOnly(e.target.checked)} />Starred only ({stars.length})</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={vinOnly} onChange={(e) => setVinOnly(e.target.checked)} />Only cars with a VIN in the listing{vinOnly && noVinCount ? ` (${noVinCount} without one hidden)` : ""}</label>
-          <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={goodOnly} onChange={(e) => setGoodOnly(e.target.checked)} />Good and great deals only</label>
+          <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={bestOnly} onChange={(e) => setBestOnly(e.target.checked)} />Only cars on Best so far</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideStops} onChange={(e) => setHideStops(e.target.checked)} />Hide cars with a serious warning</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideOutside} onChange={(e) => setHideOutside(e.target.checked)} />Hide cars just outside my search</label>
           <label className="cursor-pointer"><input type="checkbox" className="mr-2" checked={hideGone} onChange={(e) => setHideGone(e.target.checked)} />Hide cars that may have sold</label>
@@ -391,19 +353,18 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                   {carName(r.car, { make: false })}, {r.car.miles != null ? mi(r.car.miles) : "miles not shown"}, {[r.car.city, r.car.state].filter(Boolean).join(", ") || sourceName(r)}:{" "}
                   listed {usd(r.price)}{mine ? ` (${usd(mine)} out the door)` : ""}
                   {t.quote ? <>; their quote <strong>{usd(t.quote)}</strong>{mine && t.quote > mine ? <span className="text-warn"> ({usd(t.quote - mine)} over the listing&apos;s out the door: ask what was added)</span> : null}</> : null}
-                  {t.note ? <span className="block text-sm text-muted">{t.note}</span> : null}{" "}
-                  <ExternalLink href={r.url} className="link text-sm">Open the listing</ExternalLink>
-                  {r.car.seller !== "private" && (t.status === "offer" || t.status === "test-drive" || t.status === "replied") ? (
-                    <a href={`/#check=${encodeURIComponent(checkText(r))}&go=dealer-numbers`} className="link ml-3 text-sm">
+                  {t.note ? <span className="block text-sm text-muted">{t.note}</span> : null}
+                  {options(r, r.car.seller !== "private" && (t.status === "offer" || t.status === "test-drive" || t.status === "replied") ? (
+                    <a href={`/#check=${encodeURIComponent(checkText(r))}&go=dealer-numbers`} className="link">
                       Got their buyer&apos;s order? Check it line by line against this ad
                     </a>
-                  ) : null}
+                  ) : null)}
                   {(() => {
                     const c = t.quote && r.car.seller !== "private" ? counterOffer(r, reviewed, t.quote, otdAt(r)) : null;
                     if (!c) return null;
                     return (
                       <details className="mt-1 text-sm">
-                        <summary className="cursor-pointer font-semibold text-good">Counter at {usd(c.target)} out the door{c.feeKnown ? "" : " plus a documented doc fee"} ({c.basis === "comparable" ? "backed by a cheaper comparable car" : "the advertised price with nothing added"})</summary>
+                        <summary className="cursor-pointer font-semibold">Counter at {usd(c.target)} out the door{c.feeKnown ? "" : " plus a documented doc fee"} ({c.basis === "comparable" ? "backed by a cheaper comparable car" : "the advertised price with nothing added"})</summary>
                         <p className="mt-1 whitespace-pre-line">{c.message}</p>
                         <CopyButton text={c.message} label="Copy the counter" />
                       </details>
@@ -422,20 +383,20 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
           <div className="mt-2 overflow-x-auto">
             <table className="nums w-full text-left text-sm">
               <thead>
-                <tr className="text-muted"><th className="py-1 pr-2">Car</th><th className="pr-2">Deal</th><th className="pr-2">Out the door</th><th className="pr-2">Miles</th><th className="pr-2">A year</th><th className="pr-2">Where</th><th className="pr-2">Listed</th><th className="pr-2">Warnings</th><th></th></tr>
+                <tr className="text-muted"><th className="py-1 pr-2">Car</th><th className="pr-2">Status</th><th className="pr-2">Out the door</th><th className="pr-2">Miles</th><th className="pr-2">A year</th><th className="pr-2">Where</th><th className="pr-2">Listed</th><th className="pr-2">Warnings</th><th></th></tr>
               </thead>
               <tbody>
                 {[...starred].sort((a, b) => (otd(a) ?? a.cost) - (otd(b) ?? b.cost)).map((r) => (
                   <tr key={r.id} className="border-t border-border align-top">
                     <td className="py-1.5 pr-2">{carName(r.car, { make: false })}<span className="block text-muted">{sourceName(r)}</span></td>
-                    <td className="pr-2">{r.tier ? SEARCH_TIER_TEXT[r.tier] : r.stop ? "Too risky" : r.titleRisk ? "Check title first" : ""}</td>
-                    <td className="pr-2">{usd(otd(r) ?? r.cost)}{r.drop ? <span className="block text-good">down {usd(r.drop)}</span> : null}</td>
+                    <td className="pr-2">{isBest(r) && r.tier ? SEARCH_TIER_TEXT[r.tier] : `${standingOf(r).status}: ${standingOf(r).reason}`}</td>
+                    <td className="pr-2">{usd(otd(r) ?? r.cost)}{r.drop ? <span className={`block ${isBest(r) ? "text-good" : "text-muted"}`}>down {usd(r.drop)}</span> : null}</td>
                     <td className="pr-2">{r.car.miles != null ? r.car.miles.toLocaleString("en-US") : "?"}</td>
                     <td className={`pr-2 ${r.perYear != null && r.perYear > HEAVY_USE_PER_YEAR ? "text-warn" : ""}`}>{r.perYear != null ? r.perYear.toLocaleString("en-US") : "?"}</td>
                     <td className="pr-2">{[r.car.city, r.car.state].filter(Boolean).join(", ")}{away(r) != null ? ` (${aboutMiles(away(r)!)})` : ""}</td>
                     <td className="pr-2">{r.car.daysListed != null ? `${r.car.daysListed} days` : ""}{r.gone ? <span className="block text-warn">taken down</span> : r.maybeSold ? <span className="block text-warn">may have sold</span> : null}</td>
                     <td className="pr-2">{r.flags.filter((f) => f.level === "stop").length ? <span className="text-bad">{r.flags.filter((f) => f.level === "stop").length} serious</span> : ""} {r.flags.filter((f) => f.level === "check").length ? `${r.flags.filter((f) => f.level === "check").length} to check` : ""}</td>
-                    <td><ExternalLink href={r.url} className="link">Open</ExternalLink></td>
+                    <td className="min-w-40">{options(r)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -444,8 +405,8 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
         </details>
       )}
 
-      <ValueChart cars={list} />
-      <Auctions info={auctions} reviewed={reviewed} home={home} state={state} otd={otd} />
+      <ValueChart cars={list} isBest={isBest} />
+      <Auctions info={auctions} reviewed={reviewed} home={home} state={state} otd={otd} options={options} heldBy={(r) => (isBest(r) ? null : standingOf(r).reason)} />
 
       <YearsCard rows={years} name={`${search.model}${search.hybrid ? " Hybrid" : ""}`} />
 
@@ -457,6 +418,10 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
             const c = r.car;
             const total = otd(r);
             const d = away(r);
+            const s = standingOf(r);
+            const check = checkShown(r, s);
+            const flags = flagsShown(r, s);
+            const onRecord = cleanTitleFrom(r) === "you" || cleanTitleFrom(r) === "carfax";
             return (
               <li key={r.id} className={`card flex flex-col overflow-hidden p-0 ${r.stop ? "border-bad" : ""}`}>
                 <Photo src={c.photo ?? null} alt={[c.year, c.make, c.model].filter(Boolean).join(" ")} />
@@ -468,23 +433,18 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                         <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
                       </svg>
                     </button>
-                    {isNew(r) ? <span className="tag ml-2 bg-good-soft text-good">New</span> : null}
-                    {r.tier ? (
-                      // Until its VIN is searched (or a clean title is on record), a good price is only a price: grey, not green.
-                      (r.tier === "great" || r.tier === "good") && !titleSearched(r) && !cleanTitleFrom(r) ? (
-                        <span className="tag ml-2 bg-surface-muted text-muted">{r.tier === "great" ? "Great price" : "Good price"}</span>
-                      ) : (
-                        <span className={`tag ml-2 ${r.tier === "overpay" ? "bg-bad-soft text-bad" : r.tier === "fair" ? "bg-warn-soft text-warn" : "bg-good-soft text-good"}`}>{SEARCH_TIER_TEXT[r.tier]}</span>
-                      )
-                    ) : null}
+                    {isNew(r) ? <span className="tag ml-2 bg-accent-soft text-accent">New</span> : null}
+                    {s.best && r.tier ? <span className="tag ml-2 bg-good-soft text-good">{SEARCH_TIER_TEXT[r.tier]}</span> : null}
                     {r.titleRisk ? <span className="tag ml-2 bg-warn-soft text-warn">Check title first</span> : null}
-                    {/* A price label isn't a clean bill: say when its VIN hasn't been searched, or what the search found. */}
-                    {(r.tier === "great" || r.tier === "good" || r.tier === "fair") && !r.titleRisk && !r.stop && !cleanTitleFrom(r) ? (
-                      titleSearched(r) && r.research?.verdict === "none" ? <span className="tag ml-2 bg-surface-muted text-muted">No record online (not proof)</span> : !titleSearched(r) ? <span className="tag ml-2 bg-warn-soft text-warn">{r.vin ?? c.vin ? "Title not checked yet" : "No VIN: title can't be checked"}</span> : null
-                    ) : null}
-                    {r.check ?<span title={r.check.text} className={`tag ml-2 ${r.check.level === "ok" ? "bg-good-soft text-good" : r.check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{r.check.level === "ok" ? "✓ VIN matches" :r.check.level === "ask" ? (r.vin ? "VIN not checked yet" : "Ask for VIN") : "Serious"}</span> : null}
+                    {!s.best && !r.titleRisk && !r.stop && !onRecord && !titleSearched(r) ? <span className="tag ml-2 bg-warn-soft text-warn">{r.vin ?? c.vin ? "Title not checked yet" : "No VIN: title can't be checked"}</span> : null}
+                    {check && (s.best || check.level === "stop") ? <span title={check.text} className={`tag ml-2 ${check.level === "ok" ? "bg-good-soft text-good" : check.level === "ask" ? "bg-warn-soft text-warn" : "bg-bad-soft text-bad"}`}>{check.level === "ok" ? "✓ VIN matches" : check.level === "ask" ? "VIN not checked yet" : "Serious"}</span> : null}
                   </p>
                   <p className="font-semibold [overflow-wrap:anywhere]">{carName(c)}</p>
+                  {!s.best && (
+                    <p className="text-sm [overflow-wrap:anywhere]">
+                      <span className="font-semibold">{s.status}:</span> {s.reason.replace(/\.$/, "")}. <Link href={HELD_HREF} prefetch={false} className="link">Why cars were held</Link>
+                    </p>
+                  )}
                   <p className="nums">
                     <strong className="text-lg">{usd(total ?? r.cost)}</strong>
                     <span className="text-sm text-muted"> {total ? "out the door" : "price + fee"}{c.fee?.amount == null && c.seller !== "private" ? " + dealer fee" : ""}</span>
@@ -498,24 +458,24 @@ export function SearchResults({ search, reviewed, model = null, years = [], canR
                     {[c.city, c.state].filter(Boolean).join(", ") || "Place not shown"}{d != null ? ` (${aboutMiles(d)})` : ""}
                     {c.daysListed != null ? ` · listed ${c.daysListed} days` : ""}
                   </p>
-                  {r.below != null && r.below > 0 && !r.stop && <p className={`nums text-sm font-semibold ${r.titleRisk ? "text-warn" : "text-good"}`}>About {usd(r.below)} under typical for its year, miles{modelOn ? ", trim and region" : ""}</p>}
+                  {s.best && r.below != null && r.below > 0 && <p className="nums text-sm font-semibold text-good">About {usd(r.below)} under typical for its year, miles{modelOn ? ", trim and region" : ""}</p>}
                   {r.car.year != null && yearWarn.has(r.car.year) && <p className="text-sm text-warn">{yearWarn.get(r.car.year)}</p>}
                   {(() => {
                     const b = batteryFor(c, search.hybrid);
                     return b ? <p className={`text-sm ${b.over && !(b.longerLeft && !b.longerLeft.over) ? "text-warn" : "text-muted"}`}>{batteryText(b)} <ExternalLink href={REF[b.term.source].href} className="link">source</ExternalLink></p> : null;
                   })()}
-                  {r.check && <p className={`text-sm ${r.check.level === "ok" ? "text-good" : r.check.level === "ask" ? "text-warn" : "text-bad"}`}>{r.check.text}</p>}
-                  {r.flags.length > 0 && (
+                  {check && <p className={`text-sm ${check.level === "ok" ? "text-good" : check.level === "ask" ? "text-warn" : "text-bad"}`}>{check.text}</p>}
+                  {flags.length > 0 && (
                     <ul className="mt-1 space-y-0.5 text-sm">
-                      {r.flags.map((f) => (
+                      {flags.map((f) => (
                         <li key={f.text} className={TONE[f.level]}>
                           <span className="font-semibold">{MARK[f.level]}:</span> {f.text}
                         </li>
                       ))}
                     </ul>
                   )}
-                  <p className="mt-auto flex flex-wrap gap-x-3 pt-2 text-sm">
-                    <ExternalLink href={r.url} className="link font-semibold">Open the listing</ExternalLink>
+                  <div className="mt-auto pt-1">{options(r)}</div>
+                  <p className="flex flex-wrap gap-x-3 text-sm">
                     {r.dealerReport && <ExternalLink href={r.dealerReport.url} className="link font-semibold">Free {r.dealerReport.label} from the dealer</ExternalLink>}
                     <a href={`/#check=${encodeURIComponent(checkText(r))}`} className="link">Check this car</a>
                     {vinSearchLink(r.vin ?? c.vin) && (
@@ -588,9 +548,10 @@ function ModelNote({ model, make, name }: { model: ModelInfo; make: string; name
   );
 }
 
-/** What changed since the last visit to this search (this device): new good deals and price drops, each with its link. */
-function SinceLastLook({ reviewed, since, otd }: { reviewed: Reviewed[]; since: string; otd: (r: Reviewed) => number | null }) {
+/** What changed since the last visit to this search (this device): new cars on Best so far and price drops, each with its link. */
+export function SinceLastLook({ reviewed, since, otd, options, isBest }: { isBest: (r: Reviewed) => boolean; reviewed: Reviewed[]; since: string; otd: (r: Reviewed) => number | null; options: (r: Reviewed) => ReactNode }) {
   const s = sinceLast(reviewed, since);
+  const picks = s.fresh.filter(isBest);
   const when = new Date(since).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   if (!s.fresh.length && !s.drops.length) return <p className="text-sm text-muted">Nothing new since your last look ({when}).</p>;
   const line = (r: Reviewed) => `${carName(r.car, { make: false })}, ${r.car.miles != null ? mi(r.car.miles) : "miles not shown"}, ${usd(otd(r) ?? r.cost)}${otd(r) ? " out the door" : ""}`;
@@ -599,20 +560,22 @@ function SinceLastLook({ reviewed, since, otd }: { reviewed: Reviewed[]; since: 
       <h3 className="font-semibold">Since your last look ({when})</h3>
       <p className="mt-1">
         {s.fresh.length} new car{s.fresh.length === 1 ? "" : "s"}
-        {s.freshDeals.length ? `, ${s.freshDeals.length} of them ${s.freshDeals.length === 1 ? "a good or great deal" : "good or great deals"}` : ""}
+        {picks.length ? `, ${picks.length} of them on Best so far` : ""}
         {s.drops.length ? `; ${s.drops.length} price drop${s.drops.length === 1 ? "" : "s"}` : ""}.
       </p>
       <ul className="nums mt-2 space-y-1">
-        {s.freshDeals.slice(0, 3).map((r) => (
+        {picks.slice(0, 3).map((r) => (
           <li key={`n${r.id}`}>
-            <span className="tag mr-2 bg-good-soft text-good">{SEARCH_TIER_TEXT[r.tier!]}</span>
-            {line(r)} <ExternalLink href={r.url} className="link">Open</ExternalLink>
+            <span className="tag mr-2 bg-good-soft text-good">New</span>
+            {line(r)}
+            {options(r)}
           </li>
         ))}
         {s.drops.slice(0, 3).map((d) => (
           <li key={`d${d.r.id}`}>
-            <span className="tag mr-2 bg-good-soft text-good">Down {usd(d.amount)}</span>
-            {line(d.r)} <ExternalLink href={d.r.url} className="link">Open</ExternalLink>
+            <span className={`tag mr-2 ${isBest(d.r) ? "bg-good-soft text-good" : "bg-surface-muted text-muted"}`}>Down {usd(d.amount)}</span>
+            {line(d.r)}
+            {options(d.r)}
           </li>
         ))}
       </ul>

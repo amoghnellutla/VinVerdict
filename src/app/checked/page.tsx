@@ -4,12 +4,14 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { SetupNote } from "@/components/cars/SetupNote";
-import { ExternalLink } from "@/components/ExternalLink";
+import { CarOptions } from "@/components/CarOptions";
 import { accidentText, cleanRecord, mpgText, powertrainText, titleText } from "@/lib/cars/display";
 import { listCars, priceChange } from "@/lib/cars/store";
 import { mi, shortDate, usd, usdWithFee, VERDICT_TAG, VERDICT_TEXT } from "@/lib/format";
 import { dealSummaryText } from "@/lib/deal/summary";
 import { savedDealText } from "@/lib/value/estimate";
+import { linkedDeep } from "@/lib/searches/car-options";
+import { deepLinks } from "../searches/board-data";
 
 export const metadata: Metadata = { title: "My cars" };
 
@@ -28,7 +30,7 @@ export default function CheckedCarsPage() {
 async function CarList() {
   // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
   await connection();
-  const r = await listCars();
+  const [r, deep] = await Promise.all([listCars(), deepLinks()]);
   if (!r.ok) return r.error === "not-set-up" ? <SetupNote /> : <p className="text-bad">Couldn&apos;t load your cars just now. Reload to try again.</p>;
   if (r.value.length === 0) {
     return (
@@ -57,7 +59,7 @@ async function CarList() {
                   <span>{mi(c.miles)}</span>
                   {mpgText(c.facts) && <span>{mpgText(c.facts)}</span>}
                   {powertrainText(c.facts) && <span>{powertrainText(c.facts)}</span>}
-                  {c.sourceUrl ? <ExternalLink href={c.sourceUrl} className="link">{c.sourceHost ?? "Listing"}</ExternalLink> : c.sourceHost && <span>{c.sourceHost}</span>}
+                  {c.sourceHost && <span>{c.sourceHost}</span>}
                   <span className={cleanRecord(c.facts) ? "font-semibold text-good" : (c.facts.title && !["clean", "unknown"].includes(c.facts.title)) || c.facts.accident === "reported" ? "font-semibold text-bad" : ""}>
                     {cleanRecord(c.facts) ? "Clean title, no accidents reported" : `${titleText(c.facts)}, ${accidentText(c.facts).toLowerCase()}`}
                   </span>
@@ -68,6 +70,7 @@ async function CarList() {
                     </span>
                   )}
                 </div>
+                <CarOptions car={c.title} url={c.sourceUrl} fill={c.listingText ?? c.vin ?? undefined} deep={linkedDeep(deep, c.sourceUrl, c.vin)} />
               </div>
             </li>
           );

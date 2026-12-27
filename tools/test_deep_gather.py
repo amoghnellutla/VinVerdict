@@ -23,6 +23,7 @@ URL = "https://www.example-dealer.com/used/2017-honda-accord-hybrid-123"
 class Ask(unittest.TestCase):
     def test_gather_request(self):
         self.assertEqual(ac.gather_request({"gather": {"url": URL, "key": "k1"}, "left": 2}), {"url": URL, "key": "k1"})
+        self.assertEqual(ac.gather_request({"gather": {"url": URL, "key": "k1", "search": 7}}), {"url": URL, "key": "k1", "search": 7})
         # No key: the collector's own listing key.
         self.assertEqual(ac.gather_request({"gather": {"url": URL}})["key"], ac.listing_key(URL))
 
@@ -39,7 +40,7 @@ class Ask(unittest.TestCase):
 
 class PageParts(unittest.TestCase):
     def test_cap_text(self):
-        self.assertEqual(ac.cap_text("  2017  Accord\n\n\tHybrid \r\n"), "2017 Accord Hybrid")
+        self.assertEqual(ac.cap_text("  2017  Accord\n\n\tHybrid \r\n"), "2017 Accord\nHybrid")
         self.assertEqual(len(ac.cap_text("word " * 10000)), ac.DEEP_TEXT_MAX)
         self.assertEqual(ac.cap_text(None), "")
 
@@ -182,11 +183,11 @@ class Handshake(unittest.TestCase):
                          "Deep report: 2017 Honda Accord Hybrid Touring: Don't buy it as listed (on VinVerdict's Deep checks page)")
 
     def test_one_gather_per_car(self):
-        # Asked again after the page was sent: not read twice; the car is left for another run.
+        # Asked again after the page was sent: not read twice; the car is left for another run, and the next one asked for.
         self.answers({"gather": {"url": URL, "key": "k"}, "left": 2}, {"gather": {"url": URL, "key": "k"}, "left": 2})
         self.assertEqual(self.run_deep(), [])
         self.assertEqual(self.read, [URL])
-        self.assertEqual(len(self.sent), 2)
+        self.assertEqual([("page" in p, p["tried"]) for p, _ in self.sent], [(False, []), (True, []), (False, ["k"])])
 
     def test_no_browser(self):
         self.answers({"gather": {"url": URL, "key": "k"}, "left": 1}, {"result": self.result, "left": 0, "free": True})
@@ -197,6 +198,53 @@ class Handshake(unittest.TestCase):
         other = {**self.result, "key": "other", "name": "2015 Toyota Camry Hybrid XLE"}
         self.answers({"result": self.result, "left": 1}, {"result": other, "left": 0, "free": True})
         self.assertEqual(len(self.run_deep()), 2)
+
+    def test_asks_with_nothing_found_and_the_weeks_answers(self):
+        # A run with no fits still asks: a car already on the board may be waiting only for its deep check.
+        state = {"deep": {"old": {"at": time.time() - 86400, "day": "2000-01-01", "price": 9000, "result": {**self.result, "key": "old"}}}}
+        self.rows = []
+        self.answers({"stop": "Nothing to check."})
+        self.assertEqual([r["key"] for r in ac.deep_checks({"key": "secret"}, self.rows, state)], ["old"])
+        body = self.sent[0][0]
+        self.assertEqual((body["fits"], body["tried"], [d["key"] for d in body["deep"]]), ([], [], ["old"]))
+
+    def test_no_answer_twice_a_day_is_said(self):
+        state = {}
+        for n in range(3):
+            self.answers({"gather": {"url": URL, "key": "k"}}, {"error": "timed out"})
+            ac.deep_checks({"key": "secret"}, self.rows, state, gather=self.gather)
+        # Three requests a run: the car, its page, then the others (never that car again in the same run).
+        self.assertEqual([p["tried"] for p, _ in self.sent], [[], [], ["k"]] * 2 + [["k"], [], ["k"]])
+        state["deep_tries"]["k"]["day"] = "2000-01-01"  # another day: tried again
+        self.answers({"stop": "x"})
+        ac.deep_checks({"key": "secret"}, self.rows, state)
+        self.assertEqual(self.sent[-1][0]["tried"], [])
+
+    def test_the_weeks_answers_newest_whole_older_short(self):
+        checked = {str(i): {"at": i, "result": {"key": str(i), "done": {"priced": True}, "reasons": ["a", "b"], "confirmed": [1]}} for i in range(50)}
+        out = ac.kept_answers(checked)
+        self.assertEqual((len(out), out[0]["key"], out[0]["confirmed"], out[9]["reasons"]), (40, "49", [1], ["a", "b"]))
+        self.assertEqual((out[10]["confirmed"], out[10]["reasons"], out[10]["done"]), ([], ["a"], {"priced": True}))
+        self.assertEqual(checked["0"]["result"]["confirmed"], [1])  # what's kept isn't changed
+        self.assertEqual(len(ac.kept_answers(checked, n=ac.DEEP_SENT)), 50)  # a request carries them all
+        # A complete check never gives its place to newer ones cut short: a part that didn't run, or no AI review.
+        checked["3"]["result"] = {"key": "3", "by": "ai", "done": {"priced": True, "pageRead": True}}
+        checked["4"]["result"] = {"key": "4", "by": "code", "done": {"priced": True}}
+        checked["5"]["result"] = {"key": "5", "by": "ai", "done": {"priced": False}}
+        self.assertEqual([r["key"] for r in ac.kept_answers(checked)][:3], ["3", "49", "48"])
+
+    def test_a_clean_answer_never_goes_without_the_same_cars_bad_news(self):
+        ok = {"priced": True, "pageRead": True}
+        checked = {str(i): {"at": i, "result": {"key": str(i), "vin": f"V{i}", "by": "ai", "done": ok}} for i in range(60)}
+        bad = {"accident": {"fit": {"accident": {"status": "reported"}}}, "title": {"fit": {"title": {"status": "branded"}}},
+               "skip": {"decision": "skip"}, "call": {"report": {"call": "skip"}}}
+        for i, (k, r) in enumerate(bad.items()):
+            checked[k] = {"at": -5, "result": {"key": k, "vin": f"v{50 + i}", "by": "code", **r}}
+        keys = [r["key"] for r in ac.kept_answers(checked)]
+        self.assertEqual((len(keys), len(set(keys))), (40, 40))
+        for i, k in enumerate(bad):
+            self.assertEqual(keys.index(k) + 1, keys.index(str(50 + i)))
+        self.assertNotIn("0", keys)
 
     def test_report_line(self):
         self.assertIsNone(ac.deep_report_line(self.result, None))
@@ -216,8 +264,98 @@ class Reports(unittest.TestCase):
             "d": {"at": 4, "report": {"key": "d"}},
             "e": {"at": 5, "report": {"key": "e"}},
         }}
-        self.assertEqual([r["key"] for r in ac.kept_reports(state)], ["e", "d", "b"])
+        # None is in VinVerdict's inbox yet: all of them ride along, or their cars could never be recommended (Dec 26).
+        self.assertEqual([r["key"] for r in ac.kept_reports(state)], ["e", "d", "b", "a"])
+        for k in "abde":
+            state["deep"][k]["result"] = {"key": k, "report": {"call": "buy-if", "saved": k != "a"}}
+        self.assertEqual([r["key"] for r in ac.kept_reports(state)], ["a", "e", "d", "b"])
+        many = {"deep": {str(i): {"at": i, "report": {"key": str(i)}} for i in range(20)}}
+        self.assertEqual(len(ac.kept_reports(many)), 8)
         self.assertEqual(ac.kept_reports({}), [])
+
+
+class LaterReview(unittest.TestCase):
+    """A deep check made while the free AI was busy: its review is asked for alone, from the facts kept."""
+
+    def setUp(self):
+        self.api, self.save, self.sent = ac.api, ac.save, []
+        ac.save = lambda *a, **k: None
+        self.got = {"result": {"key": "a", "at": "T", "by": "ai", "decision": "closer-look", "report": {"call": "buy-if"}}, "report": {"key": "a", "at": "T", "by": "ai"}}
+
+        def fake(cfg, payload, timeout=60):
+            self.sent.append(payload)
+            return self.got if payload["op"] == "deep_ai" else {"stop": "No more today."}
+        ac.api = fake
+        self.state = {"deep": {"a": {"at": time.time() - 9000, "day": "2000-01-01", "price": 9000, "facts": [{"id": "price"}], "report": {"key": "a", "at": "T", "by": "code"},
+                                     "result": {"key": "a", "at": "T", "by": "code", "decision": "closer-look", "report": {"call": "buy-if", "saved": True}}}}}
+
+    def tearDown(self):
+        ac.api, ac.save = self.api, self.save
+
+    def test_asked_first_and_never_a_new_check(self):
+        out = ac.deep_checks({"key": "k"}, [], self.state)
+        self.assertEqual([p["op"] for p in self.sent], ["deep_ai", "deep"])
+        self.assertEqual(out[0]["by"], "ai")
+        self.assertNotIn("facts", self.state["deep"]["a"])
+        self.assertEqual((self.sent[1]["resume"], self.sent[1]["today"], self.sent[1]["today_paid"]), (["a"], 0, 0))
+        self.assertEqual(self.state["deep"]["a"]["price"], 9000)
+
+    def test_still_busy_or_an_older_server_changes_nothing(self):
+        for got in ({"result": None}, {"error": "Unknown request."}, {"error": "HTTP 503"}):
+            self.got = got
+            self.assertEqual(ac.finish_reviews({}, self.state), 0)
+        self.assertEqual(self.state["deep"]["a"]["result"]["by"], "code")
+        self.assertIn("facts", self.state["deep"]["a"])
+
+    def test_one_that_can_never_be_reviewed_doesnt_hold_up_the_others(self):
+        good = self.got
+        first = self.state["deep"]["a"]
+        for never in ({"result": None, "drop": True}, {"error": "The deep check wasn't understood."}):
+            self.state["deep"] = {"old": {**first, "at": time.time(), "result": {**first["result"], "key": "old"}}, "a": dict(first)}
+            ac.api = lambda cfg, p, timeout=60: never if p["result"]["key"] == "old" else good
+            self.assertEqual(ac.finish_reviews({}, self.state), 1)
+            self.assertNotIn("facts", self.state["deep"]["old"])
+            self.assertEqual(self.state["deep"]["a"]["result"]["by"], "ai")
+
+    def test_without_its_facts_it_cant_be_finished_for_free(self):
+        self.state["deep"]["a"].pop("facts")
+        ac.deep_checks({"key": "k"}, [], self.state)
+        self.assertEqual([p["op"] for p in self.sent], ["deep"])
+        self.assertEqual(self.sent[0]["resume"], [])
+
+    def test_the_facts_come_with_the_answer(self):
+        state = {}
+        ac.api = lambda cfg, payload, timeout=60: {"result": {"key": "b", "name": "x", "price": 1, "decision": "closer-look"}, "left": 0, "retry": [{"id": "price"}]}
+        ac.deep_checks({"key": "k"}, [], state)
+        self.assertEqual(state["deep"]["b"]["facts"], [{"id": "price"}])
+
+    def test_a_report_the_last_run_carried_is_said_in_the_next_requests_only(self):
+        self.state["deep"]["a"]["result"]["report"].pop("saved")
+        ac.mark_on_page(self.state, [{"key": "a", "at": "T", "by": "code"}])
+        self.assertTrue(ac.kept_answers(self.state["deep"], on_page=True)[0]["report"]["saved"])
+        self.assertNotIn("saved", ac.kept_answers(self.state["deep"])[0]["report"])  # a run report is marked by VinVerdict
+        ac.mark_on_page(self.state, [{"key": "a", "at": "T", "by": "ai"}])
+        self.assertNotIn("saved", ac.kept_answers(self.state["deep"], on_page=True)[0]["report"])
+
+
+class PhotosOnPage(unittest.TestCase):
+    def test_none_only_when_nothing_could_be_a_photo(self):
+        self.assertEqual(ac.photos_on_page([], []), 0)
+        self.assertEqual(ac.photos_on_page([{"src": "logo.png", "w": 80}], []), 0)
+        self.assertEqual(ac.photos_on_page([{"src": "lazy.jpg", "w": 0}], []), 1)  # not loaded: may be a photo
+        self.assertEqual(ac.photos_on_page([{"src": "a.jpg", "w": 640}], ["a.jpg"]), 1)
+        self.assertEqual(ac.photos_on_page(None, []), 0)
+
+
+class Flush(unittest.TestCase):
+    def test_the_noon_delivery_carries_the_deep_answers(self):
+        ac.save(ac.STATE, {"deep": {"a": {"at": time.time(), "price": 1, "result": {"key": "a"}}}})
+        try:
+            self.assertEqual([r["key"] for r in ac.flush_body()["deep"]], ["a"])
+        finally:
+            ac.STATE.unlink()
+        self.assertEqual(ac.flush_body(), {"op": "flush", "deep": [], "listed": []})
+
 
 if __name__ == "__main__":
     unittest.main()

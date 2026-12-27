@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { PushSetup } from "@/components/push/PushSetup";
 import { ShareSetup } from "@/components/share/ShareSetup";
+import { PatientSetting } from "@/components/settings/PatientSetting";
 import { RulesSetting } from "@/components/settings/RulesSetting";
 import { SearchesFromRules } from "@/components/settings/SearchesFromRules";
 import { ZipSetting } from "@/components/settings/ZipSetting";
@@ -32,6 +33,7 @@ export default function SettingsPage() {
         <h2 className="section-title">My rules</h2>
         <RulesSetting />
         <SearchesFromRules />
+        <PatientSetting />
       </section>
       <section className="mt-10 border-t border-border pt-8">
         <h2 className="section-title">Setup status</h2>

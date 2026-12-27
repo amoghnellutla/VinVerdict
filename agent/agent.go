@@ -30,6 +30,10 @@ type Agent struct {
 	lane    *Lane
 	changed chan struct{} // the tray redraws when this fires
 	reads   chan Command  // shared listings waiting for the reader (share.go)
+
+	workDue bool                       // a just-found listing is promising: its deep check should start
+	workAt  time.Time                  // when the last deep-check run was started
+	launch  func(args ...string) error // starts the collector; a stand-in in tests
 }
 
 const beatEvery = 20 * time.Second
@@ -228,20 +232,68 @@ func (a *Agent) startRun(watch bool) error {
 	if running, since := runGoing(a.paths.Home); running {
 		return fmt.Errorf("a run is already going (since %s)", clock(since))
 	}
-	args := []string{a.paths.Script}
+	var args []string
 	if watch {
 		args = append(args, "--watch")
 	}
-	cmd := exec.Command(a.paths.Python, args...)
-	// Its own process, so quitting the agent never stops a run.
+	if err := a.collector(args...); err != nil {
+		return err
+	}
+	a.sched.Forget()
+	go func() { time.Sleep(3 * time.Second); a.poke() }()
+	return nil
+}
+
+// collector starts auto_collect.py with these options, with no window, as its own process: quitting the agent never
+// stops a run.
+func (a *Agent) collector(args ...string) error {
+	if a.launch != nil {
+		return a.launch(args...)
+	}
+	cmd := exec.Command(a.paths.Python, append([]string{a.paths.Script}, args...)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 	if err := cmd.Start(); err != nil {
 		return errors.New("couldn't start the collector: " + err.Error())
 	}
 	_ = cmd.Process.Release()
-	a.sched.Forget()
-	go func() { time.Sleep(3 * time.Second); a.poke() }()
 	return nil
+}
+
+// workEvery is the least time between two runs of only the deep checks (auto_collect.py --work).
+const workEvery = time.Hour
+
+// wakeWork notes that VinVerdict calls a just-found listing promising (op "fresh", "wake").
+func (a *Agent) wakeWork(got map[string]any) {
+	if n, ok := got["wake"].(float64); ok && n > 0 {
+		a.mu.Lock()
+		a.workDue = true
+		a.mu.Unlock()
+	}
+}
+
+// workIfDue starts the deep checks in line, hidden, when a promising listing is waiting, no run is going and the last
+// such start was an hour ago or more. What can't start now stays due. Whether it started one.
+func (a *Agent) workIfDue(now time.Time) bool {
+	a.mu.Lock()
+	due := a.workDue && now.Sub(a.workAt) >= workEvery
+	a.mu.Unlock()
+	if !due {
+		return false
+	}
+	if running, _ := runGoing(a.paths.Home); running {
+		return false
+	}
+	err := a.collector("--work")
+	a.mu.Lock()
+	a.workAt = now // a start that failed also waits the hour, still due
+	a.workDue = err != nil
+	a.mu.Unlock()
+	if err != nil {
+		log.Printf("deep checks: %v", err)
+		return false
+	}
+	log.Print("deep checks: started for a just-found listing")
+	return true
 }
 
 func deref(s *string) string {

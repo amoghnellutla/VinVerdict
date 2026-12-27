@@ -72,7 +72,8 @@ function Plot({ cars, price, miles, median, per10k, offer, walk, W, H, ticksX }:
               <title>{`${[c.year, c.model, c.trim].filter(Boolean).join(" ")}: ${usd(c.price)}${c.cost !== c.price ? ` + ${usd(c.cost - c.price)} fee` : ""}, ${c.miles!.toLocaleString("en-US")} mi${c.state ? `, ${c.state}` : ""}${c.url ? " (click to open)" : ""}`}</title>
             </circle>
           );
-          return c.url ? (
+          // Only http(s) links open (the listing link comes from a listing feed; ExternalLink's rule, inside the drawing).
+          return c.url && /^https?:\/\//i.test(c.url) ? (
             <a key={c.id} href={c.url} target="_blank" rel="noopener noreferrer">{dot}</a>
           ) : (
             <g key={c.id}>{dot}</g>

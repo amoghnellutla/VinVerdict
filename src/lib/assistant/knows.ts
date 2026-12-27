@@ -76,9 +76,9 @@ export function knowsList(k: KnowsInput): Known[] {
       ? { key: "estimate", label: "Fair price", done: true, detail: k.estimate.basis ? `${$(k.estimate.low)}–${$(k.estimate.high)} from ${k.estimate.basis}` : `Similar cars ${$(k.estimate.low)}–${$(k.estimate.high)}`, action: null }
       : {
           key: "estimate", label: "Fair price", done: false,
-          detail: k.auctionSold ? `Sold at auction for ${$(k.auctionSold)}; not compared yet` : k.vin ? "Not compared with similar cars" : "Tell a KBB or Edmunds value to price it",
+          detail: k.auctionSold ? `Sold at auction for ${$(k.auctionSold)}; not compared yet` : k.vin ? "Not compared with similar cars" : "Tell an Edmunds value to price it",
           // Without a VIN the price check can't run, but a guide value the person looks up can.
-          action: k.vin && !k.priced ? { kind: "go", label: "Run the price check", target: "#price-check" } : { kind: "tell", label: "Tell a guide value", prefill: "KBB private party value $" },
+          action: k.vin && !k.priced ? { kind: "go", label: "Run the price check", target: "#price-check" } : { kind: "tell", label: "Tell a guide value", prefill: "Edmunds private party value $" },
         },
     k.listings !== null
       ? { key: "listings", label: "Where else it's been listed", done: true, detail: `${k.listings} past listing${k.listings === 1 ? "" : "s"} found`, action: null }

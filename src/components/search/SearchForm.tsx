@@ -1,19 +1,18 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState, useState } from "react";
 import { searchAction, type SearchState } from "@/app/actions/search";
+import { CarOptions } from "@/components/CarOptions";
+import { PricesOnly } from "@/components/analyzer/LookupCars";
 import { ExternalLink } from "@/components/ExternalLink";
 import { readBuyerZip } from "@/lib/buyer-zip";
 import { resultAsListing, type SearchResult } from "@/lib/search/rank";
 import { searchLinks } from "@/lib/search-links";
-import { DEAL_TEXT } from "@/lib/value/estimate";
 
 const idle: SearchState = { status: "idle" };
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-const LABEL_TONE = { great: "text-good", good: "text-good", fair: "text-foreground", high: "text-warn", over: "text-bad" } as const;
 
-/** In-app search (Phase 7): filters → ranked results, each one a click away from the full check. */
+/** In-app search (Phase 7): filters → results by price for their year and miles. None is checked, so none is praised. */
 export function SearchForm() {
   const [state, action, pending] = useActionState(searchAction, idle);
   const [zip, setZip] = useState("");
@@ -74,18 +73,18 @@ function Field({ label, ...rest }: { label: string } & React.InputHTMLAttributes
   );
 }
 
-function Results({ state }: { state: Extract<SearchState, { status: "done" }> }) {
+export function Results({ state }: { state: Extract<SearchState, { status: "done" }> }) {
   const f = state.filters;
   const outside = searchLinks({ make: f.make, model: f.model, zip: f.zip, radius: f.radius, minYear: f.minYear, maxYear: f.maxYear, maxPrice: f.maxPrice });
   return (
     <>
       <h2 className="section-title">
         {state.results.length} {f.make} {f.model}
-        {state.results.length === 1 ? "" : "s"} near {f.zip}, best value first
+        {state.results.length === 1 ? "" : "s"} near {f.zip}, lowest price for its year and miles first
       </h2>
-      <p className="text-muted">
-        &quot;Under fair value&quot; compares each car with the others in these results at its miles and year. Check any car before you
-        contact the seller.
+      <PricesOnly />
+      <p className="mt-1 max-w-[68ch] text-sm text-muted">
+        &quot;Typical&quot; comes from the other cars in these results, at each one&apos;s miles and year. A car 30% or more under it is moved down the list.
       </p>
       {state.notes.map((n) => <p key={n} className="mt-2 text-sm text-muted">Note: {n}</p>)}
       {state.results.length === 0 ? (
@@ -116,24 +115,14 @@ function Row({ r }: { r: SearchResult }) {
           {r.distance != null ? ` (${Math.round(r.distance)} mi)` : ""}
           {r.daysOnMarket != null ? ` · listed ${r.daysOnMarket} days` : ""}
         </p>
-        <p className="mt-1 flex flex-wrap gap-x-4">
-          <Link href={`/#listing=${encodeURIComponent(resultAsListing(r))}`} className="link font-semibold">Check this car</Link>
-          {r.url && <ExternalLink href={r.url} className="link">Open listing</ExternalLink>}
-        </p>
+        <CarOptions car={r.title} url={r.url} fill={resultAsListing(r)} />
       </div>
       <div className="sm:text-right">
         <p className="text-xl font-semibold">{usd(r.price)}</p>
-        {r.suspicious && r.pctUnder != null ? (
-          <p className="font-semibold text-warn">
-            Unusually cheap
-            <span className="block text-sm font-normal text-muted">{Math.round(r.pctUnder * 100)}% under: find out why</span>
-          </p>
-        ) : r.label && r.pctUnder != null && (
-          <p className={`font-semibold ${LABEL_TONE[r.label]}`}>
-            {DEAL_TEXT[r.label]}
-            <span className="block text-sm font-normal text-muted">
-              {r.pctUnder >= 0 ? `${Math.round(r.pctUnder * 100)}% under` : `${Math.round(-r.pctUnder * 100)}% over`} fair value
-            </span>
+        {r.fair != null && r.pctUnder != null && (
+          <p className={`text-sm ${r.suspicious ? "text-warn" : "text-muted"}`}>
+            {usd(Math.abs(r.fair - r.price))} ({Math.round(Math.abs(r.pctUnder) * 100)}%) {r.pctUnder >= 0 ? "under" : "over"} typical
+            {r.suspicious && <span className="block">Unusually cheap: find out why</span>}
           </p>
         )}
       </div>

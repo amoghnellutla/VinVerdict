@@ -3,17 +3,18 @@ import "server-only";
 import { getComplaintSummary, getRecalls, getSafetyRatings } from "@/lib/nhtsa/client";
 import { powertrainText, type DecodedVin } from "@/lib/nhtsa/parse";
 import { NHTSA_PAGE_BUDGET_MS, withinBudget } from "@/lib/budget";
-import { buildVerdict } from "@/lib/verdict";
-import { parseListing } from "@/lib/listing/parse";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { zipToState } from "@/lib/geo/zip";
 import { milesBetween, zipPoint } from "@/lib/geo/distance";
 import { REF } from "@/lib/sources";
 import { starsLabel } from "./years";
-import { checkHref, checkText } from "./check-text";
+import { checkHref } from "./check-text";
+import { listingHits, NOT_SERIOUS } from "./listing-check";
 import { vinInfo } from "./vin-info";
 import type { Reviewed } from "./review";
+
+export { NOT_SERIOUS };
 
 /**
  * VinVerdict's full free check, by itself, on each car worth a look (Amogh, 2026-12-10: "check the car with vinverdict
@@ -23,9 +24,6 @@ import type { Reviewed } from "./review";
  * the out-the-door cost in the buyer's state, and how far it is. Nothing paid is used: the price check (MarketCheck,
  * Auto.dev) stays behind the "Full check" link.
  */
-
-/** Findings said elsewhere on the card, or not about this car being unsafe to consider. */
-export const NOT_SERIOUS = new Set(["no-vin", "no-price", "manual", "accident-unknown"]);
 
 export type PickCheck = {
   /** Serious findings in the listing (any one moves the car out of the picks). */
@@ -83,8 +81,7 @@ export async function checkPicks(picks: Reviewed[], zip: string | null): Promise
       const c = r.car;
       const vin = r.vin ?? c.vin;
       const d = vin ? (vins[vin]?.decoded ?? null) : null;
-      const text = checkText(r);
-      const v = buildVerdict({ text, listing: parseListing(text), decoded: d }, {});
+      const hits = listingHits(r, d);
       const key = c.make && c.model && c.year ? `${c.make}|${c.model}|${c.year}|${c.hybrid === true}` : null;
       if (key && !years.has(key)) years.set(key, yearRecord(c.make!, c.model!, c.year!, c.hybrid === true));
       const rec = key ? await years.get(key)! : null;
@@ -94,8 +91,8 @@ export async function checkPicks(picks: Reviewed[], zip: string | null): Promise
           ? Math.round(outTheDoor({ state, price: r.price, docFee: c.fee?.amount ?? 0, seller: c.seller === "private" ? "private" : "dealer", modelYear: c.year, inspection: 0, nj: { weightClass: "light", financed: false } }).total)
           : null;
       out.set(r.url, {
-        serious: v.hits.filter((h) => h.action === "hide" && !NOT_SERIOUS.has(h.id)).map((h) => h.title),
-        ask: v.hits.filter((h) => h.action === "flag" && !NOT_SERIOUS.has(h.id)).map((h) => h.title),
+        serious: hits.filter((h) => h.action === "hide" && !NOT_SERIOUS.has(h.id)).map((h) => h.title),
+        ask: hits.filter((h) => h.action === "flag" && !NOT_SERIOUS.has(h.id)).map((h) => h.title),
         decoded: d ? decodedText(d) : null,
         recalls: rec?.recalls ? { count: rec.recalls.length, parkIt: rec.recalls.some((x) => x.parkIt), href: REF.nhtsaRecalls.href } : null,
         stars: rec?.ratings && starsLabel(rec.ratings) ? { label: starsLabel(rec.ratings)!, href: REF.nhtsaRatings.href } : null,

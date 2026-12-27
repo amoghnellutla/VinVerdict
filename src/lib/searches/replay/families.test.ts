@@ -19,12 +19,12 @@ const car = (o: Obs) => ({ ...o.car!, price: o.price, url: o.url }) as Parameter
 /** Every surface that recommends, for one car key. */
 const onAnySurface = (x: ReturnType<typeof run>, key: string) => {
   const r = recommended(x);
-  return [...r.top, ...r.positiveAlerts, ...r.aiWinner, ...r.worth, ...x.ask.map((a) => keyOf(a.r)), ...[x.workbookPick.A, x.workbookPick.B].filter(Boolean).map((p) => keyOf(p!))].includes(key);
+  return [...r.top, ...r.positiveAlerts, ...r.worth, ...x.ask.map((a) => keyOf(a.r)), ...[x.workbookPick.A, x.workbookPick.B].filter(Boolean).map((p) => keyOf(p!))].includes(key);
 };
-/** The surfaces that state a price judgement: Best so far, the workbook's pick, the AI's winner, Worth asking about. */
+/** The surfaces that state a price judgement: Best so far, the workbook's pick, Worth asking about. */
 const onPricedSurface = (x: ReturnType<typeof run>, key: string) => {
   const r = recommended(x);
-  return [...r.top, ...r.aiWinner, ...x.ask.map((a) => keyOf(a.r)), ...[x.workbookPick.A, x.workbookPick.B].filter(Boolean).map((p) => keyOf(p!))].includes(key);
+  return [...r.top, ...x.ask.map((a) => keyOf(a.r)), ...[x.workbookPick.A, x.workbookPick.B].filter(Boolean).map((p) => keyOf(p!))].includes(key);
 };
 const flagged = (r: Reviewed | null, text: RegExp) => !!r && r.flags.some((f) => text.test(f.text));
 
@@ -243,10 +243,8 @@ describe("AS-01 every family together, reversed, duplicated and after a JSON rou
     expect(withoutB(recommended(x))).toEqual(withoutB(recommended(sets[0].x)));
   });
 
-  // OPEN (AS-02 "arrival time wins over effective evidence time"): a stored row has no observation time (the collector
-  // sends none; `seenAt` is set when the server reads it), so B1's 08:00 page arriving after B2's 08:20 page replaces it
-  // and the new-account evidence is gone until the next read. Kept failing on purpose until rows carry when they were seen.
-  it.fails("reverse arrival: an older page arriving late doesn't erase B2's new-account evidence (no observation time yet)", () => {
+  // AS-02: when a page was read decides, not when it arrived (the collector sends each reading's age, lib/deal/cards).
+  it("reverse arrival: an older page arriving late doesn't erase B2's new-account evidence", () => {
     const x = reversed();
     expect([...x.alerts.urgent, ...x.alerts.digest]).not.toContain(URL_.B1);
   });

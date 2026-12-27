@@ -15,7 +15,8 @@ import type { AccidentStatus, SellerType, TitleStatus, Usage } from "@/lib/listi
 import type { PriceCheck } from "@/lib/value/client";
 import { OWNER_CHECK_CALLS, runPriceLookup, withDeadline, type PriceRun } from "@/lib/value/price-run";
 import { valueCar } from "@/lib/value/estimate";
-import { quotaBlock, recordUsage } from "@/lib/usage";
+import { COUNTED_BY_ALLOWANCE } from "@/lib/meter";
+import { claimUsage, quotaBlock } from "@/lib/usage";
 import { checkVin, normalizeVin } from "@/lib/vin";
 
 export type PriceState =
@@ -91,7 +92,7 @@ export async function priceCheckAction(_prev: PriceState, form: FormData): Promi
     if (allowed !== "ok") return { status: "error", message: allowanceMessage(allowed, "price") };
   }
 
-  const r = await withDeadline(runPriceLookup({ owner: !!owner, vin, year, make, model, trim, miles, zip, hybrid }, owner ? recordUsage : async () => {}));
+  const r = await withDeadline(runPriceLookup({ owner: !!owner, vin, year, make, model, trim, miles, zip, hybrid }, owner ? claimUsage : COUNTED_BY_ALLOWANCE));
   // Kept with the car in My cars for any login (row-level security keeps it to their own cars).
   if (r.status !== "done" || !me || !r.sources || !r.car) return r;
   try {

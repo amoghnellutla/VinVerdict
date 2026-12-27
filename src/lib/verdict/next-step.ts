@@ -10,7 +10,8 @@ export type NextStep = { label: string; to: string; why: string | null };
 
 const PAYMENT = /^(?:msg-)?(?:pay-gift-card|pay-wire|pay-app-upfront|deposit-first|inspection-after-payment)$/;
 const VIN_MISMATCH = /^(?:msg-)?(?:vin-mismatch|proof-vin-mismatch)$/;
-const MILES = /^(?:msg-story-miles|history-rollback|history-miles-lower|live-miles-lower|proof-odometer|proof-miles-lower)$/;
+const MILES = /^(?:msg-story-miles|history-rollback|history-miles-lower|live-miles-lower|proof-odometer|proof-miles-lower|ad-miles-lower)$/;
+const DIVERTED = /^(?:msg-)?pay-third-party$/;
 
 export function nextStep(i: {
   level: Level;
@@ -19,6 +20,8 @@ export function nextStep(i: {
   priceUnclear: boolean;
   /** No asking price at all. */
   priceMissing: boolean;
+  /** The ad gives two prices (or a range) for the car rather than a conditional one: the reason says so. */
+  priceConflict?: boolean;
   dealer: boolean;
   /** The seller area alone is at Stop (a refused inspection, a curbstoner). */
   sellerStop: boolean;
@@ -26,6 +29,11 @@ export function nextStep(i: {
   historyRead: boolean;
 }): NextStep {
   const who = i.dealer ? "dealer" : "seller";
+  // Payment redirected to someone else: the next step is an independent check with the business, never a reply to the
+  // message that redirected it (a reassuring answer from the same channel proves nothing).
+  if (i.hitIds.some((id) => DIVERTED.test(id))) {
+    return { label: "Pause payment: confirm independently", to: "ask-seller", why: `The payment was redirected away from the ${who}. Call the business on a number you look up yourself, quoting the stock number or VIN.` };
+  }
   if (i.hitIds.some((id) => PAYMENT.test(id))) {
     return { label: "Don't pay: see a safe reply", to: "ask-seller", why: "They want money before you've seen the car." };
   }
@@ -33,10 +41,12 @@ export function nextStep(i: {
     return { label: "Check which car this is", to: "row-vehicle", why: "A VIN here doesn't match the ad's car." };
   }
   if (i.hitIds.some((id) => MILES.test(id))) {
+    // An earlier dated reading above today's: the dated records settle it, not another photo of today's odometer.
+    if (i.hitIds.includes("ad-miles-lower")) return { label: "Ask for the dated mileage records", to: "ask-seller", why: "An earlier dated reading is higher than today's, so pricing is paused." };
     return { label: "Request an odometer photo", to: "ask-seller", why: "The miles are disputed, so pricing is paused." };
   }
   if (i.priceUnclear) {
-    return { label: "Request an itemized quote", to: "ask-seller", why: "The advertised price isn't the cash price." };
+    return { label: "Request an itemized quote", to: "ask-seller", why: i.priceConflict ? "The ad doesn't give one clear price for this car." : "The advertised price isn't the cash price." };
   }
   // Nothing material in the way: the history report first, then the inspection.
   if (i.level === "investigate") return i.historyRead ? { label: "Plan the inspection", to: "before-you-buy", why: null } : { label: "Get the history report", to: "history-report", why: null };

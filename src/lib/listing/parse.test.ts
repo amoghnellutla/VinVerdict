@@ -371,8 +371,10 @@ describe("screenshot text (OCR) misreads", () => {
 
   it("reads O as 0 and l as 1 inside a dollar amount or a mileage", () => {
     const l = parseListing("2016 Nissan Altima\nCash Price $11,995\nFinance Price $1O,995\nMiles: 98,1OO");
-    expect(l.price).toBeNull();
-    expect(l.unsure).toEqual([{ field: "price", values: [11995, 10995] }]);
+    // Both amounts read through the O/0 misread; a labelled cash price and a financing price are a choice (Dec 24 audit),
+    // so the cash price is the price and the financing one is kept with its condition.
+    expect(l.price).toBe(11995);
+    expect(l.priceOptions).toMatchObject({ cash: 11995, financing: 10995 });
     expect(parseListing("2017 Toyota Camry $13,4OO 86,2l1 miles").miles).toBe(86211);
   });
 });

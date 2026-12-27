@@ -3,6 +3,7 @@ import type { MarketCar } from "@/lib/deal/market";
 import { vinCheckDigit } from "@/lib/vin";
 import { askFirst, bestAcross } from "./best";
 import { cleanRun } from "./collector-run";
+import { allDeep, withReport } from "./fixtures/deep-ok";
 import { classifyListingPage, ledgerOf, listedKey, nextEntry, type ListedEntry } from "./listed";
 import { noLongerListed, recheckPlan } from "./listed-plan";
 import { readTrack, type SearchInput } from "./match";
@@ -33,7 +34,10 @@ const found = (i: number, o: Partial<MarketCar> = {}, extra: Partial<FoundListin
   };
   return { id: i, searchId: 1, url: car.url!, source: "facebook", car, price: car.price, vin: car.vin, prices: [{ p: car.price, at: "2026-12-17T17:00:00Z" }], firstSeen: "2026-12-17T17:00:00Z", lastSeen: "2026-12-17T17:30:00Z", track: null, ...extra };
 };
-const rows = Array.from({ length: 12 }, (_, i) => found(i + 1));
+// Each car has his own clean history check on the tracker: since the Dec 24 Best so far fix a pick needs an independent
+// "no accidents" and a clean title on record, so without it no car here would be on the board to take off.
+const mine = { status: null, quote: null, note: "", at: "2026-12-17T17:00:00Z", history: "clean" as const };
+const rows = Array.from({ length: 12 }, (_, i) => withReport(found(i + 1, {}, { track: mine })));
 const vins = Object.fromEntries(rows.map((r) => [r.vin!, { valid: true, year: 2016, make: "TOYOTA", model: "Camry" }]));
 const gone = (url: string): ListedEntry => ({ key: listedKey(url), url, state: "gone", at: "2026-12-17T17:45:00Z", goneAt: "2026-12-17T17:45:00Z", signal: "Facebook: listing isn't available anymore" });
 const unknown = (url: string): ListedEntry => ({ key: listedKey(url), url, state: "unknown", at: "2026-12-17T17:45:00Z", why: "a bot check", listedAt: "2026-12-15T12:00:00Z" });
@@ -46,8 +50,8 @@ describe("a car whose listing is gone", () => {
   const top = before.find((r) => r.id === 1)!;
   it("(baseline) is the board's best car and a phone alert before the check", () => {
     expect(top.tier).toBe("good");
-    expect(bestAcross(items(before)).map((b) => b.r.id)).toContain(1);
-    expect(newGoodDeals(before, SINCE).map((d) => d.url)).toContain(fbUrl(1));
+    expect(bestAcross(items(before), undefined, allDeep(NOW)).map((b) => b.r.id)).toContain(1);
+    expect(newGoodDeals(before, SINCE, allDeep(NOW)).map((d) => d.url)).toContain(fbUrl(1));
     expect(runView(fits, before).worth.map((c) => c.r!.id)).toContain(1);
   });
 
@@ -58,11 +62,11 @@ describe("a car whose listing is gone", () => {
     expect(car1.flags).toContainEqual({ level: "check", text: "Taken down Dec 17 (Facebook: listing isn't available anymore)" });
   });
   it("is absent from Best so far, the board AI's finalists, ask-first and the near list", () => {
-    expect(bestAcross(items(after), 8).map((b) => b.r.id)).not.toContain(1);
+    expect(bestAcross(items(after), 8, allDeep(NOW)).map((b) => b.r.id)).not.toContain(1);
     expect(askFirst(items(after.map((r) => (r.id === 1 ? { ...r, vin: null, car: { ...r.car, vin: null } } : r)))).map((a) => a.r.id)).not.toContain(1);
   });
   it("is absent from phone alerts, the digest, the run's worth-a-look list and the deep check's candidates", () => {
-    expect(newGoodDeals(after, SINCE).map((d) => d.url)).not.toContain(fbUrl(1));
+    expect(newGoodDeals(after, SINCE, allDeep(NOW)).map((d) => d.url)).not.toContain(fbUrl(1));
     const v = runView(fits, after);
     expect(v.worth.map((c) => c.r!.id)).not.toContain(1);
     expect(deepCandidates(v).map((c) => c.r!.id)).not.toContain(1);
@@ -72,7 +76,7 @@ describe("a car whose listing is gone", () => {
     expect(left?.cars.find((c) => c.r?.id === 1)?.why).toBe("Taken down Dec 17 (Facebook: listing isn't available anymore)");
   });
   it("is absent from the workbook's pick and 'a little more buys you'", () => {
-    const rec = recommend(after);
+    const rec = recommend(after, () => true);
     expect([rec.pick, rec.lightUse, ...rec.also, ...rec.checkFirst].map((r) => r?.id)).not.toContain(1);
     const near = review([...rows, found(40, { price: 15_900 })], [gone(fbUrl(40))]);
     expect(moreFor(near).flatMap((g) => g.cars.map((c) => c.id))).not.toContain(40);
@@ -86,7 +90,7 @@ describe("a car whose listing is gone", () => {
     const r = review([...rows, twin], [gone(fbUrl(1))]);
     const shown = r.find((x) => x.id === 1 || x.id === 50)!;
     expect(shown.gone).toBeTruthy();
-    expect(bestAcross(items(r), 8).map((b) => b.r.id)).not.toContain(50);
+    expect(bestAcross(items(r), 8, allDeep(NOW)).map((b) => b.r.id)).not.toContain(50);
   });
 });
 
@@ -96,8 +100,8 @@ describe("a car whose listing couldn't be checked", () => {
     const car1 = r.find((x) => x.id === 1)!;
     expect(car1.gone ?? null).toBeNull();
     expect(car1.listedNote).toBe("Couldn't check the listing on Dec 17 (a bot check); last confirmed listed Dec 15");
-    expect(bestAcross(items(r)).map((b) => b.r.id)).toContain(1);
-    expect(newGoodDeals(r, SINCE).map((d) => d.url)).toContain(fbUrl(1));
+    expect(bestAcross(items(r), undefined, allDeep(NOW)).map((b) => b.r.id)).toContain(1);
+    expect(newGoodDeals(r, SINCE, allDeep(NOW)).map((d) => d.url)).toContain(fbUrl(1));
   });
 });
 
@@ -106,7 +110,7 @@ describe("from the page the collector saw to Best so far (end to end)", () => {
   const heading = "2016 Toyota Camry Hybrid XLE";
   const listing = `${heading}\n$11,250\nListed 2 days ago in Newark, NJ\n${"About this car. ".repeat(200)}`;
   const at = (e: Parameters<typeof classifyListingPage>[0]) => nextEntry(confirmed, e.url, classifyListingPage(e), "2026-12-17T17:45:00Z");
-  const onBoard = (entry: ListedEntry) => bestAcross(items(review(rows, [entry]))).map((b) => b.r.id).includes(1);
+  const onBoard = (entry: ListedEntry) => bestAcross(items(review(rows, [entry])), undefined, allDeep(NOW)).map((b) => b.r.id).includes(1);
   const expect16 = { year: 2016, model: "Camry", vin: null };
 
   it.each([
@@ -129,12 +133,12 @@ describe("from the page the collector saw to Best so far (end to end)", () => {
 
 describe("Put it back", () => {
   it("the owner's restore (kept in the tracker) puts a car taken down by mistake back on every surface", () => {
-    const kept = readTrack({ status: null, kept: { at: "2026-12-17T17:50:00Z" } } as Parameters<typeof readTrack>[0], NOW);
+    const kept = readTrack({ status: null, history: "clean", kept: { at: "2026-12-17T17:50:00Z" } } as Parameters<typeof readTrack>[0], NOW);
     expect(kept.kept).toEqual({ at: "2026-12-17T17:50:00.000Z" });
-    const restored = rows.map((x) => (x.id === 1 ? { ...x, track: kept } : x));
+    const restored = rows.map((x) => (x.id === 1 ? { ...x, track: { ...kept, reports: x.track!.reports } } : x));
     const r = review(restored, [gone(fbUrl(1))]);
     expect(r.find((x) => x.id === 1)!.gone ?? null).toBeNull();
-    expect(bestAcross(items(r)).map((b) => b.r.id)).toContain(1);
+    expect(bestAcross(items(r), undefined, allDeep(NOW)).map((b) => b.r.id)).toContain(1);
     expect(noLongerListed(items(r))).toEqual([]);
   });
   it("a tracker save without it keeps nothing it didn't get; a bad date is dropped", () => {

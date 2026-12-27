@@ -154,8 +154,20 @@ export function parseNhtsaDate(s: unknown): string | null {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
 }
 
+/**
+ * The rows of an NHTSA list answer. An answer without its list (an empty body, an error page, a changed format) throws
+ * instead of reading as "none": "no recalls" or "no complaints" from a broken answer is a false clean result, and it
+ * would be cached for days. "Count": 0 is NHTSA's own "nothing on file" and is an empty list.
+ */
+function rowsOf(body: unknown, key: "results" | "Results"): Record<string, unknown>[] {
+  const b = body as Record<string, unknown> | null;
+  if (b && typeof b === "object" && Array.isArray(b[key])) return (b[key] as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object");
+  if (b && typeof b === "object" && (b.Count === 0 || b.count === 0)) return [];
+  throw new Error(`NHTSA answer had no ${key} list`);
+}
+
 export function parseRecalls(body: unknown): Recall[] {
-  const rows = (body as { results?: Record<string, unknown>[] })?.results ?? [];
+  const rows = rowsOf(body, "results");
   return rows
     .map((r) => ({
       campaign: String(r.NHTSACampaignNumber ?? ""),
@@ -185,7 +197,7 @@ export type SafetyRating = {
 export type RatingVariant = { vehicleId: number; description: string };
 
 export function parseRatingVariants(body: unknown): RatingVariant[] {
-  const rows = (body as { Results?: Record<string, unknown>[] })?.Results ?? [];
+  const rows = rowsOf(body, "Results");
   return rows
     .filter((r) => typeof r.VehicleId === "number")
     .map((r) => ({ vehicleId: r.VehicleId as number, description: String(r.VehicleDescription ?? "") }));
@@ -257,7 +269,7 @@ export function shortenComplaint(text: string, max = SAMPLE_CHARS): string {
 }
 
 export function summarizeComplaints(body: unknown, top = 5, samplesEach = 2): ComplaintSummary {
-  const rows = (body as { results?: Record<string, unknown>[] })?.results ?? [];
+  const rows = rowsOf(body, "results");
   const counts = new Map<string, number>();
   const reports = new Map<string, ComplaintSample[]>();
   const byPrefix: Record<string, number> = {};

@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { similarFoundAction } from "@/app/actions/searches";
-import { ExternalLink } from "@/components/ExternalLink";
+import { CarOptions } from "@/components/CarOptions";
 import { mi, usd } from "@/lib/format";
+import { carFill } from "@/lib/listing/paste";
 import type { SimilarCar } from "@/lib/searches/similar";
 
 type Props = { make: string; model: string; hybrid: boolean | null; year: number; miles: number; cost: number; feeKnown: boolean; url: string | null; vin: string | null };
@@ -36,13 +37,14 @@ export function SimilarFound(p: Props) {
       <ul className="nums mt-2 space-y-1">
         {cars.map((c) => (
           <li key={c.url}>
-            <strong>{usd(c.cost)}</strong>: {c.title}, {mi(c.miles)}{c.state ? `, ${c.state}` : ""}, {c.where}, <span className="text-good">{usd(c.saves)} less</span>.{" "}
-            <ExternalLink href={c.url} className="link">Open it</ExternalLink>
+            <strong>{usd(c.cost)}</strong>: {c.title}, {mi(c.miles)}{c.state ? `, ${c.state}` : ""}, {c.where}, {usd(c.saves)} less.
+            {/* Its cost here has any known fee in it, so it isn't pasted as the asking price. */}
+            <CarOptions className="" car={c.title} url={c.url} fill={carFill({ name: c.title, miles: c.miles, place: c.state, url: c.url })} />
           </li>
         ))}
       </ul>
       <p className="mt-1 text-sm text-muted">
-        A model year either side, similar or fewer miles, seen in your <Link href="/searches" className="link">Auto searches</Link> in the last 7 days; price plus any known dealer fee. Free: no lookups used.
+        A model year either side, similar or fewer miles, seen in your <Link href="/searches" className="link">Auto searches</Link> in the last 7 days; price plus any known dealer fee. They&apos;re prices to quote, not cars to buy: each has its own checks to pass. Free: no lookups used.
       </p>
     </div>
   );

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { trackAction } from "@/app/actions/searches";
-import { ExternalLink } from "@/components/ExternalLink";
+import { CarOptions } from "@/components/CarOptions";
+import type { DeepOption } from "@/lib/searches/car-options";
 import type { Track } from "@/lib/searches/match";
 
 /**
@@ -33,7 +34,7 @@ export function NotInterested({ id, track }: { id: number; track: Track | null }
   );
 }
 
-export type ChipCar = { key: string; text: string; why: string; url: string; where: string; id: number | null; track: Track | null };
+export type ChipCar = { key: string; text: string; why: string; url: string; where: string; id: number | null; track: Track | null; fill?: string; deepLink?: DeepOption | null; taken?: boolean };
 export type ChipGroup = { reason: string; label: string; short: string; cars: ChipCar[] };
 
 /** The cars left out, as one chip per reason with its count; a chip opens its cars (one open at a time). */
@@ -65,15 +66,14 @@ export function LeftChips({ groups }: { groups: ChipGroup[] }) {
           <p className="text-sm text-muted">{shown.label}</p>
           <ul className="mt-1 divide-y divide-border">
             {shown.cars.map((c) => (
-              <li key={c.key} className="py-2 sm:flex sm:items-baseline sm:justify-between sm:gap-x-4">
-                <div className="min-w-0 flex-1">
+              <li key={c.key} className="py-2">
+                <div className="min-w-0">
                   <p className="nums text-[0.95rem] [overflow-wrap:anywhere]">{c.text}</p>
                   {c.why && <p className="text-sm text-muted [overflow-wrap:anywhere]">{c.why}</p>}
                 </div>
-                <div className="mt-1 flex shrink-0 flex-wrap items-center gap-3 sm:mt-0">
-                  <ExternalLink href={c.url} className="link text-sm">Listing on {c.where}</ExternalLink>
+                <CarOptions car={c.text} url={c.url} fill={c.fill} deep={c.deepLink ?? null} gone={c.taken} openLabel={`Open the listing on ${c.where}`} className="mt-0.5">
                   {shown.reason === "passed" && c.id != null && <NotInterested id={c.id} track={c.track} />}
-                </div>
+                </CarOptions>
               </li>
             ))}
           </ul>

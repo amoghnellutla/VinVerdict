@@ -4,8 +4,10 @@
  */
 
 import { alwaysHybrid } from "@/lib/cars/generations";
-import { milesPerYear } from "@/lib/deal/insights";
+import { carAgeYears } from "@/lib/car-age";
 import type { MarketCar } from "@/lib/deal/market";
+import type { HistoryFacts } from "@/lib/evidence/history-facts";
+import { checkVin } from "@/lib/vin";
 
 export type Seller = "all" | "dealer" | "private";
 
@@ -112,6 +114,12 @@ export function plugIn(c: Pick<MarketCar, "model" | "trim" | "url" | "adText">):
   return PLUG_IN.test(`${c.model ?? ""} ${c.trim ?? ""}`) || PLUG_IN.test(slug) || PLUG_IN.test((c.adText ?? "").slice(0, 400));
 }
 
+/**
+ * Miles a year since January 1 of the model year, not rounded: what a limit is compared with (the page's rounded figure
+ * let 15,049 pass a 15,000 limit). Null when the ad gives no miles or year.
+ */
+export const yearlyMiles = (c: Pick<MarketCar, "miles" | "year">, now = new Date()): number | null => (c.miles != null && c.year != null ? c.miles / carAgeYears(c.year, now) : null);
+
 export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | null {
   // A car whose ad names no make or model the reader knows is never one of the search's cars (run of Dec 16, 1:34 PM:
   // a Facebook "2014 Lincoln mkz Hybrid Sedan 4D" fit the Camry Hybrid search, its year, price and "Hybrid" read).
@@ -131,10 +139,12 @@ export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | n
   // way, real Camry Hybrids included, before the collector could open them). Such a car is kept, opened, and never
   // recommended until a clean title is on record (lib/searches/review `cleanTitleFrom`).
   if (s.cleanTitle && c.titleBranded) return "title";
-  if (c.accident === "reported") return "accident";
+  // A reported accident isn't outside the search (Best so far fix, 2026-12-24): such a car used to vanish from every
+  // surface, its report with it. It is kept, and lib/searches/eligibility puts it under "Needs history review", or
+  // "Excluded by your accident filter" when his rules say no accidents; the run card leaves it out with that reason.
   if (c.miles != null) {
     if (s.maxMiles != null && c.miles > s.maxMiles) return "miles";
-    if (s.maxPerYear != null && milesPerYear(c.miles, c.year, now) > s.maxPerYear) return "perYear";
+    if (s.maxPerYear != null && yearlyMiles(c, now)! > s.maxPerYear) return "perYear";
   }
   return null;
 }
@@ -147,7 +157,7 @@ export function nearMiss(c: MarketCar, s: SearchInput, now = new Date()): "perYe
   const m = whyNot(c, s, now);
   // Just outside means close: at most 25% over the miles a year, 15% over the miles (a car driven twice as hard
   // isn't "just outside").
-  if (m === "perYear") return c.miles != null && c.year != null && s.maxPerYear != null && milesPerYear(c.miles, c.year, now) <= s.maxPerYear * 1.25 ? m : null;
+  if (m === "perYear") return s.maxPerYear != null && (yearlyMiles(c, now) ?? Infinity) <= s.maxPerYear * 1.25 ? m : null;
   if (m === "miles") return c.miles != null && s.maxMiles != null && c.miles <= s.maxMiles * 1.15 ? m : null;
   if (m === "price" && s.maxPrice != null && c.price <= s.maxPrice * 1.1) {
     // Over the price only: the rest must fit.
@@ -166,6 +176,8 @@ export type LimitPreview = { limit: "maxPrice" | "maxMiles" | "maxPerYear" | "mi
  * that's outside two limits at once. A preview only: nothing is saved (the search changes only from its own form).
  */
 export function oneLimitPreview(c: MarketCar, s: SearchInput, now = new Date()): LimitPreview | null {
+  // Never invite raising a limit for a car with an accident reported: it would only land under "Needs history review".
+  if (c.accident === "reported") return null;
   const m = whyNot(c, s, now);
   const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
   const mi = (n: number) => `${n.toLocaleString("en-US")} miles`;
@@ -175,7 +187,7 @@ export function oneLimitPreview(c: MarketCar, s: SearchInput, now = new Date()):
       : m === "miles" && s.maxMiles != null && c.miles != null
         ? { limit: "maxMiles", from: s.maxMiles, to: Math.ceil(c.miles / 1_000) * 1_000, text: "at most" }
         : m === "perYear" && s.maxPerYear != null && c.miles != null && c.year != null
-          ? { limit: "maxPerYear", from: s.maxPerYear, to: Math.ceil(milesPerYear(c.miles, c.year, now) / 500) * 500, text: "at most" }
+          ? { limit: "maxPerYear", from: s.maxPerYear, to: Math.ceil(yearlyMiles(c, now)! / 500) * 500, text: "at most" }
           : m === "year" && c.year != null
             ? c.year < s.minYear
               ? { limit: "minYear", from: s.minYear, to: c.year, text: "years from" }
@@ -203,12 +215,23 @@ export function toRow(c: MarketCar, source: string): { url: string; source: stri
  * Hybrid at $17,000 was a "Good deal"; Queensboro Toyota's page said 131,782 miles. Overnight brief D1: a Facebook
  * card saying hybrid, read again on the next run, made the car its opened page called gasoline a hybrid again, and a
  * card would drop a rebuilt title the page disclosed). The copy's price stays: it's the newer one. A copy that is
- * itself an opened page (its own words) replaces the older page read.
+ * itself an opened page (its own words) replaces the older page read. Another VIN at the same address is another car (a
+ * dealer reused the address, or one of the two is wrong): it takes nothing from the old one, good or bad, and is opened again.
+ * "Newer" is when each was read (`seenAt`), not which arrived last: a reading that arrives late is the older one.
  */
 export function keepPageReads<R extends { url: string; car: MarketCar; vin: string | null }>(rows: R[], stored: { url: string; car: MarketCar }[]): R[] {
-  const read = new Map(stored.filter((s) => s.car.adText).map((s) => [s.url, s.car]));
-  return rows.map((r) => {
-    const page = read.get(r.url);
+  const before = new Map(stored.map((s) => [s.url, s.car]));
+  return rows.map((sent) => {
+    const was = before.get(sent.url);
+    const late = !!was?.seenAt && !!sent.car.seenAt && Date.parse(sent.car.seenAt) < Date.parse(was.seenAt);
+    const row = late ? { ...sent, vin: was.vin, car: { ...was, miss: undefined } } : sent;
+    const prev = late ? sent.car : was;
+    const page = prev?.adText ? prev : undefined;
+    // Bad news already on record stays, whatever a later card or a re-read that didn't show it says (Best so far fix,
+    // 2026-12-24: never overwrite prior damage with a blank response).
+    // An address used again for another car: nothing the old one said is this one's.
+    if (otherCar(row.vin ?? row.car.vin, prev?.vin)) return row;
+    const r = prev ? { ...row, car: stickyAdverse(row.car, prev) } : row;
     if (!page || r.car.adText) return r;
     const vin = page.vin ?? r.vin;
     return {
@@ -218,9 +241,56 @@ export function keepPageReads<R extends { url: string; car: MarketCar; vin: stri
         ...r.car, miles: page.miles ?? r.car.miles, vin, adText: page.adText, miss: undefined,
         hybrid: page.hybrid ?? r.car.hybrid, seller: page.seller ?? r.car.seller, accident: page.accident === "reported" ? "reported" : r.car.accident,
         ...(page.titleBranded ? { titleBranded: true as const } : {}), ...(page.reviewsBranded ? { reviewsBranded: true as const } : {}), ...(page.dealerSigns ? { dealerSigns: page.dealerSigns } : {}),
+        ...(page.priceTerms ? { priceTerms: page.priceTerms } : {}),
+        // The fee its page states, over a card's guess (the state's legal maximum).
+        ...(page.fee?.source === "ad" && page.fee.amount != null && r.car.feesIncluded !== true && r.car.fee?.source !== "ad" ? { fee: page.fee } : {}),
       },
     };
   });
+}
+
+/** Two real VINs, each passing its check digit, that aren't the same: two cars. A mistyped VIN proves nothing. */
+const otherCar = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toUpperCase() !== b.toUpperCase() && checkVin(a).ok && checkVin(b).ok;
+
+const histBad = (h: HistoryFacts | undefined) => !!h && ((h.accidents != null && h.accidents > 0) || h.accidents === null || !!h.damageReported || h.title === "branded" || !!h.odometerProblem || !!h.totalLoss);
+
+/**
+ * Which of two reads of a listing's history to keep, the same whichever came first: bad news before none, then the
+ * marketplace's own history section before the listing's words (a search card's "Clean title" badge doesn't replace the
+ * section read from the page), then a section seen but unread, then the later report date, then the newer read.
+ */
+function strongerHistory(prev: HistoryFacts | undefined, next: HistoryFacts | undefined): HistoryFacts | undefined {
+  if (!prev || !next) return next ?? prev;
+  const rank = (h: HistoryFacts) => [histBad(h) ? 1 : 0, h.channel === "history-section" && !h.unread ? 2 : h.unread ? 1 : 0, h.asOf ? Date.parse(h.asOf) || 0 : 0, h.accidents ?? 0];
+  const [a, b] = [rank(prev), rank(next)];
+  for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] > b[k] ? prev : next;
+  return next;
+}
+
+/**
+ * A newer read of a listing, keeping the bad news an older read of it found: an accident reported, a history summary
+ * reporting accidents or damage (a later summary that reports none, or none at all, doesn't erase it: the two are kept
+ * as a conflict by lib/searches/eligibility only when both come from records), a branded title.
+ */
+export function stickyAdverse(next: MarketCar, prev: MarketCar): MarketCar {
+  const kept = strongerHistory(prev.history, next.history);
+  // Prior-use labels add up: "taxi" on an older read and "personal" on a newer one is a disagreement to explain, not a
+  // correction (release review: keep it visible until the full history explains it).
+  const use = [...new Set([...(prev.history?.use ?? []), ...(next.history?.use ?? [])])].sort();
+  // An odometer or total-loss record, and the report's own miles a year (the higher), stay whichever read is kept.
+  const [a, b] = [prev.history, next.history];
+  const stay: Partial<HistoryFacts> = {
+    ...(use.length ? { use } : {}),
+    ...(a?.odometerProblem || b?.odometerProblem ? { odometerProblem: true as const } : {}),
+    ...(a?.totalLoss || b?.totalLoss ? { totalLoss: true as const } : {}),
+    ...(a?.milesPerYear || b?.milesPerYear ? { milesPerYear: Math.max(a?.milesPerYear ?? 0, b?.milesPerYear ?? 0) } : {}),
+  };
+  return {
+    ...next,
+    ...(prev.accident === "reported" && next.accident !== "reported" ? { accident: "reported" as const } : {}),
+    ...(kept ? { history: { ...kept, ...stay } } : {}),
+    ...(prev.titleBranded && !next.titleBranded ? { titleBranded: true as const } : {}),
+  };
 }
 
 /** Where a found car came from, by its link. */
@@ -257,8 +327,21 @@ export const NICB_TEXT: Record<Nicb, string> = { record: "Total-loss or theft re
  * `kept`: the owner's "Put it back" on a car Best so far had taken off as no longer listed (lib/searches/listed
  * `carGone`): a take-down first seen before `at` is ignored; a later one counts again.
  */
-export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null; nicb?: Nicb | null; kept?: { at: string } | null };
+/**
+ * A history report he pasted for one car (app/actions/searches `attachReportAction`): only the facts read from it
+ * (lib/evidence/history-facts) and the VIN it named, never the report's text. A report naming another VIN is refused.
+ */
+export type AttachedReport = {
+  facts: HistoryFacts;
+  at: string;
+  label: string;
+  vin: string | null;
+  /** The listing the text was copied from, when it was a listing's page: its site, and the price and miles it showed. */
+  offer?: { url: string | null; site: string; price: number | null; miles: number | null; feesIncluded: boolean | null } | null;
+};
+export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null; historyAt?: string | null; nicb?: Nicb | null; kept?: { at: string } | null; reports?: AttachedReport[] | null };
 
+/** `historyAt`: when he marked the history, kept when he later edits a note or a quote (an edit never makes it fresher). */
 /** The tracker's fields, checked (plain text note, at most 500 characters; a quote from $500 to $500,000). */
 export function readTrack(raw: { status?: unknown; quote?: unknown; note?: unknown; history?: unknown; nicb?: unknown; kept?: unknown }, now = new Date()): Track {
   const status = TRACK_STATUS.find((x) => x === raw.status) ?? null;

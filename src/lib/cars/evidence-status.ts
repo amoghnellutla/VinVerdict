@@ -82,11 +82,11 @@ function withSources(said: string[], extra: FactSource | null): FactSource[] {
   return out;
 }
 
-const isAccident = (w: string) => RE.accident.test(w) && !/unknown|not known|no accidents/i.test(w);
+export const isAccident = (w: string) => RE.accident.test(w) && !/unknown|not known|no accidents/i.test(w);
 
 /** "Accident reported" or "2 accidents reported": dated mentions on different dates are different accidents;
  * undated ones may all be the same one, so the count is the largest any of them gives, never a sum. */
-function accidentWords(said: string[]): string {
+export function accidentWords(said: string[]): string {
   const dates = new Set(said.flatMap((w) => w.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []));
   const counts = said.map((w) => Number(/(\d+) accidents?/i.exec(w)?.[1] ?? 1));
   const n = Math.max(1, dates.size, ...counts);

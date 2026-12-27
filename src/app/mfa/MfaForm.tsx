@@ -3,6 +3,7 @@
 import { useActionState, useState, useTransition } from "react";
 import { cancelMfaAction, startEnrollAction, verifyMfaAction, type EnrollState, type VerifyState } from "@/app/actions/mfa";
 import { CopyButton } from "@/components/CopyButton";
+import { OFFLINE_MESSAGE, reachOr } from "@/lib/auth/form-call";
 
 const initial: VerifyState = { error: null };
 
@@ -10,7 +11,11 @@ const initial: VerifyState = { error: null };
 export function MfaForm({ factorId, next }: { factorId: string | null; next: string | null }) {
   const [enroll, setEnroll] = useState<EnrollState>({ status: "idle" });
   const [starting, startTransition] = useTransition();
-  const [state, action, pending] = useActionState(verifyMfaAction, initial);
+  // A dropped connection answers with a message instead of replacing the page.
+  const [state, action, pending] = useActionState(
+    (prev: VerifyState, form: FormData) => reachOr(() => verifyMfaAction(prev, form), { error: OFFLINE_MESSAGE }),
+    initial,
+  );
   const id = factorId ?? (enroll.status === "ready" ? enroll.factorId : null);
 
   return (
@@ -40,7 +45,7 @@ export function MfaForm({ factorId, next }: { factorId: string | null; next: str
                   type="button"
                   className="btn btn-primary"
                   disabled={starting}
-                  onClick={() => startTransition(async () => setEnroll(await startEnrollAction()))}
+                  onClick={() => startTransition(async () => setEnroll(await reachOr(startEnrollAction, { status: "error", message: OFFLINE_MESSAGE })))}
                 >
                   {starting ? "Preparing…" : "Show my QR code"}
                 </button>

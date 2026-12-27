@@ -72,6 +72,20 @@ describe("decide: the next step", () => {
     expect(d.areas.find((a) => a.area === "listing")!.status).toBe("unchecked");
   });
 
+  it("a report that settles only one half says which half is still open (no 'not checked yet' for what it shows)", () => {
+    const noDamage = run({ report: { ...EMPTY_REPORT, damage: "none" } });
+    expect(noDamage.level).toBe("investigate");
+    expect(noDamage.text).toMatch(/your history report shows no damage reported, but its title isn't checked yet/);
+    expect(noDamage.text).toMatch(/NICB VINCheck/);
+    expect(noDamage.text).not.toMatch(/accident history aren't checked/);
+    expect(noDamage.text).not.toMatch(/clean title/);
+    const cleanTitle = run({ kind: "vin", hasPrice: false, report: { ...EMPTY_REPORT, title: "clean" } });
+    expect(cleanTitle.text).toMatch(/shows a clean title, but its accident history isn't checked yet/);
+    // Opposite controls: nothing known keeps the generic line; both known keeps the clean line.
+    expect(run({}).text).toMatch(/title and accident history aren't checked yet/);
+    expect(run({ report: { ...EMPTY_REPORT, damage: "none", title: "clean" } }).text).toMatch(/shows a clean title and no damage/);
+  });
+
   it("never calls the car OK without a history record covering the title and accidents (a total-loss car decodes fine)", () => {
     const decodedOnly = run({ kind: "vin", hasPrice: false, decoded: true });
     const car = (d: ReturnType<typeof run>) => d.areas.find((a) => a.area === "car")!;

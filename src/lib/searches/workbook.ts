@@ -51,20 +51,24 @@ export type Recommendation = {
   lightUse: Reviewed | null;
   /** More cars with a clean title on record. */
   also: Reviewed[];
-  /** The best deals whose title isn't on record yet: to check (free) first. */
+  /** The best priced of the rest, each lacking a check: to check first, never recommended. */
   checkFirst: Reviewed[];
 };
 
-export function recommend(rows: Reviewed[]): Recommendation {
+/**
+ * `cleared`: whether the board names the car (lib/searches/eligibility `decide`, outcome "best"). Only such a car can be the
+ * pick or beside it; this only orders them. Left out, there's no pick: a price label alone never makes one.
+ */
+export function recommend(rows: Reviewed[], cleared: (r: Reviewed) => boolean = () => false): Recommendation {
   const rank = (t: Tier) => (t === "great" ? 0 : t === "good" ? 1 : 2);
   const best = (a: Reviewed, b: Reviewed) => rank(a.tier!) - rank(b.tier!) || order(a, b) || byCarKey(a, b);
   const ok = rows.filter(eligible).sort(best);
-  const clean = ok.filter(titled);
+  const clean = ok.filter((r) => titled(r) && cleared(r));
   const pick = clean[0] ?? null;
   const lightUse = pick && heavy(pick) ? clean.find((r) => r !== pick && !heavy(r)) ?? null : null;
   const also = clean.filter((r) => r !== pick && r !== lightUse).slice(0, 3);
   // Closest to verified first: the most free checks done (a web search that saw the VIN, NHTSA's match), then value.
-  const checkFirst = ok.filter((r) => !titled(r)).sort((a, b) => freeChecks(b).done.length - freeChecks(a).done.length || best(a, b)).slice(0, 3);
+  const checkFirst = ok.filter((r) => !clean.includes(r)).sort((a, b) => freeChecks(b).done.length - freeChecks(a).done.length || best(a, b)).slice(0, 3);
   return { pick, kind: pick ? (pick.tier === "great" ? "great" : "best") : null, lightUse, also, checkFirst };
 }
 
@@ -213,11 +217,11 @@ function titleSentence(r: Reviewed): string {
   return "Not on record.";
 }
 
-export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site: string; state: string | null; when: Date }): Sheet[] {
+export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site: string; state: string | null; when: Date; /** See `recommend`. */ cleared?: (r: Reviewed) => boolean }): Sheet[] {
   const { rows, site } = o;
   const dealers = rows.filter((r) => r.car.seller !== "private");
   const privates = rows.filter((r) => r.car.seller === "private");
-  const rec = recommend(rows);
+  const rec = recommend(rows, o.cleared);
   const judged = rows.filter((r) => r.tier != null).length;
   const date = o.when.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
@@ -230,8 +234,8 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
   const risky = rows.filter((r) => r.titleRisk).length;
   const FREE_CHECKS = "Before paying: NICB VINCheck (free: insurance total-loss and theft records), a web search of the VIN (salvage-auction records and photos show up), and the dealer's free Carfax or AutoCheck (it must say clean title and no accidents).";
   if (!p) {
-    pickRows.push([{ v: "No pick yet: no car here has a clean title on record", s: "section" }]);
-    pickRows.push([{ v: `Most listings don't carry a title record, and a price far under typical often means a rebuilt or salvage title the listing doesn't mention. Check the cars below free (NICB VINCheck and a web search of the VIN, a couple of minutes each), then set "History check" on the car in VinVerdict: a clean one becomes the pick in your next download.`, s: "warn" }]);
+    pickRows.push([{ v: "No pick yet: no car here has passed every check", s: "section" }]);
+    pickRows.push([{ v: `A pick needs its accident history, a clean title on record, its fees and a complete deep check (Best so far on VinVerdict's Auto search page). Most listings don't carry a title record, and a price far under typical often means a rebuilt or salvage title the listing doesn't mention. Check the cars below free (NICB VINCheck and a web search of the VIN, a couple of minutes each), then set "History check" on the car in VinVerdict.`, s: "warn" }]);
   } else {
     pickRows.push([{ v: rec.kind === "great" ? `Our pick: a Great deal (top 1% of the ${judged} cars judged) with a clean title on record` : `Our pick: the best deal in this sheet with a clean title on record (no top-1% deal has one right now)`, s: "section" }]);
     kv("Car", { v: title(p), s: "pick" });
@@ -274,7 +278,7 @@ export function searchWorkbook(o: { searchName: string; rows: ExportRow[]; site:
   }
   if (rec.checkFirst.length) {
     pickRows.push([]);
-    pickRows.push([{ v: "Closest to verified (no clean title on record yet, so not recommended: the checks left are listed)", s: "section" }]);
+    pickRows.push([{ v: "Closest to verified (a check is still missing, so not recommended: the checks left are listed)", s: "section" }]);
     pickRows.push(["Deal", "Car", "Out the door", "Miles", "VIN", "Free checks: done, then left", "Open"].map((h) => ({ v: h, s: "header" as const })));
     for (const r of rec.checkFirst) pickRows.push(checkRow(r as ExportRow));
   }

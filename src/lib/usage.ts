@@ -1,12 +1,13 @@
 import "server-only";
+import type { Claim } from "@/lib/meter";
 import { createSupabase } from "@/lib/supabase/server";
 
 /**
  * Monthly API usage meter (PLAN.md §10, Phase 7). Counts requests per
  * provider for the logged-in user in Supabase (row-level security). It
  * counts every request, even ones the "use cache" layer may answer for free,
- * so it errs high: a safe guide for the free quotas. If the table isn't set
- * up yet, recording is skipped silently and the meter shows nothing.
+ * so it errs high: a safe guide for the free quotas. A call is counted
+ * before it's made (`claimUsage`); one that can't be counted isn't made.
  */
 
 export type Provider = "marketcheck" | "autodev" | "tavily";
@@ -14,24 +15,6 @@ export type Provider = "marketcheck" | "autodev" | "tavily";
 export const MONTHLY_LIMIT: Record<Provider, number> = { marketcheck: 500, autodev: 1_000, tavily: 1_000 };
 const PROVIDERS = Object.keys(MONTHLY_LIMIT) as Provider[];
 const NAME: Record<Provider, string> = { marketcheck: "MarketCheck", autodev: "Auto.dev", tavily: "Tavily web search" };
-
-const month = (d = new Date()) => d.toISOString().slice(0, 7);
-
-export async function recordUsage(counts: Partial<Record<Provider, number>>): Promise<void> {
-  const db = await createSupabase();
-  try {
-    const m = month();
-    for (const [provider, n] of Object.entries(counts) as [Provider, number][]) {
-      if (!n) continue;
-      // Atomic add, the only way to write the meter (supabase/migrations/20261218_accounts.sql: a login can't
-      // change or delete its own rows).
-      const rpc = await db.rpc("add_api_usage", { p_provider: provider, p_calls: n });
-      if (rpc.error) console.error("usage meter add failed", provider, rpc.error.code ?? "", m);
-    }
-  } catch {
-    // Optional feature: never let the meter break a check.
-  }
-}
 
 export async function getUsage(o: { strict?: boolean } = {}): Promise<Record<Provider, number> | null> {
   const db = await createSupabase();
@@ -136,6 +119,18 @@ export function deepAllowance(i: { used: Record<Provider, number>; now: Date; to
   return { left: Math.max(0, left === Infinity ? 0 : left), why, note };
 }
 
+/**
+ * What the collector's next deep check may do (app/api/collector, op "deep"). Pure. Within the day's share: the paid
+ * check. Past it (the share used, the month's quota used up, or a meter that can't be read): up to `freePerDay` free
+ * reports a day, with no metered call at all, each labelled with the real reason it isn't priced (R14: an unpriced
+ * report never reads as "today's priced check has run" when the month is used up or the meter is down). Else none.
+ */
+export function deepGate(b: { left: number; why: string | null }, today: number, paidToday: number, freePerDay: number): { run: "paid" | "free" | "none"; noPrice?: string } {
+  if (b.left >= 1) return { run: "paid" };
+  if (today - paidToday >= freePerDay) return { run: "none" };
+  return { run: "free", noPrice: `A free report, without the paid price check: ${b.why ?? "today's priced deep checks have run."}` };
+}
+
 /** The deep checks allowed now, from the meter (every login and the demo visitors). Unreadable meter: none. */
 export async function deepBudget(today: number): Promise<{ left: number; why: string | null; note: string }> {
   const used = await meterWithGuests();
@@ -183,6 +178,30 @@ async function meterWithGuests(): Promise<Record<Provider, number> | null> {
   used.autodev += guest * 2;
   return used;
 }
+
+/**
+ * No call is made past this share of a free quota, however many checks run at once: `quotaBlock` stops new checks at
+ * 95%, and what's already running may finish inside the margin. Kept short of 100% for calls the meter never saw.
+ */
+export const LAST_LINE = 0.98;
+
+async function claimWith(add: (p: Provider, n: number) => Promise<boolean>, counts: Partial<Record<Provider, number>>): Promise<string | null> {
+  const cant = "Can't count this lookup against the free quota right now, so it wasn't made (VinVerdict never risks a paid call). Try again in a minute.";
+  const asked = (Object.entries(counts) as [Provider, number][]).filter(([, n]) => n > 0);
+  if (!asked.length) return null;
+  for (const [p, n] of asked) if (!(await add(p, n))) return cant;
+  // Read after the add: of any calls claimed at the same moment, the last to be added sees all of them.
+  const used = await meterWithGuests();
+  if (!used) return cant;
+  for (const [p] of asked) if (used[p] > MONTHLY_LIMIT[p] * LAST_LINE) return `This month's free ${NAME[p]} lookups are used up. They reset on the 1st.`;
+  return null;
+}
+
+/** lib/meter `Claim` for a login: its own meter row, the total of every login and the demo visitors. */
+export const claimUsage: Claim = (counts) => claimWith(reserveUsage, counts);
+
+/** The same for the PC collector, which has a key and no login. `add` stores the count and says whether it was stored. */
+export const collectorClaim = (add: (p: Provider, n: number) => Promise<boolean>): Claim => (counts) => claimWith(add, counts);
 
 /** Demo visitors' live price checks this month; null when it can't be read. */
 async function guestMonthChecks(): Promise<number | null> {

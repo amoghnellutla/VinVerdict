@@ -45,9 +45,9 @@ export type PageCheck = { state: ListedState; signal?: string; why?: string };
 /**
  * One listing's standing: `at` the last check (any outcome), `listedAt` the last time its page showed the car,
  * `goneAt` when it was first seen gone (kept while it stays gone) with `signal` (what showed it), `why` the last
- * check's reason it couldn't be read.
+ * check's reason it couldn't be read, `misses` how many checks in a row couldn't read it.
  */
-export type ListedEntry = { key: string; url: string; state: ListedState; at: string; listedAt?: string; goneAt?: string; signal?: string; why?: string };
+export type ListedEntry = { key: string; url: string; state: ListedState; at: string; listedAt?: string; goneAt?: string; signal?: string; why?: string; misses?: number };
 export type Ledger = Map<string, ListedEntry>;
 
 /** A car's listing that was taken down: which, since when, and what showed it. */
@@ -61,7 +61,7 @@ export function listedKey(url: string): string {
   try {
     const u = new URL(url);
     const host = u.hostname.toLowerCase().replace(/^(www|m)\./, "");
-    const fb = host.endsWith("facebook.com") ? u.pathname.match(/\/marketplace\/item\/(\d+)/) : null;
+    const fb = host === "facebook.com" || host.endsWith(".facebook.com") ? u.pathname.match(/\/marketplace\/item\/(\d+)/) : null;
     return fb ? `facebook:${fb[1]}` : `${host}${u.pathname.replace(/\/+$/, "")}`;
   } catch {
     return url;
@@ -135,7 +135,7 @@ function fbSold(h1: string, main: string, expect: PageEvidence["expect"]): boole
   const h = h1.replace(/\s+/g, " ").trim();
   const names = [expect?.year ? String(expect.year) : "", (expect?.model ?? "").toLowerCase().trim()].filter(Boolean);
   if (!h || !names.some((x) => h.toLowerCase().includes(x))) return false;
-  if (/^sold\s*[·•:|-]\s*\S|\S\s*[·•|-]\s*sold$/i.test(h)) return true;
+  if (/^sold\s*[·•:|-]\s*\S/i.test(h) || /\S\s*[·•|-]\s*sold$/i.test(h)) return true;
   const ls = lines(main);
   const i = ls.findIndex((l) => l.toLowerCase() === h.toLowerCase());
   if (i < 0) return false;
@@ -220,7 +220,21 @@ export function nextEntry(prev: ListedEntry | null | undefined, url: string, che
     return { key, url, state: "gone", at, goneAt: was?.goneAt ?? at, signal: was?.signal ?? check.signal ?? "taken down", ...(listedAt ? { listedAt } : {}) };
   }
   if (prev?.state === "gone") return { ...prev, url, at, why: check.why ?? "couldn't read the page" };
-  return { key, url, state: "unknown", at, why: check.why ?? "couldn't read the page", ...(listedAt ? { listedAt } : {}) };
+  return { key, url, state: "unknown", at, why: check.why ?? "couldn't read the page", misses: prev?.state === "unknown" ? (prev.misses ?? 1) + 1 : 1, ...(listedAt ? { listedAt } : {}) };
+}
+
+const LONGEST_REST = 8;
+/**
+ * A page that couldn't be read is left alone for a day, then 2, 4 and at most 8 days, until it's read once. By Dec 26,
+ * 2026 a quarter of all re-visits (39 of 159) had read nothing, most of them the same ten pages: two had met a bot check
+ * five times each. Asking again a few hours later never helped, and it took another car's place.
+ */
+export function resting(e: ListedEntry | undefined, now: Date): boolean {
+  return now.getTime() < restEnds(e);
+}
+/** When its rest is over (ms); 0 for a page that isn't one that failed. */
+export function restEnds(e: ListedEntry | undefined): number {
+  return e?.state === "unknown" ? Date.parse(e.at) + Math.min(2 ** ((e.misses ?? 1) - 1), LONGEST_REST) * 86_400_000 : 0;
 }
 
 const iso = (v: unknown) => (typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : undefined);
@@ -251,7 +265,7 @@ export function cleanLedger(raw: unknown, max = 150): ListedEntry[] {
     if (state === "gone" && (!goneAt || !signal)) continue;
     const listedAt = iso(e.listedAt);
     const why = clean(e.why, 80).replace(/\s+/g, " ").trim();
-    out.push({ key: listedKey(url), url, state, at, ...(listedAt ? { listedAt } : {}), ...(state === "gone" ? { goneAt, signal } : {}), ...(why ? { why } : {}) });
+    out.push({ key: listedKey(url), url, state, at, ...(listedAt ? { listedAt } : {}), ...(state === "gone" ? { goneAt, signal } : {}), ...(why ? { why } : {}), ...(state === "unknown" && Number.isInteger(e.misses) && Number(e.misses) > 0 ? { misses: Math.min(Number(e.misses), 99) } : {}) });
   }
   return out.sort((a, b) => Number(b.state === "gone") - Number(a.state === "gone") || Date.parse(b.at) - Date.parse(a.at)).slice(0, max);
 }

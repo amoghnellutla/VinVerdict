@@ -11,6 +11,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "audit:picks": "vitest run --config vitest.audit.config.mts",
+    "audit:teeth": "node scripts/audit-teeth.mjs",
     "add-case": "node scripts/add-case.mjs",
     "retrain": "node scripts/retrain.mjs",
     "build:extension": "node scripts/build-extension.mjs",

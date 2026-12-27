@@ -1,0 +1,7 @@
+{
+  "note": "A Subaru dealer's page for a used Camry (incident of Dec 26, 2026), shortened, dealer and VIN changed. Trap: the menu's eight new Subarus come before the car, so it was read as a 2026 Subaru and its right VIN was called a mismatch.",
+  "expect": { "kind": "text", "vin": "4T1BD1FKXDU000108", "year": 2013, "make": "Toyota", "model": "Camry", "price": 8027, "miles": 204109, "exteriorColor": "white", "ownerCount": 1 },
+  "mustNotHit": ["vin-mismatch", "vin-invalid", "no-price", "model-conflict"],
+  "scam": false,
+  "origin": "real"
+}

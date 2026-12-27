@@ -1,0 +1,397 @@
+{
+  "about": "Every check VinVerdict can make, and what Auto search does with it. auto: runs (before a car can be a pick), kept (its stored findings count), needs-owner (only he has the input), not (not a check of the car). A new server action must be added here: capabilities.audit.test.ts fails until it is.",
+  "checks": [
+    {
+      "id": "read-listing",
+      "action": {
+        "file": "src/app/actions/analyze.ts",
+        "name": "analyzeAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-check.ts",
+        "name": "analyzeListing"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "The listing's words, scam rules, NHTSA decode, recalls, complaints and fuel, by the same function as Check a car"
+    },
+    {
+      "id": "decode-vin",
+      "action": {
+        "file": "src/app/actions/decode.ts",
+        "name": "decodeVinAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/vin-info.ts",
+        "name": "vinInfo"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "Every VIN found is decoded by NHTSA"
+    },
+    {
+      "id": "price-check",
+      "action": {
+        "file": "src/app/actions/price.ts",
+        "name": "priceCheckAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-check.ts",
+        "name": "serverPriceCheck"
+      },
+      "mandatory": true,
+      "cost": "free quota",
+      "whenItFails": "checking",
+      "why": "Same price check, inside the day's share of the free quota"
+    },
+    {
+      "id": "ai-verdict",
+      "action": {
+        "file": "src/app/actions/ai.ts",
+        "name": "analyzeCarAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-ai.ts",
+        "name": "aiVerdict"
+      },
+      "mandatory": true,
+      "cost": "free, rate-limited",
+      "whenItFails": "checking",
+      "why": "Same prompt and the same checker of its sentences"
+    },
+    {
+      "id": "photos",
+      "action": {
+        "file": "src/app/actions/ai.ts",
+        "name": "readDashAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-check.ts",
+        "name": "checkPhotos"
+      },
+      "mandatory": true,
+      "cost": "free, rate-limited",
+      "whenItFails": "checking",
+      "why": "The listing's photos, the dashboard included; a dashboard photo he takes himself needs him"
+    },
+    {
+      "id": "history-report",
+      "action": {
+        "file": "src/app/actions/ai.ts",
+        "name": "readHistoryAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/evidence/history-facts.ts",
+        "name": "readHistoryFacts"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "A history section or linked free report on the listing's page is read by the PC, by rules, not AI; a report he has goes in by hand"
+    },
+    {
+      "id": "attach-report",
+      "action": {
+        "file": "src/app/actions/searches.ts",
+        "name": "attachReportAction"
+      },
+      "auto": "needs-owner",
+      "runsIn": {
+        "file": "src/lib/searches/eligibility.ts",
+        "name": "reportsOn"
+      },
+      "mandatory": false,
+      "cost": "free",
+      "whenItFails": "nothing depends on it",
+      "why": "Only he can get past a report site's bot check; once attached it's used everywhere"
+    },
+    {
+      "id": "dealer-pages",
+      "action": {
+        "file": "src/app/actions/ai.ts",
+        "name": "checkDealersAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/deal/page-facts.ts",
+        "name": "pageFacts"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "The dealer's own page: fee, price terms, which car it's about"
+    },
+    {
+      "id": "web-research",
+      "action": {
+        "file": "src/app/actions/research.ts",
+        "name": "researchVinAction"
+      },
+      "auto": "kept",
+      "runsIn": {
+        "file": "src/app/searches/board-data.ts",
+        "name": "getResearch"
+      },
+      "mandatory": false,
+      "cost": "free quota, key not set up",
+      "whenItFails": "disclosed",
+      "why": "Stored findings count against a car. New searches need the free Tavily key, which isn't set up: said as not checked, never as clean"
+    },
+    {
+      "id": "dealer-research",
+      "action": {
+        "file": "src/app/actions/research.ts",
+        "name": "dealerResearchAction"
+      },
+      "auto": "needs-owner",
+      "runsIn": null,
+      "mandatory": false,
+      "cost": "free quota, key not set up",
+      "whenItFails": "disclosed",
+      "why": "Needs the same key; a dealer's reviews never clear a car"
+    },
+    {
+      "id": "find-comparables",
+      "action": {
+        "file": "src/app/actions/deal-market.ts",
+        "name": "findMarketAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/review.ts",
+        "name": "reviewFound"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "Cars already found are the comparison"
+    },
+    {
+      "id": "low-mileage",
+      "action": {
+        "file": "src/app/actions/deal-market.ts",
+        "name": "findLowMileageAction"
+      },
+      "auto": "not",
+      "runsIn": null,
+      "mandatory": false,
+      "cost": "free quota",
+      "whenItFails": "nothing depends on it",
+      "why": "Shopping help for another car, not a check of this one"
+    },
+    {
+      "id": "ai-listing-read",
+      "action": {
+        "file": "src/app/actions/ai.ts",
+        "name": "readListingAiAction"
+      },
+      "auto": "not",
+      "runsIn": null,
+      "mandatory": false,
+      "cost": "free, rate-limited",
+      "whenItFails": "nothing depends on it",
+      "why": "Fills in what a pasted ad leaves unclear. In Auto search a price, miles or VIN that can't be read by rule holds the car instead of being guessed"
+    },
+    {
+      "id": "deal-sheet",
+      "action": {
+        "file": "src/app/actions/ai.ts",
+        "name": "readDealSheetAction"
+      },
+      "auto": "needs-owner",
+      "runsIn": null,
+      "mandatory": false,
+      "cost": "free",
+      "whenItFails": "nothing depends on it",
+      "why": "The dealer's paper exists only once he has it"
+    },
+    {
+      "id": "ask-the-car",
+      "action": {
+        "file": "src/app/actions/ai.ts",
+        "name": "askCarAction"
+      },
+      "auto": "not",
+      "runsIn": null,
+      "mandatory": false,
+      "cost": "free, rate-limited",
+      "whenItFails": "nothing depends on it",
+      "why": "Answers his question from the same facts; decides nothing"
+    },
+    {
+      "id": "saved-rules",
+      "action": {
+        "file": "src/app/actions/rules.ts",
+        "name": "myRulesAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-result.ts",
+        "name": "withRules"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "Judged on every surface; rules that couldn't be read recommend nothing"
+    },
+    {
+      "id": "model-price",
+      "action": {
+        "file": "src/app/actions/searches.ts",
+        "name": "modelPriceAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/review.ts",
+        "name": "reviewFound"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "The same trained price model"
+    },
+    {
+      "id": "known-car",
+      "action": {
+        "file": "src/app/actions/searches.ts",
+        "name": "knownCarAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/eligibility.ts",
+        "name": "twinsByVin"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "The VIN's other listings and their bad news"
+    },
+    {
+      "id": "similar-found",
+      "action": {
+        "file": "src/app/actions/searches.ts",
+        "name": "similarFoundAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-alt.ts",
+        "name": "deepAlternatives"
+      },
+      "mandatory": false,
+      "cost": "free",
+      "whenItFails": "disclosed",
+      "why": "Side by side in the report"
+    },
+    {
+      "id": "search-listings",
+      "action": {
+        "file": "src/app/actions/search.ts",
+        "name": "searchAction"
+      },
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/dealer-run.ts",
+        "name": "dealerRun"
+      },
+      "mandatory": false,
+      "cost": "free quota",
+      "whenItFails": "disclosed",
+      "why": "The dealer feed search runs with the saved search"
+    },
+    {
+      "id": "still-listed",
+      "action": null,
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/listed-plan.ts",
+        "name": "recheckPlan"
+      },
+      "mandatory": true,
+      "cost": "free",
+      "whenItFails": "checking",
+      "why": "Listings are opened again; one not confirmed in 24 hours can't be a pick"
+    },
+    {
+      "id": "what-breaks-next",
+      "action": null,
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-check.ts",
+        "name": "atMiles"
+      },
+      "mandatory": false,
+      "cost": "free",
+      "whenItFails": "disclosed",
+      "why": "Known problems at its miles, in the report"
+    },
+    {
+      "id": "inspection-list",
+      "action": null,
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-check.ts",
+        "name": "checklistFor"
+      },
+      "mandatory": false,
+      "cost": "free",
+      "whenItFails": "disclosed",
+      "why": "In the report"
+    },
+    {
+      "id": "battery",
+      "action": null,
+      "auto": "runs",
+      "runsIn": {
+        "file": "src/lib/searches/deep-check.ts",
+        "name": "batteryText"
+      },
+      "mandatory": false,
+      "cost": "free",
+      "whenItFails": "disclosed",
+      "why": "Warranty dates only: battery health is said to be unknown"
+    }
+  ],
+  "notChecks": {
+    "src/app/actions/agent.ts:pcStateAction": "starting and pausing the PC's collector",
+    "src/app/actions/agent.ts:askPcAction": "starting and pausing the PC's collector",
+    "src/app/actions/agent.ts:pcCommandAction": "starting and pausing the PC's collector",
+    "src/app/actions/auth.ts:signInAction": "login",
+    "src/app/actions/auth.ts:signUpAction": "login",
+    "src/app/actions/auth.ts:signOutAction": "login",
+    "src/app/actions/cars.ts:deleteCarAction": "his saved cars: the check itself is analyzeAction and priceCheckAction",
+    "src/app/actions/cars.ts:recheckPriceAction": "his saved cars: the check itself is analyzeAction and priceCheckAction",
+    "src/app/actions/cars.ts:saveCheckedCarAction": "his saved cars: the check itself is analyzeAction and priceCheckAction",
+    "src/app/actions/cars.ts:saveProofAction": "his saved cars: the check itself is analyzeAction and priceCheckAction",
+    "src/app/actions/mfa.ts:startEnrollAction": "login",
+    "src/app/actions/mfa.ts:verifyMfaAction": "login",
+    "src/app/actions/mfa.ts:cancelMfaAction": "login",
+    "src/app/actions/push.ts:pushStateAction": "phone notifications",
+    "src/app/actions/push.ts:saveDeviceAction": "phone notifications",
+    "src/app/actions/push.ts:testDeviceAction": "phone notifications",
+    "src/app/actions/push.ts:removeDeviceAction": "phone notifications",
+    "src/app/actions/push.ts:markReadAction": "phone notifications",
+    "src/app/actions/rules.ts:saveRulesAction": "saving his rules",
+    "src/app/actions/rules.ts:savePatientAction": "saving what getting a car home may cost",
+    "src/app/actions/searches.ts:createSearchAction": "making and editing his searches",
+    "src/app/actions/searches.ts:editSearchAction": "making and editing his searches",
+    "src/app/actions/searches.ts:deleteSearchAction": "making and editing his searches",
+    "src/app/actions/searches.ts:setSearchActiveAction": "making and editing his searches",
+    "src/app/actions/searches.ts:runSearchAction": "making and editing his searches",
+    "src/app/actions/searches.ts:searchesFromRulesAction": "making and editing his searches",
+    "src/app/actions/searches.ts:newCollectorKeyAction": "making and editing his searches",
+    "src/app/actions/searches.ts:trackAction": "making and editing his searches",
+    "src/app/actions/searches.ts:dropReportAction": "making and editing his searches",
+    "src/app/actions/searches.ts:putBackAction": "making and editing his searches",
+    "src/app/actions/share.ts:shareStateAction": "sharing from the phone",
+    "src/app/actions/share.ts:newShareKeyAction": "sharing from the phone",
+    "src/app/actions/share.ts:removeShareKeyAction": "sharing from the phone"
+  }
+}

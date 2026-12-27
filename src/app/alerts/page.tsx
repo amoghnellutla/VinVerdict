@@ -13,6 +13,12 @@ import { DeepAnswer } from "@/components/searches/DeepAnswer";
 import { cleanDeep, withRules } from "@/lib/searches/deep-result";
 import { storedReport } from "@/lib/buyer-report/clean";
 import { reportAnchor } from "@/lib/buyer-report/report";
+import { linkedDeep, sharedDeep, type DeepOption } from "@/lib/searches/car-options";
+import { recommends } from "@/lib/push/policy";
+import { badNewsAt, heldAt, standingAt } from "@/lib/searches/standing";
+import { listSearches } from "@/lib/searches/store";
+import { deepLinks } from "../searches/board-data";
+import { boardOrNull } from "../searches/load";
 
 export const metadata: Metadata = { title: "Alerts" };
 
@@ -47,7 +53,7 @@ async function Inbox() {
   if (!r.value.length) {
     return (
       <p className="max-w-2xl text-lg">
-        Nothing yet. When Auto search finds a car worth your time, it lands here and on your phone.{" "}
+        Nothing yet. When a car passes every check, it lands here and on your phone.{" "}
         <Link href="/settings#notifications" className="link">Turn on phone notifications</Link>.
       </p>
     );
@@ -58,16 +64,34 @@ async function Inbox() {
     return d ? [{ id: n.id, d }] : [];
   });
   // Car notes checked again now, as the collector does when they're due: one withdrawn then is stored as "sent".
-  const [rules, withdrawn] = await Promise.all([shared.length ? myRulesAction().then((x) => x?.rules ?? null) : null, inboxWithdrawn(r.value)]);
+  const [rules, withdrawn, links, board] = await Promise.all([shared.length ? myRulesAction().then((x) => x?.rules ?? null) : null, inboxWithdrawn(r.value), deepLinks(), listSearches().then((s) => boardOrNull(s.ok ? s.value : null), () => null)]);
+  // A note that recommends its car keeps its good word only while the board's own decision clears it. A listing he
+  // shared himself is held only when the board knows the car and holds it: its answer is the check he asked for. A "To
+  // check" note stands until the board knows bad news ("accident history unavailable" once 4 accidents are on record).
+  const held: Record<number, string> = {};
+  for (const n of r.value) {
+    if (!n.url || withdrawn[n.id]) continue;
+    const s = n.kind === "shared" ? (board ? standingAt(board, n.url) : null) : null;
+    const why = n.kind === "shared" ? (s && !s.best ? s.reason : null) : recommends(n.title) ? heldAt(board, n.url) : n.title.startsWith("To check: ") ? badNewsAt(board, n.url) : null;
+    if (why) held[n.id] = why;
+  }
   const answers: Record<number, ReactNode> = {};
-  for (const { id, d } of shared) answers[id] = <DeepAnswer d={withRules(d, rules)} asking={d.price} />;
+  for (const { id, d } of shared) answers[id] = <DeepAnswer d={withRules(d, rules)} asking={d.price} held={held[id]} />;
   // A deep check's buyer's report is read on the Deep checks page: the note links to its place there.
   const reports: Record<number, string> = {};
   for (const n of r.value) {
     const report = storedReport(n.detail);
     if (report) reports[n.id] = `/reports#${reportAnchor(report.key)}`;
   }
+  // Each note's deep check: the answer drawn in the note itself, the one kept for its listing, or its full report.
+  const now = new Date();
+  const deep: Record<number, DeepOption> = {};
+  for (const n of r.value) {
+    const own = shared.find((x) => x.id === n.id);
+    const o = own ? sharedDeep(own.d, `#deep-n${n.id}`, now) : linkedDeep(links, n.url) ?? (reports[n.id] ? { href: reports[n.id], note: "earlier check" } : null);
+    if (o) deep[n.id] = o;
+  }
   // The browser gets the notes without their stored detail (drawn above on the server, or on /reports).
   const items = r.value.map((n) => ({ ...n, detail: undefined }));
-  return <AlertsInbox items={items} now={new Date().toISOString()} answers={answers} withdrawn={withdrawn} reports={reports} />;
+  return <AlertsInbox items={items} now={now.toISOString()} answers={answers} withdrawn={withdrawn} held={held} reports={reports} deep={deep} />;
 }

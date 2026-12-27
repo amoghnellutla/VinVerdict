@@ -82,6 +82,9 @@ export function safeNext(raw: unknown): string {
     return "/";
   }
   if (url.origin !== base) return "/";
+  // Dot segments can rebuild "//host" after the first check: "/.//evil.example" and "/a/..//evil.example" both
+  // normalise to the path "//evil.example", which a browser reads as another site.
+  if (url.pathname.startsWith("//")) return "/";
   if (isPublicPath(url.pathname) || url.pathname === MFA_PATH) return "/";
   return url.pathname + url.search;
 }

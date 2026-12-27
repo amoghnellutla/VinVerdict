@@ -4,10 +4,15 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { BuyerReportView } from "@/components/reports/BuyerReportView";
-import { cleanReport, storedReport } from "@/lib/buyer-report/clean";
-import { CALL_TEXT, reportAnchor, type BuyerReport, type Call } from "@/lib/buyer-report/report";
-import { listInbox } from "@/lib/push/store";
-import { listCollectorRuns } from "@/lib/searches/store";
+import { ScrollToHash } from "@/components/ScrollToHash";
+import type { ShownReport } from "@/lib/buyer-report/latest";
+import { CALL_TEXT, favours, type Call } from "@/lib/buyer-report/report";
+import { listingKey } from "@/lib/searches/run-view";
+import { heldAt } from "@/lib/searches/standing";
+import { listSearches } from "@/lib/searches/store";
+import { deepLinks } from "../searches/board-data";
+import { boardOrNull } from "../searches/load";
+import { keptReports } from "./kept";
 
 export const metadata: Metadata = { title: "Deep checks" };
 
@@ -44,28 +49,8 @@ function dayLabel(iso: string, now: Date): string {
 async function Reports() {
   // Request-time only: the login check reads the clock (Cache Components flags it while prerendering).
   await connection();
-  // Each report is kept in his inbox (push_inbox) and the newest few also ride in the collector's run reports, so
-  // the page has them even before the inbox table exists.
-  const [inbox, runs] = await Promise.all([listInbox(), listCollectorRuns(8)]);
+  const [{ inbox, runs, reports }, links] = await Promise.all([keptReports(), deepLinks()]);
   if (!inbox.ok && !runs.ok) return <p className="text-bad">Couldn&apos;t load your deep checks just now. Reload to try again.</p>;
-  const found = [
-    ...(inbox.ok ? inbox.value.flatMap((n) => {
-      const report = storedReport(n.detail);
-      return report ? [report] : [];
-    }) : []),
-    ...(runs.ok ? runs.value.flatMap((x) => (Array.isArray(x.report.reports) ? x.report.reports : []).flatMap((raw) => {
-      const report = cleanReport(raw);
-      return report ? [report] : [];
-    })) : []),
-  ].sort((x, y) => y.at.localeCompare(x.at));
-  // Newest first; a car checked again keeps only its newest report.
-  const seen = new Set<string>();
-  const reports = found.flatMap((report) => {
-    const anchor = reportAnchor(report.key);
-    if (seen.has(anchor)) return [];
-    seen.add(anchor);
-    return [{ report, anchor, at: report.at }];
-  });
   const inboxNote = !inbox.ok && inbox.error === "not-set-up" ? (
     <p className="text-sm text-muted print-hidden">
       Until your inbox is set up, this page shows only the reports from the collector&apos;s last few runs. To keep every report (and get them on your phone), run{" "}
@@ -78,14 +63,20 @@ async function Reports() {
       <>
       {inboxNote}
       <p className="max-w-2xl text-lg">
-        No deep checks yet. After each of the collector&apos;s runs, the best cars it found get a full deep check, and each report lands here.{" "}
+        No deep checks yet. After each of the collector&apos;s runs, the cars that lack only that get a full deep check, then others it found, and each report lands here.{" "}
         <Link href="/searches" className="link">See Auto search</Link>.
       </p>
       </>
     );
   }
   const now = new Date();
-  const days: { label: string; items: { report: BuyerReport; anchor: string }[] }[] = [];
+  // Each car's deep check: its own page when the answer is still kept, else its report here.
+  const deep = { ...Object.fromEntries(reports.map((x) => [listingKey(x.report.url), { href: `#${x.anchor}`, note: "earlier check" }])), ...links };
+  // A kept "Buy it" or "Buy only if" is shown as the call only while the board's own decision still clears the car.
+  const all = reports.some((x) => favours(x.report.call)) ? await listSearches().catch(() => null) : null;
+  const board = await boardOrNull(all?.ok ? all.value : null);
+  const held = new Map(reports.flatMap((x) => (favours(x.report.call) ? [[x.anchor, heldAt(board, x.report.url)] as const] : [])));
+  const days: { label: string; items: ShownReport[] }[] = [];
   for (const x of reports) {
     const label = dayLabel(x.at, now);
     const g = days.at(-1);
@@ -104,19 +95,20 @@ async function Reports() {
                 <li key={anchor}>
                   <a href={`#${anchor}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5 hover:bg-surface">
                     <span className="min-w-0 font-semibold underline decoration-border-strong underline-offset-4">{report.name}</span>
-                    <span className={`text-[0.95rem] font-semibold ${CALL_COLOR[report.call]}`}>{CALL_TEXT[report.call]}</span>
+                    <span className={`text-[0.95rem] font-semibold ${held.get(anchor) ? "text-warn" : CALL_COLOR[report.call]}`}>{held.get(anchor) ? "Not on Best so far now" : CALL_TEXT[report.call]}</span>
                   </a>
                 </li>
               ))}
             </ul>
           </nav>
           <div className="mt-8 space-y-14">
-            {g.items.map(({ report, anchor }) => (
-              <BuyerReportView key={anchor} report={report} id={anchor} />
+            {g.items.map(({ report, anchor, earlier, gone }) => (
+              <BuyerReportView key={anchor} report={report} id={anchor} earlier={earlier} gone={gone} deep={deep} held={held.get(anchor)} />
             ))}
           </div>
         </section>
       ))}
+      <ScrollToHash />
     </div>
   );
 }

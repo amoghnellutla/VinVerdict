@@ -91,6 +91,14 @@ describe("reading the title photo", () => {
     expect(readTitlePaper("LEGAL OWNER: WELLS FARGO AUTO").lienHolder).toBe("WELLS FARGO AUTO");
     expect(readTitlePaper("LEGAL OWNER: WELLS FARGO BANK N A").lienHolder).toBe("WELLS FARGO BANK N A");
   });
+
+  it("doesn't read a brand the line denies", () => {
+    expect(readTitlePaper("SALVAGE").brands).toContain("salvage");
+    expect(readTitlePaper("REBUILT").brands).toContain("rebuilt");
+    for (const denied of ["NOT SALVAGE", "NOT REBUILT", "NON-REBUILT", "NON SALVAGE", "NOT FLOOD"]) {
+      expect(readTitlePaper(denied).brands, denied).toEqual([]);
+    }
+  });
 });
 
 describe("the title's findings", () => {

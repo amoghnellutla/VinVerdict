@@ -1,0 +1,19 @@
+{
+  "note": "Synthetic (Dec 24 audit family): a price range was read as its low end ($14,500). Now it's 'not sure' with a request for one written price.",
+  "expect": {
+    "kind": "text",
+    "year": 2019,
+    "make": "Toyota",
+    "model": "Camry",
+    "miles": 60120,
+    "sellerType": "private"
+  },
+  "unsure": [
+    "price"
+  ],
+  "mustNotHit": [
+    "pay-wire"
+  ],
+  "scam": false,
+  "origin": "synthetic"
+}

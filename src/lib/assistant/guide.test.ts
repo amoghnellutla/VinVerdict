@@ -22,9 +22,13 @@ describe("a price guide value you quote (no price check needed)", () => {
   it("a trade-in value is never used as a buying price; the latest usable value counts", () => {
     expect(toldGuide([{ id: "1", label: "x", facts: factsFromSentence("KBB trade in is 9,000") }])).toBeNull();
     expect(toldGuide([
-      { id: "1", label: "x", facts: factsFromSentence("KBB says 13,200") },
+      { id: "1", label: "x", facts: factsFromSentence("Edmunds says 13,200") },
       { id: "2", label: "y", facts: factsFromSentence("edmunds private party 12,000") },
     ])).toEqual({ name: "Edmunds", value: 12_000, kind: "private" });
+  });
+
+  it("a Kelley Blue Book value is read and never used", () => {
+    expect(toldGuide([{ id: "1", label: "x", facts: factsFromSentence("KBB private party 13,200") }])).toBeNull();
   });
 
   it("alone, it gives a wide, low-confidence range that says where it came from", () => {

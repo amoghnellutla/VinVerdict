@@ -1,14 +1,14 @@
 import "server-only";
 import { cacheLife } from "next/cache";
-import { MAX_LISTING_CHARS, parseListing } from "@/lib/listing/parse";
-import { dealerSite, dealerSiteFee, dealerSiteIncludesFee } from "./fees";
+import { dealerSite } from "./fees";
+import { readFee } from "./page-fee";
 import { parseAutoDev, parseMarketCheck, withVinPowertrain, type MarketCar } from "./market";
 import { powertrainBatch } from "@/lib/nhtsa/client";
 import { withinBudget } from "@/lib/budget";
+import { metered, type Claim } from "@/lib/meter";
 import { checkVin } from "@/lib/vin";
 import { milesCap } from "./insights";
 import { parseStats, type PriceStats } from "./national";
-import { feesIncluded } from "./offer";
 
 /**
  * Similar cars for sale anywhere in the US, for the Deal finder, with the national picture: MarketCheck's count and
@@ -104,7 +104,6 @@ export type MarketFetch = {
   /** Private sellers found nationwide. */
   privateFound: number;
   found: number;
-  calls: { marketcheck: number; autodev: number };
   notes: string[];
 };
 
@@ -116,27 +115,26 @@ export const MAX_MARKET_CALLS = { marketcheck: 6, autodev: 1 };
  * year within 15,000 miles, then a year either side within 25,000, then two years within 40,000). A failed source is
  * skipped and said, never guessed.
  */
-export async function fetchMarket(q: MarketQuery): Promise<MarketFetch> {
+export async function fetchMarket(q: MarketQuery, claim: Claim): Promise<MarketFetch> {
   const notes: string[] = [];
-  const calls = { marketcheck: 0, autodev: 0 };
   const lists: MarketCar[][] = [];
   const around = (n: number) => Array.from({ length: 2 * n + 1 }, (_, i) => q.year - n + i);
   const band = (b: number): [number, number] => [Math.max(0, q.miles - b), q.miles + b];
-  const counted = <T,>(source: "marketcheck" | "autodev", fail: string, empty: T) => (job: Promise<T>) =>
-    job.then((r) => { calls[source]++; return r; }, () => { calls[source]++; notes.push(fail); return empty; });
+  const counted = <T,>(source: "marketcheck" | "autodev", fail: string, empty: T) => (job: () => Promise<T>) =>
+    metered(claim, source, job).catch(() => { notes.push(fail); return empty; });
 
   const [sold, privateSellers, better, ad] = await Promise.all([
     counted("marketcheck", "MarketCheck's recently sold cars didn't load just now.", { cars: [] as MarketCar[], found: 0, stats: null as PriceStats | null })(
-      mcSearch(q, { endpoint: "recents", years: around(1), miles: band(25_000), sold: true, stats: true }),
+      () => mcSearch(q, { endpoint: "recents", years: around(1), miles: band(25_000), sold: true, stats: true }),
     ),
     counted("marketcheck", "MarketCheck's private sellers didn't load just now.", { cars: [] as MarketCar[], found: 0, stats: null as PriceStats | null })(
-      mcSearch(q, { endpoint: "fsbo/active", years: around(1), miles: band(25_000), powertrain: false }),
+      () => mcSearch(q, { endpoint: "fsbo/active", years: around(1), miles: band(25_000), powertrain: false }),
     ),
     // Newer (up to two model years) or lower-mileage cars, cheapest first: "a better car for the same money".
     counted("marketcheck", "", { cars: [] as MarketCar[], found: 0, stats: null as PriceStats | null })(
-      mcSearch(q, { endpoint: "active", years: [q.year, q.year + 1, q.year + 2], miles: [0, q.miles + 10_000], cheapest: true }),
+      () => mcSearch(q, { endpoint: "active", years: [q.year, q.year + 1, q.year + 2], miles: [0, q.miles + 10_000], cheapest: true }),
     ),
-    counted("autodev", "Auto.dev didn't answer just now: compared without its listings.", [] as MarketCar[])(autoDevPage(q)),
+    counted("autodev", "Auto.dev didn't answer just now: compared without its listings.", [] as MarketCar[])(() => autoDevPage(q)),
   ]);
   lists.push(ad, privateSellers.cars.map((c) => ({ ...c, seller: "private" as const })), better.cars);
 
@@ -146,8 +144,7 @@ export async function fetchMarket(q: MarketQuery): Promise<MarketFetch> {
   try {
     const steps: [number, number][] = [[15_000, 0], [25_000, 1], [40_000, 2]];
     for (const [b, n] of steps) {
-      calls.marketcheck++;
-      const page = await mcSearch(q, { endpoint: "active", years: around(n), miles: band(b), cheapest: true, stats: true });
+      const page = await metered(claim, "marketcheck", () => mcSearch(q, { endpoint: "active", years: around(n), miles: band(b), cheapest: true, stats: true }));
       lists.push(page.cars);
       cheapest = page.cars;
       found = page.found;
@@ -169,7 +166,6 @@ export async function fetchMarket(q: MarketQuery): Promise<MarketFetch> {
     soldNational: sold.stats ? { stats: sold.stats, years: [q.year - 1, q.year + 1], miles: band(25_000) } : null,
     privateFound: privateSellers.found,
     found,
-    calls,
     notes: notes.filter(Boolean),
   };
 }
@@ -197,11 +193,11 @@ async function confirmPowertrains(lists: MarketCar[][], notes: string[], hybrid:
  * The cheapest similar cars nationwide that averaged `perYear` miles a year or less (a model year either side, each
  * held to its own year's limit), and how many matched. One MarketCheck call, cached a day.
  */
-export async function fetchLowMileage(q: MarketQuery, perYear: number): Promise<{ cars: MarketCar[]; found: number; failed: boolean }> {
+export async function fetchLowMileage(q: MarketQuery, perYear: number, claim: Claim): Promise<{ cars: MarketCar[]; found: number; failed: boolean }> {
   const years = [q.year - 1, q.year, q.year + 1];
   const cap = (y: number) => milesCap(y, perYear);
   try {
-    const page = await mcSearch(q, { endpoint: "active", years, miles: [0, cap(q.year - 1)], cheapest: true });
+    const page = await metered(claim, "marketcheck", () => mcSearch(q, { endpoint: "active", years, miles: [0, cap(q.year - 1)], cheapest: true }));
     return { cars: page.cars.filter((c) => c.year != null && c.miles != null && c.miles <= cap(c.year)), found: page.found, failed: false };
   } catch {
     return { cars: [], found: 0, failed: true };
@@ -212,16 +208,14 @@ export async function fetchLowMileage(q: MarketQuery, perYear: number): Promise<
  * A saved search's nationwide dealer and private-seller listings (the cheapest first, within its years, price and
  * miles), for the once-a-day refresh. 1 MarketCheck call for dealers and 1 for private sellers, cached a day.
  */
-export async function fetchSavedSearch(f: { make: string; model: string; hybrid: boolean | null; minYear: number; maxYear: number; maxPrice: number | null; maxMiles: number | null; seller: "all" | "dealer" | "private" }): Promise<{ cars: MarketCar[]; found: number; privateFound: number; calls: number; failed: string[]; stats: PriceStats | null }> {
+export async function fetchSavedSearch(f: { make: string; model: string; hybrid: boolean | null; minYear: number; maxYear: number; maxPrice: number | null; maxMiles: number | null; seller: "all" | "dealer" | "private" }, claim: Claim): Promise<{ cars: MarketCar[]; found: number; privateFound: number; failed: string[]; stats: PriceStats | null }> {
   const q: MarketQuery = { make: f.make, model: f.model, year: f.maxYear, miles: 0, hybrid: f.hybrid };
   const years = Array.from({ length: f.maxYear - f.minYear + 1 }, (_, i) => f.minYear + i);
   const miles: [number, number] = [0, f.maxMiles ?? 400_000];
   const failed: string[] = [];
-  let calls = 0;
   const run = (s: McSearch, label: string) =>
-    mcSearch(q, s).then(
-      (r) => { calls++; return r; },
-      () => { calls++; failed.push(label); return { cars: [] as MarketCar[], found: 0, stats: null }; },
+    metered(claim, "marketcheck", () => mcSearch(q, s)).catch(
+      () => { failed.push(label); return { cars: [] as MarketCar[], found: 0, stats: null }; },
     );
   const [d, pr] = await Promise.all([
     // No price cap here: cheapest first, the cars under the cap come first anyway, and the stats then describe every
@@ -231,7 +225,7 @@ export async function fetchSavedSearch(f: { make: string; model: string; hybrid:
   ]);
   // The next 50 cheapest dealer cars when there are more (1 more call).
   const more = f.seller !== "private" && d.found > 50 ? await run({ endpoint: "active", years, miles, cheapest: true, start: 50 }, "more dealer listings") : { cars: [] as MarketCar[], found: 0, stats: null };
-  return { cars: [...d.cars, ...more.cars, ...pr.cars.map((c) => ({ ...c, seller: "private" as const }))], found: d.found, privateFound: pr.found, calls, failed, stats: d.stats };
+  return { cars: [...d.cars, ...more.cars, ...pr.cars.map((c) => ({ ...c, seller: "private" as const }))], found: d.found, privateFound: pr.found, failed, stats: d.stats };
 }
 
 // ---------- Dealers' own fees, read from their websites ----------
@@ -267,7 +261,8 @@ export function htmlText(html: string): string {
     .trim();
 }
 
-export type DealerFeeRead = { fee: number | null; included: boolean };
+/** `byState`: a dealer with a fee for each state it sells in; the car's own state picks it, never the order on the page. */
+export type DealerFeeRead = { fee: number | null; included: boolean; byState?: Record<string, number> };
 
 /** One dealer listing page's doc fee (or "the price includes the fees"). Cached a week: dealers' fees rarely change. */
 async function dealerPageFee(url: string): Promise<DealerFeeRead | null> {
@@ -284,8 +279,8 @@ async function dealerPageFee(url: string): Promise<DealerFeeRead | null> {
     if (!res.ok || !safePublicUrl(res.url || u.toString()) || !/html/i.test(res.headers.get("content-type") ?? "")) return null;
     const text = htmlText((await res.text()).slice(0, 2_000_000));
     if (text.length < 200) return null;
-    const read = parseListing(text.slice(0, MAX_LISTING_CHARS)).docFee ?? dealerSiteFee(text);
-    return { fee: read != null && read > 0 && read <= 3_000 ? read : null, included: feesIncluded(text) || dealerSiteIncludesFee(text) };
+    const f = readFee(text);
+    return { fee: f.amount, included: f.kind === "included", ...(f.kind === "by-state" ? { byState: f.byState } : {}) };
   } catch {
     return null;
   }
@@ -302,5 +297,8 @@ export async function dealerFees(urls: (string | null)[], max = 24): Promise<Rec
     if (url && site && !bySite.has(site) && bySite.size < max) bySite.set(site, url);
   }
   const read = await Promise.all([...bySite].map(async ([site, url]) => [site, await dealerPageFee(url)] as const));
-  return Object.fromEntries(read.filter((x): x is [string, DealerFeeRead] => x[1] !== null && (x[1].fee != null || x[1].included)));
+  return Object.fromEntries(read.filter((x): x is [string, DealerFeeRead] => x[1] !== null && (x[1].fee != null || x[1].included || !!x[1].byState)));
 }
+
+/** That dealer's fee for a car sold in `state`; null when its page lists fees by state and this one isn't among them. */
+export const dealerFeeFor = (read: DealerFeeRead | undefined, state: string | null): number | null => read?.fee ?? (state ? read?.byState?.[state.toUpperCase()] : undefined) ?? null;

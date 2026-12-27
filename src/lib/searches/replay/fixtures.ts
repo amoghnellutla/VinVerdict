@@ -21,8 +21,10 @@ export const URL_ = {
 
 /** A1: $14,800, VIN A, a dealer whose feed carries Carfax's clean title (record-backed). */
 export const A1 = base({ id: "A1", price: 14_800, car: { vin: VIN.A }, observed: at("08:00") });
-/** A2: the same VIN and dealer on another site, newer, $13,900 (the site's own word for the title). */
-export const A2 = base({ id: "A2", url: URL_.A2, source: "cars.com", price: 13_900, car: { vin: VIN.A, dealer: "Synthetic Motors A1" }, observed: at("08:10") });
+/** A2: the same VIN and dealer on another site, newer, $13,900 plus a stated $900 fee: A1's $14,800 with fees included, so the two prices agree. */
+export const A2 = base({ id: "A2", url: URL_.A2, source: "cars.com", price: 13_900, car: { vin: VIN.A, dealer: "Synthetic Motors A1", fee: { amount: 900, source: "ad" } }, observed: at("08:10") });
+/** A2 without the fee said: $900 apart, and nothing explains it. */
+export const A2_NO_FEE = { ...A2, car: { ...A2.car, fee: undefined } };
 /** A3: the same VIN from another seller, $11,900, asking for a deposit before viewing. */
 export const A3 = base({
   id: "A3", url: URL_.A3, source: "facebook", price: 11_900, observed: at("08:12"),

@@ -3,6 +3,7 @@
 import { looksLikeCar, NOT_A_CAR } from "@/lib/listing/looks-like-car";
 
 import { dealerFee, makeName } from "@/lib/format";
+import { carIdentity } from "@/lib/identity";
 import { analyzeListing, type Analysis } from "@/lib/analyze";
 import { currentUser } from "@/lib/auth/session";
 import { account, privileged } from "@/lib/plan/entitlements";
@@ -89,7 +90,10 @@ export async function analyzeAction(_prev: AnalyzeState, formData: FormData): Pr
     // The buyer's corrections from "What we read from the ad" (each value checked; anything invalid is dropped).
     analysis = await analyzeListing(text, parseFixes(formData.get("fixes")), aiReadFrom(formData.get("aiRead"), text));
   } catch (err) {
-    console.error("analyzeAction failed", err);
+    // The kind of error and where, never its message: a parser's message can quote the pasted listing (names, phone
+    // numbers), which must not reach the server logs.
+    const where = err instanceof Error ? (err.stack ?? "").split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 5).join("\n") : "";
+    console.error("analyzeAction failed", err instanceof Error ? err.name : typeof err, where);
     return { status: "error", message: "Something went wrong while checking that listing. Try again." };
   }
 
@@ -103,7 +107,8 @@ export async function analyzeAction(_prev: AnalyzeState, formData: FormData): Pr
   const saveNote: string | null = null;
   const l = analysis.listing;
   const d = analysis.decoded;
-  const title = [d?.year ?? l.year, makeName(d?.make) ?? l.make, d?.model ?? l.model, d?.trim].filter(Boolean).join(" ") || (l.vin ? `VIN ${l.vin}` : "Car");
+  const car = carIdentity(analysis);
+  const title = [car.year, makeName(car.make), car.model, d?.trim].filter(Boolean).join(" ") || (l.vin ? `VIN ${l.vin}` : "Car");
   // Look for the same phone before saving this car, so it doesn't match itself.
   const phoneMatches = l.sellerType !== "dealer" && l.kind !== "url" ? await findPhoneMatches(l.phones, l.vin, { title, price: l.price }) : [];
   if (l.kind !== "url") {
@@ -121,7 +126,7 @@ export async function analyzeAction(_prev: AnalyzeState, formData: FormData): Pr
         verdict: v.verdict,
         risk: v.risk,
         facts: {
-          year: d?.year ?? l.year, make: makeName(d?.make) ?? l.make, model: d?.model ?? l.model, trim: d?.trim ?? null,
+          year: car.year, make: makeName(car.make), model: car.model, trim: d?.trim ?? null,
           seller: l.sellerType, owners: l.ownerCount, usage: l.usage, zip: l.zip, docFee: dealerFee(l) || null,
           phones: l.phones,
           findings: [...v.hits].sort((x, y) => order[x.action] - order[y.action]).filter((h) => h.action !== "info").slice(0, 5).map((h) => h.title),

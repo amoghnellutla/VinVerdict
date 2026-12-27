@@ -8,7 +8,9 @@
  */
 
 import { classifyTransmission, type TransmissionKind } from "@/lib/nhtsa/parse";
+import { feeOnPage, readFee, settledFee } from "@/lib/deal/page-fee";
 import { checkVin, normalizeVin, vinFromTypo } from "@/lib/vin";
+import { carsNamed, pageSubject, sameCar, unlistedMake, type Named } from "./subject";
 import { hasUnnegated, normalizeText } from "./text";
 
 export const MAX_LISTING_CHARS = 20_000;
@@ -75,8 +77,25 @@ export type ParsedListing = {
    * Only present when there is at least one.
    */
   unsure?: Unsure[];
+  /** Every car the page names, when it names several and nothing says which one is for sale (lib/listing/subject). */
+  carsNamed?: Named[];
   /** The ad's arithmetic when its price isn't the cash price (balance after a required down, required products). */
   priceTerms?: PriceTerms;
+  /** The advertised price when it isn't the cash price (it needs a down payment, the dealer's financing or a trade-in, or leaves out a required product): `price` is null then. */
+  advertised?: number;
+  /** The ad gives the odometer only in kilometers: that figure (`miles` is it converted). */
+  odometerKm?: number;
+  /** A cash price and a lower price only with the dealer's financing: `price` is the cash price. */
+  priceOptions?: { cash: number; financing: number; condition: string };
+  /**
+   * Dealer products the ad prices without saying whether they're required or already in the price ("Protection package
+   * $1,495"), next to a plain price: never added, but the price is then only the least it can be.
+   */
+  addonsUnclear?: Addon[];
+  /** The ad says dealer fees are added without giving the amount ("plus tax, title and fees"): unknown, not $0. */
+  feeUnstated?: true;
+  /** Odometer readings the ad dates in the past (an inspection, a service), kept apart from today's reading. */
+  earlierMiles?: EarlierReading[];
   /** Facts the buyer entered or picked on the result ("What we read from the ad"), shown as "you entered". */
   fixed?: FixField[];
   /** The free AI's second reading, when the buyer asked for one: what it agreed on, added (with its quote) or disagreed on. */
@@ -92,7 +111,7 @@ export type UnsureField = "price" | "miles" | "year" | "make" | "model" | "exter
 export type Unsure = { field: UnsureField; values: (number | string)[]; said?: number[] };
 
 // Brands in scope first (PLAN.md §1), then common others so text still parses.
-const MODELS: Record<string, string[]> = {
+export const MODELS: Record<string, string[]> = {
   Toyota: ["Camry", "Corolla Cross", "Corolla", "RAV4", "Highlander", "Prius", "Avalon", "4Runner", "Tacoma", "Tundra", "Sienna", "Venza", "C-HR", "Yaris", "Sequoia", "bZ4X", "Crown", "Grand Highlander"],
   Honda: ["Accord", "Civic", "CR-V", "HR-V", "Pilot", "Odyssey", "Fit", "Insight", "Passport", "Ridgeline", "Clarity", "Prologue"],
   Lexus: ["ES", "IS", "GS", "LS", "RX", "NX", "UX", "GX", "LX", "RC", "TX"],
@@ -134,8 +153,8 @@ const MODELS: Record<string, string[]> = {
   Rivian: ["R1S", "R1T"],
 };
 /** Makes whose model names are matched only after the make is named. */
-const MODEL_NEEDS_MAKE = new Set(["Lincoln", "Land Rover", "Jaguar", "Genesis", "Alfa Romeo", "Maserati", "Chrysler", "Fiat", "Rivian", "Porsche", "BMW", "Mercedes-Benz", "Audi", "Volkswagen", "Jeep", "Tesla", "GMC", "Dodge", "Volvo", "Buick", "Cadillac", "Infiniti", "Mitsubishi"]);
-const MAKE_ALIASES: Record<string, string> = { chevy: "Chevrolet", vw: "Volkswagen", mercedes: "Mercedes-Benz", benz: "Mercedes-Benz" };
+export const MODEL_NEEDS_MAKE = new Set(["Lincoln", "Land Rover", "Jaguar", "Genesis", "Alfa Romeo", "Maserati", "Chrysler", "Fiat", "Rivian", "Porsche", "BMW", "Mercedes-Benz", "Audi", "Volkswagen", "Jeep", "Tesla", "GMC", "Dodge", "Volvo", "Buick", "Cadillac", "Infiniti", "Mitsubishi"]);
+export const MAKE_ALIASES: Record<string, string> = { chevy: "Chevrolet", vw: "Volkswagen", mercedes: "Mercedes-Benz", benz: "Mercedes-Benz" };
 
 const COLORS = ["black", "white", "silver", "gray", "grey", "blue", "red", "green", "brown", "beige", "gold", "tan", "orange", "yellow", "purple", "maroon", "burgundy", "charcoal", "pearl"];
 /** Makes the reader knows (for checking a make the buyer types in). */
@@ -261,6 +280,12 @@ function findMakeModel(text: string): { make: string | null; model: string | nul
   return best ?? { make: null, model: null, at: -1 };
 }
 
+/** Where the text (normalized) names this car's make or, without it, its model, right after its year. -1 when it doesn't. */
+function placeOf(text: string, c: Named): number {
+  const m = new RegExp(`\\b${Number(c.year)} (?:[a-z-]+ )??(?=(?:${[c.make, c.model, ...Object.entries(MAKE_ALIASES).filter(([, m]) => m === c.make).map(([a]) => a)].filter((x): x is string => !!x).map((x) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[- ]/g, "[- ]?")).join("|")})\\b)`).exec(text);
+  return m ? m.index + m[0].length : -1;
+}
+
 function findYear(text: string, makeAt: number): number | null {
   const max = new Date().getFullYear() + 1;
   // Not the dealer's own dates: "serving Utah since 2007", "established in 1998", "© 2025 Dealer Inc".
@@ -358,31 +383,77 @@ export type PriceTerms = {
   removed?: number[];
 };
 
-/** The ad's implied total before tax and registration (every required product the ad lists), and the seller-reported one. */
-export function termsTotals(t: PriceTerms): { total: number; over: number; revised: number | null } {
+/**
+ * The ad's implied total before tax and registration (every required product the ad lists), and the seller-reported one.
+ * `total` is the least the ad's own numbers add up to. `potential` is set when the ad prices a product without saying
+ * whether it's required or already in the price: the total if it turns out to be both (never a certain figure).
+ */
+export function termsTotals(t: PriceTerms): { total: number; over: number; revised: number | null; potential: number | null; unclear: Addon[] } {
   const base = t.advertised + (t.down ?? 0) + (t.fee ?? 0);
   const req = t.addons.filter((x) => x.status === "required");
   const total = base + req.reduce((s, x) => s + x.amount, 0);
   const left = req.filter((x) => !t.removed?.includes(x.amount));
-  return { total, over: total - t.advertised, revised: left.length < req.length ? base + left.reduce((s, x) => s + x.amount, 0) : null };
+  const unclear = t.addons.filter((x) => x.status === "unclear");
+  return {
+    total, over: total - t.advertised, revised: left.length < req.length ? base + left.reduce((s, x) => s + x.amount, 0) : null,
+    potential: unclear.length ? total + unclear.reduce((s, x) => s + x.amount, 0) : null, unclear,
+  };
 }
 
-export function priceTermsData(text: string, price: number | null, fee: number | null): PriceTerms | null {
+/** "the $1,495 protection package is" / "the $1,495 protection package and the $995 etch are": the unclear products, named. */
+export const unclearNames = (unclear: Addon[]) => `${unclear.map((x) => `the ${usdText(x.amount)} ${x.label}`).join(" and ")} ${unclear.length > 1 ? "are" : "is"}`;
+
+/** `lined`: the same text with the ad's line breaks kept, so a product on its own line is read apart from a fee line. */
+export function priceTermsData(text: string, price: number | null, fee: number | null, lined: string = text): PriceTerms | null {
   if (price == null) return null;
   const amt = String.raw`\$\s?(\d{1,3}(?:,\d{3})+|\d{3,6})`;
   if (/\bprice (?:does not|doesn'?t|won'?t) require (?:a |any )?down|\bno down payment (?:is )?(?:required|needed)|\$0 down\b/.test(text)) return null;
-  const after =
+  // A pattern with the price in it is built anew for every price, so it's tried only on words it could match.
+  const after = !/\bafter\b/.test(text) ? null :
     new RegExp(String.raw`\b(?:remaining )?balance (?:due )?after (?:a |the )?(?:required |mandatory )?(?:down payment|deposit) of ${amt}`).exec(text) ??
-    new RegExp(String.raw`\bprice\b[^.!?]{0,60}\bafter (?:a |the )?(?:required |mandatory )?${amt} (?:down|deposit)`).exec(text);
+    new RegExp(String.raw`\bprice\b[^.!?]{0,60}\bafter (?:a |the )?(?:required |mandatory )?${amt} (?:down|deposit)`).exec(text) ??
+    // "$15,900 after a $2,000 down payment": this price, directly followed by the condition.
+    new RegExp(String.raw`\$\s?${price.toLocaleString("en-US").replace(/,/g, ",?")}\b(?:\s+is)?(?: the| what'?s)?(?: (?:remaining )?balance| left)?\s+after (?:a |the |your )?(?:required |mandatory )?${amt} (?:down|deposit)`).exec(text);
   // Dealer products the ad itself says are required and not in the price are added; optional ones and ones already in
   // the price aren't; one whose status the ad doesn't give is asked about, never added (a name isn't a requirement).
-  const addons = addonsOf(text);
+  const addons = addonsOf(lined);
   if (!after && !addons.some((x) => x.status === "required")) return null;
   const down = after ? parseNumber(after[1]) : null;
   const extra = addons.filter((x) => x.status === "required").reduce((s, x) => s + x.amount, 0);
   const car = price + (down ?? 0);
   const was = down != null ? [...text.matchAll(new RegExp(String.raw`\b(?:was|previously|originally|reduced from)\s*:?\s*${amt}`, "g"))].map((m) => parseNumber(m[1])).find((n) => n !== car && n !== car + extra) ?? null : null;
   return { advertised: price, down, fee, addons, was };
+}
+
+/**
+ * "Cash price $16,900. Finance price $14,900 only if financed through dealer": two labelled prices, the lower one only
+ * with the dealer's financing. Null unless both are labelled and differ.
+ */
+export function priceOptionsOf(text: string): { cash: number; financing: number; condition: string } | null {
+  const amt = String.raw`\$\s?(\d{1,3}(?:,\d{3})+|\d{4,6})`;
+  const cash = new RegExp(String.raw`\bcash (?:price|deal|buyers?)\b:?\s*(?:is\s*)?${amt}`).exec(text);
+  const fin =
+    new RegExp(String.raw`\b(?:finance|financing|financed) price\b:?\s*(?:is\s*)?${amt}`).exec(text) ??
+    new RegExp(String.raw`\bprice (?:with|w/|when you use) (?:dealer |our |in-house )?financing\b:?\s*${amt}`).exec(text) ??
+    new RegExp(String.raw`${amt} (?:only )?(?:with|w/|if you use|when you use|if financed (?:through|with)) (?:the )?(?:dealer |our |in-house )?(?:financing|dealer|us)\b`).exec(text);
+  if (!cash || !fin) return null;
+  const c = parseNumber(cash[1]);
+  const f = parseNumber(fin[1]);
+  if (c === f || c < 500 || f < 500) return null;
+  const approved = /\bwith approved credit|\boac\b|\bwac\b/.test(text) ? " and qualify (with approved credit)" : " and qualify";
+  return { cash: c, financing: f, condition: `only if you finance through the dealer${approved}` };
+}
+
+/** "Asking $14,500-$15,000", "$14,500 to $15,000 obo": a range that starts at the price read. Null otherwise. */
+function priceRangeOf(text: string, price: number): [number, number] | null {
+  if (!/\$\s?[\d,.]+\s*(?:-|–|—|to)\s*\$?\s?\d/.test(text)) return null;
+  const p = price.toLocaleString("en-US").replace(/,/g, ",?");
+  const m = new RegExp(String.raw`\$\s?${p}\b\s*(?:-|–|—|to)\s*\$?\s?(\d{1,3}(?:,\d{3})+|\d{4,6})\b(?!\s*(?:/|per\b|a month|mo\b|monthly))`).exec(text);
+  if (!m) return null;
+  const before = text.slice(Math.max(0, m.index - 30), m.index);
+  if (/\b(?:market|value|kbb|edmunds|book|similar|range|estimate[ds]?|payments?)\b[^.!?]*$/.test(before)) return null;
+  const hi = parseNumber(m[1]);
+  return hi > price && hi <= price * 1.5 ? [price, hi] : null;
 }
 
 /** The terms in words, the ad's figure first, then any seller-reported change. */
@@ -393,7 +464,9 @@ export function termsText(t: PriceTerms): string {
     .filter((x) => x.status === "optional" || x.status === "unclear")
     .map((x) => (x.status === "optional" ? ` The ${usdText(x.amount)} ${x.label} is optional: you can decline it.` : ` Ask whether the ${usdText(x.amount)} ${x.label} is required, and whether it's in the price.`))
     .join("");
-  const { over, revised } = termsTotals(t);
+  const { over, revised, potential, unclear, total } = termsTotals(t);
+  // A product priced without its status: the ad's figure is a floor, and the total if it's required and extra is said.
+  const maybe = potential != null ? ` That's at least ${usdText(total)}; potentially ${usdText(potential)} if ${unclearNames(unclear)} mandatory and not in the price.` : "";
   const gone = required.filter((x) => t.removed?.includes(x.amount));
   const scenario = revised != null
     ? ` The seller says the ${gone.map((x) => `${usdText(x.amount)} ${x.label}`).join(" and the ")} ${gone.length > 1 ? "were" : "was"} removed: ${usdText(revised)} before tax and registration in that case. Get that in writing; the ad's figure stays until then.`
@@ -404,11 +477,11 @@ export function termsText(t: PriceTerms): string {
   if (t.down != null) {
     const car = t.advertised + t.down;
     if (required.length) {
-      return `${p} is what's left after a required ${usdText(t.down)} down: ${usdText(car)} for the car${t.fee ? `, ${usdText(car + t.fee)} with the ${usdText(t.fee)} fee` : ""}, ${withAddons}, before tax and registration (${usdText(over)} more than the advertised ${p})${was}. Ask for the cash price in writing.${addonNotes}${scenario}`.replace(/\.$/, "");
+      return `${p} is what's left after a required ${usdText(t.down)} down: ${usdText(car)} for the car${t.fee ? `, ${usdText(car + t.fee)} with the ${usdText(t.fee)} fee` : ""}, ${withAddons}, before tax and registration (${usdText(over)} more than the advertised ${p})${was}. Ask for the cash price in writing.${maybe}${addonNotes}${scenario}`.replace(/\.$/, "");
     }
-    return `${p} is what's left after a required ${usdText(t.down)} down: ${usdText(car)} for the car${t.fee ? `, ${usdText(car + t.fee)} with the ${usdText(t.fee)} fee before tax and registration` : ""}${was}. Ask for the cash price in writing${addonNotes ? `.${addonNotes}`.replace(/\.$/, "") : ""}`;
+    return `${p} is what's left after a required ${usdText(t.down)} down: ${usdText(car)} for the car${t.fee ? `, ${usdText(car + t.fee)} with the ${usdText(t.fee)} fee before tax and registration` : ""}${was}. Ask for the cash price in writing${maybe || addonNotes ? `.${maybe}${addonNotes}`.replace(/\.$/, "") : ""}`;
   }
-  return `${p} plus required dealer products: ${t.fee ? `${usdText(base)} with the ${usdText(t.fee)} fee, ` : ""}${withAddons}, before tax and registration (${usdText(over)} more than the advertised ${p}). Ask for the price without them, in writing.${addonNotes}${scenario}`.replace(/\.$/, "");
+  return `${p} plus required dealer products: ${t.fee ? `${usdText(base)} with the ${usdText(t.fee)} fee, ` : ""}${withAddons}, before tax and registration (${usdText(over)} more than the advertised ${p}). Ask for the price without them, in writing.${maybe}${addonNotes}${scenario}`.replace(/\.$/, "");
 }
 
 /**
@@ -430,21 +503,24 @@ export function removedCharges(reply: string, t: PriceTerms): number[] {
   return out;
 }
 
-export function priceTermsOf(text: string, price: number | null, fee: number | null): string | null {
+/** `terms`: what `priceTermsData` read from these words, when the caller has it already. */
+export function priceTermsOf(text: string, price: number | null, fee: number | null, lined: string = text, terms = priceTermsData(text, price, fee, lined)): string | null {
   if (price == null) return null;
-  const terms = priceTermsData(text, price, fee);
   if (terms) return termsText(terms);
   const amt = String.raw`\$\s?(\d{1,3}(?:,\d{3})+|\d{3,6})`;
   const p = usdText(price);
   if (/\bprice (?:does not|doesn'?t|won'?t) require (?:a |any )?down|\bno down payment (?:is )?(?:required|needed)|\$0 down\b/.test(text)) return null;
   const down =
     new RegExp(String.raw`\bprice (?:reflects|includes|assumes|requires|is with|is based on|based on|with) (?:a |an )?${amt} down\b`).exec(text) ??
-    new RegExp(String.raw`\bprice (?:reflects|includes|assumes|requires|is based on|based on) (?:a |an )?(?:required )?down payment of ${amt}`).exec(text);
+    new RegExp(String.raw`\bprice (?:reflects|includes|assumes|requires|is based on|based on) (?:a |an )?(?:required )?down payment of ${amt}`).exec(text) ??
+    // "Advertised price of $15,900 requires $2,000 down payment", "price shown with $2,000 down".
+    new RegExp(String.raw`\bprice (?:of \$\s?[\d,]+ |shown |listed )?(?:reflects|includes|assumes|requires|is with|is based on|based on|with) (?:a |an )?(?:required )?${amt} (?:cash )?down(?: payment)?\b`).exec(text);
   if (down) return `${p} only with ${usdText(parseNumber(down[1]))} down (the ad doesn't say whether that's part of the price or on top of it). Ask for the cash price in writing`;
   if (/\bprice (?:reflects|includes|requires|assumes|is with|is based on|based on|available only with|only with|valid only with|contingent on) (?:dealer |in-house |our |approved )?financing\b|\bmust finance (?:with|through) (?:us|the dealer|our)\b/.test(text)) {
     return `${p} only with the dealer's financing. Ask for the cash price in writing`;
   }
-  if (/\bprice (?:reflects|includes|requires|assumes|is with|is based on|based on|valid only with|contingent on) (?:a |your )?(?:qualifying )?trade[- ]?in\b/.test(text)) {
+  // "Price reflects $1,000 trade-in bonus", "$15,900 with trade-in", "price requires a trade" (not "no trade required").
+  if (/\bprice (?:reflects|includes|requires|assumes|is with|is based on|based on|valid only with|contingent on) (?:a |an |your )?(?:\$\s?[\d,]+ )?(?:qualifying )?trade(?:[- ]?in)?\b/.test(text) || /\btrade[- ]?in\b/.test(text) && new RegExp(String.raw`\$\s?${price.toLocaleString("en-US").replace(/,/g, ",?")}\b (?:only )?(?:with|w/|requires) (?:a |an |your )?(?:qualifying )?trade[- ]?in\b`).test(text)) {
     return `${p} only with a trade-in. Ask for the price without one, in writing`;
   }
   return null;
@@ -463,7 +539,7 @@ export function addonsOf(text: string): Addon[] {
     const amount = parseNumber(money[1]);
     if (!(amount > 0 && amount < 10_000)) continue;
     const required = /\b(?:mandatory|required|must be (?:purchased|added|paid)|non-?negotiable|not optional|on (?:every|all) (?:vehicles?|cars?))\b/.test(s) && !/\b(?:not (?:mandatory|required)|optional)\b/.test(s);
-    const excluded = /\bnot included\b|\bnot in(?:cluded in)? the (?:advertised |listed |internet )?price\b|\bexcluded\b|\bextra\b|\bin addition\b|\bon top\b|\badded to\b|\bplus\b/.test(s);
+    const excluded = /\bnot included\b|\b(?:does|do) not include\b|\bdoesn'?t include\b|\bexcludes?\b|\bnot in(?:cluded in)? the (?:advertised |listed |internet )?price\b|\bexcluded\b|\bextra\b|\bin addition\b|\bon top\b|\badded to\b|\bplus\b/.test(s);
     const included = !excluded && /\b(?:included|includes|reflected) in (?:the )?(?:advertised |listed |internet |sale )?price\b|\bprice includes\b/.test(s);
     const status: Addon["status"] = included ? "included" : required && excluded ? "required" : /\boptional\b|\bavailable\b/.test(s) && !required ? "optional" : "unclear";
     const label = name[1].replace(/\bpkg\b/, "package");
@@ -472,7 +548,9 @@ export function addonsOf(text: string): Addon[] {
   return out;
 }
 
-function findDocFee(text: string): number | null {
+const FEE_IN_PRICE = /\b(?:fees?|charges?)\b[^.!?$\d]{0,12}(?:\(?\$\s?[\d,]+(?:\.\d{2})?\)?)?[^.!?$\d]{0,8}\b(?:included|incl)\b(?! in (?:the )?(?:out[- ]the[- ]door|otd|total))|\b(?:includes|including|incl\.?)\s+(?:a |an |the |all )?\$\s?[\d,]+(?:\.\d{2})?\s+(?:[a-z]+ ){0,3}(?:fee|charge)/i;
+/** The dealer's fee in the ad's words. `settled`: the ad speaks of one, so none may be worked out from two prices. */
+function findDocFee(text: string, page: string, state: string | null): { fee: number | null; settled: boolean } {
   const ok = (n: number) => n > 0 && n <= 3_000;
   // Autotrader's price box lists each fee between the listing price and the total:
   // "Listing Price $11,995 Title Fee + $18 Temp Tag Fee + $23 Doc Fee + $398 Total Price $12,434".
@@ -488,18 +566,26 @@ function findDocFee(text: string): number | null {
       // "Doc & Title Prep Fees + $784" is the dealer's (doc and prep), even though it names the title.
       const dealer = items.filter((m) => /\b(doc|documentation|dealer|prep|processing|admin)\b/.test(m[1]) || !/\b(title|tags?|registration|licen[cs]e|plates?|tax(es)?|state|dmv|government)\b/.test(m[1]));
       const sum = dealer.reduce((n, m) => n + Number(m[2].replace(",", "")), 0);
-      return ok(sum) ? sum : null;
+      return { fee: ok(sum) ? sum : null, settled: true };
     }
   }
-  // "Doc fee $499", "Dealer Prep Fee $699", "plus a $599 documentation fee", "$899 dealer documentation fee".
-  // Not "Dealer fees ($439) included": Autotrader's total of every fee, which can include the state's.
-  const name = String.raw`(?:dealer )?(?:doc(?:ument(?:ation|ary))?\.?|prep(?:aration)?|processing|admin(?:istrative)?|reconditioning|electronic filing)(?: service)?`;
-  const m =
-    text.match(new RegExp(String.raw`\b(?:(?:${name}) (?:fees?|charges?)|dealer fee(?!s))\b[^$\d]{0,12}\$?\s?(\d{1,4}(?:\.\d{2})?)\b`)) ??
-    text.match(new RegExp(String.raw`\$\s?(\d{1,4}(?:\.\d{2})?)\s+(?:${name}) (?:fees?|charges?)\b`));
-  if (!m) return null;
-  const n = Number(m[1]);
-  return ok(n) && n <= 2_000 ? n : null;
+  // Everything else goes through the one fee reader the board and the deep check use (lib/deal/page-fee): the fee of the
+  // state the car is sold in, and an unclear one (a range, for financed cars, two amounts) is unknown, never a number.
+  let read = readFee(page);
+  // Three more names an ad has for a dealer's fee, read by the same rules.
+  if (read.kind === "none") read = readFee(page.replace(/(?<!\btitle )\b(?:prep(?:aration)?|reconditioning|electronic filing) (fees?|charges?)\b/gi, "dealer $1"));
+  if (read.kind !== "none") {
+    // "Doc fee $599 included in price" (no "is"): in the price already. "No additional dealer fees", which Autotrader
+    // prints for an auction broker too, says nothing beyond the page: not a promise of $0.
+    const inPrice = read.kind === "amount" && FEE_IN_PRICE.test(read.quote) && !/\b(?:not|isn['’]?t|aren['’]?t) (?:included|incl)\b/i.test(read.quote);
+    if (inPrice || (read.kind === "zero" && /\bno (?:additional|extra) /i.test(read.quote))) return { fee: null, settled: true };
+    const fee = feeOnPage(settledFee(read), [], { price: -1, state });
+    return { fee: fee && "amount" in fee ? fee.amount : null, settled: true };
+  }
+  // "$15,900 + $699 doc": a fee without the word "fee", when the ad adds it on.
+  const m = text.match(/(?:\+|\bplus)\s*(?:a |the )?\$\s?(\d{2,4})\s+(?:dealer )?(?:doc(?:ument(?:ation|ary))?|processing|admin|dealer)\b(?!\s*(?:fees?|charges?)\b)/);
+  const n = m ? Number(m[1]) : 0;
+  return ok(n) && n <= 2_000 ? { fee: n, settled: true } : { fee: null, settled: false };
 }
 
 // Amounts that are about the price but aren't the asking price:
@@ -559,6 +645,10 @@ function priceCandidates(text: string): { n: number; labelled: boolean }[] {
   for (const m of text.matchAll(labelRe)) {
     const before = text.slice(Math.max(0, m.index - 25), m.index);
     if (/\b(msrp|retail|original|list|market|was|was asking|suggested|fair purchase|fair market|kbb|edmunds|book|purchase|paid)\s*$/.test(before)) continue;
+    // "Doc fee included in price / 62,410 miles": a line ending in "price" followed by the mileage line. A number with no
+    // dollar sign and a distance unit after it is the odometer, not a price.
+    if (!m[0].includes("$") && /^\s*(?:miles?\b|mi\b|km\b|kms\b|kilomet)/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 14))) continue;
+    if (/^\s*(?:below|under|above|over|off|less than)\b/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 14))) continue;
     take(parseNumber(m[2], m[3]), true);
   }
   // 2) A bare number with a price word after it: "4500 cash", "7,800 obo", "9k firm".
@@ -570,6 +660,7 @@ function priceCandidates(text: string): { n: number; labelled: boolean }[] {
     const before = text.slice(Math.max(0, m.index - 25), m.index);
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 25);
     // "$15,200$16,000": Facebook's new price glued to the crossed-out old one.
+    // "Great price: $1,120 below market" is a saving whatever comes before it (step 1 too).
     if (NOT_ASKING_BEFORE.test(before) || NOT_ASKING_AFTER.test(after) || /\$[\d,]+(?:\.\d+)?$/.test(before)) continue;
     take(parseNumber(m[1], m[2]), false);
   }
@@ -612,8 +703,38 @@ function reconcilePrice(top: number, all: { n: number; labelled: boolean }[], te
 // "oil every 5,000 miles", "brakes 2k miles ago"), distance ("969 mi away"),
 // warranties ("100,000 miles powertrain"), and the model's lifespan in a dealer's write-up ("known for reaching
 // 200,000 miles and beyond", "batteries still going well beyond 150,000 miles").
-const MILES_NOT_ODO_BEFORE = /\b(?:at|every|each|by|until|before|after|within|up to|over|for|next|last|from|in|asking|price|beyond|past|than|reach(?:ing|es|ed)?|surpass(?:ing|es|ed)?|exceed(?:ing|s|ed)?)\s*$|[-/$]$/;
-const MILES_NOT_ODO_AFTER = /^\.?\s*(?:away|from|radius|range|per\b|\/|ago|of (?:warranty|coverage|range)|warranty|powertrain|limited|bumper|return|buy-?back|guarantee|coverage|on (?:the )?(?:new |current )?(?:tires|brakes|battery|engine|motor|transmission|trans|rebuild|pads)|later|left|interval|service|or (?:less|fewer|under|below|more|longer)|and (?:beyond|more|up)\b|\+)/;
+// "valid until 12/2027 or 150,000 miles": the other half of a time-or-miles limit.
+const MILES_NOT_ODO_BEFORE = /\b(?:at|every|each|by|until|before|after|within|up to|over|for|next|last|from|in|asking|price|beyond|past|than|reach(?:ing|es|ed)?|surpass(?:ing|es|ed)?|exceed(?:ing|s|ed)?)\s*$|\b(?:until|up to|through|thru)\b[^.!?]{0,20}\bor\s*$|[-/$]$/;
+const MILES_NOT_ODO_AFTER = /^\.?\s*(?:(?:driven |on average )?(?:per|a|each|every) (?:year|month|week|day)\b|away|from|radius|range|per\b|\/|ago|of (?:warranty|coverage|range)|warranty|powertrain|limited|bumper|return|buy-?back|guarantee|coverage|on (?:the )?(?:new |current )?(?:tires|brakes|battery|engine|motor|transmission|trans|rebuild|pads)|later|left|interval|service|or (?:less|fewer|under|below|more|longer)|and (?:beyond|more|up)\b|\+)/;
+
+/**
+ * A reading the ad dates in the past ("New Jersey inspection on 07/14/2025 recorded 136,710 miles", "serviced 03/2024 at
+ * 80,412 mi"): a record of what the odometer read then, not a second answer for what it reads now. `miles` is in miles
+ * (kilometers converted), `asGiven` and `unit` as the ad wrote them.
+ */
+export type EarlierReading = { miles: number; asGiven: number; unit: "mi" | "km"; date: string; event: string; quote: string };
+const KM_PER_MI = 1.609344;
+const PAST_DATE = String.raw`\b(?:\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})|\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? (?:\d{1,2},? )?\d{4})\b`;
+const RECORD_EVENT = /\b(state inspection|inspection|inspected|emissions|smog|oil change|service record|serviced|service|maintenance|registration|registered|carfax|autocheck|history report|report|record|title|appraisal|auction|purchased|bought|sold)\b/;
+export function earlierReadings(text: string): EarlierReading[] {
+  const out: EarlierReading[] = [];
+  for (const s of text.split(/(?<=[.!?])\s+/)) {
+    const date = new RegExp(PAST_DATE).exec(s);
+    const event = RECORD_EVENT.exec(s);
+    // A limit or a due date isn't a reading ("warranty until 12/2027 or 100,000 miles", "next service due 06/2026 at 95,000").
+    if (!date || !event || /\b(?:until|expires?|valid|warranty|due|next|coverage|or (?:whichever|\d))\b/.test(s)) continue;
+    // The year must be past or this year: a dated reading is history.
+    const yy = /(\d{4})/.exec(date[0])?.[1] ?? `20${date[0].slice(-2)}`;
+    if (Number(yy) > new Date().getFullYear()) continue;
+    for (const m of s.matchAll(/(?<![\d,.$])(\d{1,3}(?:,\d{3})+|\d{4,6})\s*(miles|mi|km|kms|kilomet(?:er|re)s?)\b/g)) {
+      const asGiven = parseNumber(m[1]);
+      const km = /^k/.test(m[2]);
+      if (asGiven < 1_000 || asGiven > 900_000) continue;
+      out.push({ miles: km ? Math.round(asGiven / KM_PER_MI) : asGiven, asGiven, unit: km ? "km" : "mi", date: date[0], event: event[1], quote: s.trim() });
+    }
+  }
+  return out;
+}
 
 /** Two odometer readings that are the same reading ("36k miles" and "36,412 miles"). */
 const sameMiles = (a: number, b: number) => Math.abs(a - b) <= Math.max(1_000, Math.max(a, b) * 0.02);
@@ -622,7 +743,9 @@ const sameMiles = (a: number, b: number) => Math.abs(a - b) <= Math.max(1_000, M
  * The odometer reading. Every labelled or "N miles" reading is collected: two that disagree
  * ("Mileage: 48,211" and "61,020 mi" from another car) make the miles unsure instead of a guess.
  */
-function readMiles(text: string): { miles: number | null; unsure?: number[] } {
+function readMiles(page: string): { miles: number | null; unsure?: number[] } {
+  // "Call for price 41,880 miles" on one line: the price that isn't given doesn't introduce the odometer.
+  const text = page.replace(/\b(?:call|contact|ask|text|e-?mail|message|inquire)(?: us| dealer| seller)? for (?:the |our |a )?price\b/g, "$&.");
   const ok = (n: number) => n >= 0 && n <= 600_000;
   const num = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k)?`;
   const seen: number[] = [];
@@ -636,13 +759,16 @@ function readMiles(text: string): { miles: number | null; unsure?: number[] } {
     // "This LOW MILEAGE 2013 Toyota Camry...": a model year after the word, not 2,013 miles (a dealer's card, Dec 11:
     // it made the real "90,672 mi." unsure).
     if (!m[2] && /^(?:19[89]\d|20[0-4]\d)$/.test(m[1]) && /^\s*(?!mi\b|miles\b)[a-z]/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue;
+    // "...with similar mileage" and, on the next line, "3-Year Reliability Forecast": a span of time, not 3 miles.
+    if (/^[\s-]*(?:years?|yrs?|months?|mos?|days?)\b/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10))) continue;
     const n = parseNumber(m[1], m[2]);
     if (ok(n) && n > 0) seen.push(n);
   }
   // 2) "183,086 mi", "150k miles", "4,100 original miles", "42k on it" - ones that aren't service history.
   const free = new RegExp(String.raw`(?<![\d,.$])${num}\s*(?:(?:original|actual|true|highway|hwy|total)\s+)?(?:miles\b|mi\b|mileage\b(?!:?\s*\d)|on (?:it|the clock|the odometer)\b)`, "g");
   for (const m of text.matchAll(free)) {
-    const before = text.slice(Math.max(0, m.index - 25), m.index);
+    // Only the words on the reading's own line count before it (when the text keeps its lines).
+    const before = text.slice(Math.max(0, m.index - 25), m.index).split("\n").pop()!;
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 30);
     if (MILES_NOT_ODO_BEFORE.test(before) || MILES_NOT_ODO_AFTER.test(after)) continue;
     const n = parseNumber(m[1], m[2]);
@@ -654,7 +780,22 @@ function readMiles(text: string): { miles: number | null; unsure?: number[] } {
     const distinct = others.filter((n, i) => others.findIndex((o) => sameMiles(o, n)) === i);
     return distinct.length ? { miles: null, unsure: [seen[0], ...distinct] } : { miles: seen[0] };
   }
+  // "96,560 km" and no reading in miles: converted (the ad's km figure is kept in `odometerKm`).
+  const km = odometerKmOf(text);
+  if (km != null) return { miles: Math.round(km / KM_PER_MI) };
   return { miles: findShortMiles(text) };
+}
+
+/** An odometer reading the ad gives only in kilometers ("96,560 km", "odometer: 155,000 kms"), or null. */
+function odometerKmOf(text: string): number | null {
+  for (const m of text.matchAll(/(?<![\d,.$])(\d{1,3}(?:,\d{3})+|\d{4,6})\s*(?:km|kms|kilomet(?:er|re)s?)\b/g)) {
+    const before = text.slice(Math.max(0, m.index - 25), m.index).split("\n").pop()!;
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 30);
+    if (MILES_NOT_ODO_BEFORE.test(before) || MILES_NOT_ODO_AFTER.test(after)) continue;
+    const n = parseNumber(m[1]);
+    if (n >= 1_000 && n <= 900_000) return n;
+  }
+  return null;
 }
 
 function findShortMiles(text: string): number | null {
@@ -673,7 +814,23 @@ function findDistance(text: string): number | null {
   return m ? parseNumber(m[1]) : null;
 }
 
-function findTitle(text: string): TitleStatus {
+// A history report lists the brands it looked for next to its answer ("Salvage | Junk | Rebuilt | Fire | Flood | Hail |
+// Lemon: Guaranteed No Problem"). Three or more in a row are that list, never this car's title; the answer is what counts.
+const BRAND = String.raw`(?:salvage(?: title| record)?s?|junk(?:ed)?|rebuilt|rebuildable|fire|flood|hail|lemon|damaged|abandoned|gr[ae]y market|insurance loss|not actual(?: mileage)?|exceeds mechanical limits)`;
+const BRAND_LIST = new RegExp(String.raw`\b${BRAND}(?:\s*[|,/•·]\s*(?:or )?${BRAND}){2,}\b(?:\s*[|:]?\s*(?:owner \d+ )?((?:guaranteed )?no problem|no (?:problems?|issues?)(?: reported| found)?|problem (?:reported|found)|alert))?`, "g");
+
+function findTitle(page: string): TitleStatus {
+  const answers: string[] = [];
+  const text = page.replace(BRAND_LIST, (_, a?: string) => {
+    if (a) answers.push(a);
+    return " ";
+  });
+  if (answers.some((a) => /^(?:problem|alert)/.test(a))) return "branded";
+  const said = titleSaid(text);
+  return said === "unknown" && answers.length ? "clean" : said;
+}
+
+function titleSaid(text: string): TitleStatus {
   // Cars.com: "Clean title: No" means the title is branded.
   // Needs the colon (or the box's next label / end of text) so "clean title no accidents" stays clean.
   if (/\bclean title:\s*no\b|\bclean title no(?= open recall| personal use| 1-owner|$)/.test(text)) return "branded";
@@ -681,8 +838,9 @@ function findTitle(text: string): TitleStatus {
   if (hasUnnegated(text, /\brebuilt[- ]salvage\b|\bsalvage[- ]rebuilt\b|\brebuilt (?:from|after) (?:a )?salvage\b|\bsalvaged?\b[^.]{0,40}\b(?:now|has) (?:a )?rebuilt\b/)) return "rebuilt";
   if (hasUnnegated(text, /\bsalvaged?\b/)) return "salvage";
   // The ad itself says an insurer wrote the car off ("Vehicle Totaled by Insurance due to Cosmetic Hail Damage"):
-  // an insurance total loss gets a salvage brand, whatever the title is called now.
-  if (hasUnnegated(text, /\btotall?ed by (?:the |an? )?insur(?:ance|er)\b|\binsurance total loss\b|\b(?:declared|deemed|ruled) (?:a )?total loss\b/)) return "branded";
+  // an insurance total loss gets a salvage brand, whatever the title is called now. A history summary says it as
+  // "Total loss reported" (Dec 26: Auto Search excluded such a car, the same page pasted showed nothing).
+  if (hasUnnegated(text, /\btotall?ed by (?:the |an? )?insur(?:ance|er)\b|\binsurance total loss\b|\b(?:declared|deemed|ruled) (?:a )?total loss\b|\btotal loss (?:event )?(?:reported|indicated)\b(?!:? (?:no|none)\b)/)) return "branded";
   // "Rebuilt engine" is a repair, not a title. But Craigslist's fields run together once pasted
   // ("title status: rebuilt transmission: automatic"), so a word followed by a colon is the next field.
   // Sellers' shorthand "R title", "r-title", "R/title" (Dec 15: a 2023 Accord Hybrid on Facebook said only "38k miles
@@ -712,16 +870,22 @@ const SAFETY_FEATURE = /\bpre-?collision\b|\b(?:forward|front|rear|cross[- ]traf
 const HISTORY_ACCIDENT = /\bat least (?:1|one) accident\b|\b[1-9] (?:accidents?|damage events?)(?: or damage)? reported\b|\baccidents? or damage:? (?:at least )?[1-9]\b|\baccidents? (?:or damage )?reported\b|\bdamage reported\b/;
 const HISTORY_NONE = /\b(?:0|zero|no) accidents? (?:or damage )?reported\b|\baccidents? or damage:? none reported\b|\bno accidents? (?:or damage )?reported\b|\bno accidents? or damage\b|\b0 accidents\b|\bno reported accidents\b|\bclean carfax\b/;
 const SAID_NONE = /\bno accidents?\b|\baccidents?\s*[?:\-–—]+\s*(?:no|none|nope|zero|0)\b(?![- ]?(?:injur|one (?:was )?hurt))|\baccident[- ]free\b|never (?:been )?in an accident|\bzero accidents\b|\bno damage\b|\bno significant damage\b|\bnever (?:been )?wrecked\b|\bno wrecks?\b/;
-const SAID_ACCIDENT = /\baccidents?\b|\bcollision\b|fender[- ]bender|\b(?:frame|structural|front[- ]end|rear[- ]end|body|hail) damage\b|airbags? (?:deployed|popped)|\bwas hit\b|got hit|been hit|rear[- ]ended|\btotaled\b|\bwreck(?:ed|s)?\b|\bhit (?:a |by a )?(?:deer|pole|curb|car|truck|guardrail)\b/;
+const SAID_ACCIDENT = /\baccidents?\b|\bcollision\b|fender[- ]bender|\b(?:frame|structural|front[- ]end|rear[- ]end|body|hail) damage\b|airbags? (?:deployed|popped)|\bwas hit\b|\b(?:front|rear|side)[- ]hit\b|got hit|been hit|rear[- ]ended|\btotaled\b|\bwreck(?:ed|s)?\b|\bhit (?:a |by a )?(?:deer|pole|curb|car|truck|guardrail)\b/;
 
 // "Accident" naming what a history report covers, not saying this car had one: "Verified ownership, accident, and
 // title history" (Cars.com), "accident history", "accident records". ("The police accident report" still counts.)
 const ACCIDENT_AS_REPORT_TOPIC = /\b(?:ownership,? )?accidents?,? (?:(?:and |& )?(?:title|ownership|service|damage) )?(?:history|records?|checks?)\b/g;
 
+/** One accident of this car's, in the seller's words: "minor accident in 2022, rear bumper replaced", "was in a small accident". */
+const OWN_ACCIDENT = /\b(?:minor|small|light|slight|prior|previous|one|1) (?:front[- ]end |rear[- ]end |parking lot )?(?:accident|collision|fender[- ]bender)\b[^.!?]{0,60}\b(?:repaired|replaced|fixed|repainted)\b|\b(?:car|it|vehicle) (?:was|has been) (?:in|involved in) (?:a|an|one) (?:minor |small |light )?(?:accident|collision|fender[- ]bender)\b/;
+
 function findAccident(text: string): AccidentStatus {
   const t = text.replace(SAFETY_FEATURE, " ").replace(ACCIDENT_AS_REPORT_TOPIC, " ");
   // "0 accidents reported" (CarGurus) contains "accidents reported": "none" phrases come out first.
   if (hasUnnegated(t.replace(new RegExp(HISTORY_NONE.source, "g"), " "), HISTORY_ACCIDENT)) return "reported";
+  // A history box that says none, and the seller naming one accident and what was fixed: the two disagree, and the bad
+  // news counts (Dec 26: Auto Search held such a car for review, the same page pasted said "none").
+  if (hasUnnegated(t.replace(new RegExp(HISTORY_NONE.source, "g"), " "), OWN_ACCIDENT)) return "reported";
   if (HISTORY_NONE.test(t)) return "none";
   // Free text: remove "no accidents"-style phrases first so their words don't count as a report.
   const rest = t.replace(new RegExp(HISTORY_NONE.source, "g"), " ").replace(new RegExp(SAID_NONE.source, "g"), " ");
@@ -976,7 +1140,7 @@ export function reviewsSayBranded(page: string): boolean {
   return /\b(?:salvage[d]?|rebuilt|reconstructed|flood(?:ed)?|branded)\s+(?:title|tittle|titel)\b|\b(?:title|tittle)\s*(?:is|was)?\s*(?:salvage[d]?|rebuilt|branded)\b/i.test(reviews);
 }
 
-export function thisCarPart(page: string): { raw: string; mixed: boolean } {
+export function thisCarPart(page: string, subject: Named | null = null): { raw: string; mixed: boolean; /** Cut at a list of car cards with no heading. */ cards?: true } {
   const raw = page.replace(SITE_NOTICES, "\n");
   const lines = raw.split(/\r?\n/);
   const at: number[] = [];
@@ -987,7 +1151,9 @@ export function thisCarPart(page: string): { raw: string; mixed: boolean } {
   }
   const isHeading = (l: string) => l.trim().length <= 60 && OTHER_CARS_HEADING.test(l.trim());
   // Card lists without a heading: only in the later part of the page (this car's own title and miles come first).
-  const card = lines.findIndex((l, k) => at[k] >= chars * 0.4 && l.trim().length <= 60 && CARD_TITLE.test(l.trim()) &&
+  // With no car to look for, no name is read (and no clock: the home page's examples are built ahead of time).
+  const names = (t: string) => !!subject && carsNamed(t).some((c) => sameCar(c, subject));
+  const card = lines.findIndex((l, k) => at[k] >= chars * 0.4 && !names(l) && !/\$\s?\d.*\bmi|\bmi.*\$\s?\d/i.test(l) && l.trim().length <= 60 && CARD_TITLE.test(l.trim()) &&
     lines.slice(k + 1, k + 5).some((n) => CARD_FACT.test(n.trim())));
   const cardAt = card > 0 ? (/^(?:used|new|certified|cpo|pre-owned)$/i.test(lines[card - 1].trim()) ? card - 1 : card) : -1;
   const priceOrMiles = /\$\s?\d|\b\d{1,3}(?:,\d{3})+\s*(?:mi\b|miles\b)|\b\d{2,3}k\s*(?:mi\b|miles\b)?|\b\d{3,6}\s*(?:cash|obo|firm)\b/i;
@@ -999,8 +1165,12 @@ export function thisCarPart(page: string): { raw: string; mixed: boolean } {
   if (!starts.length) return { raw, mixed: false };
   for (const i of starts) {
     const head = lines.slice(0, i).join("\n");
+    // The page's own car is only named below: what's above is a banner ("$2,000 down on 2025 and 2026 models"), not it.
+    if (subject && !names(head) && names(lines.slice(i, i + 2).join("\n"))) continue;
+    // Another car's title right under the heading, and this one's above it: this car's part ends here, whatever it lacks.
+    if (subject && isHeading(lines[i]) && names(head) && carsNamed(lines.slice(i + 1, i + 3).join("\n")).some((c) => !sameCar(c, subject))) return { raw: head, mixed: false };
     // This car's price or miles come before it: the car's part ends here.
-    if (i > 0 && priceOrMiles.test(head)) return { raw: head, mixed: false };
+    if (i > 0 && priceOrMiles.test(head)) return { raw: head, mixed: false, ...(i === cardAt ? { cards: true as const } : {}) };
     // Facebook's "Today's picks" is also a menu link above the car (logged in): only ever the end of this car's part.
     if (/^(?:today['’]s picks|related searches)$/i.test(lines[i].trim())) continue;
     // Only the car's title so far ("2023 Toyota Camry Hybrid" above a photo viewer labelled "Accessible
@@ -1056,7 +1226,9 @@ export function ocrThousands(raw: string): string {
   const digits = (s: string) => s.replace(/[Oo]/g, "0").replace(/[lI]/g, "1");
   const fixed = raw
     .replace(/\$\s?[\dOolI][\dOolI,.]*[\dOolI]/g, (m) => ((m.match(/\d/g) ?? []).length >= 2 ? digits(m) : m))
-    .replace(/(?<![\w,.$])[\dOolI][\dOolI,]*[\dOolI](?=\s?(?:mi\b|miles\b))/g, (m) => ((m.match(/\d/g) ?? []).length >= 2 && /\d/.test(m[0]) ? digits(m) : m));
+    .replace(/(?<![\w,.$])[\dOolI][\dOolI,]*[\dOolI](?=\s?(?:mi\b|miles\b))/g, (m) => ((m.match(/\d/g) ?? []).length >= 2 && /\d/.test(m[0]) ? digits(m) : m))
+    // After a mileage label ("Miles: 98,1OO", "Odometer 112,OOO"): only a number shaped in thousands groups, starting with a digit.
+    .replace(/(\b(?:mileage|odometer|odo|miles)\b:?\s*)(\d[\dOolI]{0,2}(?:,[\dOolI]{3})+)(?![\w,])/gi, (m, label: string, n: string) => `${label}${digits(n)}`);
   return fixed.replace(/(?<![\d.,])(\d{1,3})\.(\d{3})(?![\d.,]|\s?(?:l\b|liters?\b|litres?\b))/gi, (m, a: string, b: string, at: number, s: string) => {
     const before = s.slice(Math.max(0, at - 22), at);
     const after = s.slice(at + m.length, at + m.length + 22);
@@ -1094,10 +1266,22 @@ export function parseListing(input: string): ParsedListing {
   const raw = withoutSellerReviews(unglue(ocrThousands(input.slice(0, MAX_LISTING_CHARS))).replace(MARKET_RANGE_BOX, " "));
   const { url, host } = findUrl(raw);
   // This car's facts come from its own part of the page, not the "Similar vehicles" below it.
-  const { raw: carRaw, mixed } = thisCarPart(raw);
+  // A dealer site's menu names its new cars above this one ("2026 Outback" over a used Camry): they're left out when
+  // the page's own VIN, miles or address say which car it's about (lib/listing/subject). Before the cut below: a priced
+  // banner up there would make this car's own title look like the first of the "other cars".
+  const whole = pageSubject(raw);
+  const part = thisCarPart(whole.text, whole.car ?? whole.only);
+  // A results page (car after car, each with its own VIN, under no heading) isn't about its first one.
+  // Nor does a cut settle anything that takes away the one car whose year the VIN has.
+  const cutAway = whole.yearUnclear && !carsNamed(part.raw).some((c) => whole.yearUnclear!.includes(c.year));
+  const inPart = part.cards && whole.vinUnclear ? whole : cutAway ? { ...whole, text: part.raw } : pageSubject(part.raw);
+  const { text: carRaw, unclear, car, only, vinUnclear, menuOnly } = inPart;
+  const mixed = part.mixed || unclear.length > 0;
+  const subject = car ?? (unclear.length ? null : whole.car);
   const card = findDealerCard(raw);
   const own = findVin(carRaw);
-  const { vin, typed: vinTyped } = own.vin ? own : findVin(raw);
+  // Several cars, each with its own VIN, and nothing saying which is for sale: the first one's VIN isn't this car's.
+  const { vin, typed: vinTyped } = vinUnclear ? { vin: null, typed: null } : own.vin ? own : findVin(raw);
   // Facts come from the text without its links: a search link's
   // "makeCode=TOYOTA&startYear=2018" are filters, not this car.
   const text = normalizeText(carRaw.replace(URL_RE, " "));
@@ -1107,9 +1291,14 @@ export function parseListing(input: string): ParsedListing {
   const kind = vin && (isOnlyVin(raw, vinTyped ?? vin) || onlyUrl) ? "vin" : onlyUrl ? "url" : "text";
 
   const unsure: Unsure[] = [];
-  const found = findMakeModel(text);
+  const first = findMakeModel(text);
+  // The page's own car over the first make it prints, which can be the dealer's name ("Marion Subaru", on a Toyota's page).
+  const named = subject ?? ((first.make && !first.model && only?.model) || unlistedMake(only) ? only : null);
+  const namedAt = named ? placeOf(text, named) : -1;
+  // The subject by its own record (a facts table or "Prius 2015" has no "2015 Prius" to find in the text).
+  const found = named && (namedAt >= 0 || subject) ? { make: named.make, model: named.model, at: namedAt >= 0 ? namedAt : first.make === named.make ? first.at : -1 } : first;
   let { make, model } = found;
-  let year = findYear(text, found.at);
+  let year = subject?.year ?? only?.year ?? findYear(text, found.at);
   // Two different cars named ("2019 Honda CR-V EX" and "2018 Toyota Corolla LE"): don't pick one.
   const titles = carTitles(carRaw);
   const years = [...new Set(titles.map((t) => t.year))];
@@ -1123,25 +1312,75 @@ export function parseListing(input: string): ParsedListing {
     unsure.push({ field: "make", values: makes });
     make = null;
     model = null;
+    // The model goes with the make: left out, a second reading could fill it in from another car ("Toyota Outback").
+    if (models.length > 1) unsure.push({ field: "model", values: models });
   } else if (models.length > 1) {
     unsure.push({ field: "model", values: models });
     model = null;
   }
+  // Several cars and none clearly the one for sale: "not sure", never the first (a menu's or a card's).
+  if (unclear.length) {
+    const differ = (f: "year" | "make" | "model") => [...new Set(unclear.map((c) => c[f]).filter((x): x is string & number => x != null))] as (string | number)[];
+    const ask = (field: "year" | "make" | "model") => {
+      const values = differ(field);
+      const open = values.length > 1 || (!!menuOnly && values.length > 0);
+      if (open && !unsure.some((u) => u.field === field)) unsure.push({ field, values });
+      return open;
+    };
+    if (ask("year")) year = null;
+    if (ask("make")) make = null;
+    if (ask("model") || make === null) model = null;
+  }
 
-  const docFeeSaid = findDocFee(text);
+  const place = findPlace(carRaw);
+  // The whole page, not only this car's part: a term "every advertised price" has is often printed under the other cars.
+  const feeSaid = findDocFee(text, raw.replace(URL_RE, " "), place?.slice(-2) ?? null);
+  const docFeeSaid = feeSaid.fee;
   const priced = readPrice(text, docFeeSaid, normalizeText(withoutPriceLists(carRaw).replace(URL_RE, " ")), mixed);
+  // A cash price and a lower price that needs the dealer's financing are two labelled choices, not two unexplained
+  // prices: the cash price is the price, the other is kept with its condition (never as the cash price).
+  const options = priceOptionsOf(text);
+  if (options && priced.unsure?.includes(options.cash) && priced.unsure.includes(options.financing)) {
+    priced.price = options.cash;
+    delete priced.unsure;
+  }
+  // "Asking $14,500-$15,000": a range isn't one price.
+  const range = priced.price != null && !priced.unsure ? priceRangeOf(text, priced.price) : null;
+  if (range) {
+    priced.unsure = undefined;
+    unsure.push({ field: "price", values: [`a range, ${usdText(range[0])} to ${usdText(range[1])}: ask for one price in writing`] });
+    priced.price = null;
+  }
   if (priced.unsure) unsure.push({ field: "price", values: priced.unsure });
   // With the price not sure, the fees on top of it aren't either (which stack do they belong to?).
-  let docFee = priced.unsure ? null : feesToTotal(text, priced.price) ?? docFeeSaid ?? priced.docFee ?? null;
+  let docFee = priced.unsure ? null : feesToTotal(text, priced.price) ?? docFeeSaid ?? (feeSaid.settled ? null : priced.docFee) ?? null;
   // A price that holds only with money down, the dealer's financing or a trade-in isn't the cash price: not sure, said why.
-  const termsData = priceTermsData(text, priced.price, docFee);
-  const terms = priceTermsOf(text, priced.price, docFee);
+  // Line breaks kept for the dealer products: "Documentation fee $799 / Protection package $1,495" are two lines.
+  const lined = carRaw.replace(URL_RE, " ").split(/\r?\n/).map(normalizeText).filter(Boolean).join("\n");
+  const termsData = priceTermsData(text, priced.price, docFee, lined);
+  const terms = priceTermsOf(text, priced.price, docFee, lined, termsData);
+  let advertised: number | null = null;
   if (terms) {
     unsure.push({ field: "price", values: [terms] });
+    advertised = priced.price;
     priced.price = null;
     docFee = null;
   }
-  const odo = readMiles(text);
+  // A dated past reading ("inspection on 07/14/2025 recorded 136,710 miles") is history, not a second answer for today's
+  // odometer: read today's without it, and keep it for the chronology check (scam/rules "ad-miles-lower"). When it's the
+  // only reading the ad gives, it stays the reading.
+  const earlier = earlierReadings(text);
+  let odo = readMiles(text);
+  if (earlier.length) {
+    const without = readMiles(earlier.reduce((t, e) => t.replace(e.quote, " "), text));
+    if (without.miles != null || without.unsure) odo = without;
+  }
+  // "Fees included in price / 62,410 miles": joined into one line, "price" looks like it introduces the number. With
+  // nothing read, the ad's own lines decide (only a single clear reading is taken).
+  if (odo.miles == null && !odo.unsure && !earlier.length && lined.includes("\n")) {
+    const byLine = readMiles(lined);
+    if (byLine.miles != null && !byLine.unsure) odo = byLine;
+  }
   if (odo.unsure) unsure.push({ field: "miles", values: odo.unsure });
   const painted = readColor(carRaw, text);
   if (painted.unsure) unsure.push({ field: "exteriorColor", values: painted.unsure });
@@ -1167,7 +1406,7 @@ export function parseListing(input: string): ParsedListing {
     accident: findAccident(text),
     exteriorColor: painted.color,
     ownerCount: findOwners(text),
-    place: findPlace(carRaw),
+    place,
     ownersMultiple: findOwners(text) == null && /\bmultiple owners\b|\bmore than one owner\b|\b(?:one|single|1)[- ]owner(?: vehicle)?:? no\b/.test(text),
     accidentOrDamage: /\baccident or damage reported\b|\baccident\/damage reported\b/.test(text),
     adMpg: findAdMpg(text),
@@ -1179,7 +1418,15 @@ export function parseListing(input: string): ParsedListing {
     dealerName: findDealerName(carRaw) ?? card?.name ?? null,
     dealerCard: card,
     ...(unsure.length ? { unsure } : {}),
+    ...(unclear.length && !menuOnly ? { carsNamed: unclear } : {}),
     ...(termsData ? { priceTerms: termsData } : {}),
+    ...(advertised != null ? { advertised } : {}),
+    ...(earlier.length ? { earlierMiles: earlier } : {}),
+    ...(odo.miles != null && odometerKmOf(text) != null && !/\b\d[\d,]*\s*(?:miles|mi)\b/.test(text) ? { odometerKm: odometerKmOf(text)! } : {}),
+    ...(priced.price != null && !termsData && addonsOf(lined).some((x) => x.status === "unclear") ? { addonsUnclear: addonsOf(lined).filter((x) => x.status === "unclear") } : {}),
+    ...(options && priced.price === options.cash ? { priceOptions: { cash: options.cash, financing: options.financing, condition: options.condition } } : {}),
+    // "Plus tax, title and fees", "+ dealer fees" with no amount: the dealer's fee is unknown, not $0.
+    ...(docFee == null && priced.price != null && /\b(?:plus|\+)\s*(?:all\s+)?(?:(?:applicable |sales )?tax(?:es)?,?\s*(?:and\s+)?)?(?:(?:title|tags?|registration|license),?\s*(?:and\s+)?)*(?:dealer\s+|doc(?:ument(?:ation|ary)?)?\s+|dealer doc\s+)?fees?\b(?!\s*(?:of|\$|\d))|\b(?:dealer |doc(?:ument(?:ation)?)? )?fees? (?:are )?(?:extra|not included|additional)\b/.test(text) ? { feeUnstated: true } : {}),
   };
 }
 

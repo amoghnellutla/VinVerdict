@@ -39,7 +39,7 @@ describe("his rules", () => {
     const adOnly = fitCheck(DEFAULT_RULES, fitFacts({ ...base, adAccident: "none", report: { damage: "unknown", title: "unknown" }, feed: { name: "Auto.dev", accidentCount: 0 } }));
     expect(adOnly.items.find((i) => i.id === "accidents")).toMatchObject({ status: "unknown", detail: expect.stringMatching(/ad says no accidents, but no history report/) });
     expect(adOnly.overall).toBe("unknown");
-    expect(adOnly.items.find((i) => i.id === "title")).toMatchObject({ status: "met", detail: "Clean title (the ad says so)" });
+    expect(adOnly.items.find((i) => i.id === "title")).toMatchObject({ status: "unknown", detail: "The ad says clean; not on record yet" });
     expect(adOnly.pluses).toContain("Black (your preferred color)");
     const read = fitCheck(DEFAULT_RULES, fitFacts({ ...base, adAccident: "none", report: { damage: "none", title: "clean" }, feed: null }));
     expect(read.overall).toBe("met");

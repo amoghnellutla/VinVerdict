@@ -38,7 +38,7 @@ describe("the collector's run report", () => {
     expect(run.reports![0]).toMatchObject({ key: report.key, call: report.call, name: report.name });
     expect(cleanRun({ pages: [page], fits: [] }, NOW)).not.toHaveProperty("reports");
     // More than it keeps: only the first (newest) few.
-    const many = cleanRun({ pages: [page], fits: [], reports: Array.from({ length: 6 }, () => report) }, NOW)!;
+    const many = cleanRun({ pages: [page], fits: [], reports: Array.from({ length: 12 }, () => report) }, NOW)!;
     expect(many.reports).toHaveLength(REPORTS_KEPT);
     expect(JSON.stringify(many).length).toBeLessThan(150_000);
   });

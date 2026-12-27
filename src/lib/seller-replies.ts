@@ -14,7 +14,7 @@ import { moneyBeforeViewing } from "@/lib/seller-demand";
 
 /** The ad rules that can fire from words in a message. */
 const MESSAGE_RULES = new Set([
-  "pay-gift-card", "pay-wire", "pay-app-upfront", "pay-app", "deposit-first", "shipping-only", "seller-remote",
+  "pay-gift-card", "pay-wire", "pay-app-upfront", "pay-app", "deposit-first", "pay-third-party", "shipping-only", "seller-remote",
   "no-inspection", "rushed", "curbstoning", "lien", "title-washing", "auction", "odometer-unknown",
 ]);
 
@@ -28,6 +28,9 @@ export const REPLY: Record<string, string> = {
   "pay-app-upfront": NO_DEPOSIT,
   "deposit-first": NO_DEPOSIT,
   "pay-app": "I'd rather pay at a bank, once the title is signed over to me.",
+  // Not a negotiation and not a reply to whoever redirected the payment: what the buyer tells the business itself,
+  // on a number they looked up (the warning's reason says how).
+  "pay-third-party": "I'll pay only the business (or the person on the title) directly, in person or at a bank. I'm confirming the payment details with your office on its published number first.",
   "shipping-only": IN_PERSON,
   "email-hidden": "I'll keep our messages here on the site. When can I see the car and the title in person?",
   "seller-remote": IN_PERSON,

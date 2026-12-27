@@ -96,7 +96,21 @@ describe("recalls", () => {
 
   it("handles no results", () => {
     expect(parseRecalls({ Count: 0, results: [] })).toEqual([]);
-    expect(parseRecalls(null)).toEqual([]);
+    // NHTSA's "nothing on file" (HTTP 400 + Count 0, turned into this by the client) is an answer too.
+    expect(parseRecalls({ Count: 0 })).toEqual([]);
+  });
+
+  // G12: a broken answer used to read as "no recalls" / "no complaints" (and was cached for days).
+  it("an empty or broken answer throws instead of reading as none (never a false clean result)", () => {
+    for (const bad of [null, undefined, "", {}, { Message: "Error" }, { results: null }, { results: "x" }, "<html>Service Unavailable</html>", { Count: 3 }]) {
+      expect(() => parseRecalls(bad), JSON.stringify(bad)).toThrow();
+      expect(() => summarizeComplaints(bad), JSON.stringify(bad)).toThrow();
+      expect(() => parseRatingVariants(bad), JSON.stringify(bad)).toThrow();
+    }
+    expect(summarizeComplaints({ Count: 0 }).total).toBe(0);
+    expect(parseRatingVariants({ Count: 0, Message: "Results returned successfully", Results: [] })).toEqual([]);
+    // Junk rows inside a real list are skipped, not crashed on.
+    expect(parseRecalls({ Count: 2, results: [null, 7, { NHTSACampaignNumber: "17V123000" }] })).toHaveLength(1);
   });
 });
 

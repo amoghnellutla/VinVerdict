@@ -6,7 +6,7 @@
  */
 
 import { REF } from "@/lib/sources";
-import type { Alt, BuyerReport, Call, Line, Tag } from "./report";
+import { BLOCKER, buyBlockers, type Alt, type BuyerReport, type BuyEvidence, type Call, type Line, type Tag } from "./report";
 
 type Obj = Record<string, unknown>;
 
@@ -65,6 +65,8 @@ function cleanAlt(v: unknown): Alt | null {
     feesIn: a.feesIn === true,
     tier: typeof a.tier === "string" && /^[a-z-]{1,20}$/.test(a.tier) ? a.tier : null,
     note: text(a.note, 160),
+    ...(typeof a.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/i.test(a.vin) ? { vin: a.vin.toUpperCase() } : {}),
+    ...(a.titleOnRecord === true ? { titleOnRecord: true } : {}),
   };
 }
 
@@ -101,6 +103,15 @@ export function cleanReport(raw: unknown): BuyerReport | null {
   const vin = typeof r.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/.test(r.vin) ? r.vin : null;
   const p = obj(r.photos);
   const phone = typeof r.phone === "string" && /^\(\d{3}\) \d{3}-\d{4}$/.test(r.phone) ? r.phone : null;
+  const e = obj(r.evidence);
+  const evidence: BuyEvidence | undefined = e ? { priced: e.priced === true, titleOnRecord: e.titleOnRecord === true, rulesMet: e.rulesMet === true, pageRead: e.pageRead === true, feesKnown: e.feesKnown === true, vinDecoded: e.vinDecoded === true, pageAgrees: e.pageAgrees === true, milesAgree: e.milesAgree === true } : undefined;
+  const pagePrice = whole(r.pagePrice);
+  const conditions = texts(r.conditions, 6, 300);
+  // A stored "Buy it" is believed only with its evidence on record (a report from before 2026-12-24, or one whose
+  // evidence is incomplete, reads as Buy if, with what's missing as its conditions): never an unsupported Buy.
+  // A page price that disagrees with the card is a conflict whatever the stored evidence says (no Buy, as when sent).
+  const conflict = pagePrice != null && pagePrice > 0 && pagePrice !== price;
+  const blockers = call === "buy" ? [...new Set([...buyBlockers(evidence), ...(conflict ? [BLOCKER.pageAgrees] : [])])] : [];
   return {
     v: 1,
     key,
@@ -111,11 +122,11 @@ export function cleanReport(raw: unknown): BuyerReport | null {
     miles: whole(r.miles, 1_000_000),
     vin,
     at,
-    call,
+    call: blockers.length ? "buy-if" : call,
     headline: text(r.headline, 400),
     why: texts(r.why, 6, 400),
     by: r.by === "ai" ? "ai" : "code",
-    conditions: texts(r.conditions, 6, 300),
+    conditions: blockers.length ? [...conditions, ...blockers.filter((b) => !conditions.includes(b))].slice(0, 6) : conditions,
     instead: cleanAlt(r.instead),
     rules: list(r.rules, 12).flatMap((x) => {
       const u = obj(x);
@@ -159,6 +170,8 @@ export function cleanReport(raw: unknown): BuyerReport | null {
     checklist: texts(r.checklist, 10, 240),
     changeMind: texts(r.changeMind, 4, 300),
     gaps: texts(r.gaps, 8, 300),
+    ...(evidence ? { evidence } : {}),
+    ...(pagePrice != null && pagePrice > 0 ? { pagePrice } : {}),
   };
 }
 

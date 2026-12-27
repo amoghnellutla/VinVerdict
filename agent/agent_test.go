@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -210,5 +213,56 @@ func TestWallProblem(t *testing.T) {
 	}
 	if s := wallProblem([]string{"Facebook"}); s != "" {
 		t.Fatalf("Facebook only: %q", s)
+	}
+}
+
+func TestAPromisingListingStartsItsDeepCheckOnceAnHour(t *testing.T) {
+	home := t.TempDir()
+	var ran []string
+	var fail error
+	a := &Agent{paths: Paths{Home: home}, launch: func(args ...string) error {
+		ran = append(ran, strings.Join(args, " "))
+		return fail
+	}}
+	now := time.Now()
+	step := func(got map[string]any, at time.Time, want bool, runs int) {
+		t.Helper()
+		a.wakeWork(got)
+		if ok := a.workIfDue(at); ok != want || len(ran) != runs {
+			t.Fatalf("%v: started %v (want %v), %d starts (want %d)", got, ok, want, len(ran), runs)
+		}
+	}
+	// As the answer arrives: a number decoded from JSON, or none from an older VinVerdict.
+	step(map[string]any{"matched": 1.0}, now, false, 0)
+	step(map[string]any{"wake": 0.0}, now, false, 0)
+	step(map[string]any{"wake": "2"}, now, false, 0)
+
+	// A run is going: not now, but not forgotten.
+	lock := filepath.Join(home, "run.lock")
+	if err := os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	step(map[string]any{"wake": 2.0}, now, false, 0)
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	step(nil, now, true, 1)
+	step(nil, now.Add(2*time.Hour), false, 1) // nothing new since
+
+	// Another within the hour waits for the hour to pass.
+	step(map[string]any{"wake": 1.0}, now.Add(30*time.Minute), false, 1)
+	step(nil, now.Add(61*time.Minute), true, 2)
+
+	// A start that failed is tried again, an hour later.
+	fail = errors.New("no Python")
+	later := now.Add(3 * time.Hour)
+	step(map[string]any{"wake": 1.0}, later, false, 3)
+	step(nil, later.Add(time.Minute), false, 3)
+	fail = nil
+	step(nil, later.Add(time.Hour), true, 4)
+	for _, r := range ran {
+		if r != "--work" {
+			t.Fatalf("started with %q", r)
+		}
 	}
 }

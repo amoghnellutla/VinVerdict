@@ -8,7 +8,7 @@ import { dealSummaryText } from "@/lib/deal/summary";
 import { AREA_LABEL, type AreaStatus, type Level } from "@/lib/decision";
 import { usd } from "@/lib/format";
 import { MAX_LISTING_CHARS } from "@/lib/listing/parse";
-import { compareFinalists, knownCosts, MAX_FINALISTS, milesCell, missingInputs, pastedCar, savedCar, SCOPE_LABEL, type CompareCar } from "@/lib/workspace/compare";
+import { compareFinalists, comparisonText, knownCosts, MAX_FINALISTS, milesCell, missingInputs, pastedCar, savedCar, SCOPE_LABEL, type CarStanding, type CompareCar } from "@/lib/workspace/compare";
 import type { SavedCar } from "@/lib/workspace/local";
 
 export const LEVEL_TAG: Record<Level, string> = {
@@ -42,6 +42,8 @@ export function CompareFinalists({ saved, listed }: { saved: SavedCar[]; /** My 
   const [n, setN] = useState(0);
   // Open to start with when there's little to tick; then it stays as the buyer leaves it.
   const [pasteOpen, setPasteOpen] = useState(saved.length < 2);
+  // "Copy" result: copied, or the text shown to select by hand when the browser won't allow copying.
+  const [copied, setCopied] = useState<"done" | "manual" | null>(null);
   const room = MAX_FINALISTS - saved.length - pasted.length;
 
   const cars = useMemo(() => [...saved.map(savedCar), ...pasted.map((p) => pastedCar(p.text, p.id))].slice(0, MAX_FINALISTS), [saved, pasted]);
@@ -90,9 +92,39 @@ export function CompareFinalists({ saved, listed }: { saved: SavedCar[]; /** My 
       ) : (
         <>
           <div className="mt-5 max-w-3xl space-y-3" role="status">
-            {r.lead ? <p className="font-semibold">{r.lead.why}</p> : <p className="font-semibold">{r.noLead}</p>}
+            {/* The same headline the copied text starts with: the outcome, the price fact, each car's next step. */}
+            <p className="font-semibold">{r.headline}</p>
             {r.scopeNote && <p className="rounded-md bg-warn-soft px-4 py-3 text-sm">{r.scopeNote}</p>}
+            <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[11rem_1fr]">
+              <dt className="font-medium text-muted">Cheapest known price</dt>
+              <dd className="nums">{r.dimensions.cheapest?.text ?? r.priceGap ?? "No price difference can be said yet on figures that cover the same thing."}</dd>
+              <dt className="font-medium text-muted">Most complete paperwork</dt>
+              <dd>{r.dimensions.paperwork.text}</dd>
+            </dl>
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(comparisonText(r));
+                  setCopied("done");
+                } catch {
+                  setCopied("manual");
+                }
+              }}
+            >
+              Copy this comparison
+            </button>
+            {copied === "done" && <span className="text-sm text-good" role="status">Copied. No VIN, seller contact or listing text is in it.</span>}
+          </div>
+          {copied === "manual" && (
+            <label className="mt-2 block max-w-3xl text-sm">
+              Your browser didn&apos;t allow copying. Select the text below and copy it:
+              <textarea readOnly rows={8} className="field mt-1 w-full font-mono text-xs" value={comparisonText(r)} onFocus={(e) => e.currentTarget.select()} />
+            </label>
+          )}
           {/* Focusable so keyboard users can scroll it sideways on small screens. */}
           <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Finalists compared (scrolls sideways on small screens)">
             <table className="w-full min-w-[40rem] text-left align-top">
@@ -113,7 +145,7 @@ export function CompareFinalists({ saved, listed }: { saved: SavedCar[]; /** My 
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {rows(r.lowest, byId, r.order).map((row) => (
+                {rows(r.lowest, byId, r.order, new Map(r.dimensions.ready.map((x) => [x.id, x]))).map((row) => (
                   <tr key={row.label} className="align-top">
                     <th scope="row" className="py-2.5 pr-4 text-sm font-medium text-muted">{row.label}</th>
                     {r.order.map((c) => <td key={c.id} className="nums py-2.5 pr-4">{row.cell(c)}</td>)}
@@ -123,8 +155,9 @@ export function CompareFinalists({ saved, listed }: { saved: SavedCar[]; /** My 
             </table>
           </div>
           <p className="mt-3 max-w-3xl text-sm text-muted">
-            Order: no serious warning first, then the most checked, then the fewest open questions, then the lower figure of the same kind. A car is never put
-            ahead because something about it is unknown, and an unknown cost is never counted as $0.
+            Order: no serious warning first, then nothing blocking (who can sell it, a lien, a branded title), then the most checked, then the lower figure of the
+            same kind. The same fact said several ways is one question, and questions are never counted: a car leads only when it has no question the other
+            car doesn&apos;t. A car is never put ahead because something about it is unknown, and an unknown cost is never counted as $0.
           </p>
         </>
       )}
@@ -135,7 +168,20 @@ export function CompareFinalists({ saved, listed }: { saved: SavedCar[]; /** My 
 const List = ({ items, empty, tone = "" }: { items: string[]; empty: string; tone?: string }) =>
   items.length ? <ul className={`space-y-1 text-sm ${tone}`}>{items.map((x) => <li key={x}>{x}</li>)}</ul> : <span className="text-sm text-muted">{empty}</span>;
 
-function rows(lowest: Partial<Record<string, string>>, byId: Map<string, SavedCar>, cars: CompareCar[]): { label: string; cell: (c: CompareCar) => ReactNode }[] {
+/** One issue per fact, with how many saved lines back it (the same accident said three ways is one line here). */
+const Issues = ({ items, empty, tone = "" }: { items: CarStanding["issues"]; empty: string; tone?: string }) =>
+  items.length ? (
+    <ul className={`space-y-1 text-sm ${tone}`}>
+      {items.map((x) => (
+        <li key={x.code}>
+          {x.text}
+          {x.evidence.length > 1 && <span className="block text-xs text-muted">One question, {x.evidence.length} saved mentions: {x.evidence.join("; ")}</span>}
+        </li>
+      ))}
+    </ul>
+  ) : <span className="text-sm text-muted">{empty}</span>;
+
+function rows(lowest: Partial<Record<string, string>>, byId: Map<string, SavedCar>, cars: CompareCar[], standing: Map<string, CarStanding>): { label: string; cell: (c: CompareCar) => ReactNode }[] {
   const s = (c: CompareCar) => byId.get(c.id);
   const anySeller = cars.some((c) => c.snap.price.sellerTotal != null);
   const anySaved = cars.some((c) => s(c));
@@ -152,6 +198,7 @@ function rows(lowest: Partial<Record<string, string>>, byId: Map<string, SavedCa
             <span className="tag ml-2 bg-surface-muted text-foreground">{SCOPE_LABEL[p.scope]}</span>
             {low && <span className="block text-sm text-good">Lowest of the {SCOPE_LABEL[p.scope].toLowerCase()} figures</span>}
             <span className="block text-sm text-muted">{p.what}</span>
+            {p.open && <span className="block text-sm text-warn">Could still go up: {p.open}</span>}
           </>
         );
       },
@@ -166,8 +213,17 @@ function rows(lowest: Partial<Record<string, string>>, byId: Map<string, SavedCa
         return <><span className={`font-semibold ${c.snap.miles.disputed ? "text-warn" : ""}`}>{m.text}</span>{m.note && <span className="block text-sm text-muted">{m.note}</span>}</>;
       },
     },
-    { label: "Serious warnings", cell: (c) => <List items={c.snap.concerns.filter((x) => x.severity === "stop").map((x) => x.title)} empty="None found so far" tone="text-bad" /> },
-    { label: "Open questions", cell: (c) => <List items={c.snap.concerns.filter((x) => x.severity === "verify").map((x) => x.title)} empty="None found so far" /> },
+    { label: "Serious warnings", cell: (c) => <Issues items={(standing.get(c.id)?.issues ?? []).filter((x) => x.severity === "stop")} empty="None found so far" tone="text-bad" /> },
+    { label: "Open questions", cell: (c) => <Issues items={(standing.get(c.id)?.issues ?? []).filter((x) => x.severity === "verify")} empty="None found so far" /> },
+    {
+      label: "Ready for the next step",
+      cell: (c) => {
+        const st = standing.get(c.id);
+        if (!st) return "–";
+        if (st.ready) return <span className="text-sm font-semibold text-good">Yes: go see it, with a mechanic&apos;s inspection</span>;
+        return <span className={`text-sm font-semibold ${st.serious || st.blocked ? "text-bad" : "text-warn"}`}>Not yet. {st.next ?? "Settle what's still missing."}</span>;
+      },
+    },
     { label: "Fuel and upkeep a year", cell: (c) => (c.snap.running ? <>{usd(c.snap.running.perYear)} <span className="text-sm text-muted">estimate, {c.snap.running.label}</span></> : <span className="text-muted">Unknown (not $0): needs the full check&apos;s EPA match</span>) },
     { label: "Known costs so far", cell: (c) => <span className="text-sm">{knownCosts(c).text}</span> },
     { label: "Still missing", cell: (c) => <List items={missingInputs(c)} empty="Nothing on this list" tone="text-muted" /> },

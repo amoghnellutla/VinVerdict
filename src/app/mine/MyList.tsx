@@ -4,7 +4,7 @@ import { dealSummaryText } from "@/lib/deal/summary";
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { EvidenceList } from "@/components/cars/EvidenceLines";
-import { ExternalLink } from "@/components/ExternalLink";
+import { CarOptions } from "@/components/CarOptions";
 import { mpgText, powertrainText } from "@/lib/cars/display";
 import { usdWithFee } from "@/lib/format";
 import { MAX_FINALISTS } from "@/lib/workspace/compare";
@@ -139,11 +139,7 @@ export function MyList() {
                 <span className={`tag ml-2 ${LEVEL_TAG[c.level]}`}>{c.verdict}</span>
               </p>
               <EvidenceList e={evidenceOf(c)} />
-              {c.details?.sourceUrl && (
-                <p className="mt-1 text-sm">
-                  <ExternalLink href={c.details.sourceUrl} className="link">{host(c.details.sourceUrl)}</ExternalLink>
-                </p>
-              )}
+              <CarOptions car={c.title} url={c.details?.sourceUrl} fill={c.text} openLabel={c.details?.sourceUrl ? `Open the listing on ${host(c.details.sourceUrl)}` : undefined} />
               {c.details?.deal && <p className="mt-1 text-sm font-semibold">{dealSummaryText(c.details.deal)}</p>}
               <label className="mt-3 block text-sm">
                 <span className="font-semibold">Your notes</span>
@@ -159,7 +155,6 @@ export function MyList() {
                 />
               </label>
               <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-                <a href={`/#listing=${encodeURIComponent(c.text)}`} className="link font-semibold">Check it again</a>
                 <button
                   type="button"
                   className="link"

@@ -1,10 +1,13 @@
 import "server-only";
 
+import { myRulesAction } from "@/app/actions/rules";
 import { reviewForUrls } from "@/lib/searches/review-urls";
+import { deepLookup } from "@/lib/searches/deep-lookup";
+import { cleanDeepList, withRules } from "@/lib/searches/deep-result";
 import { cleanLedger, ledgerOf } from "@/lib/searches/listed";
-import { withdrawn } from "@/lib/searches/run-view";
+import { notBacked, withdrawn } from "@/lib/searches/run-view";
 import { listCollectorRuns, listFound, listSearches } from "@/lib/searches/store";
-import { withdrawnWhy } from "./policy";
+import { notedPrices, reportsDeep, withdrawnWhy } from "./policy";
 import type { InboxRow } from "./store";
 
 /** The newest car notes checked again when the inbox opens (the collector checks at most 60 at send time too). */
@@ -35,8 +38,16 @@ export async function inboxWithdrawn(items: InboxRow[], vinMs = 3_000): Promise<
     // Unreadable: no take-down evidence (nothing is called gone), the other reasons still apply.
     const runs = await listCollectorRuns(5).catch(() => null);
     const listed = ledgerOf(runs?.ok ? runs.value.map((x) => cleanLedger(x.report.listed)) : []);
-    const why = withdrawn(urls, await reviewForUrls(all, urls, vinMs, listed));
-    return Object.fromEntries(withdrawnWhy(notes, (u) => why.get(u)));
+    const reviewed = await reviewForUrls(all, urls, vinMs, listed);
+    const why = withdrawn(urls, reviewed, notedPrices(notes));
+    // The deep checks' answers ride in the same run reports, with his saved rules applied as on the board. When either
+    // couldn't be read nothing is judged here; the page's own look at the board decides what a note may still say.
+    const mine = await myRulesAction().catch(() => null);
+    const deepOf = deepLookup(runs?.ok ? runs.value.flatMap((x) => cleanDeepList(x.report.deep)).map((d) => withRules(d, mine?.rules ?? null)) : []);
+    const read = all.every((x) => x.rows) && !!runs?.ok && !!mine;
+    const no = read ? notBacked(urls, reviewed, deepOf) : null;
+    const noReport = read ? notBacked(urls, reviewed, deepOf, true) : null;
+    return Object.fromEntries(withdrawnWhy(notes, (u) => why.get(u), (u, title) => (reportsDeep(title) ? noReport : no)?.get(u)));
   } catch {
     return {};
   }
