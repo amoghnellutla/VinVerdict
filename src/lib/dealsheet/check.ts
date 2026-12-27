@@ -14,7 +14,13 @@ import { checkPayment, checkPaymentWithFinal, monthlyPayment, PAYMENT_TOLERANCE 
 import type { DealLine, DealSheet } from "./parse";
 import { reconcile, type Reconcile } from "./reconcile";
 
-export type AdFacts = { price: number | null; docFee: number | null; sellerType: "dealer" | "private" | "unknown" };
+export type AdFacts = {
+  price: number | null;
+  docFee: number | null;
+  sellerType: "dealer" | "private" | "unknown";
+  /** The required down payment when the ad's price is the balance after it ("remaining balance after a required $2,995 down"). */
+  down?: number | null;
+};
 
 export type CheckInput = {
   sheet: DealSheet;
@@ -33,7 +39,9 @@ export type CheckInput = {
 };
 
 export type Verdict = "right" | "wrong" | "remove" | "check" | "credit" | "info";
-export type LineResult = { line: DealLine; verdict: Verdict; note: string; source?: SourceRef };
+/** `unclear`: an add-on the paper prices without saying whether it's required (a contractual fact to ask about, kept
+ * apart from the advice to say no to it). */
+export type LineResult = { line: DealLine; verdict: Verdict; note: string; source?: SourceRef; unclear?: true };
 /**
  * Where money to take off sits: the car's cash price (a price over the ad, a fee over the cap, padding), an optional
  * product the buyer can refuse, or the loan (dollars over its whole term). The three are never added together.
@@ -209,7 +217,11 @@ export function checkDealSheet(input: CheckInput): DealCheck {
   const confirmed = rec.confirmed || aiAll;
   const sure = (i: number) => confirmed || !!input.aiAgrees?.[i];
   const hidden: Hidden[] = [];
-  const adPrice = ad?.price ?? null;
+  // An ad whose price is the balance after a required down payment sells the car for price + down: the paper's
+  // full price is compared with that, not called the down payment "over the ad".
+  const adDown = ad?.price != null && ad.down != null && ad.down > 0 ? ad.down : 0;
+  const adPrice = ad?.price != null ? r2(ad.price + adDown) : null;
+  const adShown = adPrice == null ? "" : adDown ? `${usd(adPrice)}: the ad's ${usd(ad!.price!)} plus its required ${usd(adDown)} down payment` : usd(adPrice);
   const adFee = ad && ad.sellerType === "dealer" ? ad.docFee : null;
   const counted = sheet.lines.filter((l) => !l.declined && !l.fromAi);
   const sumOf = (kinds: string[]) => r2(counted.filter((l) => kinds.includes(l.kind)).reduce((s, l) => s + l.amount, 0));
@@ -251,12 +263,12 @@ export function checkDealSheet(input: CheckInput): DealCheck {
         const compared = r2(netPrice + destination);
         const afterText = after ? (Math.abs(compared - adPrice) <= 1 ? after : `${after} (${usd(compared)})`) : "";
         const over = r2(compared - adPrice);
-        if (over <= 1) return { line, verdict: "right", note: over < -1 ? `${usd(-over)} below the ${adWord} (${usd(adPrice)})${afterText}.` : `Matches the ${adWord} (${usd(adPrice)})${afterText}.` };
+        if (over <= 1) return { line, verdict: "right", note: over < -1 ? `${usd(-over)} below the ${adWord} (${adShown})${afterText}.` : `Matches the ${adWord} (${adShown})${afterText}.` };
         // Counted as money to take off only once the line's reading is confirmed.
-        if (sure(i)) hidden.push({ what: isNew ? "Price above the sticker or advertised price" : "Price above the ad", amount: over, why: `The ${adWord} was ${usd(adPrice)}; this paper says ${usd(compared)}${credits ? " after its discounts" : ""}.`, group: "price" });
+        if (sure(i)) hidden.push({ what: isNew ? "Price above the sticker or advertised price" : "Price above the ad", amount: over, why: `The ${adWord} was ${adShown}; this paper says ${usd(compared)}${credits ? " after its discounts" : ""}.`, group: "price" });
         return sure(i)
-          ? { line, verdict: "wrong", note: `${usd(over)} more than the ${adWord} (${usd(adPrice)})${afterText}. Ask them to honor it.` }
-          : { line, verdict: "check", note: `Reads as ${usd(over)} more than the ${adWord} (${usd(adPrice)})${afterText}. Check this line on the paper, then ask them to honor it.` };
+          ? { line, verdict: "wrong", note: `${usd(over)} more than the ${adWord} (${adShown})${afterText}. Ask them to honor it.` }
+          : { line, verdict: "check", note: `Reads as ${usd(over)} more than the ${adWord} (${adShown})${afterText}. Check this line on the paper, then ask them to honor it.` };
       }
       case "leaseFee":
         return { line, verdict: "check", note: "The leasing company's fee. Dealers sometimes add to it: ask for the leasing company's own amount in writing." };
@@ -329,8 +341,22 @@ export function checkDealSheet(input: CheckInput): DealCheck {
         if (isNew && line.name === "Accessories") {
           return { line, verdict: "check", note: "If it's printed on the window sticker, it's a factory or port option already in the sticker price; if not, it's a dealer add-on you can refuse.", source: REF.monroney };
         }
+      {
+        // What the paper itself says about the add-on (a fact) is kept apart from what to do about it (advice).
+        const said = /\b(?:optional|declin\w*|not required|not mandatory)\b/i.test(line.label) ? "optional"
+          : /\b(?:mandatory|required|non-?negotiable|must)\b/i.test(line.label) ? "required" : "unclear";
+        const called = line.name && line.name !== line.label ? ` (${line.name})` : "";
+        if (said === "required") {
+          hidden.push({ what: line.name ?? line.label, amount: line.amount, why: "The paper calls it required: part of this dealer's price unless they take it off.", group: "price" });
+          return { line, verdict: "check", note: `The paper calls this add-on${called} required. That's this dealer's condition, so count it in the price when you compare cars. Ask for it off, or for the price without it in writing; you can walk away if they won't.`, source: REF.ftcAddOns };
+        }
+        if (said === "unclear") {
+          hidden.push({ what: line.name ?? line.label, amount: line.amount, why: "A dealer add-on; the paper doesn't say whether it's required.", group: "optional" });
+          return { line, verdict: "remove", unclear: true, note: `Dealer add-on${called}. The paper doesn't say whether it's required: ask whether the ${Number.isInteger(line.amount) ? `$${line.amount.toLocaleString("en-US")}` : cents(line.amount)} ${line.label.toLowerCase()} is required to buy the car and whether it's already in the selling price. Most dealer add-ons are optional: if it is, say no and ask them to take it off.`, source: REF.ftcAddOns };
+        }
         hidden.push({ what: line.name ?? line.label, amount: line.amount, why: "An optional add-on.", group: "optional" });
-        return { line, verdict: "remove", note: `Optional add-on${line.name && line.name !== line.label ? ` (${line.name})` : ""}. You're saying no to it: ask them to take it off. If they say it's already installed, ask them to remove the charge anyway.`, source: REF.ftcAddOns };
+        return { line, verdict: "remove", note: `Optional add-on${called}. You're saying no to it: ask them to take it off. If they say it's already installed, ask them to remove the charge anyway.`, source: REF.ftcAddOns };
+      }
       case "loanProduct":
         if (line.name === "Car insurance") {
           return { line, verdict: "check", note: "Insurance on the car. A lender can require you to insure it, but you choose the insurer: compare quotes before buying it here." };

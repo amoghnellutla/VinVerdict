@@ -4,7 +4,7 @@ import { historyReportLink, RATING_TEXT } from "@/lib/report/checks";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
-import { newProofs, type CheckRating, type Proof, type ProofSummary } from "@/lib/evidence/combine";
+import { counts, newProofs, readFor, whatChanged, type CheckRating, type Proof, type ProofMatch, type ProofSummary, type VerdictView } from "@/lib/evidence/combine";
 import { readProof, SOURCE_NAME, type ProofKind } from "@/lib/evidence/parse";
 import type { LiveListing } from "@/lib/live/parse";
 import type { OcrProgress } from "@/lib/ocr";
@@ -77,6 +77,8 @@ type Props = {
   savedNote: string | null;
   /** AI mode on: whether this person is a visitor (needs the "I'm human" check). Null: AI mode off. */
   ai?: { guest: boolean } | null;
+  /** The page's verdict now (headline and findings), for "What changed?" after an attachment. */
+  verdict?: VerdictView;
 };
 
 /**
@@ -85,9 +87,27 @@ type Props = {
  * stays in the page: nothing is uploaded. Each item is sorted to its check
  * by what it says, rated, and feeds the verdict and the price.
  */
-export function CheckYourself({ vin, make, live, proofs, onProofs, summary, savedNote, ai = null }: Props) {
+export function CheckYourself({ vin, make, live, proofs, onProofs, summary, savedNote, ai = null, verdict }: Props) {
   const [reading, setReading] = useState<OcrProgress | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // The last attachment and the verdict just before it: "What changed?" compares it with the verdict now.
+  const [change, setChange] = useState<{ ids: string[]; before: VerdictView } | null>(null);
+  const changed = change && verdict
+    ? whatChanged({ added: proofs.filter((p) => change.ids.includes(p.id)), matches: summary.matches, before: change.before, after: verdict })
+    : null;
+  const changedRow = changed && change ? (
+    <WhatChanged
+      text={changed.text}
+      tone={changed.tone}
+      viewId={change.ids.find((id) => proofs.some((p) => p.id === id)) ?? null}
+      onUndo={() => {
+        const gone = new Set(change.ids);
+        latest.current.filter((p) => gone.has(p.id)).forEach((p) => p.thumb && URL.revokeObjectURL(p.thumb));
+        onProofs(latest.current.filter((p) => !gone.has(p.id)));
+        setChange(null);
+      }}
+    />
+  ) : null;
   // Latest list for the async reader and the unmount cleanup.
   const latest = useRef(proofs);
   useEffect(() => {
@@ -106,6 +126,11 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
     onProofs(latest.current.map((p) => (p.id === id && p.ai ? { ...p, ai: { ...p.ai, confirmed: true }, read: aiProofRead(p.ai.data, p.ai.sentText, true, p.ai.provider) } : p)));
   }
 
+  /** The person says a record whose VIN is only partly shown is this car's: it counts from now on (and can be removed). */
+  function confirmCar(id: string) {
+    onProofs(latest.current.map((p) => (p.id === id ? { ...p, confirmed: true } : p)));
+  }
+
   function add(items: (Attached | null)[], skipped = 0) {
     const read = items.filter((x): x is Attached => x !== null);
     const lost = items.length - read.length;
@@ -113,6 +138,7 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
     const { added: ok, repeats } = newProofs(latest.current, read);
     repeats.forEach((p) => p.thumb && URL.revokeObjectURL(p.thumb));
     onProofs([...latest.current, ...ok]);
+    if (ok.length && verdict) setChange({ ids: ok.map((x) => x.id), before: verdict });
     const moved = ok.filter((x) => x.movedFrom);
     const parts = [
       repeats.length ? `${repeats.length === 1 ? `"${repeats[0].label}" is` : `${repeats.length} items are`} already attached, so ${repeats.length === 1 ? "it's" : "they're"} counted once.` : "",
@@ -171,8 +197,9 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
       {/* Reports added from the follow-up box count in the verdict even before there's a VIN: shown here, removable. */}
       {!vin && proofs.length > 0 && (
         <div className="mt-4 max-w-2xl">
-          <p className="text-sm text-muted">Attached so far, counted in the verdict:</p>
-          {proofs.map((p) => <ProofCard key={p.id} p={p} vin={null} onRemove={() => remove(p.id)} />)}
+          {changedRow}
+          <p className="mt-3 text-sm text-muted">Attached so far, counted in the verdict unless it names another car:</p>
+          {proofs.map((p) => <ProofCard key={p.id} p={p} vin={null} match={summary.matches[p.id]} onRemove={() => remove(p.id)} onConfirm={() => confirmCar(p.id)} />)}
         </div>
       )}
       {!vin ? null : (
@@ -190,11 +217,16 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
 
           <DropBox busy={reading} onFiles={(f) => void addFiles(f, null)} onText={(t) => addText(t, null)} />
           {note && <p role="status" className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">{note}</p>}
+          {changedRow}
           {summary.otherVin.length > 0 && (
-            <p className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">
-              {summary.otherVin.length === 1 ? "One item is" : `${summary.otherVin.length} items are`} for a different VIN (
-              {[...new Set(summary.otherVin.flatMap((p) => p.read.vins))].join(", ")}), so {summary.otherVin.length === 1 ? "it isn't" : "they aren't"} counted.
-            </p>
+            <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn">
+              <p className="font-semibold">
+                {summary.otherVin.length === 1 ? "One item is" : `${summary.otherVin.length} items are`} set aside: nothing in {summary.otherVin.length === 1 ? "it" : "them"} changes this car&apos;s result.
+              </p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {summary.otherVin.map((p) => <li key={p.id}>{summary.matches[p.id]?.why}</li>)}
+              </ul>
+            </div>
           )}
 
           <ul className="mt-6 divide-y divide-border border-y border-border">
@@ -207,6 +239,8 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
               what={historyLink.what}
               rating={summary.rating.history}
               proofs={proofs.filter((p) => p.kind === "history")}
+              matches={summary.matches}
+              onConfirm={confirmCar}
               busy={reading}
               onFiles={(f) => void addFiles(f, "history")}
               onText={(t) => addText(t, "history")}
@@ -217,7 +251,7 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
                     Confirm: the report says so
                   </button>
                 ) : null
-              ) : p.text && !proofs.some((x) => x.ai && x.label === `AI read of ${p.label.toLowerCase()}`) ? (
+              ) : p.text && counts(summary.matches[p.id]?.match ?? "match") && !proofs.some((x) => x.ai && x.label === `AI read of ${p.label.toLowerCase()}`) ? (
                 <AiHistoryRead text={p.text} thumb={p.thumb} guest={ai.guest} onRead={(r) => addAiRead(p, r)} />
               ) : null) : undefined}
             />
@@ -233,6 +267,8 @@ export function CheckYourself({ vin, make, live, proofs, onProofs, summary, save
                   what={l.what}
                   rating={summary.rating[l.kind]}
                   proofs={proofs.filter((p) => p.kind === l.kind)}
+                  matches={summary.matches}
+                  onConfirm={confirmCar}
                   busy={reading}
                   onFiles={(f) => void addFiles(f, l.kind)}
                   onText={(t) => addText(t, l.kind)}
@@ -339,6 +375,8 @@ function Row(props: {
   what: string;
   rating: CheckRating;
   proofs: Attached[];
+  matches: Record<string, ProofMatch>;
+  onConfirm: (id: string) => void;
   busy: OcrProgress | null;
   onFiles: (f: FileList) => void;
   onText: (t: string) => void;
@@ -346,7 +384,7 @@ function Row(props: {
   /** Extra controls under each card (AI mode). */
   extra?: (p: Attached) => ReactNode;
 }) {
-  const { vin, name, href, cost, what, rating, proofs, busy, onFiles, onText, onRemove, extra } = props;
+  const { vin, name, href, cost, what, rating, proofs, matches, onConfirm, busy, onFiles, onText, onRemove, extra } = props;
   const [pasting, setPasting] = useState(false);
   const [draft, setDraft] = useState("");
   const r = RATING[rating];
@@ -364,7 +402,7 @@ function Row(props: {
           </div>
           {proofs.map((p) => (
             <div key={p.id}>
-              <ProofCard p={p} vin={vin} onRemove={() => onRemove(p.id)} />
+              <ProofCard p={p} vin={vin} match={matches[p.id]} onRemove={() => onRemove(p.id)} onConfirm={() => onConfirm(p.id)} />
               {extra?.(p)}
             </div>
           ))}
@@ -406,12 +444,16 @@ function Row(props: {
   );
 }
 
-function ProofCard({ p, vin, onRemove }: { p: Attached; vin: string | null; onRemove: () => void }): ReactNode {
+function ProofCard({ p, vin, match, onRemove, onConfirm }: { p: Attached; vin: string | null; match: ProofMatch | undefined; onRemove: () => void; onConfirm: () => void }): ReactNode {
   const icon = { good: "✓", bad: "✕", warn: "!", info: "·" } as const;
   const tone = { good: "text-good", bad: "text-bad", warn: "text-warn", info: "text-muted" } as const;
-  const otherCar = !!vin && p.read.vins.length > 0 && !p.read.vins.includes(vin);
+  // Whose record it is (lib/evidence/combine proofMatch): another car's, or one waiting for the person to confirm, isn't counted.
+  const otherCar = match?.match === "other" || match?.match === "review";
+  const unconfirmed = match?.match === "unconfirmed";
+  const read = readFor(p, vin);
+  const pieces = vin && p.read.byVin?.[vin] ? Object.keys(p.read.byVin).length : 0;
   return (
-    <div className={`proof-in mt-3 flex gap-3 rounded-md border p-3 ${otherCar ? "border-warn/40 bg-warn-soft" : "border-border bg-surface"}`}>
+    <div id={`proof-${p.id}`} className={`proof-in mt-3 flex scroll-mt-20 gap-3 rounded-md border p-3 ${otherCar ? "border-warn/40 bg-warn-soft" : "border-border bg-surface"}`}>
       {p.thumb ? (
         // A local preview (blob: URL) of the person's own screenshot.
         // eslint-disable-next-line @next/next/no-img-element
@@ -429,10 +471,16 @@ function ProofCard({ p, vin, onRemove }: { p: Attached; vin: string | null; onRe
             Remove
           </button>
         </p>
-        {otherCar && <p className="mt-1 font-semibold text-warn">Different VIN ({p.read.vins.join(", ")}): not counted for this car.</p>}
-        {p.read.findings.length ? (
-          <ul className={`mt-1 space-y-0.5 ${otherCar ? "opacity-60" : ""}`}>
-            {p.read.findings.map((f) => (
+        {otherCar && <p className="mt-1 font-semibold text-warn">{match?.why} Not counted for this car.</p>}
+        {unconfirmed && (
+          <div className="mt-1 text-warn">
+            <p>{match?.why} Not counted until you confirm.</p>
+            <button type="button" className="link mt-1 print:hidden" onClick={onConfirm}>It&apos;s this car&apos;s record: count it</button>
+          </div>
+        )}
+        {read.findings.length ? (
+          <ul className={`mt-1 space-y-0.5 ${otherCar || unconfirmed ? "opacity-60" : ""}`}>
+            {read.findings.map((f) => (
               <li key={f.key + f.label} className={tone[f.status]}>
                 <span aria-hidden className="inline-block w-4 font-bold">{icon[f.status]}</span>
                 {f.label}
@@ -443,9 +491,30 @@ function ProofCard({ p, vin, onRemove }: { p: Attached; vin: string | null; onRe
           <p className="mt-1 text-muted">Nothing VinVerdict could read for sure. Set what it says under the history report, or attach a clearer shot.</p>
         )}
         {p.read.vins.length > 0 && !otherCar && (
-          <p className="mt-1 text-xs text-muted">{vin ? "VIN on it matches this car." : `VIN on it: ${p.read.vins.join(", ")}. The ad gives none: check it matches the car's VIN plate.`}</p>
+          <p className="mt-1 text-xs text-muted">
+            {vin ? (pieces ? `It names ${pieces} cars: only the part for this car's VIN is counted.` : "VIN on it matches this car.") : `VIN on it: ${p.read.vins.join(", ")}. The ad gives none: check it matches the car's VIN plate.`}
+          </p>
+        )}
+        {vin && match?.match === "linked" && (
+          <p className="mt-1 text-xs text-muted">{match.why ?? "No VIN on it: counted because you added it to this car. Check it's this car's report."}</p>
         )}
       </div>
+    </div>
+  );
+}
+
+/** "What changed?": one line after an attachment, with the card it came from and a way to take it back. */
+export function WhatChanged({ text, tone, viewId, onUndo }: { text: string; tone: "changed" | "same" | "waiting"; viewId: string | null; onUndo: () => void }) {
+  return (
+    <div role="status" className={`mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-md border px-3 py-2 text-sm ${tone === "changed" ? "border-accent/40" : tone === "waiting" ? "border-warn/40" : "border-border"}`}>
+      <p className="min-w-0 flex-1">
+        <span className="font-semibold">What changed: </span>
+        {text}
+      </p>
+      <span className="flex shrink-0 gap-4 print:hidden">
+        {viewId && <a href={`#proof-${viewId}`} className="link">View evidence</a>}
+        <button type="button" className="link" onClick={onUndo}>Undo</button>
+      </span>
     </div>
   );
 }

@@ -46,7 +46,7 @@ export function sellAnswer(intent: string, s: SellContext): Reply {
           text: "It isn't priced yet.",
           points: [
             "Run the price check for what similar cars sell for near you.",
-            "Or, with no lookup: get a private-party value from Edmunds or KBB and tell me (\"KBB private party 13,200\"). It's priced from that straight away.",
+            "Or, with no lookup: get a private-party value from Edmunds and tell me (\"Edmunds private party 13,200\"). It's priced from that straight away.",
           ],
           actions: [{ kind: "go", label: "Run the price check", target: "#price-check" }],
         };
@@ -67,7 +67,7 @@ export function sellAnswer(intent: string, s: SellContext): Reply {
       return {
         text: "To sell it well and safely:",
         points: [
-          s.private ? `Price it: list at about ${$(s.private.listAt)} (most likely sells near ${$(s.private.fair)}).` : "Price it: run the price check, or tell me a KBB or Edmunds private-party value.",
+          s.private ? `Price it: list at about ${$(s.private.listAt)} (most likely sells near ${$(s.private.fair)}).` : "Price it: run the price check, or tell me an Edmunds private-party value.",
           s.historyRead ? "Have the history report ready to show buyers: it answers their first question." : s.carfax ? "Get your free Carfax (link below) ready to show buyers: it answers their first question." : "Get a Carfax or AutoCheck to show buyers: a clean report is worth showing, and a known accident is better said up front.",
           ...(s.recalls ? [`Get any open recalls fixed first: free at a dealer of the brand, and buyers ask (${s.recalls} on record for this model year).`] : []),
           "Gather the title (in your name; if there's a loan, ask your lender how they release it), service records, both keys and the manual.",

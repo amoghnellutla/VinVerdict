@@ -13,8 +13,8 @@ Every run (twice an hour, at :17 and :47 UTC, or when started by hand):
 
    | Step | Page | Observed when |
    | --- | --- | --- |
-   | Listing input | `/` | the "Or paste it yourself" box is editable and the "Paste & check" button is there |
-   | Dealer example | `/deal` | "No paper yet? Try it with an example" fills the made-up RAV4 buyer's order ($21,998) into the box. It's read in the browser: no server call, no AI, no paid lookup |
+   | Listing input | `/` | the "Or paste it yourself" box is editable and the "Paste & check" button is there. It never runs a check (that would post), so it says nothing about whether checks work |
+   | Dealer example | `/deal` | "No paper yet? Try it with an example" fills the made-up RAV4 buyer's order ($21,998) into the box **and** the check's own answer for it appears ("Up to $2,593 you can ask them to take off the price", `QUOTE_ANSWER` in `run.cjs`, kept equal to the production rules by `src/lib/dealsheet/monitor-example.test.ts`). A page that loads and fills the box but whose check is broken is unconfirmed (`stopped at: example answer`). It's read in the browser: no server call, no AI, no paid lookup |
    | Car guide | `/cars` | searching "Find a car" for Camry (a GET form) lists Toyota Camry |
    | Evaluation | `/accuracy` | a "held-out ads" row is visible |
 

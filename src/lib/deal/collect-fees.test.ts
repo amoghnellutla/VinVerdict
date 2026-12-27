@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { carOfCard } from "./cards";
 import { cardToCar, pageWordsFixed } from "./collect";
 
 /** An opened CarGurus page (audit of the Dec 25 runs), the similar cars it ends with included. */
@@ -23,5 +24,25 @@ describe("an opened page's fees are this car's, never a similar car's", () => {
     const own = { ...saved, adText: page("Price includes fees"), feesIncluded: null };
     expect(pageWordsFixed(own, u).feesIncluded).toBe(true);
     expect(pageWordsFixed({ ...own, price: 9_495 }, u).feesIncluded).toBeNull();
+    // An older reading took the out-the-door price's fees for the asking price's (2026-12-27).
+    expect(pageWordsFixed({ ...saved, adText: page("Out the door price includes all dealer fees"), feesIncluded: true }, u).feesIncluded).toBeNull();
+  });
+});
+
+describe("a sentence that says the fee is in the price", () => {
+  const page = (line: string) => ["2019 Toyota Camry Hybrid XLE", "Used · 88,940 mi", "Advertised price $14,200", line, "Shore Road Autos - Brick, NJ", "VIN: 4T1B31HK3KU589144"].join("\n");
+  const read = (line: string) => carOfCard({ u: "https://www.truecar.com/used-cars-for-sale/listing/4T1B31HK3KU589144/2019-toyota-camry/", t: page(line), g: null })!;
+  it("counts it once: included, and no fee on top", () => {
+    const c = read("The advertised price includes the $895 dealer documentation fee.");
+    expect([c.feesIncluded, c.fee]).toEqual([true, { amount: 0, source: "included" }]);
+  });
+  it.each(["Out-the-door price includes the $895 dealer documentation fee.", "$895 doc fee included in the total price.", "Total: $15,095, doc fee $895 included.", "Out-the-door price includes all dealer fees"])("in the total isn't in the asking price: %s", (line) => {
+    const c = read(line);
+    expect(c.feesIncluded).toBeNull();
+    expect(c.fee?.source).not.toBe("included");
+  });
+  it("a mandatory fee left out of it is on top", () => {
+    const c = read("Advertised price does not include the mandatory dealer documentation fee of $895.");
+    expect([c.feesIncluded, c.fee?.amount]).toEqual([null, 895]);
   });
 });

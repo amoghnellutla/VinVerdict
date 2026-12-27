@@ -101,24 +101,6 @@ export function dealerSite(url: string | null | undefined): string | null {
   }
 }
 
-const FEE_WORDS = String.raw`(?:doc(?:ument(?:ation|ary)?)?\.?|dealer|processing|administrative|admin|service|documentary service)`;
-/**
- * A dealer's doc fee as its own website words it, beyond what the listing reader knows: a "Documentation Fee $699"
- * label (the amount may be on the next line), or a disclaimer "Tax, tag, title, license and $399 service fee are
- * extra". Only ever run on a dealer's own pages, so the fee is that dealer's. $50 to $3,000, else nothing.
- */
-export function dealerSiteFee(text: string): number | null {
-  const labelled = new RegExp(String.raw`\b${FEE_WORDS} (?:fee|charge)s?\b(?: of)?\s*:?\s*\$\s?(\d{2,4}(?:\.\d{2})?)\b`, "i").exec(text);
-  const disclaimed = new RegExp(String.raw`\$\s?(\d{2,4}(?:\.\d{2})?)\s+(?:non-?negotiable\s+)?${FEE_WORDS} (?:fee|charge)\b`, "i").exec(text);
-  const n = Number((labelled ?? disclaimed)?.[1]);
-  return Number.isFinite(n) && n >= 50 && n <= 3_000 ? Math.round(n) : null;
-}
-
-/** "The vehicle price includes the documentation fee" on a dealer's own site. */
-export function dealerSiteIncludesFee(text: string): boolean {
-  return /\bprice(?:s)? (?:include|includes|including) (?:all |the |any )?(?:dealer |doc(?:ument(?:ation|ary)?)? |processing |administrative )(?:fees?|charges?)\b/i.test(text);
-}
-
 /**
  * A listing feed's price for a car whose ad shows a price plus a dealer fee, put on the ad's footing (before the
  * fee). Feeds often give the total: Auto.dev reads Autotrader's "Total Price", which has the dealer's fee in it (a

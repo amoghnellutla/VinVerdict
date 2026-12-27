@@ -16,7 +16,7 @@
 import type { Level, Severity } from "@/lib/decision";
 import { REPLY } from "@/lib/seller-replies";
 
-export type RequestId = "payment" | "vin" | "title" | "miles" | "miles-history" | "inspection" | "lien" | "accident" | "price";
+export type RequestId = "payee" | "payment" | "vin" | "title" | "miles" | "miles-history" | "inspection" | "lien" | "accident" | "price";
 export type RequestState = "requested" | "received" | "reviewed" | "conflicting" | "resolved";
 /** Kinds of proof a request can be settled by. "seller-word" is never proof. */
 export type EvidenceKind =
@@ -67,6 +67,16 @@ const NO_PAY = "I won't send any money, deposit or gift card before I've seen th
 
 /** In priority order: the first open ones go into the message to the seller. */
 const TEMPLATES: Record<RequestId, Template> = {
+  // Payment redirected to someone other than the business or the titled owner: settled only by the business itself,
+  // reached on a contact the buyer finds on their own (never by the channel that redirected it).
+  payee: {
+    findings: ["pay-third-party"],
+    ask: "Pay nothing yet. Confirm the payee with the business itself, on a phone number or website you look up yourself (not one from the ad or the message), quoting the stock number or VIN.",
+    resolvesWhen: "Nothing sent through the message that changed the payment settles this. It changes only when the business, reached on a contact you found yourself, confirms in writing who gets paid.",
+    notEnough: "A reassuring reply, or a 'confirmation' from the same person, number or email: that's what this scam sends.",
+    sellerLine: REPLY["pay-third-party"],
+    needs: [],
+  },
   payment: {
     findings: ["pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "shipping-only", "seller-remote", "email-hidden", "inspection-after-payment", "pay-app"],
     ask: "Don't pay anything. See the car and the paper title in person first; pay at a bank only after that.",
@@ -100,7 +110,7 @@ const TEMPLATES: Record<RequestId, Template> = {
     needs: [["odometer-photo"], ["dated-record"]],
   },
   "miles-history": {
-    findings: ["history-rollback", "history-miles-lower", "live-miles-lower", "proof-odometer", "proof-miles-lower", "proof-dash-rollback", "auction-miles-lower", "odometer-unknown", "mileage-low"],
+    findings: ["history-rollback", "history-miles-lower", "ad-miles-lower", "live-miles-lower", "proof-odometer", "proof-miles-lower", "proof-dash-rollback", "auction-miles-lower", "odometer-unknown", "mileage-low"],
     ask: "Dated service records or the title's odometer statement covering the lower reading, and an NMVTIS check of the VIN.",
     resolvesWhen: "A dated record explains the lower reading (an instrument-cluster replacement invoice with the old reading, or the title's odometer statement). You or a mechanic judge it: VinVerdict won't mark this settled.",
     notEnough: "A dashboard photo: it shows today's display, not the car's lifetime miles. Nor the seller's explanation without a record.",
@@ -262,6 +272,10 @@ export const STATE_LABEL: Record<RequestState, string> = {
 export function sellerDraft(requests: EvidenceRequest[], o: { car: string; level: Level }): string | null {
   const open = requests.filter((r) => r.state !== "resolved");
   if (!open.length) return null;
+  // A redirected payment: the one message goes to the business through a contact the buyer looks up, never back to the
+  // channel that redirected it, and asks nothing else (no price, no visit).
+  const payee = open.find((r) => r.id === "payee");
+  if (payee) return ["Send this only through the business's own contact you look up yourself, not as a reply to the message that changed the payment.", "", `Hi, about the ${o.car}:`, "", `1. ${payee.sellerLine}`, "", "Thanks."].join("\n");
   const stop = o.level === "stop";
   const ranked = [...open].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
   const lines = ranked.map((r) => r.sellerLine);

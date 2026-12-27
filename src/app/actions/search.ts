@@ -7,7 +7,8 @@ import { rateLimit } from "@/lib/rate-limit";
 import { searchDealers, searchPrivate, type SearchFilters } from "@/lib/search/client";
 import { rankResults, type SearchResult } from "@/lib/search/rank";
 import { paidLookup } from "@/lib/plan/entitlements";
-import { recordUsage } from "@/lib/usage";
+import { metered } from "@/lib/meter";
+import { claimUsage } from "@/lib/usage";
 
 export type SearchState =
   | { status: "idle" }
@@ -49,8 +50,7 @@ export async function searchAction(_prev: SearchState, form: FormData): Promise<
   if (!gate.ok) return { status: "error", message: gate.message };
 
   const notes: string[] = [];
-  const [d, p] = await Promise.allSettled([searchDealers(filters), withPrivate ? searchPrivate(filters) : Promise.resolve([])]);
-  await recordUsage({ marketcheck: withPrivate ? 2 : 1 });
+  const [d, p] = await Promise.allSettled([metered(claimUsage, "marketcheck", () => searchDealers(filters)), withPrivate ? metered(claimUsage, "marketcheck", () => searchPrivate(filters)) : Promise.resolve([])]);
   if (d.status === "rejected" && (!withPrivate || p.status === "rejected")) {
     console.error("search failed", d.reason instanceof Error ? d.reason.message : "unknown");
     return { status: "error", message: "The listing search didn't answer just now. Try again in a minute." };

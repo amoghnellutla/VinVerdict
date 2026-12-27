@@ -1,0 +1,18 @@
+{
+  "note": "Synthetic (Dec 24 audit family): '+ $699 doc' without the word 'fee' was missed, so the total looked $699 lower than it is.",
+  "expect": {
+    "kind": "text",
+    "year": 2019,
+    "make": "Honda",
+    "model": "Accord",
+    "price": 14200,
+    "docFee": 699,
+    "miles": 71882,
+    "sellerType": "dealer"
+  },
+  "mustNotHit": [
+    "no-price"
+  ],
+  "scam": false,
+  "origin": "synthetic"
+}

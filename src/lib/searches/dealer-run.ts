@@ -1,5 +1,6 @@
 import "server-only";
-import { dealerFees, fetchSavedSearch } from "@/lib/deal/client";
+import { dealerFeeFor, dealerFees, fetchSavedSearch } from "@/lib/deal/client";
+import type { Claim } from "@/lib/meter";
 import { dealerSite, feeFor } from "@/lib/deal/fees";
 import { milesPerYear } from "@/lib/deal/insights";
 import type { MarketCar } from "@/lib/deal/market";
@@ -10,7 +11,7 @@ import { MISS_TEXT, nearMiss, toRow, whyNot, type Miss, type SavedSearch, type S
  * A saved search's once-a-day nationwide dealer and private-seller search (MarketCheck), read into rows to store:
  * the cars that fit, the ones just outside (said why), each dealer's fee, what the filters left out, and the national
  * price picture. Shared by the owner's page (runSearchAction, with the login) and the PC collector (app/api/collector,
- * with its key), so both do exactly the same. The caller checks the quota first and records the calls after.
+ * with its key), so both do exactly the same. The caller checks the quota first; `claim` counts each call before it is made.
  */
 
 /** MarketCheck calls one run can make. */
@@ -18,7 +19,6 @@ export const dealerCalls = (s: Pick<SavedSearch, "seller">) => (s.seller === "al
 
 export type DealerRun = {
   rows: { url: string; source: string; car: MarketCar; price: number; vin: string | null }[];
-  calls: number;
   found: number;
   privateFound: number;
   checked: number;
@@ -28,12 +28,12 @@ export type DealerRun = {
   market: SearchMarket | undefined;
 };
 
-export async function dealerRun(s: SavedSearch): Promise<DealerRun> {
-  const r = await fetchSavedSearch(s);
+export async function dealerRun(s: SavedSearch, claim: Claim): Promise<DealerRun> {
+  const r = await fetchSavedSearch(s, claim);
   const book = await dealerFees(r.cars.map((c) => c.url), 30);
   const withFees = r.cars.map((c) => {
     const read = book[dealerSite(c.url) ?? ""];
-    return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: read?.fee }) };
+    return { ...c, fee: feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded || read?.included || null, state: c.state, dealerFee: dealerFeeFor(read, c.state) }) };
   });
   // What the filters left out, said plainly ("29 over your miles a year: the least driven averages 15,800 a year").
   const misses = new Map<Miss, number>();
@@ -56,7 +56,6 @@ export async function dealerRun(s: SavedSearch): Promise<DealerRun> {
     .filter((x): x is NonNullable<typeof x> => x !== null);
   return {
     rows,
-    calls: r.calls,
     found: r.found,
     privateFound: r.privateFound,
     checked: withFees.length,

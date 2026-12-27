@@ -89,6 +89,12 @@ export function carKey(url: string): string {
   }
 }
 
+/**
+ * A note's key, for "once each": a recommendation by its car and price, so a car noted as "To check" can still be announced
+ * when it qualifies, and a pick that got cheaper is news (independent review, 2026-12-26); any other note by its car.
+ */
+const noteKey = (url: string, title: string, lines: string[]) => (recommends(title) ? `deal:${notedPrice({ title, lines }) ?? ""}:${carKey(url)}`.slice(0, 300) : carKey(url));
+
 /** A run's phone notes as inbox items, each with when it's due. */
 export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> }, now: Date, tzIn: unknown, urgentKind: "urgent" | "fresh" = "urgent"): InboxItem[] {
   const tz = validTz(tzIn);
@@ -98,8 +104,8 @@ export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> 
   const https = (url: string) => (/^https:\/\//.test(url) ? url : null);
   return [
     // The fast lane's are "fresh": a car noted as just listed can still come again as a Strong candidate.
-    ...notes.urgent.map((n: PhoneNote) => ({ kind: urgentKind, title: n.title.slice(0, 120), lines: n.lines.slice(0, 6).map((l) => l.slice(0, 160)), url: https(n.url), message: msg(n.url), car_key: carKey(n.url), due_at: urgentAt })),
-    ...notes.digest.map((d: DigestItem) => ({ kind: "digest" as const, title: d.line.slice(0, 120), lines: [], url: https(d.url), message: msg(d.url), car_key: carKey(d.url), due_at: digestAt })),
+    ...notes.urgent.map((n: PhoneNote) => ({ kind: urgentKind, title: n.title.slice(0, 120), lines: n.lines.slice(0, 6).map((l) => l.slice(0, 160)), url: https(n.url), message: msg(n.url), car_key: noteKey(n.url, n.title, n.lines), due_at: urgentAt })),
+    ...notes.digest.map((d: DigestItem) => ({ kind: "digest" as const, title: d.line.slice(0, 120), lines: [], url: https(d.url), message: msg(d.url), car_key: noteKey(d.url, d.line, []), due_at: digestAt })),
   ];
 }
 
@@ -107,25 +113,91 @@ export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> 
  * The due notes not to send any more: a car note (urgent, digest, fresh) whose car `why` says is no longer worth it.
  * A shared listing's answer is what he asked for: always sent.
  */
-export function withdrawnIds(due: DueRow[], why: (url: string) => string | null | undefined): number[] {
-  return [...withdrawnWhy(due, why).keys()];
+export function withdrawnIds(due: DueRow[], why: (url: string) => string | null | undefined, notBacked?: (url: string, title: string) => string | null | undefined): number[] {
+  return [...withdrawnWhy(due, why, notBacked).keys()];
 }
+
+/** How long a recommendation waits for something that settles by itself before it's closed unsent, in hours since it was written. */
+export const HOLD_HOURS = 48;
+
+/**
+ * The due notes, sorted right before sending: `close` never goes out (its car is no longer worth it), `hold` waits for the
+ * next delivery, the rest go. A recommendation goes only while the board names its car now (lib/searches/run-view
+ * `backing`); one that lacks only something that settles by itself, or a read that failed, waits, at most HOLD_HOURS.
+ */
+export function sortDue(due: DueRow[], why: (url: string) => string | null | undefined, backing: (url: string, title: string) => { wait: boolean } | null | undefined, now: Date): { close: number[]; hold: number[] } {
+  const out = { close: [] as number[], hold: [] as number[] };
+  for (const r of due) {
+    if (r.kind === "shared" || !r.url) continue;
+    if (why(r.url)) out.close.push(r.id);
+    // A deep check's own note too: up to 40 cars a day are checked, and only the ones the board backs are worth his phone.
+    else if (recommends(r.title) || reportsDeep(r.title)) {
+      const not = backing(r.url, r.title);
+      if (!not) continue;
+      const age = now.getTime() - Date.parse(r.created_at);
+      (not.wait && age < HOLD_HOURS * 3_600_000 ? out.hold : out.close).push(r.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether a note recommends its car ("Great deal", "Worth a look", a "Buy it" or "Buy only if" deep check), not one that says what's
+ * missing ("To check: ..."). A recommendation goes out only while the board's own decision still backs it
+ * (lib/searches/run-view `notBacked`), whenever it was queued and whatever rule queued it.
+ */
+export const recommends = (title: string) => /^(?:Strong candidate|Great deal|Good deal|Just listed|Worth a look|Closer look):/.test(title) || (reportsDeep(title) && GOOD_CALL.test(title));
+
+/** A deep check's call that speaks for buying, as `reportNote` ends its title (buyer-report/report CALL_TEXT; a test keeps the two together). */
+const GOOD_CALL = /: Buy (?:it$|only if\b.*$)/;
+
+/**
+ * A note's title once its word no longer stands (withdrawn, or its car isn't on Best so far): the car, its price and its
+ * miles. A good call, a fair range, "clean title (seller says)" and what was still missing that day are left out.
+ */
+export const carOnly = (title: string) => title.replace(GOOD_CALL, "").replace(/^(.*?\$\d[\d,]*\d)(?: \([^)]*\))?(, [\d.,]+k? mi)?(?:, .*)?$/, "$1$2");
+
+/** A note that reports a deep check: it needs its car to pass everything else, not a second, complete deep check. */
+export const reportsDeep = (title: string) => /^Deep check: /.test(title);
 
 /**
  * The same, with each note's reason. Also read on the inbox: a note withdrawn at send time is closed through
  * collector_push_done's "sent" list (the table has no withdrawn state), so the inbox checks again rather than show it as
  * delivered good news.
  */
-export function withdrawnWhy(rows: Pick<DueRow, "id" | "kind" | "url">[], why: (url: string) => string | null | undefined): Map<number, string> {
+export function withdrawnWhy(rows: Pick<DueRow, "id" | "kind" | "url" | "title">[], why: (url: string) => string | null | undefined, notBacked?: (url: string, title: string) => string | null | undefined): Map<number, string> {
   const out = new Map<number, string>();
   for (const r of rows) {
-    const w = r.kind !== "shared" && r.url ? why(r.url) : null;
+    const w = r.kind !== "shared" && r.url ? why(r.url) ?? (recommends(r.title) ? notBacked?.(r.url, r.title) : null) : null;
     if (w) out.set(r.id, w);
   }
   return out;
 }
 
 const linesOf = (x: unknown): string[] => (Array.isArray(x) ? x.filter((l): l is string => typeof l === "string") : []);
+
+/**
+ * The asking price a queued note told him (its title, then its lines: "Price: $14,800", "…, $13,300 (fair $12.1k–13.9k)",
+ * "$9,995 · 192,910 mi"), or null. The inbox keeps no other copy of it, so the send-time recheck reads it from the note
+ * itself to tell when the car's price has gone up since (R13: a note never goes out at a price that's no longer true).
+ */
+export function notedPrice(row: { title: string; lines: unknown }): number | null {
+  for (const s of [row.title, ...linesOf(row.lines)]) {
+    const m = /\$(\d{1,3}(?:,\d{3})+|\d{4,6})(?![\d.,]*k)/.exec(s);
+    if (m) return Number(m[1].replace(/,/g, ""));
+  }
+  return null;
+}
+
+/** Each queued car note's told price, by its listing address (for `withdrawn`'s price check). */
+export function notedPrices(rows: { title: string; lines: unknown; url: string | null }[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const p = r.url ? notedPrice(r) : null;
+    if (r.url && p != null) out.set(r.url, Math.min(p, out.get(r.url) ?? Infinity));
+  }
+  return out;
+}
 
 /**
  * The due notes as notifications: each urgent one on its own (a tap opens it in the inbox, with the listing, the full

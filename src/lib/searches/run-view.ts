@@ -13,6 +13,8 @@
  * nothing is hidden. Pure.
  */
 
+import { decide, readyForDeep, type ReasonCode, twinsByVin } from "./eligibility";
+import type { DeepOf } from "./deep-lookup";
 import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import { MISS_TEXT } from "./match";
@@ -36,7 +38,18 @@ export type RunView = {
    * an overpay, still listed). The VIN from the seller is all that stands between them and the checks.
    */
   closest: RunCar[];
+  /** Every listing of each VIN his searches hold, also the ones not in this run's list: a note counts their bad news too. */
+  twins: Map<string, Reviewed[]>;
+  /**
+   * The cars in `worth` and `askTitle` the board wouldn't recommend (lib/searches/eligibility), by listing, with why:
+   * passing the free checks isn't a recommendation. The card names them apart, with no deal tag (the end-to-end run of
+   * Dec 24: 45 "Good deal" cards under a board that recommended one, 44 with no accident history read).
+   */
+  held: Map<string, string>;
 };
+
+/** The cars the run card may call worth a look: the board recommends them too. */
+export const backed = (view: Pick<RunView, "worth" | "held">): RunCar[] => view.worth.filter((c) => !view.held.has(c.r!.url));
 
 /** The run as a funnel: each stage keeps the cars that passed every check up to it, in the order they're checked. */
 export function runFunnel(view: RunView, read: number): { label: string; n: number }[] {
@@ -52,6 +65,7 @@ export function runFunnel(view: RunView, read: number): { label: string; n: numb
   let n = cars;
   for (const [label, reasons] of steps) rows.push({ label, n: (n -= out(reasons)) });
   rows.push({ label: "Clean title (on record, or stated in the ad)", n: view.worth.length });
+  rows.push({ label: "No accidents reported by a current history source, a complete deep check, and nothing else missing", n: backed(view).length });
   return rows;
 }
 
@@ -74,6 +88,17 @@ const TIER_RANK = { great: 0, good: 1, fair: 2, overpay: 3 } as const;
 
 /** One key per listing: the address without its query, fragment, "www." or trailing slash (a Facebook item by its number). */
 export function listingKey(url: string): string {
+  const before = keys.get(url);
+  if (before !== undefined) return before;
+  // Every list a key goes through keeps 300 characters of it (the PC's work list, the deep checks' answers).
+  const key = keyOf(url).slice(0, 300);
+  if (keys.size >= 10_000) keys.clear();
+  keys.set(url, key);
+  return key;
+}
+/** Keys already worked out: a full board asks for the same few thousand addresses many times over. */
+const keys = new Map<string, string>();
+function keyOf(url: string): string {
   try {
     const u = new URL(url);
     const host = u.hostname.toLowerCase().replace(/^(www|m)\./, "");
@@ -83,6 +108,12 @@ export function listingKey(url: string): string {
     return url;
   }
 }
+
+/** A car's report on its own page (app/reports/car): by VIN, else by its listing. */
+export const reportHref = (r: Pick<Reviewed, "url" | "vin" | "car">) => {
+  const v = r.vin ?? r.car.vin;
+  return v ? `/reports/car?vin=${encodeURIComponent(v)}` : `/reports/car?u=${encodeURIComponent(r.url)}`;
+};
 
 /** The listing's VIN, upper-cased, when it has one. */
 const vinOf = (r: Reviewed) => {
@@ -115,9 +146,10 @@ export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null
 /**
  * The run's listings, each with its checked car (by listing address), each car once, sorted as above. `serious`: what
  * VinVerdict's full check (lib/searches/pick-check) found serious in a pick's listing, by its address: such a car is
- * left out with a serious warning.
+ * left out with a serious warning. `deepOf`: the deep checks' answers (lib/searches/deep-lookup): without them every car is
+ * held, since a recommendation needs a complete one.
  */
-export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<string, string[]>): RunView {
+export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<string, string[]>, deepOf?: DeepOf): RunView {
   const byKey = new Map<string, Reviewed>();
   // One listing in two overlapping searches has a row in each: the one that fits a search wins over one just outside a
   // narrower search (overnight brief A1: a $14,800 car fitting the $15,000 search showed as "just outside" the $14,000
@@ -135,14 +167,23 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
   const byVin = new Map<string, Reviewed[]>();
   let repeats = 0;
   const worth: RunCar[] = [];
+  const decided = new Map<string, ReturnType<typeof decide>>();
+  const twins = twinsByVin([{ reviewed }]);
   const askTitle: RunCar[] = [];
   const left = new Map<LeftReason, (RunCar & { why: string })[]>();
   const add = (reason: LeftReason, c: RunCar & { why: string }) => left.set(reason, [...(left.get(reason) ?? []), c]);
   // A car he said Not interested to anywhere is shown as that listing (so its Undo reaches the row passed).
   const passedRow = new Map(reviewed.filter((r) => r.track?.status === "passed" && vinOf(r)).map((r) => [vinOf(r)!, r]));
+  // A dealer's fee can take a car past one search's limit and not another's: judged under the one it fits (2026-12-26),
+  // whichever of its listings the run read first.
+  const overLimit = (r: Reviewed) => decide(r, { twins: twins.get(vinOf(r) ?? "") }).code === "charges-over-limit";
+  const fitting = (r: Reviewed) => {
+    const others = (twins.get(vinOf(r)!) ?? []).filter((x) => x.searchId !== r.searchId && !x.car.miss && sameSeller(x, r));
+    return others.length && overLimit(r) ? others.find((x) => !overLimit(x)) ?? r : r;
+  };
   for (const fit of fits) {
     const own = byKey.get(listingKey(fit.url)) ?? null;
-    const r = own && own.track?.status !== "passed" && vinOf(own) ? passedRow.get(vinOf(own)!) ?? own : own;
+    const r = own && own.track?.status !== "passed" && vinOf(own) ? passedRow.get(vinOf(own)!) ?? fitting(own) : own;
     // One row per car: the same listing on several search pages, the same car on two sites, the same VIN anywhere.
     // Another seller's listing of the same VIN is its own offer (review `sameSeller`): its own row, so a suspect copy
     // never hides the real one, whichever the run read first.
@@ -164,13 +205,22 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
     const found = serious?.get(r.url) ?? [];
     const out = found.length ? { reason: "warning" as const, why: `VinVerdict's check of the listing: ${found.join("; ")}` } : leftFor(r);
     if (out) add(out.reason, { fit, r, why: out.why });
-    else (cleanTitleFrom(r) ? worth : askTitle).push({ fit, r });
+    else {
+      const d = decide(r, { twins: twins.get(vinOf(r) ?? ""), deep: deepOf?.(r) });
+      decided.set(r.url, d);
+      // A pick's clean title can be on record where the ad's words don't say it (the listing's own history section).
+      (cleanTitleFrom(r) || d.outcome === "best" ? worth : askTitle).push({ fit, r });
+    }
   }
   const best = (a: RunCar, b: RunCar) => (a.r!.tier ? TIER_RANK[a.r!.tier] : 4) - (b.r!.tier ? TIER_RANK[b.r!.tier] : 4) || a.r!.cost - b.r!.cost || byCarKey(a.r!, b.r!);
   worth.sort(best);
   askTitle.sort(best);
   const closest = (left.get("no-vin") ?? []).filter((c) => !c.r!.car.miss && c.r!.tier !== "overpay" && !c.r!.maybeSold && onlyVinMissing(c.r!));
-  return { worth, askTitle, left: ORDER.filter((x) => left.has(x)).map((reason) => ({ reason, cars: left.get(reason)! })), repeats, closest };
+  const held = new Map([...worth, ...askTitle].flatMap(({ r }) => {
+    const d = decided.get(r!.url)!;
+    return d.outcome === "best" ? [] : [[r!.url, d.reason] as const];
+  }));
+  return { twins, held, worth, askTitle, left: ORDER.filter((x) => left.has(x)).map((reason) => ({ reason, cars: left.get(reason)! })), repeats, closest };
 }
 
 /**
@@ -195,8 +245,10 @@ export type RunCounts = {
   cars: number;
   /** Listings that were a car already counted (the same car on another page, site or search). */
   repeats: number;
-  /** Per car, one each: fits (worth a look), needs evidence (a VIN, the title, NHTSA's answer), outside his limits or a serious finding, passed by him. */
+  /** Per car, one each: fits (his search, and the free checks), needs evidence (a VIN, the title, NHTSA's answer), outside his limits or a serious finding, passed by him. */
   fit: number;
+  /** Of `fit`, the ones the board recommends too (`backed`): fitting isn't a recommendation. */
+  recommended: number;
   evidence: number;
   out: number;
   passed: number;
@@ -215,6 +267,7 @@ export function runCounts(run: Pick<CollectorRun, "pages" | "fits">, view: RunVi
     cars: view.worth.length + view.askTitle.length + all,
     repeats: view.repeats,
     fit: view.worth.length,
+    recommended: backed(view).length,
     evidence,
     out: all - n(NEEDS_EVIDENCE) - passed,
     passed,
@@ -242,12 +295,54 @@ export const WITHDRAW: LeftReason[] = ["passed", "cheap", "accident", "warning",
  * 12 PM digest, and by then a record may say rebuilt, he may have passed, the price may have gone past his limit
  * (overnight brief AS-08: "a queued bargain that is now rebuilt must never send"). Each address is judged on today's
  * rows exactly as the run card would; a car that can't be judged (not found, VIN not confirmed yet) isn't withdrawn.
+ * `noted`: the price each note told him (lib/push/policy `notedPrices`): a listing now asking $100 or more above it is
+ * withdrawn too (R13: still inside his limits, but the note's price is no longer true).
  */
-export function withdrawn(urls: string[], reviewed: Reviewed[]): Map<string, string> {
+export function withdrawn(urls: string[], reviewed: Reviewed[], noted?: Map<string, number>): Map<string, string> {
   const out = new Map<string, string>();
+  const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
   for (const url of urls) {
-    const left = runView([{ url, label: "", where: "", search: "" }], reviewed).left.find((g) => WITHDRAW.includes(g.reason));
-    if (left) out.set(url, left.cars[0].why);
+    const view = runView([{ url, label: "", where: "", search: "" }], reviewed);
+    const left = view.left.find((g) => WITHDRAW.includes(g.reason));
+    if (left) {
+      out.set(url, left.cars[0].why);
+      continue;
+    }
+    const was = noted?.get(url);
+    // This listing's own row (not another site's copy of the car, which has its own price).
+    const r = [...view.worth, ...view.askTitle, ...view.left.flatMap((g) => g.cars)].map((c) => c.r).find((x) => !!x && listingKey(x.url) === listingKey(url));
+    if (was != null && r && r.price - was >= 100) out.set(url, `The price went up since this note: ${usd(was)} then, ${usd(r.price)} now`);
+  }
+  return out;
+}
+
+/**
+ * The addresses whose car the board wouldn't recommend now, with why (lib/searches/eligibility): for the queued notes
+ * that recommend one (lib/push/policy `recommends`). A car his searches no longer hold isn't recommended either: his
+ * limits changed, or its search was paused. Only for rows that were all read (a failed read is no answer).
+ * `carriesReport`: the note itself carries the car's deep-check report, so that report's place on the Deep checks page
+ * isn't asked for; everything else is.
+ */
+export const notBacked = (urls: string[], reviewed: Reviewed[], deepOf?: DeepOf, carriesReport = false): Map<string, string> =>
+  new Map([...backing(urls, reviewed, deepOf, carriesReport)].map(([url, x]) => [url, x.why]));
+
+/** Not a pick now for something that settles by itself (NHTSA or the AI answering, a run reading the listing again): the note waits instead of closing. */
+const SETTLES: ReasonCode[] = ["vin-no-answer", "listing-unchecked", "offer-stale", "ai-pending", "report-pending", "records-unread"];
+
+/** `notBacked` with whether the note may wait. `deepOf` left out (the deep checks or his rules couldn't be read): a car that lacks only that waits too. */
+export function backing(urls: string[], reviewed: Reviewed[], deepOf?: DeepOf, carriesReport = false): Map<string, { why: string; wait: boolean }> {
+  const out = new Map<string, { why: string; wait: boolean }>();
+  const twins = twinsByVin([{ reviewed }]);
+  for (const url of urls) {
+    const key = listingKey(url);
+    const rows = reviewed.filter((r) => [r.url, ...r.alsoOn.map((a) => a.url)].some((u) => listingKey(u) === key));
+    if (!rows.length) {
+      out.set(url, { why: "No longer among the cars that fit your searches", wait: false });
+      continue;
+    }
+    // The same car can sit in two searches: one that backs it is enough.
+    const all = rows.map((r) => decide(r, { twins: twins.get((r.vin ?? r.car.vin ?? "").toUpperCase()), deep: deepOf?.(r) }));
+    if (!all.some((d) => d.outcome === "best" || (carriesReport && d.code === "report-pending"))) out.set(url, { why: `Not recommended now: ${all[0].reason}`, wait: all.some((d) => SETTLES.includes(d.code) || (!deepOf && readyForDeep(d))) });
   }
   return out;
 }
@@ -267,7 +362,7 @@ export function runCarText(c: RunCar): string {
  */
 export function worthSummary(view: RunView, since: string): string | null {
   const t = Date.parse(since);
-  const fresh = view.worth.filter((c) => Number.isFinite(t) && Date.parse(c.r!.firstSeen) >= t && !newAccountDoubt(c.r!));
+  const fresh = backed(view).filter((c) => Number.isFinite(t) && Date.parse(c.r!.firstSeen) >= t && !newAccountDoubt(c.r!));
   if (!fresh.length) return null;
   const named = fresh.slice(0, 3).map(runCarText).join("; ");
   return `${fresh.length} new car${fresh.length === 1 ? "" : "s"} worth a look: ${named}${fresh.length > 3 ? `; and ${fresh.length - 3} more` : ""}`;

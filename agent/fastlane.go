@@ -222,6 +222,9 @@ func (l *Lane) round(ctx context.Context) time.Duration {
 	if running, _ := runGoing(l.a.paths.Home); running {
 		return every // the regular run reads Craigslist itself
 	}
+	if l.a.workIfDue(time.Now()) {
+		return every // left from an earlier round; it opens Craigslist listings too
+	}
 	if l.plan == nil || time.Since(l.planAt) > time.Hour {
 		p, err := l.fetchPlan(ctx)
 		if err != nil {
@@ -292,7 +295,9 @@ func (l *Lane) round(ctx context.Context) time.Duration {
 			continue
 		}
 		log.Printf("fast lane: search %d: sent %d, fit %v, now %v, later %v", s, len(items), got["matched"], got["now"], got["later"])
+		l.a.wakeWork(got)
 	}
+	l.a.workIfDue(time.Now())
 	l.mu.Lock()
 	l.lastAt, l.lastNew = time.Now().Unix(), len(fresh)
 	l.save()

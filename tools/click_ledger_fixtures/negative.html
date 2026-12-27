@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Click ledger: negative controls</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:24px}section{margin:0 0 20px}#toast{position:fixed;right:16px;bottom:16px;background:#d8f5e6;padding:8px 12px}</style>
+</head>
+<body>
+<!--
+  Negative controls for tools/click_ledger.py --selftest. Every control on this page is broken on purpose and none of
+  them may count as a behavioral pass. Each one fooled the ledger before 2026-12-18 (see the selftest's baseline note).
+  A local fixture only: no network calls, no storage, nothing about VinVerdict's data.
+-->
+<main id="main">
+<h1>Negative controls</h1>
+<p>Each control below is broken on purpose.</p>
+
+<section>
+<h2>1. A button with no handler</h2>
+<!-- Clicking it only moves keyboard focus to the button itself. -->
+<button type="button">Apply discount</button>
+</section>
+
+<section>
+<h2>2. A ticking clock beside a broken control</h2>
+<p>Prices updated <span id="clock">0</span> seconds ago</p>
+<button type="button">Refresh prices</button>
+</section>
+
+<section>
+<h2>3. The same URL with error content</h2>
+<!-- The link reopens this page; with ?fail=1 the page shows an error instead of results. -->
+<a href="/negative.html?fail=1">Open the latest results</a>
+<button type="button" id="load">Load saved results</button>
+<div id="out"></div>
+</section>
+
+<section>
+<h2>4. A stale success toast</h2>
+<!-- The handler hides the toast left over from an earlier save, then does nothing. -->
+<button type="button" id="save">Save changes</button>
+</section>
+
+<section>
+<h2>5. A download stub with an empty file</h2>
+<button type="button" id="dl">Download report</button>
+<span id="dl-status"></span>
+</section>
+
+<section>
+<h2>6. A drop-down with one option</h2>
+<label>Sort by <select><option>Newest</option></select></label>
+</section>
+
+<section>
+<h2>7. An empty dialog</h2>
+<!-- Last on the page: the open modal would sit over anything after it. -->
+<button type="button" id="empty-open">Show details</button>
+<dialog id="empty"></dialog>
+</section>
+</main>
+<div id="toast" role="status">Saved ✓</div>
+<script>
+if (new URLSearchParams(location.search).get('fail') === '1') {
+  document.getElementById('main').innerHTML = '<h1>Something went wrong</h1><p>Couldn’t load the results.</p>';
+}
+let seconds = 0;
+const clock = document.getElementById('clock');
+setInterval(() => { seconds += 1; if (clock) clock.textContent = String(seconds); }, 400);
+document.getElementById('load')?.addEventListener('click', () => {
+  document.getElementById('out').textContent = 'Something went wrong. Couldn’t load saved results.';
+});
+document.getElementById('save')?.addEventListener('click', () => {
+  document.getElementById('toast').hidden = true;
+});
+document.getElementById('dl')?.addEventListener('click', () => {
+  document.getElementById('dl-status').textContent = 'Download started';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([], { type: 'text/csv' }));
+  a.download = 'report.csv';
+  document.body.append(a); a.click(); a.remove();
+});
+document.getElementById('empty-open')?.addEventListener('click', () => document.getElementById('empty').showModal());
+</script>
+</body>
+</html>

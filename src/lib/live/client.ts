@@ -1,5 +1,6 @@
 import "server-only";
 import { cacheLife } from "next/cache";
+import { metered, type Claim } from "@/lib/meter";
 import { parseAutoDevListing, parseMarketCheckListing, type LiveListing, type LiveSource } from "./parse";
 
 /**
@@ -62,7 +63,7 @@ async function marketCheckByVin(vin: string): Promise<LiveListing | null> {
 }
 
 /** Caller must pass a VIN that passed checkVin(). */
-export async function lookupLiveListing(vin: string, opts: { autoDevOnly?: boolean } = {}): Promise<LiveLookup> {
+export async function lookupLiveListing(vin: string, claim: Claim, opts: { autoDevOnly?: boolean } = {}): Promise<LiveLookup> {
   const out: LiveLookup = { listing: null, tried: [], configured: false, failed: [] };
   const steps: [LiveSource, string | undefined, (v: string) => Promise<LiveListing | null>][] = [
     ["Auto.dev", process.env.AUTODEV_API_KEY, autoDevByVin],
@@ -73,7 +74,7 @@ export async function lookupLiveListing(vin: string, opts: { autoDevOnly?: boole
     out.configured = true;
     out.tried.push(source);
     try {
-      out.listing = await fn(vin);
+      out.listing = await metered(claim, source === "Auto.dev" ? "autodev" : "marketcheck", () => fn(vin));
     } catch (err) {
       out.failed.push(source);
       console.error("live lookup failed", source, err instanceof Error ? err.message : "unknown error");

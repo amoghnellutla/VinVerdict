@@ -5,6 +5,7 @@
  * grounding checks.
  */
 
+import { lineProblems, promises } from "./claims";
 import { foreignLinks, inventedNumbers, overclaims, plain } from "./guard";
 import type { ChatMessage } from "./client";
 
@@ -86,5 +87,9 @@ export function checkAsk(raw: unknown, report: string, question: string): AskAns
   // An invented number or link, or a claim stronger than the report backs (an open recall), sinks the whole answer:
   // the next provider is tried instead.
   if (inventedNumbers(said, source).length || foreignLinks(said, source).length || overclaims(said, source).length) return null;
+  // So does a promise ("safe to buy", "95% confident", "verified by three sources"), and a yes or no about this car that
+  // the report has the other way or leaves open. General advice ("In general, ...") isn't about this car's records.
+  const own = [answer.split(/\bin general\b/i)[0], ...claims.map((c) => c.text)].join("\n");
+  if (promises(said).length || own.split(/(?<=[.!?])\s+|\n/).some((s) => s.trim() && lineProblems(s, report.split("\n").filter(Boolean)).includes("flipped"))) return null;
   return { answer, claims, unknowns, next, actions, facts };
 }

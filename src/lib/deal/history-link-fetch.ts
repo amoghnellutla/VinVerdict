@@ -2,23 +2,25 @@ import "server-only";
 import { cacheLife } from "next/cache";
 import { safeFetchPage } from "@/lib/net/safe-fetch";
 import { htmlText } from "./client";
-import { historyLinks, pageTitleWords, type HistoryLinks, type PageTitleWords } from "./history-link";
+import { readDealerPage, type DealerPage } from "./page-facts";
 
 const DAY = 86_400;
 
 /**
- * The free Carfax or AutoCheck link on a dealer's own listing page, read through the SSRF-safe fetch (public
- * addresses only, robots.txt honoured). Cached a week per page. Null when the page can't be read.
+ * A dealer listing page's facts: whose car it is about (its address after redirects, its main section, its data), and
+ * from that section only its free report links, title words, prices and price terms, with the dealer's own fee words. Read
+ * them through `pageFacts` (./page-facts), which sets another car's page aside.
+ * One read, cached a week (shared by every server, so a dealer's site isn't asked again); a page that couldn't be read
+ * is tried again the next day.
  */
-export async function dealerHistoryLinks(url: string): Promise<HistoryLinks | null> {
-  const page = await dealerPage(url);
-  return page ? { carfax: page.carfax, autocheck: page.autocheck } : null;
-}
-
-/** A dealer listing page's free report links and what it says about the title (one read, cached a week). */
-export async function dealerPage(url: string): Promise<(HistoryLinks & { title: PageTitleWords }) | null> {
-  "use cache";
-  cacheLife({ stale: 3_600, revalidate: 7 * DAY, expire: 30 * DAY });
+export async function dealerPage(url: string): Promise<DealerPage | null> {
+  "use cache: remote";
   const r = await safeFetchPage(url);
-  return r.ok ? { ...historyLinks(r.html), title: pageTitleWords(htmlText(r.html)) } : null;
+  if (!r.ok) {
+    cacheLife({ stale: 300, revalidate: DAY, expire: 2 * DAY });
+    return null;
+  }
+  cacheLife({ stale: 3_600, revalidate: 7 * DAY, expire: 30 * DAY });
+  const text = htmlText(r.html);
+  return readDealerPage({ html: r.html, text, url: r.url });
 }

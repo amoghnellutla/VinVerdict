@@ -154,10 +154,11 @@ export function DealSheet({ ad, terms = null, car = null, modelYear = null, stan
     if (!read) return null;
     const both = compareReads(parseDealSheet(read.text), aiRead?.read ?? null);
     const sheet = both.sheet;
-    const c = checkDealSheet({ sheet, ad, state: st, modelYear, condition, myAprPct: apr != null && Number.isFinite(apr) ? apr : null, aiAgrees: aiRead ? both.aiAgrees : undefined });
-    const plan = negotiationPlan({ sheet, check: c, ad, state: st, modelYear, car, myAprPct: apr != null && Number.isFinite(apr) ? apr : null });
+    const adFacts = ad && terms?.down ? { ...ad, down: terms.down } : ad;
+    const c = checkDealSheet({ sheet, ad: adFacts, state: st, modelYear, condition, myAprPct: apr != null && Number.isFinite(apr) ? apr : null, aiAgrees: aiRead ? both.aiAgrees : undefined });
+    const plan = negotiationPlan({ sheet, check: c, ad: adFacts, state: st, modelYear, car, myAprPct: apr != null && Number.isFinite(apr) ? apr : null });
     return { sheet, c, plan, both };
-  }, [read, ad, st, modelYear, car, apr, aiRead, condition]);
+  }, [read, ad, terms, st, modelYear, car, apr, aiRead, condition]);
 
   // The ad, the seller's quote and this paper, kept apart (lib/dealsheet/ledger).
   const ledger = useMemo(

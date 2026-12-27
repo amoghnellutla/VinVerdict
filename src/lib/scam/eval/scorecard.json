@@ -1,51 +1,51 @@
 {
-  "generated": "2026-12-26",
+  "generated": "2026-12-27",
   "definition": "Flagged = VinVerdict says 'Stop before proceeding' because of the listing or the payment. Baseline = flags any ad mentioning a payment app, shipping, a deposit, a wire, escrow or the seller being away.",
   "vinverdict": {
-    "cases": 141,
+    "cases": 146,
     "scams": 39,
-    "legit": 102,
+    "legit": 107,
     "tp": 39,
     "fp": 0,
     "fn": 0,
-    "tn": 102,
+    "tn": 107,
     "precision": 1,
     "recall": 1,
     "falseAlarmRate": 0
   },
   "baseline": {
-    "cases": 141,
+    "cases": 146,
     "scams": 39,
-    "legit": 102,
+    "legit": 107,
     "tp": 34,
     "fp": 31,
     "fn": 5,
-    "tn": 71,
+    "tn": 76,
     "precision": 0.523,
     "recall": 0.872,
-    "falseAlarmRate": 0.304
+    "falseAlarmRate": 0.29
   },
   "byOrigin": {
     "real": {
-      "cases": 17,
+      "cases": 18,
       "scams": 1,
-      "legit": 16,
+      "legit": 17,
       "tp": 1,
       "fp": 0,
       "fn": 0,
-      "tn": 16,
+      "tn": 17,
       "precision": 1,
       "recall": 1,
       "falseAlarmRate": 0
     },
     "synthetic": {
-      "cases": 124,
+      "cases": 128,
       "scams": 38,
-      "legit": 86,
+      "legit": 90,
       "tp": 38,
       "fp": 0,
       "fn": 0,
-      "tn": 86,
+      "tn": 90,
       "precision": 1,
       "recall": 1,
       "falseAlarmRate": 0
@@ -100,30 +100,30 @@
     "falseAlarmRate": 0
   },
   "learned": {
-    "trainedOn": 141,
+    "trainedOn": 146,
     "crossValidated": {
-      "cases": 141,
+      "cases": 146,
       "scams": 39,
-      "legit": 102,
+      "legit": 107,
       "tp": 38,
       "fp": 18,
       "fn": 1,
-      "tn": 84,
+      "tn": 89,
       "precision": 0.679,
       "recall": 0.974,
-      "falseAlarmRate": 0.176
+      "falseAlarmRate": 0.168
     },
     "heldOut": {
       "cases": 25,
       "scams": 12,
       "legit": 13,
       "tp": 12,
-      "fp": 6,
+      "fp": 7,
       "fn": 0,
-      "tn": 7,
-      "precision": 0.667,
+      "tn": 6,
+      "precision": 0.632,
       "recall": 1,
-      "falseAlarmRate": 0.462
+      "falseAlarmRate": 0.538
     },
     "replies": {
       "cases": 25,

@@ -12,18 +12,25 @@
  *    the network first, and from a saved copy only when the network fails.
  * It saves only this site's own files and the /offline page (which holds nothing personal: it reads the phone's own
  * storage when it opens). Nothing else is cached, and nothing is ever served from the cache while the network works.
+ *
+ * Each notification is shown once: the server may send a note again when it couldn't record that it went (a retry
+ * after a crash), so the tags already shown are kept (just the tag, e.g. "vv-123": nothing personal) and a repeat
+ * only refreshes the same notification quietly, with no sound or buzz.
  */
 
-const OFFLINE_CACHE = "vv-offline-v1";
+// v2: saved logged out (v1 copies could carry the owner's menu; activate deletes them).
+const OFFLINE_CACHE = "vv-offline-v2";
 const OCR_CACHE = "vv-ocr-v1";
 const OFFLINE_URL = "/offline";
+const SEEN_CACHE = "vv-push-seen-v1";
+const SEEN_MAX = 200;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) =>
   event.waitUntil(
     (async () => {
       // Caches from an older version of this file.
-      for (const name of await caches.keys()) if (name.startsWith("vv-") && name !== OFFLINE_CACHE && name !== OCR_CACHE) await caches.delete(name);
+      for (const name of await caches.keys()) if (name.startsWith("vv-") && name !== OFFLINE_CACHE && name !== OCR_CACHE && name !== SEEN_CACHE) await caches.delete(name);
       await self.clients.claim();
     })(),
   ),
@@ -31,7 +38,9 @@ self.addEventListener("activate", (event) =>
 
 /** Save /offline and the built files it loads, so it opens with no signal. */
 async function cacheOffline() {
-  const res = await fetch(OFFLINE_URL, { cache: "no-store", credentials: "same-origin" });
+  // Fetched without the login cookie, so the saved copy is always the visitor version: it never carries the owner's
+  // menu or anything else of a session, and stays safe to show after a sign-out or to another person on this phone.
+  const res = await fetch(OFFLINE_URL, { cache: "no-store", credentials: "omit" });
   if (!res.ok || res.redirected || new URL(res.url).pathname !== OFFLINE_URL) return false;
   const html = await res.clone().text();
   const files = [...new Set([...html.matchAll(/\/_next\/static\/[A-Za-z0-9_\-./~%]+/g)].map((m) => m[0]))].slice(0, 300);
@@ -102,6 +111,35 @@ function samePath(url) {
 
 const text = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 
+/**
+ * Shows a car note once: the same note again (same tag and title: a retried send) replaces it silently instead of
+ * alerting again; a digest that grew since (a new title) alerts as usual. Only the server's note tags count ("vv-123",
+ * "vv-digest-123", "vv-more-123"; never the Settings test). Something is always shown (a push with no notification
+ * can cost the app its push permission).
+ */
+async function showOnce(title, options) {
+  const tag = options.tag;
+  if (!tag || !/^vv-(?:digest-|more-)?\d+$/.test(tag)) return self.registration.showNotification(title, options);
+  let seen = null;
+  const key = `/__push-seen/${encodeURIComponent(tag)}/${encodeURIComponent(title)}`;
+  try {
+    seen = await caches.open(SEEN_CACHE);
+  } catch {
+    seen = null;
+  }
+  const again = seen ? !!(await seen.match(key).catch(() => undefined)) : false;
+  await self.registration.showNotification(title, again ? { ...options, silent: true, renotify: false } : options);
+  if (seen && !again) {
+    try {
+      await seen.put(key, new Response("1"));
+      const keys = await seen.keys();
+      for (const old of keys.slice(0, Math.max(0, keys.length - SEEN_MAX))) await seen.delete(old);
+    } catch {
+      // the next repeat just alerts again
+    }
+  }
+}
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -118,7 +156,7 @@ self.addEventListener("push", (event) => {
     badge: "/icons/icon-192.png",
     timestamp: Date.now(),
   };
-  const jobs = [self.registration.showNotification(title, options)];
+  const jobs = [showOnce(title, options)];
   // The red number on the app's icon (iPhone 16.4+, Chrome): the cars he hasn't opened yet.
   const n = Number(data.badge);
   if (Number.isInteger(n) && n > 0 && self.navigator.setAppBadge) jobs.push(self.navigator.setAppBadge(n).catch(() => {}));

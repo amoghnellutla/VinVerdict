@@ -27,6 +27,12 @@ export function pushConfigured(): boolean {
   }
 }
 
+/** A Web Push topic from a note's tag: URL-safe characters only, at most 32 (the protocol's limit). */
+export function topicOf(tag: string): string | undefined {
+  const t = tag.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
+  return t || undefined;
+}
+
 /** The JSON the service worker (public/sw.js) reads; `badge` is the unread count shown on the app's icon. */
 export function wire(p: Payload, badge?: number): string {
   return JSON.stringify({ title: p.title, body: p.body, url: p.url, tag: p.tag, ...(badge && badge > 0 ? { badge: Math.min(badge, 99) } : {}) });
@@ -51,6 +57,9 @@ export async function deliver(devices: Device[], payloads: Payload[], badge?: nu
           await webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, wire(p, badge), {
             TTL: p.urgent ? 12 * 3600 : 24 * 3600,
             urgency: p.urgent ? "high" : "normal",
+            // The push service keeps one undelivered message per topic: a retried send (the server crashed before
+            // recording the first) replaces the waiting copy instead of queueing a second. public/sw.js shows each tag once.
+            topic: topicOf(p.tag),
             timeout: 8000,
           });
           ok++;
@@ -75,6 +84,9 @@ export async function sendTest(d: Device): Promise<"ok" | "gone" | "failed" | "o
   return r.ok.length ? "ok" : r.gone.length ? "gone" : "failed";
 }
 
+/** The due notes checked right before sending: the ids to close unsent, and (when given apart) the ones to keep for the next delivery. */
+export type Withdraw = (due: DueRow[]) => Promise<number[] | { close: number[]; hold: number[] }>;
+
 type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
 
 /**
@@ -82,7 +94,7 @@ type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: un
  * supabase/migrations/20261213_push.sql). A note counts as sent once any device took it; if none did, it waits for
  * the next try. Returns how many notifications went and to how many devices.
  */
-export async function flushDue(rpc: Rpc, keyHash: string, known?: Device[], withdraw?: (due: DueRow[]) => Promise<number[]>): Promise<{ devices: number; sent: number; notes: number }> {
+export async function flushDue(rpc: Rpc, keyHash: string, known?: Device[], withdraw?: Withdraw): Promise<{ devices: number; sent: number; notes: number }> {
   if (!pushConfigured()) return { devices: 0, sent: 0, notes: 0 };
   const devices = known ?? (((await rpc("collector_push_devices", { p_key_hash: keyHash })).data as Device[] | null) ?? []);
   if (!devices.length) return { devices: 0, sent: 0, notes: 0 };
@@ -94,7 +106,8 @@ export async function flushDue(rpc: Rpc, keyHash: string, known?: Device[], with
   let held: number[] = [];
   if (withdraw) {
     try {
-      gone = await withdraw(queued);
+      const x = await withdraw(queued);
+      [gone, held] = Array.isArray(x) ? [x, []] : [x.close, x.hold];
     } catch {
       held = queued.filter((r) => r.kind !== "shared" && !!r.url).map((r) => r.id);
     }

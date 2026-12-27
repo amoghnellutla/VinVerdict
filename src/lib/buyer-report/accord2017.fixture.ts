@@ -116,7 +116,7 @@ export function accordInput(over: Partial<ReportInput> = {}): ReportInput {
   };
   return {
     key: "priorityonecoastal.com/Inventory/Details/7bfdc538", url: URL, name: "2017 Honda Accord Hybrid Touring", price: 9_995, miles: 192_910, vin: VIN, at: NOW.toISOString(),
-    car: { year: 2017, make: "HONDA", model: "Accord", trim: "Touring", hybrid: true, color: "Grey", plant: "Sayama, Japan", vinOk: true, decodedTrim: "Hybrid Touring" },
+    car: { year: 2017, make: "HONDA", model: "Accord", trim: "Touring", hybrid: true, color: "Grey", plant: "Sayama, Japan", vinOk: true, decodedTrim: "Hybrid Touring", decoded: true },
     seller: { name: "Priority One Coastal", kind: "dealer", city: "Newport", state: "NC" },
     rules: fitCheck({ maxAsking: 15_000, cleanTitle: true, noAccidents: true, models: [], preferColor: null }, fit).items,
     verdict: VERDICT, money: MONEY, history: summarizeHistory(HISTORY, NOW), recalls: RECALLS, complaints: COMPLAINTS,

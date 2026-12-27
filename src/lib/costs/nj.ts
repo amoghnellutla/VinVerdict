@@ -18,6 +18,8 @@ export const NJ_RATES = {
     light: { recent: 59, older: 46.5 },
     heavy: { recent: 84, older: 71.5 },
   },
+  /** Moving plates from another car, plus any prorated weight-class difference (MVC fee page, checked 2026-12-24). */
+  transferFee: 4.5,
   /** MVC splits weight classes at 3,500 lb (shipping weight). */
   weightSplitLb: 3500,
   inspection: { low: 100, high: 250 },
@@ -47,6 +49,20 @@ export function guessWeightClass(curbWeightLb: number | null, body: string | nul
   }
   const heavyBody = /sport utility|suv|crossover|minivan|van|pickup|truck|wagon/i.test(body ?? "");
   return { value: heavyBody ? "heavy" : "light", estimated: true };
+}
+
+/**
+ * What the title and registration lines assume, with what each would cost otherwise. Checked on the MVC's fee page on
+ * 2026-12-24: title $60, or $85 with a lien; registration by the maker's shipping weight and the car's age; moving
+ * plates from another car costs $4.50 plus any difference between weight classes.
+ */
+export function njAssumed(i: { modelYear: number | null; weightClass: WeightClass; financed: boolean; now?: Date }): string {
+  const age = isRecentModel(i.modelYear, i.now) ? "recent" : "older";
+  const reg = NJ_RATES.registration;
+  const lines = njFeeLines(i);
+  const usd = (n: number) => `$${n.toFixed(2)}`;
+  const other = i.weightClass === "light" ? "heavy" : "light";
+  return `The ${usd(lines.reduce((s, l) => s + l.amount, 0))} in New Jersey fees is ${lines.map((l) => `${usd(l.amount)} ${l.label.toLowerCase()}`).join(" and ")}. Assumed: ${i.financed ? "a loan" : "a cash purchase"} (${i.financed ? `${usd(NJ_RATES.titleFee)} without a lien` : `${usd(NJ_RATES.titleFeeOneLien)} title with a loan`}), a shipping weight ${i.weightClass === "light" ? "under" : "over"} 3,500 lb (${usd(reg[other][age])} registration ${other === "heavy" ? "over" : "under"} it), and new plates (moving yours is $${NJ_RATES.transferFee.toFixed(2)} plus any weight-class difference).`;
 }
 
 /** NJ MVC title + one year of registration. Sales tax lives in stateTax.ts. */

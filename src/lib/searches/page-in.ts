@@ -4,9 +4,10 @@
  * photos, each a real JPEG, PNG or WebP of at most 1.5 MB (checked by its first bytes, not by what it claims). Pure.
  */
 
+import { PAGE_TEXT_MAX } from "@/lib/buyer-report/page";
 import type { PageIn } from "./deep-check";
 
-const MAX_TEXT = 20_000;
+const MAX_TEXT = PAGE_TEXT_MAX;
 const MAX_PHOTOS = 8;
 const MAX_PHOTO_BYTES = 1_500_000;
 
@@ -41,5 +42,7 @@ export function cleanPageIn(raw: unknown): PageIn | null {
     return b.length <= MAX_PHOTO_BYTES && imageKind(b) ? [b] : [];
   });
   const error = typeof p.error === "string" && p.error.trim() ? p.error.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 160) : null;
-  return { url, text, links, photos, error };
+  // How many photos the page has, when the collector counted them: only then can "no photos" be told from failed downloads.
+  const photosFound = typeof p.photos_found === "number" && Number.isInteger(p.photos_found) && p.photos_found >= 0 ? p.photos_found : null;
+  return { url, text, links, photos, error, ...(photosFound != null ? { photosFound } : {}) };
 }

@@ -3,8 +3,8 @@
  * this check found and what's still unknown. Pure; plain text only.
  */
 
-import { priceWithFee } from "@/lib/format";
-import type { ParsedListing } from "@/lib/listing/parse";
+import { priceWithFee, usd } from "@/lib/format";
+import { termsTotals, type ParsedListing } from "@/lib/listing/parse";
 import type { RuleHit, SellerChecklist } from "@/lib/scam/rules";
 
 export type MessageInput = {
@@ -50,18 +50,73 @@ export function proofPhrase(pick: (n: number) => number = cryptoIndex): string {
   return Array.from({ length: 3 }, () => WORDS[pick(WORDS.length)]).join(" ");
 }
 
+/** A payment warning that replaces the questions (money before viewing, an inspection only after paying). */
+const SUSPECT_PAYMENT = /^(?:msg-)?(?:pay-gift-card|pay-wire|pay-app-upfront|deposit-first|inspection-after-payment)$/;
+
+/**
+ * The questions about money the ad leaves open, most consequential first, in the ad's own figures: a product priced
+ * without its status, a price that holds only with the dealer's financing or a down payment, two prices or a range.
+ */
+export function moneyQuestions(l: ParsedListing): string[] {
+  const out: string[] = [];
+  const unclear = [...(l.addonsUnclear ?? []), ...(l.priceTerms?.addons.filter((x) => x.status === "unclear") ?? [])];
+  for (const x of unclear) out.push(`Is the ${usd(x.amount)} ${x.label} required, and is it already included in your written price?`);
+  if (l.priceOptions) {
+    out.push(`The ad shows ${usd(l.priceOptions.cash)} cash and ${usd(l.priceOptions.financing)} only with your financing. For the ${usd(l.priceOptions.financing)}, what are the APR, the term and the total finance charge, and can I pay the loan off early without a fee?`);
+  }
+  if (l.priceTerms?.down != null) {
+    const t = termsTotals(l.priceTerms);
+    out.push(`The ad's ${usd(l.priceTerms.advertised)} is what's left after a required ${usd(l.priceTerms.down)} down. What's the full cash price, out the door, in writing? By the ad's own numbers it's at least ${usd(t.total)} before tax and registration.`);
+  } else if (l.priceTerms?.addons.some((x) => x.status === "required")) {
+    out.push("What's the price without the required add-ons, in writing?");
+  }
+  const two = l.unsure?.find((u) => u.field === "price");
+  if (two && !l.priceTerms) {
+    const nums = two.values.filter((v): v is number => typeof v === "number");
+    out.push(nums.length > 1 ? `The ad shows ${nums.map(usd).join(" and ")}. Which is the price for this car, in writing?` : "The ad doesn't give one clear price. What's the price for this car, in writing?");
+  }
+  return out;
+}
+
 export function sellerMessage(m: MessageInput): string {
   const l = m.listing;
   const has = (id: string) => m.hits.some((h) => h.id === id);
   const dealer = l.sellerType === "dealer";
+  // The payment was redirected: no questions or negotiation through the channel that redirected it. The one message is
+  // for the business itself, through a contact the buyer finds on their own.
+  if (has("pay-third-party") || has("msg-pay-third-party")) {
+    const stock = m.hits.find((h) => /pay-third-party$/.test(h.id))?.reason.match(/stock #([A-Z0-9-]+)/)?.[1];
+    const ref = stock ? `stock #${stock}` : l.vin ? `VIN ${l.vin}` : "the car's stock number or VIN";
+    return [
+      `Send this only through the ${dealer ? "dealership's" : "seller's"} own contact you look up yourself (its website or a directory), not as a reply to the message that changed the payment. Pay nothing until it's confirmed.`,
+      "",
+      `Hi, I'm buying the ${m.carName} (${ref}). I was asked to make the payment to someone other than ${dealer ? "the dealership" : "you"}, and not to call to confirm. Can you confirm who the payment should be made out to? I'll pay only ${dealer ? "the dealership" : "the person on the title"} directly, in person or at a bank.`,
+    ].join("\n");
+  }
   const c = m.checklist;
   const q: string[] = [];
+
+  // Money asked for before the car is seen, or an inspection only after paying: no list of questions that reads like
+  // negotiating. The one message is the safe way to see the car and the title first.
+  if (m.hits.some((h) => SUSPECT_PAYMENT.test(h.id))) {
+    return [
+      "Don't send any money first. If they insist on payment before you've seen the car and the title, walk away.",
+      "",
+      `Hi, I'm interested in your ${m.carName}. I don't send money, a deposit or a gift card before I've seen the car and the title in person. Can I see it this week, with the title and your ID, and bring my mechanic? I'll pay at a bank once everything checks out.`,
+    ].join("\n");
+  }
+
+  // The money facts that decide the price come first: what the ad leaves open, in the ad's own figures.
+  q.push(...moneyQuestions(l));
 
   if (!l.vin || has("vin-invalid")) q.push("What's the full VIN? I'd like to run the free recall and title checks.");
   for (const k of (m.knownIssues ?? []).slice(0, 2)) {
     q.push(`This model year has a known issue (${k.title.toLowerCase()}, covered by ${k.label}). Was it fixed, and do you have the record?`);
   }
-  if (has("history-miles-lower") || has("history-rollback") || has("live-miles-lower")) {
+  const earlier = has("ad-miles-lower") && l.miles != null ? (l.earlierMiles ?? []).filter((e) => e.miles > l.miles!).sort((x, y) => y.miles - x.miles)[0] : undefined;
+  if (earlier) {
+    q.push(`The ad says the ${earlier.event} on ${earlier.date} recorded ${earlier.asGiven.toLocaleString("en-US")} ${earlier.unit === "km" ? "km" : "miles"}, more than the ${l.miles!.toLocaleString("en-US")} it shows now. Could you send that dated record, any other dated service records, and a photo of the odometer today?`);
+  } else if (has("history-miles-lower") || has("history-rollback") || has("live-miles-lower")) {
     q.push("An earlier listing of this car showed different miles. Could you send a photo of the odometer today?");
   } else if (has("odometer-unknown")) {
     q.push("What does the title say about the mileage? Do you have service records that show past odometer readings?");
@@ -85,7 +140,7 @@ export function sellerMessage(m: MessageInput): string {
   if (problem) q.push(`The ad mentions ${problem.title.replace(/^Seller mentions a problem: /, "")}. Has a mechanic diagnosed it, and do you have a repair quote?`);
   if (has("auction")) q.push("Where was it bought at auction? Could you send the auction listing or its photos?");
   if (has("dealer-auction")) q.push("Why did it go to a dealer auction, and could you send the auction's condition report?");
-  if (dealer) q.push("Could you send the Carfax or AutoCheck report, and the out-the-door price with every fee?");
+  if (dealer) q.push(`Could you send the Carfax or AutoCheck report, and the out-the-door price with every fee${l.feeUnstated ? " listed in dollars (the ad adds fees without saying how much)" : ""}?`);
   if (c.anyAccidents == null && !has("accident-reported") && !has("live-accident")) q.push("Has it been in any accident, even a small one?");
   if (has("accident-reported") || has("live-accident")) {
     q.push(l.accidentOrDamage

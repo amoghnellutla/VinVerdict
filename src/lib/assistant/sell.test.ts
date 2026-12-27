@@ -19,8 +19,8 @@ describe("selling: the questions a seller asks", () => {
     for (const n of `${r.text} ${r.points.join(" ")}`.match(/\$[\d,]+/g) ?? []) expect(["$14,800", "$18,000", "$16,400", "$17,400", "$19,900"]).toContain(n);
   });
 
-  it("not priced yet: the price check or a quoted KBB value", () => {
-    expect(sellAnswer("price", { ...s, private: null }).points.join(" ")).toContain("KBB private party");
+  it("not priced yet: the price check or a quoted Edmunds value", () => {
+    expect(sellAnswer("price", { ...s, private: null }).points.join(" ")).toContain("Edmunds private party");
   });
 
   it("what's next: price, the report, free recall fixes, paperwork, safe selling", () => {

@@ -56,7 +56,7 @@ export function sellReport(full: string, o: { name: string; generated: string; s
     "",
     p && o.sell
       ? `- **Worth to a private buyer:** ${money(p.low)}–${money(p.high)}, most likely ${money(p.fair)}${o.sell.zip ? ` near ${o.sell.zip}` : ""}. **List it at about ${money(o.sell.listAt)}**: buyers usually talk the price down a few percent.`
-      : `- **Worth:** ${o.sell?.private?.unpriced ?? "not priced yet: run the price check, or tell VinVerdict a KBB or Edmunds private-party value."}`,
+      : `- **Worth:** ${o.sell?.private?.unpriced ?? "not priced yet: run the price check, or tell VinVerdict an Edmunds private-party value."}`,
     ...(o.sell?.dealer && !o.sell.dealer.unpriced ? [`- **A dealer would ask about ${money(o.sell.dealer.fair)}** for a car like this (retail); a dealer buying it pays you less than that.`] : []),
     ...(p ? [`- **Confidence:** ${p.confidence} (${p.confidenceWhy}).`] : []),
     `- **History report:** ${o.historyKnown ?? "not added yet. Buyers will ask for it: have a Carfax or AutoCheck ready."}`,
@@ -78,7 +78,7 @@ export function sellReport(full: string, o: { name: string; generated: string; s
     );
     if (p.assumesClean) push("_Priced as a car with no accidents and a clean title. If its history report shows damage, the value is lower._", "");
   } else {
-    push(o.sell?.private?.unpriced ?? "Not priced yet. Run the price check on the page, or tell VinVerdict a KBB or Edmunds private-party value.", "");
+    push(o.sell?.private?.unpriced ?? "Not priced yet. Run the price check on the page, or tell VinVerdict an Edmunds private-party value.", "");
   }
 
   for (const s of sections(full)) {

@@ -1,6 +1,7 @@
 "use client";
 
-import { ExternalLink } from "@/components/ExternalLink";
+import { CarOptions } from "@/components/CarOptions";
+import { carFill } from "@/lib/listing/paste";
 import type { SameCar } from "@/lib/value/samecar";
 import { fmt } from "@/lib/value/estimate";
 
@@ -46,8 +47,14 @@ export function SameCarCard({ match, onCheckVin, onUsePhotos, usingPhotos }: {
                 {usingPhotos ? "Showing its photos above" : "Show its photos"}
               </button>
             )}
-            {c.url && <ExternalLink href={c.url} className="link text-sm">Open the dealer&apos;s listing</ExternalLink>}
           </div>
+          <CarOptions
+            className="mt-2"
+            car="the car this may be"
+            url={c.url}
+            fill={carFill({ name: [c.year, c.trim].filter(Boolean).join(" "), price: c.price, miles: c.miles, vin: c.vin, place: where, url: c.url })}
+            openLabel="Open the dealer's listing"
+          />
         </div>
       </div>
     </section>

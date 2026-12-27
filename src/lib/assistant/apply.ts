@@ -97,8 +97,11 @@ export function toldInspection(told: Told[]): { status: "passed" | "issues"; not
 }
 
 /** The latest price guide value the person quoted (a trade-in value isn't a buying price, so it's left out). */
+/** Kelley Blue Book values are read but never used: too far from real prices (the owner, 2026-12-27). */
+export const usableGuide = (name: string) => name !== "KBB";
+
 export function toldGuide(told: Told[]): PriceGuide | null {
-  const g = [...told].reverse().flatMap((t) => [...(t.facts ?? [])].reverse()).find((f) => f.kind === "guide" && f.guide !== "trade");
+  const g = [...told].reverse().flatMap((t) => [...(t.facts ?? [])].reverse()).find((f) => f.kind === "guide" && f.guide !== "trade" && usableGuide(f.name));
   return g && g.kind === "guide" && g.guide !== "trade" ? { name: g.name, value: g.value, kind: g.guide } : null;
 }
 

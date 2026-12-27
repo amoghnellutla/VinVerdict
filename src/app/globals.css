@@ -2,6 +2,14 @@
 /* The Rust engines and their build output hold no class names (and Cargo locks files there while it builds). */
 @source not "../../engines";
 
+/* Overpass draws "·" with no width, on top of the space after it ("rules ·Updated"): that one character comes from the
+   device's own font. Without one, it's Overpass's again. */
+@font-face {
+  font-family: "Separator";
+  src: local("Arial"), local("Helvetica"), local("Roboto"), local("Liberation Sans");
+  unicode-range: U+B7;
+}
+
 
 /*
  * VinVerdict look: night driving. Solid black asphalt with a fine grain, and
@@ -50,9 +58,9 @@
   --color-warn-soft: var(--warn-soft);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
-  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-sans: "Separator", var(--font-body), system-ui, sans-serif;
   /* Headings use the same family as the text, heavier and tighter (see h1–h3). */
-  --font-serif: var(--font-body), system-ui, sans-serif;
+  --font-serif: "Separator", var(--font-body), system-ui, sans-serif;
   --font-mono: var(--font-vin), ui-monospace, "Cascadia Mono", Menlo, monospace;
 }
 
@@ -69,7 +77,7 @@ html {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-body), system-ui, sans-serif;
+  font-family: "Separator", var(--font-body), system-ui, sans-serif;
   line-height: 1.6;
   font-feature-settings: "kern";
 }
@@ -77,7 +85,7 @@ body {
 h1,
 h2,
 h3 {
-  font-family: var(--font-body), system-ui, sans-serif;
+  font-family: "Separator", var(--font-body), system-ui, sans-serif;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.015em;
@@ -121,7 +129,7 @@ a {
   }
 
   .section-title {
-    font-family: var(--font-body), system-ui, sans-serif;
+    font-family: "Separator", var(--font-body), system-ui, sans-serif;
     font-size: 1.45rem;
     font-weight: 700;
     letter-spacing: -0.015em;
@@ -194,7 +202,7 @@ a {
     border-radius: 0.25rem;
     background: var(--surface);
     padding: 0 0.35em;
-    font-family: var(--font-body), system-ui, sans-serif;
+    font-family: "Separator", var(--font-body), system-ui, sans-serif;
     font-size: 0.8em;
     font-weight: 600;
     text-align: center;
@@ -488,6 +496,29 @@ html {
     word-break: break-all;
     color: #555;
   }
+}
+
+/* A car's report (app/reports/car): the full copy breaks between topics, never inside a short one; the quick copy
+   keeps the decision, money, history summary and message, and the first lines of the other two topics, on two pages. */
+@media print {
+  /* The page's margins take the root's colors: without this a dark site prints a black frame round white paper. */
+  :root { color-scheme: light; background: #fff !important; }
+  main:has(.car-report) { padding-top: 0 !important; }
+  .car-report { max-width: none; font-size: 10.5pt; }
+  .car-report .report-message { break-inside: avoid; }
+  .car-report h2, .car-report dt { break-after: avoid; }
+  .car-report .report-topic { break-inside: avoid-page; }
+  .car-report a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 0.75em; word-break: break-all; color: #555; }
+  html.print-quick .car-report .report-full-only { display: none !important; }
+  html.print-quick .car-report { font-size: 9.5pt; }
+  html.print-quick .car-report .report-topic { margin-top: 0.6rem; break-inside: auto; }
+  html.print-quick .car-report :is(p, li, dd, dt) { font-size: 9pt; line-height: 1.32; }
+  html.print-quick .car-report :is(dl, ul, p) { margin-top: 0.2rem; }
+  html.print-quick .car-report p.report-verdict { font-size: 13pt; margin-top: 0.4rem; }
+  html.print-quick .car-report dl { row-gap: 0; }
+  html.print-quick .car-report .report-message { margin-top: 0.4rem; padding: 0.4rem 0.6rem; }
+  /* The quick copy keeps the links' words, not their addresses: the full copy prints every source's address. */
+  html.print-quick .car-report a[href^="http"]::after { content: none; }
 }
 
 /* A section that just changed because of something the person told VinVerdict (Assistant). */

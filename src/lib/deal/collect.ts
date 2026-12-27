@@ -10,10 +10,14 @@
 
 import { alwaysHybrid } from "@/lib/cars/generations";
 import { parseListing, reviewsSayBranded, thisCarPart, withoutSellerReviews } from "@/lib/listing/parse";
+import { pageHistory, readHistoryFacts } from "@/lib/evidence/history-facts";
 import { isStateCode } from "@/lib/geo/zip";
 import { checkVin } from "@/lib/vin";
 import { hybridFrom, type MarketCar } from "./market";
-import { feesIncluded } from "./offer";
+import { feesIncluded, saysFeesIn } from "./offer";
+import { feeOnPage, feeOpenWords, readFee, settledFee } from "./page-fee";
+import { addressVin, pageCar } from "@/lib/evidence/page-car";
+import { readPriceTerms, type PriceTerms } from "./price-terms";
 
 export const COLLECT_HASH = "#collect=";
 export const COLLECT_MAX = 80;
@@ -151,14 +155,23 @@ export function fewMilesFixed<C extends { miles?: number | null; year?: number |
 }
 
 /**
+ * Whether this car's own words say the dealer's fee is in the price: as a plain line, or in a sentence naming the fee
+ * ("The advertised price includes the $895 dealer documentation fee") while that price is on the page.
+ */
+function saysIncluded(own: { mixed: boolean; raw: string }, price: number | null | undefined): boolean {
+  if (own.mixed) return false;
+  return feesIncluded(own.raw) || (!!price && own.raw.includes("$" + price.toLocaleString("en-US")) && readFee(own.raw).kind === "included");
+}
+
+/**
  * An opened page's fee words, from this car's part of it only: "Price includes fees" on a similar car isn't this car's.
  * One this car's own page says counts while the asking price is still the page's (a later search card, silent on fees,
  * had erased it: audit of the Dec 25 runs).
  */
 function feeWordsFixed<C extends { adText?: string; price?: number; feesIncluded?: boolean | null }>(car: C): C {
   const own = thisCarPart(car.adText ?? "");
-  const says = !own.mixed && feesIncluded(own.raw);
-  if (car.feesIncluded && !says && feesIncluded(car.adText ?? "")) return { ...car, feesIncluded: null };
+  const says = saysIncluded(own, car.price);
+  if (car.feesIncluded && !says && saysFeesIn(car.adText ?? "")) return { ...car, feesIncluded: null };
   return !car.feesIncluded && says && car.price && own.raw.includes(`$${car.price.toLocaleString("en-US")}`) ? { ...car, feesIncluded: true } : car;
 }
 
@@ -238,8 +251,24 @@ export function linkVin(url: string): string | null {
   return c?.ok ? c.vin : null;
 }
 
+/** A listing page's own history section, as the collector marks it (tools/auto_collect.py `with_history`). */
+export const HISTORY_BLOCK = /^Vehicle history \(this car\):\n([\s\S]{0,3000}?)\nEnd of vehicle history \(this car\)\.\n?/;
+
+/**
+ * Why a collected page can't be used for the link it was opened from: the link names one car's VIN and the page's own
+ * section another's (a sold car's link that opens the next one). Null when it's fine, or the link names no VIN.
+ */
+export function cardAside(card: { u: string; t: string }): string | null {
+  const want = addressVin(card.u);
+  const own = want ? pageCar({ text: card.t }).vins : [];
+  return own.length && !own.includes(want!) ? `its page is about another car (VIN ${own[0]})` : null;
+}
+
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
-export function cardToCar(card: { u: string; t: string }, from: string, now = new Date()): MarketCar | null {
+export function cardToCar(raw: { u: string; t: string }, from: string, now = new Date()): MarketCar | null {
+  // The history block is read on its own (below), and the rest of the page as before.
+  const card = { u: raw.u, t: raw.t.replace(HISTORY_BLOCK, "") };
+  const block = HISTORY_BLOCK.exec(raw.t);
   // Photo-gallery dots and other lines with no letters or digits (Craigslist cards start with a row of "•").
   // An opened Facebook listing ends with Facebook's suggestions ("Today's picks": an electric scooter, a gas string
   // trimmer, a "$123,456" yard sale) and its log-in box: not this car's words (Dec 11: "electric" in a suggestion made
@@ -253,9 +282,18 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   // The car's own words: a Facebook seller's reviews (other sales) say how the seller sells, never what this car is.
   const text = /facebook\.com/.test(card.u) ? withoutReviews(page) : page;
   const l = parseListing(text);
+  if (cardAside(card)) return null;
+  // Several cars' VINs in the part about this one: its fees and its history could be any of theirs.
+  const several = card.t.length > 600 && pageCar({ text, url: card.u }).vins.length > 1;
   // Up to "Similar cars to consider": those cars' "Price includes fees" made a CarGurus car whose own page says "Fees
   // not disclosed" read as fees included (audit of the Dec 25 runs).
-  const about = thisCarPart(text);
+  const part = thisCarPart(text);
+  const about = several ? { ...part, mixed: true } : part;
+  // A price that needs the dealer's financing, a trade-in, a down payment or a required product isn't the cash price. The
+  // car stays, with that price and why it isn't settled (`priceTerms`, which no pick may have): left out, its page's bad
+  // news went with it (2026-12-26: "Price requires financing" lost a car's 4 accidents).
+  const conditional = !l.price && l.advertised != null ? l.advertised + (l.priceTerms?.down ?? 0) : null;
+  if (conditional != null) l.price = conditional;
   // Autotrader's cards print the price without "$" ("Great Price / 21,591"): on a card, a line that is only a
   // comma number (not miles) is its price.
   if (!l.price) {
@@ -322,6 +360,29 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
   const saysDealer = (craigslist && /^for sale by dealer\b/im.test(text)) || verified;
   // Only an opened listing's page (a card is too short to tell), and not one that says it's a dealer's.
   const asDealer = privateSite && card.t.length > 600 && !saysDealer ? dealerSignsOf(page) : null;
+  // This car's own history summary (other cars' cards cut off first: a TrueCar page's "Recommended for you" cards carry
+  // their own "No accidents" and "Clean title" badges), or the provider's footnote when the summary didn't load.
+  // The collector puts a TrueCar page's own history section first, between marker lines (tools/auto_collect.py
+  // `with_history`): read as this car's history, and never as its year or price (its "10/24/2026" isn't the model year).
+  // Each summary keeps where it was captured (lib/evidence/history-facts `Channel`): the marked section is the
+  // marketplace's own history component; anything read from the rest of the page is the listing's words. A section
+  // naming another VIN is not this car's and is dropped.
+  const ownVin = (l.vin ?? linkVin(card.u))?.toUpperCase() ?? null;
+  const blockVin = block ? (/\b([A-HJ-NPR-Z0-9]{17})\b/.exec(block[1].toUpperCase())?.[1] ?? null) : null;
+  const blockOk = !!block && !(blockVin && ownVin && blockVin !== ownVin);
+  const read = blockOk ? readHistoryFacts(block![1]) : null;
+  const seenAt = now.toISOString();
+  const blockFacts = read && Object.keys(read).length ? { ...read, channel: "history-section" as const, vin: blockVin ?? ownVin, seenAt } : null;
+  const fromPage = blockFacts || several ? null : pageHistory(thisCarPart(text).raw, card.t);
+  const hist = blockFacts ?? (fromPage ? { ...fromPage, channel: "listing-text" as const, vin: ownVin, seenAt } : null);
+  // An opened page's own words about the dealer's fee: its amount for the state the car is sold in, or why it isn't settled.
+  const feeRead = !privateSite && !about.mixed ? readFee(text) : null;
+  const feeSaid = feeRead ? feeOnPage(settledFee(feeRead), [], { price: l.price, state: place?.state ?? null }) : null;
+  const feeOpen = feeRead ? feeOpenWords(feeRead, place?.state ?? null) : null;
+  const termsRead = readPriceTerms(about.raw);
+  const said = conditional != null && !termsRead?.condition && !termsRead?.charges?.length && !termsRead?.maybe ? { ...termsRead, maybe: "dealer financing" as const } : termsRead;
+  const terms: PriceTerms | null = said || feeOpen || (feeRead?.kind === "by-state") ? { ...said, ...(feeRead?.kind === "by-state" ? { feeByState: feeRead.byState } : {}), ...(feeOpen ? { feeOpen } : {}) } : null;
+  const histBad = !!hist && ((hist.accidents != null && hist.accidents > 0) || hist.accidents === null || !!hist.damageReported);
   return {
     id: `you:${card.u}`,
     source: "you",
@@ -337,7 +398,7 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     })(),
     price: l.price,
     miles: tooFewMiles(l.miles, l.year, now) ? null : l.miles,
-    feesIncluded: !about.mixed && feesIncluded(about.raw) ? true : null,
+    feesIncluded: saysIncluded(about, l.price) ? true : null,
     color: l.exteriorColor,
     // Autolist's card cuts the dealer's name short ("Bud Clary Toyota of Yaki..."), and its address names Autolist, not
     // the dealer: no name, so the car still joins its own listing on another site (review's sameSeller).
@@ -351,7 +412,10 @@ export function cardToCar(card: { u: string; t: string }, from: string, now = ne
     carfaxUrl: null,
     cleanTitle: l.titleStatus === "clean" ? true : null,
     ...(l.titleStatus !== "clean" && l.titleStatus !== "unknown" ? { titleBranded: true as const } : {}),
-    accident: l.accident === "reported" ? "reported" : l.accident === "none" ? "none" : null,
+    accident: histBad ? "reported" : l.accident === "reported" ? "reported" : l.accident === "none" ? "none" : null,
+    ...(hist ? { history: hist } : {}),
+    ...(terms ? { priceTerms: terms } : {}),
+    ...(feeSaid && "amount" in feeSaid && !saysIncluded(about, l.price) ? { fee: { amount: feeSaid.amount, source: "ad" as const } } : {}),
     daysListed: null,
     // Craigslist says who posts on the post itself ("for sale by dealer >"): many of its cars are dealers' (Dec 11: all
     // six Camry Hybrids opened), and a dealer is judged as one (fees, its own warnings).

@@ -1,0 +1,17 @@
+{
+  "note": "Synthetic (Dec 24 audit family): an odometer given only in km was read as no miles. Now converted (120,000 km is 74,565 mi) and the page notes the km figure.",
+  "expect": {
+    "kind": "text",
+    "year": 2017,
+    "make": "Honda",
+    "model": "Civic",
+    "price": 11500,
+    "miles": 74565,
+    "sellerType": "dealer"
+  },
+  "mustNotHit": [
+    "no-price"
+  ],
+  "scam": false,
+  "origin": "synthetic"
+}

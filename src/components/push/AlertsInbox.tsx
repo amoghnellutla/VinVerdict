@@ -4,9 +4,12 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import Link from "next/link";
 import { markReadAction } from "@/app/actions/push";
 import { CopyButton } from "@/components/CopyButton";
-import { ExternalLink } from "@/components/ExternalLink";
+import { CarOptions } from "@/components/CarOptions";
 import { LocalTime } from "@/components/LocalTime";
+import { webUrl } from "@/lib/listing/paste";
+import { carOnly } from "@/lib/push/policy";
 import type { InboxRow } from "@/lib/push/store";
+import type { DeepOption } from "@/lib/searches/car-options";
 
 /**
  * The phone notes, newest first, by day. A notification's tap lands on its note (#n<id>, highlighted). Opening the
@@ -37,9 +40,12 @@ function dayLabel(iso: string, now: Date): string {
  * `withdrawn`: car notes whose car is no longer worth a look, checked again when the page opens (lib/push/recheck), with
  * why. One withdrawn when it was due is stored as "sent" (the table has no withdrawn state), so it's never shown as
  * delivered good news: no green tag, no "sent", no price lines.
+ * `held`: notes whose car isn't on Best so far now (lib/searches/standing), with why: what the note said is then only what
+ * it said, with no green tag and no price lines.
  * `reports`: the Deep checks page address (/reports#…) of a note that carries a deep check's full buyer's report.
+ * `deep`: where each note's car has its deep check, for the notes that have one.
  */
-export function AlertsInbox({ items, now, answers = {}, withdrawn = {}, reports = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode>; withdrawn?: Record<number, string>; reports?: Record<number, string> }) {
+export function AlertsInbox({ items, now, answers = {}, withdrawn = {}, held = {}, reports = {}, deep = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode>; withdrawn?: Record<number, string>; held?: Record<number, string>; reports?: Record<number, string>; deep?: Record<number, DeepOption> }) {
   const live = useSyncExternalStore(noop, () => true, () => false);
   // Which were unread when the page opened: they keep their "New" mark while he's here.
   const [fresh] = useState(() => new Set(items.filter((i) => i.sent_at && !i.read_at).map((i) => i.id)));
@@ -70,7 +76,7 @@ export function AlertsInbox({ items, now, answers = {}, withdrawn = {}, reports 
           <h2 className="text-sm font-semibold text-muted" suppressHydrationWarning>{g.label}</h2>
           <ul className="mt-2 divide-y divide-border border-y border-border">
             {g.rows.map((r) => (
-              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} withdrawn={withdrawn[r.id]} report={reports[r.id]} />
+              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} withdrawn={withdrawn[r.id]} held={held[r.id]} report={reports[r.id]} deep={deep[r.id] ?? null} />
             ))}
           </ul>
         </section>
@@ -79,27 +85,33 @@ export function AlertsInbox({ items, now, answers = {}, withdrawn = {}, reports 
   );
 }
 
-function Note({ r, isNew, now, answer, withdrawn, report }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode; withdrawn?: string; report?: string }) {
+function Note({ r, isNew, now, answer, withdrawn, held, report, deep }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode; withdrawn?: string; held?: string; report?: string; deep: DeepOption | null }) {
   const title = split(r.title);
   // A withdrawn note's own verdict ("Strong candidate") is no longer true: the tag says Withdrawn instead.
-  const head = withdrawn ? "Withdrawn" : title.head;
-  const rest = title.rest;
+  const head = withdrawn ? "Withdrawn" : held ? "Not on Best so far now" : title.head;
+  // What the note said after the car ("...: Buy only if these check out", "clean title (seller says)") goes with the tag.
+  const rest = withdrawn || held ? carOnly(title.rest) : title.rest;
   const waiting = !r.sent_at && Date.parse(r.due_at) > Date.parse(now);
   return (
     <li id={`n${r.id}`} className="scroll-mt-24 py-4 target:-mx-3 target:bg-accent/5 target:px-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {head && <span className={`tag ${withdrawn ? "bg-warn-soft text-warn" : (TAG[head] ?? "bg-surface-muted text-foreground")}`}>{head}</span>}
+        {head && <span className={`tag ${withdrawn || held ? "bg-warn-soft text-warn" : (TAG[head] ?? "bg-surface-muted text-foreground")}`}>{head}</span>}
         <h3 className={`font-serif ${r.kind === "digest" ? "text-base" : "text-lg"} font-semibold`}>{rest}</h3>
         {isNew && <span className="text-sm font-semibold text-accent">New</span>}
       </div>
-      {!withdrawn && r.lines.length > 0 && (
+      {!withdrawn && !held && r.lines.length > 0 && (
         <ul className="nums mt-1.5 space-y-0.5 text-[0.95rem]">
           {r.lines.map((l, i) => (
             <li key={i}>{l}</li>
           ))}
         </ul>
       )}
-      {answer}
+      {held && !answer && (
+        <p className="mt-1.5 max-w-[68ch] text-[0.95rem]">
+          {held.replace(/\.$/, "")}. <Link href="/searches/held" className="link">Why cars were held</Link>
+        </p>
+      )}
+      {answer && <div id={`deep-n${r.id}`} className="scroll-mt-24">{answer}</div>}
       <p className="mt-1.5 text-sm text-muted">
         {r.kind === "shared" ? "You shared it; checked" : "Found"} <LocalTime iso={r.created_at} options={{ hour: "numeric", minute: "2-digit" }} />
         {withdrawn ? (
@@ -112,24 +124,16 @@ function Note({ r, isNew, now, answer, withdrawn, report }: { r: InboxRow; isNew
           ", not sent: no phone was reachable"
         )}
       </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {r.url && (
-          <ExternalLink href={r.url} className="btn btn-primary">
-            Open the listing
-          </ExternalLink>
-        )}
+      <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
         {report && (
           <Link href={report} className="btn btn-secondary">
             Open the full report
           </Link>
         )}
         {r.message && !withdrawn && <CopyButton text={r.message} label="Copy a message for the seller" />}
-        {r.url && r.kind !== "shared" && (
-          <a href={`/#listing=${encodeURIComponent(r.url)}`} className="btn btn-secondary">
-            Check it again
-          </a>
-        )}
       </div>
+      {/* The note's own words give the car and its price; a bracketed fair range isn't the listing's, so it's left out. */}
+      {r.url && <CarOptions car={rest} url={r.url} fill={webUrl(r.url) ? `${rest.replace(/\s*\([^)]*\)/g, "")}\n${r.url}` : undefined} deep={deep} />}
     </li>
   );
 }

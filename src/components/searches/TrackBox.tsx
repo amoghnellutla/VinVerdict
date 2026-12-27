@@ -38,7 +38,7 @@ export function TrackBox({ id, track, onSaved, vin = null }: { id: number; track
               r.track.quote == null && quote.trim()
                 ? "Saved, but that quote isn't a car price ($500 to $500,000), so it was left out."
                 : historyChanged
-                  ? "Saved. Reload the page to update its deal label and Top picks."
+                  ? "Saved. Reload the page to update its status."
                   : "Saved.",
             );
             // What the server stored (the quote checked and rounded), so the page and the database agree.

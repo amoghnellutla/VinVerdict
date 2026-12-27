@@ -2,9 +2,10 @@
  * AS-02: one car over a morning (the brief's event table), then a clean branch with filter edits. Each step states what
  * must be visible and what must not happen. Run: npx vitest run src/lib/searches/replay
  */
+import { decide } from "../eligibility";
 import { describe, expect, it } from "vitest";
 import { listingKey } from "../run-view";
-import { A1, A2, A3, obs, URL_ } from "./fixtures";
+import { A1, A2, A2_NO_FEE, A3, obs, URL_ } from "./fixtures";
 import { apply, arrival, at, keyOf, recommended, replay, rowFor, SEARCHES, surfaces, VIN, type Ev } from "./harness";
 
 const A1_RETRY: Ev = obs({ ...A1, observed: at("08:00"), arrives: at("08:11") });
@@ -72,7 +73,7 @@ describe("AS-02 one car over time", () => {
     expect(x.top.map((t) => t.r.url)).not.toContain(URL_.A3);
   });
 
-  const GONE = { top: [], workbookPick: [], positiveAlerts: [], aiWinner: [], worth: [] };
+  const GONE = { top: [], workbookPick: [], positiveAlerts: [], worth: [] };
   it("08:14 a record says rebuilt: off every surface, its queued positive alert dropped, the reason kept under Left out", () => {
     const x = at_("08:14");
     expect(recommended(x)).toEqual(GONE);
@@ -117,7 +118,20 @@ describe("AS-02 one car over time", () => {
     const a = fitting(x, "A")[0];
     expect(a.maybeSold).toBe(false);
     expect(a.lastSeen).toBe(at("08:00"));
-    expect(recommended(x).top).toEqual([VIN.A]);
+    // Past 24 hours unconfirmed it can't stay a pick (release review, freshness): held with when it was last read.
+    expect(recommended(x).top).toEqual([]);
+    const d = decide(a, { now: new Date(at("09:00", 1)) });
+    expect(d).toMatchObject({ outcome: "checking", code: "offer-stale" });
+    expect(d.reason).toMatch(/^Last confirmed .*, over 24 hours ago$/);
+    // An hour earlier it was still a pick.
+    expect(recommended(replay(evs, { now: at("07:59", 1), since: at("08:00") })).top).toEqual([VIN.A]);
+  });
+
+  it("the second site's $900 lower price with no fee said: held until one cash price is settled, never a price cut", () => {
+    const x = replay([obs(A1), obs(A2_NO_FEE)], { now: at("08:10"), since: at("08:00") });
+    expect(recommended(x).top).toEqual([]);
+    const d = decide(fitting(x, "A")[0], { now: new Date(at("08:10")) });
+    expect(d).toMatchObject({ outcome: "checking", code: "price-unsettled", reason: "Listed at $13,900 to $14,800 on different sites ($900 apart), fees unclear" });
   });
 });
 

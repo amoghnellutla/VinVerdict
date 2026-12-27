@@ -15,13 +15,19 @@ import { buildVerdict } from "@/lib/verdict";
 import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { NOT_SERIOUS } from "@/lib/searches/pick-check";
-import { getSearch, listCollectorRuns, listFound, listTraining, vinSightings } from "@/lib/searches/store";
+import { standingsFor } from "@/lib/searches/standing";
+import { getSearch, listCollectorRuns, listSearches, listFound, listTraining, vinSightings } from "@/lib/searches/store";
 import { cleanLedger, ledgerOf } from "@/lib/searches/listed";
+import { deepOption } from "@/lib/searches/car-options";
+import { deepAnswers } from "../board-data";
+import { boardOrNull } from "../load";
 import { trainPriceModels } from "@/lib/searches/price-model";
 import { researcher } from "@/lib/ai/researchers";
 import { currentUser } from "@/lib/auth/session";
 import { researchFor } from "@/lib/ai/research-auto";
 import { dealerPage } from "@/lib/deal/history-link-fetch";
+import { pageFacts, type PageFacts } from "@/lib/deal/page-facts";
+import { withPageFees } from "@/lib/searches/dealer-pages";
 import { gsaVehicleLots } from "@/lib/auctions/gsa-client";
 import { lotFits } from "@/lib/auctions/gsa";
 import type { AuctionsInfo } from "@/components/searches/Auctions";
@@ -34,7 +40,7 @@ export const metadata: Metadata = { title: "Auto search results" };
 export default function SearchResultsPage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
-      <OwnerHub active="/searches" description="Everything this search found nationwide, checked and ranked: best value for its year and miles first, anything with a serious warning last." />
+      <OwnerHub active="/searches" description="Everything this search found nationwide, checked: the lowest price for its year and miles first, anything with a serious warning last. Only the cars on Best so far are picks." />
       <Suspense fallback={<p className="text-muted">Loading what it found…</p>}>
         {params.then(({ id }) => <Results id={Number(id)} />)}
       </Suspense>
@@ -153,6 +159,8 @@ async function Results({ id }: { id: number }) {
   if (!Number.isInteger(id)) return <p>That search wasn&apos;t found. <Link href="/searches" className="link">Back to your searches</Link></p>;
   const s = await getSearch(id);
   if (!s.ok) return <p>That search wasn&apos;t found. <Link href="/searches" className="link">Back to your searches</Link></p>;
+  // The board's own decisions, read beside this page's: only a car they clear is praised here (lib/searches/standing).
+  const boardRead = listSearches().then((all) => boardOrNull(all.ok ? all.value : null), () => null);
   const f = await listFound(id);
   if (!f.ok) return <p className="text-bad">Couldn&apos;t load what it found just now. Reload to try again.</p>;
   const vins = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
@@ -179,7 +187,7 @@ async function Results({ id }: { id: number }) {
   // A generation with few cars here is judged against its own generation in the market table.
   const genRows = await listGenRows(90);
   const gen = genRows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(genRows.value, c) : undefined;
-  const base = { vins: info, sightings: seen.ok ? seen.value : [], lastDealerRun: s.value.lastDealerRun, model, askModel, gen, breaks: breaksAskFor, listed };
+  const base = { vins: info, sightings: seen.ok ? seen.value : [], unread: !seen.ok, lastDealerRun: s.value.lastDealerRun, model, askModel, gen, breaks: breaksAskFor, listed };
   let reviewed = reviewFound(f.value, s.value, base);
   // Owners only (RESEARCH_USER_IDS): each car's web research, and a few new searches for the best candidates. A record
   // found online then counts in the review (a serious warning keeps the car out of every pick).
@@ -190,17 +198,31 @@ async function Results({ id }: { id: number }) {
   // has enough examples and beats guessing).
   const labelled = research ? await allResearch() : null;
   const title = labelled ? { dealers: dealerRecord(labelled), model: trainTitleModel(labelled) } : undefined;
-  const pageWords = Object.fromEntries([...pages].flatMap(([url, p]) => (p.title ? [[url, p.title]] : [])));
-  if ((research && (Object.keys(research).length || title)) || Object.keys(pageWords).length) reviewed = reviewFound(f.value, s.value, { ...base, research: research ?? undefined, title, pages: pageWords });
-  for (const r of reviewed) {
+  // Each page's facts only for the car it's about, as on the board (lib/deal/page-facts): another car's page is set aside.
+  const facts = new Map(reviewed.flatMap((r) => {
     const p = pages.get(r.url);
-    if (p?.carfax) r.dealerReport = { url: p.carfax, label: "Carfax" };
-    else if (p?.autocheck) r.dealerReport = { url: p.autocheck, label: "AutoCheck" };
+    const vin = r.vin ?? r.car.vin;
+    return p && vin ? [[r.id, pageFacts(p, { vin, year: r.car.year, make: r.car.make, model: r.car.model, price: r.price, state: r.car.state ?? null })] as const] : [];
+  }));
+  const ok = [...facts].filter((x): x is [number, Extract<PageFacts, { ok: true }>] => x[1].ok);
+  const urlOf = new Map(reviewed.map((r) => [r.id, r.url]));
+  const pageWords = Object.fromEntries(ok.flatMap(([id, x]) => (x.title ? [[urlOf.get(id)!, x.title]] : [])));
+  const pageFees = new Map(ok.flatMap(([id, x]) => (x.fee ? [[id, x.fee] as const] : [])));
+  const pageTerms = new Map(ok.flatMap(([id, x]) => (x.terms ? [[id, x.terms] as const] : [])));
+  if ((research && (Object.keys(research).length || title)) || Object.keys(pageWords).length || pageFees.size || pageTerms.size) reviewed = reviewFound(withPageFees(f.value, pageFees, pageTerms), s.value, { ...base, research: research ?? undefined, title, pages: pageWords });
+  for (const r of reviewed) {
+    const x = facts.get(r.id);
+    if (x?.ok && x.report) r.dealerReport = x.report;
     else if (r.car.carfaxUrl) r.dealerReport = { url: r.car.carfaxUrl, label: "Carfax" };
   }
   await autoCheck(reviewed, info, s.value.make, nhtsaYears);
   const auctions = await auctionsFor(s.value);
   const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
-  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed} years={years} canResearch={canResearch && research != null} auctions={auctions} researchOffFor={user && !canResearch ? user.id : null} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
+  // The deep checks only add a link to a car: a read that fails never takes the results down.
+  const deep = await deepAnswers().catch(() => new Map());
+  const now = new Date();
+  const deepLinks = Object.fromEntries(reviewed.flatMap((x) => { const o = deepOption(x, deep, now); return o ? [[x.id, o]] : []; }));
+  const standing = standingsFor({ board: await boardRead, search: s.value, rows: reviewed });
+  return <SearchResults key={`${s.value.id}:${s.value.lastDealerRun ?? "new"}`} search={s.value} reviewed={reviewed.map((x) => ({ ...x, merged: undefined }))} standing={standing} years={years} canResearch={canResearch && research != null} auctions={auctions} researchOffFor={user && !canResearch ? user.id : null} deepLinks={deepLinks} model={model ? { n: model.n, left: model.left, errorPct: model.errorPct, trims: model.trims, coef: model.coef, features: model.features } : null} />;
 }

@@ -101,6 +101,9 @@ export function buildVerdict(a: VerdictInput, sellerAnswers: SellerChecklist, no
     });
   }
 
+  // A record the buyer attached that reports damage (an auction record's damage or branded sale document, a flood
+  // record) answers "has it been in an accident?": the "nothing says" note would contradict it.
+  if (a.proofHits?.some((h) => h.id === "proof-auction" || h.id === "proof-flood")) hits = hits.filter((h) => h.id !== "accident-unknown");
   hits = [...hits, ...(a.proofHits ?? [])];
 
   if (a.listing.kind === "vin") {

@@ -1,4 +1,4 @@
-import { fraudDoubt, type Reviewed } from "./review";
+import type { Reviewed } from "./review";
 
 /**
  * "Since your last look" for one saved search: the time of the previous visit (kept on this device), and what changed
@@ -23,17 +23,18 @@ export function nextVisit(stored: unknown, now = new Date()): Visit {
 
 export type SinceLast = {
   fresh: Reviewed[];
-  /** New since the last look and a Good or Great deal, best first. */
+  /** New since the last look and cleared by the board (`cleared`), best first; none when nobody asked it. */
   freshDeals: Reviewed[];
   /** Price came down after the last look: by how much (from its price then to now), biggest first. */
   drops: { r: Reviewed; amount: number }[];
 };
 
-export function sinceLast(reviewed: Reviewed[], since: string): SinceLast {
+/** `cleared`: whether the board names the car (lib/searches/eligibility, outcome "best"): a price label alone is never a deal. */
+export function sinceLast(reviewed: Reviewed[], since: string, cleared: (r: Reviewed) => boolean = () => false): SinceLast {
   const t = Date.parse(since);
   const usable = reviewed.filter((r) => !r.stop && !r.car.miss);
   const fresh = usable.filter((r) => Date.parse(r.firstSeen) > t);
-  const freshDeals = fresh.filter((r) => (r.tier === "great" || r.tier === "good") && !fraudDoubt(r)).sort((a, b) => (a.tier === b.tier ? (b.below ?? 0) - (a.below ?? 0) : a.tier === "great" ? -1 : 1));
+  const freshDeals = fresh.filter((r) => (r.tier === "great" || r.tier === "good") && cleared(r)).sort((a, b) => (a.tier === b.tier ? (b.below ?? 0) - (a.below ?? 0) : a.tier === "great" ? -1 : 1));
   const drops = usable
     .filter((r) => Date.parse(r.firstSeen) <= t && !r.maybeSold)
     .map((r) => {

@@ -7,7 +7,6 @@ import { ASKING_GAP, fmt, type Valuation } from "@/lib/value/estimate";
 const OFFERS = [
   { name: "CarMax", href: "https://www.carmax.com/sell-my-car" },
   { name: "Carvana", href: "https://www.carvana.com/sell-my-car" },
-  { name: "Kelley Blue Book Instant Cash Offer", href: "https://www.kbb.com/instant-cash-offer/" },
 ];
 
 const round100 = (n: number) => Math.round(n / 100) * 100;

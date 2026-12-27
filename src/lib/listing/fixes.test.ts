@@ -20,7 +20,8 @@ describe("parseFixes: what the buyer corrects is checked on the server", () => {
 });
 
 describe("applyFixes: the buyer's answer replaces 'not sure' and is marked as entered", () => {
-  const ad = "2016 Nissan Altima 2.5 SV\nCash Price $11,995\nFinance Price $10,995\nMiles: 98,100\nExterior: Gun Metallic";
+  // Two prices nothing explains (a labelled cash and financing-only pair is a choice, not this: Dec 24 audit).
+  const ad = "2016 Nissan Altima 2.5 SV\nPrice $11,995\nOur Price $10,995\nMiles: 98,100\nExterior: Gun Metallic";
 
   it("settles a price the ad gave two answers for", () => {
     const l = parseListing(ad);

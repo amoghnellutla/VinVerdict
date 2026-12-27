@@ -103,8 +103,5 @@ export function rateCard(c: MarketCar, u: string, rows: GenRow[], rules: BuyerRu
 
   const order: Record<LensTone, number> = { bad: 0, warn: 1, good: 2, info: 3 };
   badges.sort((a, b) => order[a.tone] - order[b.tone]);
-  return { u, name: carName(c), price: c.price, miles: c.miles, fit: fit.items.map(({ id, rule, status, detail }) =>
-    // The ad's "clean title" is the seller's word, not a record: not known yet, never met.
-    id === "title" && status === "met" ? { rule, status: "unknown" as const, detail: "The ad says clean title; no record confirms it yet (NICB VINCheck or a history report)" } : { rule, status, detail },
-  ), badges: badges.slice(0, 4), dim };
+  return { u, name: carName(c), price: c.price, miles: c.miles, fit: fit.items.map(({ rule, status, detail }) => ({ rule, status, detail })), badges: badges.slice(0, 4), dim };
 }

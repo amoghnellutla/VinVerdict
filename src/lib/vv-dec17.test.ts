@@ -185,7 +185,9 @@ ${line}`;
 
   it("a package whose status isn't said is asked about, never added; the name alone doesn't make it mandatory", () => {
     const p = priceOf("Protection package $1,495.");
-    expect(p).not.toContain("$22,284");
+    // Never added to the ad's figure; since the Dec 24 audit the total if it's mandatory and extra is said as a possibility.
+    expect(p).not.toContain("$22,284 with the required");
+    expect(p).toContain("at least $20,789; potentially $22,284 if the $1,495 protection package is mandatory and not in the price");
     expect(p).toContain("$1,495");
   });
 

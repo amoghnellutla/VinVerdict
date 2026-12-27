@@ -17,6 +17,6 @@ describe("the seller's report", () => {
   it("not priced: says how to price it instead of inventing a number", () => {
     const r = sellReport(full, { name: "x", generated: "d", site: "x", vin: null, miles: null, recalls: null, historyKnown: null, sell: null });
     expect(r).toContain("private_sale_value_usd: null");
-    expect(r).toContain("KBB or Edmunds private-party value");
+    expect(r).toContain("Edmunds private-party value");
   });
 });

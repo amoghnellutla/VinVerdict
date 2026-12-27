@@ -1,0 +1,219 @@
+/**
+ * Which offer the next deep check is for (app/api/collector, op "deep"). A check is started by promise, never by
+ * eligibility: waiting for a car to lack only its deep check meant a stored bargain without an accident history was never
+ * looked into (Dec 23 to 26, 2026: 12 runs in a row said "no car", with free checks left). So, in order: the cars that
+ * lack only the check, every potential Great deal, the run's own Great and Good deals, the board's other plausible cars
+ * (free checks only) with up to 2 near misses a day among them (cars only the price estimate kept out), then the ones whose last check was cut short. Each is one OFFER, not one VIN: another seller's ad of
+ * a car already checked is checked too, on a link that opens. It only orders and leaves out: how many run, and whether
+ * the paid price check does, stays with lib/usage. "Potential" is a place in this queue and is never shown as a deal. Pure.
+ */
+import { deepState } from "./deep-complete";
+import { aboutCar, answersFor, listingKeys, vinOfCar } from "./deep-lookup";
+import type { DeepResult } from "./deep-result";
+import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision } from "./eligibility";
+import { listedKey, resting, type Ledger } from "./listed";
+import { byCarKey, TOO_CHEAP, type Reviewed } from "./review";
+import { listingKey } from "./run-view";
+
+export type DeepPlanInput = {
+  /** Every car the searches hold, reviewed. */
+  board: Reviewed[];
+  /** The run's own candidates (lib/searches/run-view `deepCandidates`), best first. */
+  run: Reviewed[];
+  /** What the collector checked in the last 7 days: listing key to the price checked. */
+  done: Map<string, number>;
+  /** Those checks' answers (none from an older collector: then only `done` is known). */
+  answers: DeepResult[];
+  /** Listings asked for twice today that never gave an answer. */
+  tried?: Set<string>;
+  /**
+   * Answers the PC can finish without a new check: it kept their report, and the facts for the AI review when that's
+   * what's missing (lib/searches/deep-ai). Never paid for again.
+   */
+  resumable?: Set<string>;
+  /** The paid price check may run now. */
+  paid: boolean;
+  /** The collector's ledger of listing pages, and the sites that refused its browser this run: which links can be opened. */
+  ledger?: Ledger;
+  walled?: Set<string>;
+  /** Listings checked at any time before (the PC's work list): the others go first, so a full line can't starve anyone. */
+  before?: Set<string>;
+  now?: Date;
+};
+
+const TIER = { great: 0, good: 1, fair: 2, overpay: 3 } as const;
+
+/** The cars that pass everything except the deep check, best priced first. The deep answer itself is left to the plan. */
+export function readyCars(board: Reviewed[], now?: Date): Reviewed[] {
+  const twins = twinsByVin([{ reviewed: board }]);
+  return board
+    .filter((r) => readyForDeep(decide(r, { now, twins: twins.get(vinOfCar(r)) })))
+    .sort((a, b) => (a.tier ? TIER[a.tier] : 4) - (b.tier ? TIER[b.tier] : 4) || (b.below ?? -Infinity) - (a.below ?? -Infinity) || byCarKey(a, b));
+}
+
+/** Cars whose only gap may be NHTSA's match for the VIN: the ones worth decoding to know whether they're ready. */
+export function almostReady(board: Reviewed[], now?: Date): Reviewed[] {
+  const twins = twinsByVin([{ reviewed: board }]);
+  return board.filter((r) => {
+    const d = decide(r, { now, twins: twins.get(vinOfCar(r)) });
+    return (d.code === "vin-not-matched" || d.code === "vin-no-answer") && d.checks.every((c) => c.id === "vin" || c.status === "ok" || c.status === "na");
+  });
+}
+
+/**
+ * How promising an offer is to look into, by the price labels as they are (no other line is drawn): "great", or
+ * "plausible" for a Good price, one whose prices fall on both sides of a line, one with nothing to compare it with yet,
+ * and any car lacking only its deep check. Null once something known rules it out, or it's fairly priced or dearer.
+ */
+export function promising(r: Reviewed, d: Decision): "great" | "plausible" | null {
+  if (d.outcome !== "checking" && d.outcome !== "best") return null;
+  if (r.tier === "great") return "great";
+  return r.tier === "good" || !!d.price.held || d.code === "no-typical" || readyForDeep(d) || d.outcome === "best" ? "plausible" : null;
+}
+
+/** Free checks a day kept for near misses, out of the day's own: the price model may have undervalued them. */
+export const NEAR_MISSES_A_DAY = 2;
+/** They go after this many plausible cars: a long line can't keep them out, and they never delay the best of it. */
+const NEAR_AFTER = 5;
+
+/**
+ * A car the price alone kept out: "too cheap to trust" with nothing else against it, or a Fair price that's still under
+ * typical. A free check may show what the price model couldn't. It never makes the car a pick: its decision stands
+ * until the evidence changes it (Patient Buyer, 2026-12-27).
+ */
+export function nearMissOffer(r: Reviewed, d: Decision): boolean {
+  if (!vinOfCar(r) || r.maybeSold || r.titleRisk) return false;
+  const stops = r.flags.filter((f) => f.level === "stop");
+  if (stops.length) return d.outcome === "excluded" && stops.every((f) => f.text.includes(TOO_CHEAP));
+  return d.outcome === "checking" && r.tier === "fair" && (r.below ?? 0) > 0 && promising(r, d) === null;
+}
+
+/** A listing's site by the names the collector uses ("cargurus", "craigslist"; tools/auto_collect.py `listing_site`). */
+export function siteName(url: string): string {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    if (host.endsWith("craigslist.org")) return "craigslist";
+    const parts = host.split(".");
+    return parts.length >= 2 ? parts[parts.length - 2] : host;
+  } catch {
+    return "";
+  }
+}
+
+/** Whether a listing's page can be asked for now: not seen gone, not resting after a failed read, its site not refusing this run. */
+export function canOpen(url: string, now: Date, ledger?: Ledger, walled?: Set<string>): boolean {
+  const e = ledger?.get(listedKey(url));
+  return e?.state !== "gone" && !resting(e, now) && !walled?.has(siteName(url));
+}
+
+/** The car as the listing of it whose page can be opened: its own, else the same seller's on another site, with that listing's own price. */
+export function openable(r: Reviewed, now: Date, ledger?: Ledger, walled?: Set<string>): Reviewed | null {
+  if (canOpen(r.url, now, ledger, walled)) return r;
+  const m = (r.merged ?? []).find((x) => !x.maybeSold && canOpen(x.url, now, ledger, walled));
+  return m ? { ...m, alsoOn: [{ source: r.source, url: r.url, price: r.price }, ...r.alsoOn.filter((a) => a.url !== m.url)] } : null;
+}
+
+/**
+ * One turn for the deep check. `free`: without the paid price check. That one runs last, when everything else a pick needs is
+ * known (`ready`), together with a new AI review and report: so they all rest on the same evidence, and one offer isn't paid
+ * for twice (independent review, 2026-12-26). `rev`: that evidence (`evidenceRev`). `extra`: past the day's 20 it waits.
+ */
+export type Turn = { r: Reviewed; why: "ready" | "great" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
+
+/** Whether another car still listed at this very address has the deep check kept for it (one is kept per address). */
+export function sharedWith(r: Reviewed, board: Reviewed[], answers: DeepResult[]): boolean {
+  const key = listingKey(r.url);
+  return answers.some((d) => d.key === key && !aboutCar(d, r) && board.some((x) => x !== r && !x.maybeSold && listingKey(x.url) === key && aboutCar(d, x)));
+}
+
+/** The offers to deep-check now, in order, each once. */
+export function deepTurns(i: DeepPlanInput): Turn[] {
+  const now = i.now ?? new Date();
+  const answersOf = answersFor(i.answers);
+  const today = now.toISOString().slice(0, 10);
+  const twins = twinsByVin([{ reviewed: i.board }]);
+  const decided = i.board.map((r) => ({ r, d: decide(r, { now, twins: twins.get(vinOfCar(r)) }) }));
+  const revs = new Map(decided.map(({ r, d }) => [r, evidenceRev(r, d)]));
+  const revOf = (r: Reviewed) => revs.get(r) ?? evidenceRev(r, decide(r, { now, twins: twins.get(vinOfCar(r)) }));
+  const state = (d: DeepResult, r: Reviewed) => deepState(d, r.price, now, r.car.miles, revOf(r)).state;
+  const settled = (d: DeepResult, r: Reviewed) => ["complete", "against", "open"].includes(state(d, r));
+  /** The checks that say something about this offer: its own listing's, and the same seller's elsewhere once its page was read. */
+  const checksOf = (r: Reviewed) => answersOf(r).filter((d) => d.key === listingKey(r.url) || d.done?.pageRead === true || settled(d, r));
+  const tried = (r: Reviewed) => listingKeys(r).some((k) => i.tried?.has(k));
+  const wanted = (r: Reviewed, ready: boolean): boolean => {
+    if (tried(r)) return false;
+    const mine = checksOf(r);
+    // Two cars at one address: the one checked there keeps its answer while it's listed, or they'd take turns for ever.
+    if (!mine.length && sharedWith(r, i.board, i.answers)) return false;
+    // A price kept without its answer (an older collector sends only that) counts; one whose answer is about another car
+    // (the address was reused) doesn't.
+    const known = new Set(i.answers.map((d) => d.key));
+    const prices = [...listingKeys(r).filter((k) => !known.has(k)).flatMap((k) => i.done.get(k) ?? []), ...mine.map((d) => d.price)];
+    if (!prices.length) return true;
+    const last = mine[0];
+    // Nothing of it opens now: another check couldn't read its page either, and a pick needs that.
+    if (last && ready && !openable(r, now, i.ledger, i.walled)) return false;
+    // Price dropped since. Not for a free check when the last one is complete: it still counts at a lower price, and an
+    // unpriced answer would take its place.
+    if (r.price < Math.min(...prices)) return i.paid || !last || state(last, r) !== "complete";
+    // Ready, but its price check hadn't run: at once when it was left out on purpose, else once a (UTC) day, the same day
+    // the free quota is counted by.
+    if (!ready || !i.paid || !last || state(last, r) === "against") return false;
+    if (!last.priced) return last.priceTried === false || last.at.slice(0, 10) < today;
+    // Its fees, history or title became known or changed since: a new check on what's known now, once a day at most.
+    return !!last.rev && last.rev !== revOf(r) && last.at.slice(0, 10) < today;
+  };
+  // Another part failed (a photo read, the page, NHTSA) or its price went up: again once a (UTC) day, after every other
+  // car, so one failed read doesn't hold a car back for a week and never costs a new car its turn.
+  const again = (r: Reviewed, ready: boolean): boolean => {
+    if (tried(r)) return false;
+    const last = checksOf(r)[0];
+    if (!last || last.at.slice(0, 10) >= today) return false;
+    const s = deepState(last, r.price, now, r.car.miles, revOf(r));
+    if (s.state === "partial" && s.free && i.resumable?.has(last.key)) return false;
+    if (s.state === "outdated") return i.paid || !ready;
+    if (s.state !== "partial") return false;
+    // Its page is needed for a pick: no paid check while nothing of the car opens. Not ready: only its page is worth
+    // asking for again (what's missing is on it).
+    if (last.done?.pageRead === false && !openable(r, now, i.ledger, i.walled)) return false;
+    return ready ? i.paid : last.done?.pageRead === false;
+  };
+  const best = (a: Reviewed, b: Reviewed) => (b.below ?? -Infinity) - (a.below ?? -Infinity) || byCarKey(a, b);
+  const ready = readyCars(i.board, now);
+  const isReady = new Set(ready);
+  const rest = decided.flatMap(({ r, d }) => (isReady.has(r) ? [] : [{ r, grade: promising(r, d) }]));
+  const seenBefore = (r: Reviewed) => Number(listingKeys(r).some((k) => i.before?.has(k)));
+  const fresh = (a: Reviewed, b: Reviewed) => seenBefore(a) - seenBefore(b) || best(a, b);
+  const great = rest.filter((x) => x.grade === "great").map((x) => x.r).sort(fresh);
+  // Without a VIN little can be looked up: its page is read for one first (lib/searches/listed-plan), then it's in line.
+  const plausible = rest.filter((x) => x.grade === "plausible" && vinOfCar(x.r)).map((x) => x.r).sort(fresh);
+  const isGreat = new Set(great);
+  const line = plausible.filter((r) => wanted(r, false));
+  const near = decided.filter(({ r, d }) => !isReady.has(r) && nearMissOffer(r, d)).map((x) => x.r);
+  const nearLeft = NEAR_MISSES_A_DAY - near.filter((r) => checksOf(r).some((d) => d.at.slice(0, 10) === today)).length;
+  const openVins = new Set(i.board.filter((r) => vinOfCar(r) && !r.maybeSold && openable(r, now, i.ledger, i.walled)).map(vinOfCar));
+  const seen = new Set<string>();
+  /** The offer on a link that opens. With none, a Great deal is still checked without its page, unless another ad of the VIN can be read. */
+  const turn = (why: Turn["why"], free: boolean) => (r: Reviewed): Turn[] => {
+    const at = openable(r, now, i.ledger, i.walled);
+    if (!at && (why === "plausible" || openVins.has(vinOfCar(r)))) return [];
+    const x = at ?? r;
+    const keys = listingKeys(x);
+    if (keys.some((k) => seen.has(k))) return [];
+    keys.forEach((k) => seen.add(k));
+    return [{ r: x, why, free: free || !at, rev: revOf(r), extra: free && !isGreat.has(r) && why !== "run" }];
+  };
+  return [
+    ...ready.filter((r) => wanted(r, true)).flatMap(turn("ready", false)),
+    ...great.filter((r) => wanted(r, false)).flatMap(turn("great", true)),
+    ...i.run.filter((r) => wanted(r, false)).flatMap(turn("run", true)),
+    ...line.slice(0, NEAR_AFTER).flatMap(turn("plausible", true)),
+    ...near.filter((r) => openable(r, now, i.ledger, i.walled) && wanted(r, false)).sort(fresh).slice(0, Math.max(0, nearLeft)).flatMap(turn("near", true)),
+    ...line.slice(NEAR_AFTER).flatMap(turn("plausible", true)),
+    ...ready.filter((r) => again(r, true)).flatMap(turn("again", false)),
+    ...[...great, ...plausible].filter((r) => again(r, false)).flatMap(turn("again", true)),
+  ];
+}
+
+/** The cars to deep-check now, in order, each once. */
+export const deepPlan = (i: DeepPlanInput): Reviewed[] => deepTurns(i).map((t) => t.r);

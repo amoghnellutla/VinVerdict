@@ -35,7 +35,9 @@ describe("since your last look", () => {
     ];
     const s = sinceLast(list, since);
     expect(s.fresh.map((x) => x.id)).toEqual([1, 2, 3]);
-    expect(s.freshDeals.map((x) => x.id)).toEqual([2, 1]);
+    expect(s.freshDeals).toEqual([]); // a price label alone is never a deal
+    expect(sinceLast(list, since, (x) => x.id !== 1).freshDeals.map((x) => x.id)).toEqual([2]);
+    expect(sinceLast(list, since, () => true).freshDeals.map((x) => x.id)).toEqual([2, 1]);
     expect(s.drops.map((d) => [d.r.id, d.amount])).toEqual([[5, 800]]);
   });
 });

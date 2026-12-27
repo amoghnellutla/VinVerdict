@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { knownCarAction } from "@/app/actions/searches";
+import { CarOptions } from "@/components/CarOptions";
 import { ExternalLink } from "@/components/ExternalLink";
+import { carFill } from "@/lib/listing/paste";
 import { mi, usd } from "@/lib/format";
 import type { KnownCar as Known } from "@/lib/searches/known";
 
@@ -55,7 +57,8 @@ export function KnownCar({ vin, url, price, privateSeller }: { vin: string | nul
         <ul className="nums mt-2 text-sm">
           {k.listings.map((l) => (
             <li key={l.url}>
-              {usd(l.price)} {l.where}{l.miles != null ? `, ${mi(l.miles)}` : ""}, last seen {day(l.lastSeen)}: <ExternalLink href={l.url} className="link">open</ExternalLink>
+              {usd(l.price)} {l.where}{l.miles != null ? `, ${mi(l.miles)}` : ""}, last seen {day(l.lastSeen)}
+              <CarOptions className="" car={`this car ${l.where}`} url={l.url} fill={carFill({ name: "", price: l.price, miles: l.miles, vin, url: l.url })} />
             </li>
           ))}
         </ul>

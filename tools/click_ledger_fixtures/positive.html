@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Click ledger: working controls</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:24px}section{margin:0 0 20px}</style>
+</head>
+<body>
+<!--
+  Working controls for tools/click_ledger.py --selftest: each must still pass, next to the same ticking clock that
+  sits beside a broken control on negative.html. Fictional numbers (the $14,200 + $895 fee example); a local fixture
+  only, with no network calls and no storage.
+-->
+<main>
+<a href="#results">Skip to results</a>
+<h1>Working controls</h1>
+<p>Prices updated <span id="clock">0</span> seconds ago</p>
+
+<section>
+<p>Car A total: <strong id="total">$14,200</strong></p>
+<button type="button" id="fee">Add $895 fee</button>
+</section>
+
+<section>
+<button type="button" id="toggle" aria-expanded="false" aria-controls="breakdown">Show breakdown</button>
+<div id="breakdown" hidden>Price $14,200 plus a required $895 fee is $15,095 before tax and registration.</div>
+</section>
+
+<details><summary>How fees are counted</summary><p>Only fees the dealer requires are added.</p></details>
+
+<section>
+<label>ZIP code <input inputmode="numeric" autocomplete="off"></label>
+<label>Order <select><option>Newest</option><option>Lowest price</option></select></label>
+</section>
+
+<section>
+<button type="button" id="copy">Copy summary</button>
+<button type="button" id="csv">Download CSV</button>
+</section>
+
+<section>
+<button type="button" id="help-open">Open help</button>
+<dialog id="help"><h2>Help</h2><p>Known fees only, before tax and registration.</p><button type="button" id="help-close">Close</button></dialog>
+</section>
+
+<p><a href="/rules.html">Fee rules</a></p>
+
+<section id="results"><h2>Results</h2><p>Car B costs $295 less.</p></section>
+</main>
+<script>
+let seconds = 0;
+const clock = document.getElementById('clock');
+setInterval(() => { seconds += 1; clock.textContent = String(seconds); }, 400);
+document.getElementById('fee').addEventListener('click', () => { document.getElementById('total').textContent = '$15,095'; });
+document.getElementById('toggle').addEventListener('click', (e) => {
+  const open = e.currentTarget.getAttribute('aria-expanded') !== 'true';
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+  document.getElementById('breakdown').hidden = !open;
+});
+document.getElementById('copy').addEventListener('click', () => navigator.clipboard.writeText('Car A $15,095; Car B $14,800'));
+document.getElementById('csv').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['car,known subtotal\nA,15095\nB,14800\n'], { type: 'text/csv' }));
+  a.download = 'compare.csv';
+  document.body.append(a); a.click(); a.remove();
+});
+document.getElementById('help-open').addEventListener('click', () => document.getElementById('help').showModal());
+document.getElementById('help-close').addEventListener('click', () => document.getElementById('help').close());
+</script>
+</body>
+</html>

@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { CarOptions } from "@/components/CarOptions";
 import { ExternalLink } from "@/components/ExternalLink";
+import { carFill } from "@/lib/listing/paste";
 import { liveSeller, type LiveListing as Live } from "@/lib/live/parse";
 
 const money = (n: number | null) => (n == null ? null : `$${n.toLocaleString("en-US")}`);
@@ -41,10 +43,15 @@ export function LiveFacts({ l }: { l: Live }) {
             </div>
           ))}
       </dl>
-      <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
-        {l.url && <ExternalLink href={l.url} className="link">Open the listing</ExternalLink>}
+      <CarOptions
+        className="mt-2"
+        car={[l.year, l.make, l.model, l.trim].filter(Boolean).join(" ") || `VIN ${l.vin}`}
+        url={l.url}
+        fill={carFill({ name: [l.year, l.make, l.model, l.trim].filter(Boolean).join(" "), price: l.price, miles: l.miles, vin: l.vin, place: where, url: l.url })}
+        gone={!!l.removedAt}
+      >
         {l.carfaxUrl && <ExternalLink href={l.carfaxUrl} className="link">Free Carfax report (from the dealer)</ExternalLink>}
-      </p>
+      </CarOptions>
     </div>
   );
 }

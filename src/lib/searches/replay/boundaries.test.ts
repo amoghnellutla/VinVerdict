@@ -38,7 +38,7 @@ describe("AS-05: 15% under a typical price ($16,000), each side of the line", ()
     expect(at13600.tier).toBeNull();
     const x = replay([ev(one("v502", 13_600, { cleanTitle: null }))], { now: NOW });
     const r = recommended(x);
-    expect([...r.top, ...r.workbookPick, ...r.positiveAlerts, ...r.aiWinner]).not.toContain(synthVin(502));
+    expect([...r.top, ...r.workbookPick, ...r.positiveAlerts]).not.toContain(synthVin(502));
   });
 
   it("a clean title on record (Carfax via the dealer feed, or his own history check) is no title question at $13,600", () => {

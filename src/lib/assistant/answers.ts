@@ -91,7 +91,7 @@ export type PageContext = {
 const $ = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 /** Free price guides a person can look the car up on and quote back (the same ones the price section lists). */
-export const GUIDE_LINKS = { edmunds: "https://www.edmunds.com/appraisal/", kbb: "https://www.kbb.com/whats-my-car-worth/" };
+export const GUIDE_LINKS = { edmunds: "https://www.edmunds.com/appraisal/" };
 
 const FOLLOW: Record<string, string[]> = {
   overview: ["What should I offer?", "Is this a scam?"],
@@ -240,7 +240,7 @@ function answerFromPage(intent: string, c: PageContext, question = ""): Reply {
       return {
         text: d.text,
         quote: d.message,
-        points: noBasis ? [...d.points, "For a number to offer, run the price check, or tell me a KBB or Edmunds value (\"Edmunds private party 12,500\")."] : d.points,
+        points: noBasis ? [...d.points, "For a number to offer, run the price check, or tell me an Edmunds value (\"Edmunds private party 12,500\")."] : d.points,
         actions: [
           { kind: "copy", label: "Copy the message", text: d.message },
           ...(!c.priced && c.vin ? [{ kind: "go" as const, label: "Run the price check", target: "#price-check" as const }] : []),
@@ -285,12 +285,11 @@ function answerFromPage(intent: string, c: PageContext, question = ""): Reply {
             points: [
               ...points,
               ...(c.vin ? ["Run the price check for an estimate from similar cars nearby (it uses a small free daily quota)."] : []),
-              `${c.vin ? "Or, with no quota at all: " : ""}look it up on Edmunds or KBB and tell me the value ("KBB private party 12,500"). It's priced from that straight away.`,
+              `${c.vin ? "Or, with no quota at all: " : ""}look it up on Edmunds and tell me the value ("Edmunds private party 12,500"). It's priced from that straight away.`,
             ],
             actions: [
               ...(c.vin ? [{ kind: "go" as const, label: "Run the price check", target: "#price-check" as const }] : []),
               { kind: "link", label: "Edmunds appraisal", href: GUIDE_LINKS.edmunds },
-              { kind: "link", label: "Kelley Blue Book", href: GUIDE_LINKS.kbb },
             ],
           };
     }

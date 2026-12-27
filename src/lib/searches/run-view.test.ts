@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { vinCheckDigit } from "@/lib/vin";
-import { deepCandidates, listingKey, runCarText, runFunnel, runView, worthSummary } from "./run-view";
+import { backed, deepCandidates, listingKey, runCarText, runFunnel, runView, worthSummary } from "./run-view";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 import type { RunFit } from "./collector-run";
+import { allDeep } from "./fixtures/deep-ok";
 
 /** A real-looking VIN: 17 characters with the right check digit (the 9th). */
 const realVin = (serial: number) => {
@@ -16,7 +17,7 @@ const car = (id: number, o: Partial<Omit<Reviewed, "car">> & { car?: object } = 
   const vin = o.vin === undefined ? realVin(id) : o.vin;
   return {
     id, searchId: 1, url: `https://www.facebook.com/marketplace/item/${id}/`, vin, price: 12_900, cost: 13_600, below: 1_500, perYear: 10_000, stop: false, titleRisk: false, maybeSold: false,
-    tier: "good", flags: [MATCH], research: null, track: null, source: "facebook", alsoOn: [], firstSeen: FIRST,
+    tier: "good", flags: [MATCH], research: null, track: null, source: "facebook", alsoOn: [], firstSeen: FIRST, lastSeen: FIRST,
     ...o,
     car: { year: 2016, make: "Toyota", model: "Camry", hybrid: true, trim: "XLE", vin, miles: 88_000, city: "Raleigh", state: "NC", cleanTitle: true, accident: null, miss: undefined, ...(o.car ?? {}) },
   } as unknown as Reviewed;
@@ -79,7 +80,18 @@ describe("the collector run, sorted", () => {
   });
 
   it("the phone note: only new cars worth a look, else nothing", () => {
-    const v = runView([fit(1), fit(2), fit(3)], [car(1), car(2, { firstSeen: "2026-12-01T00:00:00Z" }), car(3, { vin: null, flags: [] })]);
+    vi.useFakeTimers({ now: new Date("2026-12-10T10:00:00Z") });
+    // What a pick needs: its fees, a typical price, and a current "no accidents, clean title" from a named source.
+    const ok = { typical: 14_000, car: { feesIncluded: true, history: { accidents: 0, title: "clean", provider: "AutoCheck", asOf: "2026-12-05", channel: "history-section", vin: realVin(1), seenAt: FIRST } } } as never;
+    const v = runView([fit(1), fit(2), fit(3)], [car(1, ok), car(2, { firstSeen: "2026-12-01T00:00:00Z" }), car(3, { vin: null, flags: [] })], undefined, allDeep(FIRST));
+    // Passing the free checks isn't enough: the same car with no accident history on record is held, and said nowhere.
+    const bare = runView([fit(1)], [car(1, { typical: 14_000, car: { feesIncluded: true } } as never)], undefined, allDeep(FIRST));
+    vi.useRealTimers();
+    expect(bare.worth).toHaveLength(1);
+    expect(backed(bare)).toEqual([]);
+    expect(bare.held.get(car(1).url)).toMatch(/histor/i);
+    expect(worthSummary(bare, "2026-12-10T07:00:00Z")).toBeNull();
+    expect(backed(v).map((c) => c.r!.id)).toEqual([1]);
     expect(worthSummary(v, "2026-12-10T07:00:00Z")).toBe("1 new car worth a look: 2016 Toyota Camry Hybrid XLE, $12,900, 88,000 mi, Raleigh, NC");
     expect(worthSummary(v, "2026-12-10T09:00:00Z")).toBeNull();
   });
@@ -87,6 +99,8 @@ describe("the collector run, sorted", () => {
   it("a listing's key ignores tracking, www/m. and trailing slashes", () => {
     expect(listingKey("https://m.facebook.com/marketplace/item/123/?ref=x")).toBe("facebook:123");
     expect(listingKey("https://www.cars.com/vehicledetail/9/?a=1")).toBe("cars.com/vehicledetail/9");
+    // A very long address: 300 characters, as the PC's lists keep it, so a finished check is found again under its key.
+    expect(listingKey(`https://dealer.example/${"a".repeat(400)}`)).toHaveLength(300);
   });
 });
 
@@ -147,7 +161,7 @@ describe("the run as a funnel, and the closest calls", () => {
       car(6, { car: { cleanTitle: null } }),
     ];
     const v = runView([1, 2, 3, 4, 5, 6].map((i) => fit(i)), reviewed);
-    expect(runFunnel(v, 885).map((s) => s.n)).toEqual([885, 6, 5, 4, 2, 2, 1]);
+    expect(runFunnel(v, 885).map((s) => s.n)).toEqual([885, 6, 5, 4, 2, 2, 1, 0]);
     expect(v.closest.map((c) => c.r!.id)).toEqual([3]);
   });
 });

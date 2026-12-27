@@ -18,7 +18,7 @@ import type { FitItem } from "@/lib/rules/rules";
 import { raw, REF } from "@/lib/sources";
 import type { Decision } from "@/lib/verdict/analyst";
 import type { PhotoFinding, PhotoRead } from "@/lib/ai/photo-read";
-import type { PageRead } from "./page";
+import type { PageCheck, PageRead } from "./page";
 
 /** Where a line comes from: an official record or report, the seller's own words, or VinVerdict's working-out. */
 export type Tag = "record" | "seller" | "estimate";
@@ -26,10 +26,69 @@ export const TAG_TEXT: Record<Tag, string> = { record: "On record", seller: "Sel
 
 export type Line = { text: string; tag: Tag; source: string | null; href: string | null };
 export type Call = "buy" | "buy-if" | "not-as-listed" | "skip";
+/** A call that speaks for buying: it stands only while the board's own decision clears the car (lib/searches/standing). */
+export const favours = (c: Call) => c === "buy" || c === "buy-if";
 export const CALL_TEXT: Record<Call, string> = { buy: "Buy it", "buy-if": "Buy only if these check out", "not-as-listed": "Don't buy it as listed", skip: "Skip it" };
 
-/** Another car Auto search found, for the side-by-side. */
-export type Alt = { name: string; url: string; year: number | null; miles: number | null; price: number; cost: number; feesIn: boolean; tier: string | null; note: string };
+/**
+ * What a "Buy it" stands on (audit Deep Check risk 3): each must be positively known, never assumed from a check that
+ * didn't run. Kept on the report so the call can be checked again when it's read back or sent.
+ */
+export type BuyEvidence = { priced: boolean; titleOnRecord: boolean; rulesMet: boolean; pageRead: boolean; feesKnown: boolean; vinDecoded: boolean; pageAgrees: boolean; milesAgree: boolean };
+export const BLOCKER: Record<keyof BuyEvidence, string> = {
+  priced: "A price check shows the asking price is fair (this car wasn't priced)",
+  titleOnRecord: "A history report shows a clean title",
+  rulesMet: "Your rules are checked against this car (they weren't this time)",
+  pageRead: "The listing's page is read: its description and fees weren't this time",
+  feesKnown: "The out-the-door price in writing, with every fee listed",
+  vinDecoded: "NHTSA's VIN decode matches the car in the ad (it wasn't confirmed this time)",
+  pageAgrees: "The seller confirms this car's VIN and current price in writing (the listing's page disagrees with the search card)",
+  milesAgree: "An odometer photo settles the miles (another listing of this VIN gives a different reading)",
+};
+/** What's missing for a "Buy it", as conditions; empty when everything is on record. No evidence at all blocks it. */
+export function buyBlockers(e: BuyEvidence | null | undefined): string[] {
+  return (Object.keys(BLOCKER) as (keyof BuyEvidence)[]).filter((k) => e?.[k] !== true).map((k) => BLOCKER[k]);
+}
+
+/**
+ * Another car Auto search found, for the side-by-side. `vin`: its VIN when the listing gives one (the same VIN is the
+ * same car, never an alternative to itself); `titleOnRecord`: its clean title is on record (his history check or a
+ * dealer feed's Carfax), not just the ad's word. Both absent on reports made before 2026-12-24.
+ */
+export type Alt = { name: string; url: string; year: number | null; miles: number | null; price: number; cost: number; feesIn: boolean; tier: string | null; note: string; vin?: string | null; titleOnRecord?: boolean };
+
+/** Another listing of this same VIN (another site or seller): what it asks, its miles, who sells it. */
+export type Copy = { url: string; price: number; miles: number | null; seller: string | null };
+/** Miles apart at which two listings of one VIN disagree (a listing updated a few weeks later can differ a little). */
+const MILES_DISAGREE = 1_000;
+
+/** A listing address without its query, fragment, "www." or trailing slash, to tell one listing from another. */
+const sameListing = (a: string, b: string) => {
+  const k = (u: string) => {
+    try {
+      const x = new URL(u);
+      return `${x.hostname.toLowerCase().replace(/^(www|m)\./, "")}${x.pathname.replace(/\/+$/, "")}`;
+    } catch {
+      return u;
+    }
+  };
+  return k(a) === k(b);
+};
+
+/**
+ * Whether a car already found is a better buy than this one, as a fact (audit Deep Check risk 2: a weaker car must
+ * never flip the call). All of: a Great or Good deal; its clean title on record; its fees known (its cost is all-in)
+ * and that cost within 5% of this car's lowest possible cost (the asking price plus any printed fee); the same model
+ * year or newer with fewer miles, and materially better: a newer year, or at least 10,000 (and 10%) fewer miles.
+ */
+export function betterAlt(a: Alt, me: { year: number | null; miles: number | null; price: number; fee: number | null }): boolean {
+  if (a.tier !== "great" && a.tier !== "good") return false;
+  if (a.titleOnRecord !== true || !a.feesIn) return false;
+  if (a.year == null || me.year == null || a.miles == null || me.miles == null) return false;
+  if (a.year < me.year || a.miles >= me.miles) return false;
+  const material = a.year > me.year || me.miles - a.miles >= Math.max(10_000, me.miles * 0.1);
+  return material && a.cost <= (me.price + (me.fee ?? 0)) * 1.05;
+}
 
 export type BuyerReport = {
   v: 1;
@@ -71,6 +130,10 @@ export type BuyerReport = {
   changeMind: string[];
   /** What couldn't be checked this time. */
   gaps: string[];
+  /** What the call stands on (absent on reports made before 2026-12-24: then a Buy reads back as Buy if). */
+  evidence?: BuyEvidence;
+  /** The price the listing's own page asks when it disagrees with the search card's (the report keeps the card's). */
+  pagePrice?: number;
 };
 
 export type ReportInput = {
@@ -81,7 +144,11 @@ export type ReportInput = {
   miles: number | null;
   vin: string | null;
   at: string;
-  car: { year: number | null; make: string | null; model: string | null; trim: string | null; hybrid: boolean | null; color: string | null; plant: string | null; vinOk: boolean | null; decodedTrim: string | null };
+  /**
+   * `decoded`: NHTSA's VIN decoder answered, so year/make/model are its record. False when it didn't (then they're the
+   * listing's own words, and the report says so: a valid check digit only catches typos, it proves nothing).
+   */
+  car: { year: number | null; make: string | null; model: string | null; trim: string | null; hybrid: boolean | null; color: string | null; plant: string | null; vinOk: boolean | null; decodedTrim: string | null; decoded: boolean };
   seller: { name: string | null; kind: "dealer" | "private" | "unknown"; city: string | null; state: string | null };
   rules: FitItem[];
   verdict: { decision: Decision; headline: string; reasons: string[]; changeMind: string[]; by: "ai" | "code" };
@@ -95,8 +162,12 @@ export type ReportInput = {
   /** Findings at the Stop level (a branded title, a rolled-back odometer…). */
   stops: string[];
   page: PageRead | null;
+  /** The listing's page against the card it was opened from (lib/buyer-report/page `pageAgainstCard`). */
+  pageCheck?: PageCheck | null;
   photos: { total: number; reads: PhotoRead[]; findings: PhotoFinding[] } | null;
   alternatives: Alt[];
+  /** Other listings of this VIN the run found (lib/searches/deep-alt `deepCopies`): shown with the seller, never hidden. */
+  copies?: Copy[];
   buyerState: StateCode | null;
   gaps: string[];
   now: Date;
@@ -189,8 +260,9 @@ function lifeOf(i: ReportInput): { timeline: BuyerReport["timeline"]; story: Lin
 /** The out-the-door cost: the price, the dealer fee when it's printed, the state's tax where he registers. */
 function otdOf(i: ReportInput): BuyerReport["money"]["otd"] {
   const fee = i.page?.docFee ?? null;
+  const inside = fee == null && i.page?.feeTerms === "included";
   const lines: BuyerReport["money"]["otd"]["lines"] = [{ label: "Asking price", amount: i.price, note: null }];
-  lines.push(fee != null ? { label: "Dealer fee (printed on the page)", amount: fee, note: null } : { label: "Dealer fee", amount: null, note: i.seller.kind === "private" ? "none from a private seller" : "not printed: ask for it in writing" });
+  lines.push(inside ? { label: "Dealer fee", amount: null, note: "in the price, the page says" } : fee != null ? { label: "Dealer fee (printed on the page)", amount: fee, note: null } : { label: "Dealer fee", amount: null, note: i.seller.kind === "private" ? "none from a private seller" : "not printed: ask for it in writing" });
   let tax = 0;
   let href: string | null = null;
   if (i.buyerState) {
@@ -202,13 +274,13 @@ function otdOf(i: ReportInput): BuyerReport["money"]["otd"] {
     href = STATE_TAX[i.buyerState]?.source ?? null;
   } else lines.push({ label: "Tax", amount: null, note: "set a ZIP on the search to work it out" });
   lines.push({ label: "Title and plates", amount: null, note: "your state's fees, not included" });
-  const feeKnown = fee != null || i.seller.kind === "private";
+  const feeKnown = fee != null || inside || i.seller.kind === "private";
   const sum = Math.round(i.price + (fee ?? 0) + tax);
   const terms = i.page?.feeTerms === "excluded" ? "The page says the price excludes tax, title and fees. " : i.page?.feeTerms === "included" ? "The page says the price includes the dealer's fees. " : "";
   return {
     lines,
     total: feeKnown && i.buyerState ? sum : null,
-    note: `${terms}${feeKnown && i.buyerState ? `About ${usd(sum)} before title and plates.` : `At least ${usd(sum)}${fee == null && i.seller.kind !== "private" ? " plus the dealer fee" : ""}${i.buyerState ? "" : " plus tax"}, before title and plates.`}`,
+    note: `${terms}${feeKnown && i.buyerState ? `About ${usd(sum)} before title and plates.` : `At least ${usd(sum)}${feeKnown ? "" : " plus the dealer fee"}${i.buyerState ? "" : " plus tax"}, before title and plates.`}`,
     href,
   };
 }
@@ -232,11 +304,8 @@ export function buildReport(input: ReportInput): BuyerReport {
   const i: ReportInput = { ...input, car: { ...input.car, make: niceMake(input.car.make) } };
   const p = i.page;
   const life = lifeOf(i);
-  // A clean title only the ad claims isn't on record (Amogh: no pick without a clean title on record).
   const rules = i.rules.map((r) => {
-    const adOnly = r.id === "title" && r.status === "met" && /\bthe ad\b/i.test(r.detail);
-    const status = adOnly ? ("unknown" as const) : r.status;
-    const detail = adOnly ? "The ad says clean; not on record yet" : r.detail;
+    const { status, detail } = r;
     return { rule: r.rule, status, detail, ...(status === "unknown" ? settle(r.id, p) : { settle: null, href: null }) };
   });
   const photoReads = i.photos?.reads ?? [];
@@ -245,43 +314,73 @@ export function buildReport(input: ReportInput): BuyerReport {
   const missing = i.photos ? [...(sawOdometer ? [] : ["No photo shows the odometer reading"]), ...(sawVin ? [] : ["No photo of the VIN plate or door sticker"]), ...(photoReads.some((r) => r.signs.some((s) => s.where === "underside")) ? [] : ["No photo underneath the car"])] : [];
   const wear = (i.photos?.findings ?? []).filter((f) => f.tone === "info" && /worn|hazy/i.test(f.title));
 
-  // The call: a Stop or a broken rule is Skip; a Strong car with every rule met is Buy; otherwise Buy if, unless a
-  // newer car with fewer miles is already found or the price is over the likely value (then not as listed).
+  // The call: a Stop or a broken rule is Skip; a Strong car with every rule met and all of `evidence` on record is Buy;
+  // otherwise Buy if, unless a better car is already found or the price is over the likely value (then not as listed).
   const unmet = rules.filter((r) => r.status === "unmet");
   const unknown = rules.filter((r) => r.status === "unknown");
-  const alts = i.alternatives.filter((a) => a.url !== i.url).slice(0, 3);
-  const instead = alts.find((a) => a.year != null && i.car.year != null && a.year >= i.car.year && a.miles != null && i.miles != null && a.miles < i.miles && (a.tier === "great" || a.tier === "good")) ?? null;
+  // The same listing, or the same VIN at another address (one car syndicated to another site), is this car itself.
+  const myVin = i.vin?.toUpperCase() ?? null;
+  const alts = i.alternatives.filter((a) => !sameListing(a.url, i.url) && !(myVin && a.vin && a.vin.toUpperCase() === myVin)).slice(0, 3).map((a) => ({ ...a, name: clip(a.name, 120), note: clip(a.note, 160) }));
+  const instead = alts.find((a) => betterAlt(a, { year: i.car.year, miles: i.miles, price: i.price, fee: p?.docFee ?? null })) ?? null;
   const m = i.money;
   const stop = i.stops.length > 0 || !!life.odometer?.stop;
+  // "Buy it" only on positive evidence (audit Deep Check risk 3): a missing check is never read as a passed one.
+  const evidence: BuyEvidence = {
+    priced: !!m,
+    titleOnRecord: rules.some((r) => /title/i.test(r.rule) && r.status === "met"),
+    rulesMet: rules.length > 0 && rules.every((r) => r.status === "met"),
+    pageRead: !!p,
+    feesKnown: p?.docFee != null || i.seller.kind === "private" || p?.feeTerms === "included",
+    vinDecoded: !!i.vin && i.car.decoded && i.car.vinOk !== false,
+    pageAgrees: !i.pageCheck?.otherVin && !i.pageCheck?.unsure && !i.pageCheck?.price,
+    // Another listing of the same VIN with other miles (R15): one of the two odometer readings is wrong.
+    milesAgree: !(i.copies ?? []).some((c) => c.miles != null && i.miles != null && Math.abs(c.miles - i.miles) >= MILES_DISAGREE),
+  };
+  // The page asks more than the card (audit Deep Check risk 4): the call is judged at the higher of the two prices.
+  const asks = Math.max(i.price, i.pageCheck?.price?.page ?? 0);
   const call: Call =
     stop || unmet.length || i.verdict.decision === "skip"
       ? "skip"
-      : i.verdict.decision === "strong" && !unknown.length && (!m || i.price <= m.likely)
+      : i.verdict.decision === "strong" && !unknown.length && m && i.price <= m.likely && !buyBlockers(evidence).length
         ? "buy"
-        : instead || (m && i.price > m.likely)
+        : instead || (m && asks > m.likely)
           ? "not-as-listed"
           : "buy-if";
 
   const conditions: string[] = [];
   if (call === "buy-if" || call === "not-as-listed") {
     for (const r of unknown) conditions.push(r.rule === "Clean title" || /title/i.test(r.rule) ? "A history report shows a clean title" : /accident/i.test(r.rule) ? "A history report shows no accidents" : `Confirm: ${r.rule}`);
+    for (const b of buyBlockers(evidence)) if (!conditions.includes(b) && !(b === BLOCKER.rulesMet && unknown.length)) conditions.push(b);
     if (i.battery?.over) conditions.push("A hybrid battery health test comes back good");
     if (i.photos && !sawOdometer) conditions.push("An odometer photo (or your own look) matches the ad's miles");
     if (m?.open != null && m.open < i.price) conditions.push(`The price comes down toward ${usd(m.open)}`);
   }
 
-  const why = [...i.stops.map((s) => clip(s, 300)), ...(life.odometer?.stop ? [life.odometer.text] : []), ...unmet.map((r) => `Doesn't meet your rule "${r.rule}": ${r.detail}.`), ...i.verdict.reasons].filter((x, k, all) => all.indexOf(x) === k).slice(0, 5);
-  if (instead) why.push(`Auto search already found a ${instead.name} with ${instead.miles != null && i.miles != null ? `${(i.miles - instead.miles).toLocaleString("en-US")} fewer` : "fewer"} miles for ${usd(instead.cost)}${instead.feesIn ? " with fees" : ""}.`);
+  const pc = i.pageCheck;
+  const pageWhy = pc?.otherVin
+    ? [`The listing's page showed a different car (VIN ${pc.otherVin}), not this one: its words, fees and photos weren't used. Ask the seller whether this car is still for sale.`]
+    : pc?.unsure
+      ? [`The listing's page was set aside: ${pc.unsure}. Its words, fees and photos weren't used.`]
+    : pc?.price
+      ? [`The listing's page now asks ${usd(pc.price.page)}; the search card said ${usd(pc.price.card)}. This report uses the card's price: confirm the real price in writing before anything else.`]
+      : [];
+  const why = [...pageWhy, ...i.stops.map((s) => clip(s, 300)), ...(life.odometer?.stop ? [life.odometer.text] : []), ...unmet.map((r) => `Doesn't meet your rule "${r.rule}": ${r.detail}.`), ...i.verdict.reasons].filter((x, k, all) => all.indexOf(x) === k).slice(0, 5);
+  if (instead) why.push(`Auto search already found a ${instead.name} with ${instead.miles != null && i.miles != null ? `${(i.miles - instead.miles).toLocaleString("en-US")} fewer` : "fewer"} miles for ${usd(instead.cost)}${instead.feesIn ? " with fees" : ""}, its clean title on record.`);
 
   // The car.
   const car: Line[] = [];
-  if (i.vin) {
-    car.push(
-      line(
-        `VIN ${i.vin}${i.car.vinOk === false ? " fails the check digit: ask for a photo of the VIN plate" : `${i.car.year || i.car.make ? ` decodes to a ${[i.car.year, i.car.make, i.car.model, i.car.decodedTrim].filter(Boolean).join(" ")}` : ""}${i.car.plant ? `, built in ${i.car.plant}` : ""}${i.car.vinOk ? "; the check digit is valid" : ""}`}.`,
-        "record", "NHTSA VIN decoder", i.vin ? raw.decode(i.vin) : null,
-      ),
-    );
+  const said = [i.car.year, i.car.make, i.car.model, i.car.trim].filter(Boolean).join(" ");
+  // A check digit only catches a mistyped VIN: it says nothing about whether the VIN is this car's.
+  const digit = i.car.vinOk ? "; its check digit is valid (that only catches typos)" : "";
+  if (i.vin && i.car.vinOk === false) {
+    car.push(line(`VIN ${i.vin} fails the check digit: ask for a photo of the VIN plate.`, "record", "NHTSA VIN decoder", raw.decode(i.vin)));
+  } else if (i.vin && i.car.decoded) {
+    const decodedAs = [i.car.year, i.car.make, i.car.model, i.car.decodedTrim].filter(Boolean).join(" ");
+    car.push(line(`VIN ${i.vin}${decodedAs ? ` decodes to a ${decodedAs}` : ""}${i.car.plant ? `, built in ${i.car.plant}` : ""}${digit}.`, "record", "NHTSA VIN decoder", raw.decode(i.vin)));
+  } else if (i.vin) {
+    // The decoder didn't answer: nothing here is NHTSA's word. The year, make and model are the listing's.
+    car.push(line(`VIN ${i.vin}: VIN decode unavailable this time (NHTSA's decoder didn't answer)${digit}. Open the decoder to check it yourself.`, "estimate", "NHTSA VIN decoder", raw.decode(i.vin)));
+    if (said) car.push(line(`Listing says: ${said}. Not confirmed by the VIN.`, "seller"));
   } else car.push(line("No VIN in the listing: ask for it before anything else (every record check needs it).", "estimate"));
   if (i.car.trim && i.car.decodedTrim && !i.car.decodedTrim.toLowerCase().includes(i.car.trim.toLowerCase().split(" ")[0])) car.push(line(`The ad says ${i.car.trim}; the VIN says ${i.car.decodedTrim}. Check the badges and the equipment on the car.`, "estimate"));
   if (i.miles != null && i.car.year) car.push(line(`${mi(i.miles)} in ${ageText(i.car.year, i.now)}: about ${(Math.round(i.miles / carAgeYears(i.car.year, i.now) / 100) * 100).toLocaleString("en-US")} a year (the US average is about 13,500).`, "estimate", "VinVerdict, from the ad's miles and model year"));
@@ -292,6 +391,19 @@ export function buildReport(input: ReportInput): BuyerReport {
   const seller: Line[] = [];
   const where = [i.seller.city, i.seller.state].filter(Boolean).join(", ");
   seller.push(line(`${i.seller.name ?? (i.seller.kind === "private" ? "A private seller" : "The seller")}${where ? `, ${where}` : ""}${i.seller.kind === "dealer" ? " (a dealer)" : i.seller.kind === "private" ? " (private seller)" : ""}.`, "seller"));
+  // The same VIN listed elsewhere (R15): one car, so never an alternative, but what that listing says is shown as its own,
+  // right after the seller's name so a trimmed report (fitReport keeps 3 seller lines) still carries a disagreeing copy.
+  for (const c of (i.copies ?? []).filter((c) => Number.isFinite(c.price) && c.price > 0).slice(0, 3)) {
+    let at = "another site";
+    try {
+      at = new URL(c.url).hostname.replace(/^www\./, "");
+    } catch {
+      // the address stays "another site"
+    }
+    const miles = c.miles != null && i.miles != null && Math.abs(c.miles - i.miles) >= 100 ? ` with ${mi(c.miles)} (this ad says ${mi(i.miles)})` : "";
+    const price = c.price !== i.price ? ` (${usd(Math.abs(c.price - i.price))} ${c.price < i.price ? "less" : "more"} than here)` : "";
+    seller.push(line(`The same VIN is also listed${c.seller ? ` by ${clip(c.seller, 80)}` : ""} on ${at} for ${usd(c.price)}${price}${miles}. Ask which listing is current${miles ? " and which odometer reading is right" : ""}.`, "seller", at, /^https:\/\//.test(c.url) ? c.url : null));
+  }
   if (p?.claims.cleanHistory || p?.claims.noAccidents) seller.push(line(`The ad claims ${[p.claims.cleanHistory ? `"${p.claims.cleanHistory}"` : "", p.claims.noAccidents ? "no accidents" : "", p.claims.owners ? `${p.claims.owners} owner${p.claims.owners === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ")}${p.links.carfax || p.links.autocheck ? "" : ", but the page links no report"}. Until you see the report it's only the seller's word.`, "seller"));
   if (p?.claims.bhph) seller.push(line("Offers Buy Here Pay Here (in-house) financing: those loans often carry high rates. Arrange your own loan or pay cash, and negotiate the price before any financing talk.", "seller"));
   if (p?.claims.warranty) seller.push(line(`Mentions a warranty: "${p.claims.warranty}". Get its terms in writing.`, "seller"));
@@ -338,14 +450,17 @@ export function buildReport(input: ReportInput): BuyerReport {
   if (i.vin && recalls.length) steps.push({ text: "Check this VIN for open recalls on NHTSA (free, one minute).", href: REF.nhtsaRecalls.href });
   steps.push({ text: `Get an inspection before you pay${i.car.make ? ` (a ${i.car.make} dealer or an independent shop${i.car.hybrid ? " that knows hybrids" : ""})` : ""}${i.car.hybrid ? ", including a hybrid battery health reading" : ""}. Use the list below.`, href: null });
 
-  const gaps = [...i.gaps];
+  // What wasn't checked: the report's own gaps always kept (at most 4 from the caller), each clipped like cleanReport
+  // reads them back, so the stored report and the one read back say the same.
+  const gaps = [...i.gaps.slice(0, 4)];
+  if (i.vin && !i.car.decoded && i.car.vinOk !== false) gaps.push("NHTSA's VIN decode didn't answer: the year, make and model are the listing's word, not the VIN's.");
   if (!p) gaps.push("The listing's page wasn't read this time: its description, fees and photos aren't in this report.");
   if (p && !i.photos) gaps.push("The photos weren't read this time.");
   if (!m) gaps.push("Not priced: no fair price or offer this time.");
 
   return {
     v: 1, key: i.key, url: i.url, name: i.name, price: i.price, miles: i.miles, vin: i.vin, at: i.at,
-    call, headline: clip(i.verdict.headline, 300), why: why.slice(0, 6), by: i.verdict.by,
+    call, headline: clip(i.verdict.headline, 300), why: why.slice(0, 6).map((w) => clip(w, 400)), by: i.verdict.by,
     conditions: conditions.slice(0, 6), instead,
     rules, car, timeline: life.timeline.slice(0, 8),
     story: [...(life.odometer ? [line(life.odometer.text, life.odometer.text.startsWith("No earlier") ? "estimate" : "record", "Listing history (MarketCheck)")] : []), ...life.story].slice(0, 6),
@@ -354,8 +469,28 @@ export function buildReport(input: ReportInput): BuyerReport {
     money: { fair, otd: otdOf(i), offer, leverage: leverage.slice(0, 5), alternatives: alts },
     costs, recalls, steps, message: clip(message, 900), phone: p?.phone ?? null,
     checklist: i.checklist.slice(0, 10).map((c) => clip(c, 240)),
-    changeMind: [...new Set(i.verdict.changeMind)].slice(0, 4),
-    gaps,
+    changeMind: [...new Set(i.verdict.changeMind)].slice(0, 4).map((c) => clip(c, 300)),
+    gaps: gaps.filter((g, k, all) => all.indexOf(g) === k).slice(0, 8).map((g) => clip(g, 300)),
+    evidence,
+    ...(pc?.price ? { pagePrice: pc.price.page } : {}),
+  };
+}
+
+/**
+ * The same report with the AI's checked verdict in place of the code's, when the AI answered later (lib/searches/deep-ai).
+ * Everything found stays; the AI can only make the call more careful, never less (its limits are the code's own).
+ */
+export function withVerdict(r: BuyerReport, was: string[], v: { decision: "skip" | "closer-look" | "strong"; headline: string; reasons: { text: string }[]; changeMind: string[]; by: "ai" | "code" }): BuyerReport {
+  const old = new Set(was.map((x) => clip(x, 400)));
+  const at = r.why.findIndex((w) => old.has(w));
+  const kept = r.why.filter((w) => !old.has(w));
+  const k = at < 0 ? kept.length : r.why.slice(0, at).filter((w) => !old.has(w)).length;
+  const reasons = v.reasons.map((x) => clip(x.text, 400));
+  const why = [...kept.slice(0, k), ...reasons, ...kept.slice(k)].filter((x, i, all) => all.indexOf(x) === i).slice(0, 6);
+  const call: Call = v.decision === "skip" ? "skip" : r.call === "buy" && v.decision !== "strong" ? "buy-if" : r.call;
+  return {
+    ...r, call, headline: clip(v.headline, 300), why, by: v.by, changeMind: [...new Set(v.changeMind)].slice(0, 4).map((c) => clip(c, 300)),
+    conditions: call === "buy-if" && r.call === "buy" ? [clip(`What the review raised is settled: ${reasons[0] ?? v.headline}`, 300)] : call === "skip" ? [] : r.conditions,
   };
 }
 
@@ -371,6 +506,9 @@ export function reportProblems(r: BuyerReport, had: { history: boolean }): strin
   if (!r.money.fair && !r.gaps.some((g) => /priced/i.test(g))) out.push("no fair price and no reason why");
   if (had.history && r.timeline.length < 2) out.push("history on record but no timeline");
   if (r.call !== "buy" && r.call !== "skip" && !r.conditions.length) out.push("a conditional call with no conditions");
+  if (r.call === "buy" && buyBlockers(r.evidence).length) out.push(`a Buy without positive evidence (${buyBlockers(r.evidence).length} missing)`);
+  if (r.call === "buy" && r.pagePrice != null) out.push("a Buy while the listing's page asks another price");
+  if (r.call !== "skip" && r.why.some((w) => /showed a different car/.test(w)) && r.evidence?.pageRead) out.push("another car's page read as this one's");
   if (/walk away above \$([\d,]+)/.test(r.money.offer ?? "") && Number(RegExp.$1.replace(/,/g, "")) >= r.price) out.push("a walk-away price at or above the asking price");
   const texts = [...r.car, ...r.story, ...r.seller, ...r.costs].map((l) => l.text);
   if (new Set(texts).size !== texts.length) out.push("the same line twice");

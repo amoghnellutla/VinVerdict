@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { ExternalLink } from "@/components/ExternalLink";
+import { CarOptions } from "@/components/CarOptions";
 import { CarActions } from "@/components/cars/CarActions";
 import { SetupNote } from "@/components/cars/SetupNote";
+import { linkedDeep } from "@/lib/searches/car-options";
+import { deepLinks } from "../../searches/board-data";
 import { mpgText, powertrainText } from "@/lib/cars/display";
 import { getCars, priceChange } from "@/lib/cars/store";
 import { mi, shortDate, usd, usdWithFee, VERDICT_TAG, VERDICT_TEXT } from "@/lib/format";
@@ -28,7 +30,7 @@ async function Car({ id }: { id: number }) {
   if (!Number.isSafeInteger(id) || id <= 0) return <NotFound />;
   // Request-time only: the login check reads the clock (Cache Components flags it while prerendering), as on /checked.
   await connection();
-  const r = await getCars([id]);
+  const [r, deep] = await Promise.all([getCars([id]), deepLinks()]);
   if (!r.ok) return r.error === "not-set-up" ? <SetupNote /> : <p className="text-bad">Couldn&apos;t load this car. Reload to try again.</p>;
   const c = r.value[0];
   if (!c) return <NotFound />;
@@ -66,11 +68,7 @@ async function Car({ id }: { id: number }) {
           <strong>{usdWithFee(c.price, c.facts.docFee)}</strong>
           {c.dealLabel && <span>{savedDealText(c)}{c.fairLow && c.fairHigh ? ` (fair ${usd(c.fairLow)}–${usd(c.fairHigh)})` : ""}</span>}
         </div>
-        {c.sourceUrl && (
-          <p className="mt-2">
-            <ExternalLink href={c.sourceUrl} className="link">Open the original listing{c.sourceHost ? ` on ${c.sourceHost}` : ""}</ExternalLink>
-          </p>
-        )}
+        <CarOptions className="mt-2" car={c.title} url={c.sourceUrl} fill={again ?? undefined} deep={linkedDeep(deep, c.sourceUrl, c.vin)} openLabel={`Open the original listing${c.sourceHost ? ` on ${c.sourceHost}` : ""}`} />
         {/* The verdict above is a snapshot of the day it was saved: say which day, and when the checks have changed since. */}
         {checkAge(f.checked) === "older" ? (
           <p className="mt-3 max-w-prose rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-sm">

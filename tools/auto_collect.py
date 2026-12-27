@@ -25,7 +25,9 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
   python tools/auto_collect.py --phone                phone notifications (free ntfy app): the best cars now, a 12 PM digest; --phone off
                                                       (once VinVerdict is on the phone's Home Screen with notifications on, it gets them instead)
   python tools/auto_collect.py --watch                run now in the screen's corner, without the pop-up
-  python tools/auto_collect.py --flush                send the installed app's due notifications now (the 7 AM / 12 PM task)
+  python tools/auto_collect.py --work                 only the deep checks in line, hidden, no search pages (the PC agent runs it when a
+                                                      just-found listing is promising)
+  python tools/auto_collect.py --flush                send the due notifications now: the installed app's, and from 12 PM the ntfy digest (the 7 AM / 12 PM task)
   python tools/auto_collect.py --report               open the last run's report: every page searched and listing found
 The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
 """
@@ -53,6 +55,10 @@ HOME = Path(os.environ["VV_COLLECTOR_HOME"]) if os.environ.get("VV_COLLECTOR_HOM
 CONFIG = HOME / "collector.json"
 REPORT = HOME / "last-run.html"
 LOG = HOME / "last-run.log"
+# The same for a run between the searches (--work), so it never takes the place of the last search run's log.
+WORK_LOG = HOME / "last-work.log"
+# What happened to each promising offer, one JSON line per event (work_trace).
+WORK_TRACE = HOME / "work-trace.jsonl"
 # Every run's report and log, by when it started (Amogh 2026-12-11: audit every run, to keep improving from its issues).
 RUNS = HOME / "runs"
 KEEP_RUNS = 120  # about a month at 4 runs a day
@@ -101,13 +107,39 @@ def on_disk(path: Path) -> Path:
 
 
 def save(path: Path, data) -> None:
+    """Whole or not at all: written beside the file, then put in its place, so a run stopped mid-write (a crash, the PC
+    turned off) leaves the last good copy, never half of one (which would read as an empty state: every car forgotten)."""
     HOME.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data), encoding="utf-8")
+    text = json.dumps(data)
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    for wait in (0.05, 0.2, 0.5, 1, None):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # another program is reading it this moment (Windows)
+            if wait is None:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(wait)
+
+
+def with_ages(payload: dict, now: float | None = None) -> dict:
+    """Each reading's `read_at` (this PC's clock) as its `age` in seconds when it's sent: the newer reading of a listing
+    wins on the server whichever arrives first, and a wrong clock on this PC can't change which that is."""
+    if not isinstance(payload.get("items"), list):
+        return payload
+    now = time.time() if now is None else now
+    return {**payload, "items": [{**{k: v for k, v in it.items() if k != "read_at"}, "age": max(0, round(now - it["read_at"]))}
+                                 if isinstance(it, dict) and isinstance(it.get("read_at"), (int, float)) else it for it in payload["items"]]}
 
 
 def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
     """POST to VinVerdict's collector API with the key; never prints the key."""
-    body = json.dumps({"key": cfg["key"], **payload}).encode()
+    body = json.dumps({"key": cfg["key"], **with_ages(payload)}).encode()
     req = urllib.request.Request(cfg["base"].rstrip("/") + "/api/collector", data=body, headers={"Content-Type": "application/json", "User-Agent": "VinVerdict-collector/1"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -547,6 +579,54 @@ def lens_chrome() -> tuple[str, str] | None:
 # Facebook cuts a listing's description at "See more" (a span Playwright can't click: "not visible"). The "See more"
 # after "Seller's description" is clicked from the page's own script, so the whole description is read (Dec 15: a
 # $9,950 2017 Camry Hybrid XLE said "Prior salvage title" behind it, and the run never saw it).
+# TrueCar's listing page (Best so far fix, 2026-12-24): the car's own history summary (AutoCheck: accidents, owners, use)
+# sits in a "History" section that loads late, after a "Recommended for you" row whose cards carry their own "No
+# accidents" and "Clean title" badges. The run of Dec 23 read the page with no history in it, and the car (VIN
+# 4T1BD1FK2EU110362, 4 accidents reported) was stored as if nothing were known: it led Best so far. The History tab is
+# brought into view, and its section's text goes first in what is sent, so it is read as this car's and never cut off.
+TC_HISTORY_TAB = r"""() => {
+  const tab = [...document.querySelectorAll('a,button,[role=tab]')].find(e => /^history$/i.test((e.innerText || '').trim()));
+  if (tab) tab.scrollIntoView({ block: 'center' });
+  return !!tab;
+}"""
+# Raw strings: in a plain one Python turns the \b of a regular expression into a backspace character, and the reader
+# matched no page at all until Dec 24 (found by running the collector end to end; tools/test_history_section.py).
+TC_HISTORY_TEXT = r"""() => {
+  const heads = [...document.querySelectorAll('h2,h3,h4')].filter(e => /^(vehicle )?history\b/i.test((e.innerText || '').trim()));
+  for (const h of heads) {
+    const s = h.closest('section') || h.parentElement;
+    const t = ((s && s.innerText) || '').trim();
+    if (t.length > 20 && t.length < 3000) return t;
+  }
+  return '';
+}"""
+
+
+HISTORY_START = "Vehicle history (this car):"
+HISTORY_END = "End of vehicle history (this car)."
+
+
+def with_history(history: str, body: str, cap: int = 6000) -> str:
+    """The page text to send: this car's history section first, between two marker lines VinVerdict reads it by (and
+    leaves out when it reads the car's year, price and miles), then the page, within `cap`."""
+    h = (history or "").strip()[:2500]
+    head = f"{HISTORY_START}\n{h}\n{HISTORY_END}\n" if h else ""
+    return (head + body)[:cap]
+
+
+def read_history(page, wait, url: str) -> str:
+    """This car's own history section, on a site whose listing page has one (TrueCar): scrolled to so it loads, then
+    read. Empty when the page shows none or it can't be read: never taken as a clean history."""
+    if "truecar.com" not in url:
+        return ""
+    try:
+        if page.evaluate(TC_HISTORY_TAB):
+            wait(2500)
+        return page.evaluate(TC_HISTORY_TEXT) or ""
+    except Exception:
+        return ""
+
+
 FB_SEE_MORE = """() => {
   const all = [...document.querySelectorAll('span, div')];
   const head = all.find((e) => e.textContent.trim() === "Seller's description" && e.children.length <= 1);
@@ -1508,40 +1588,110 @@ def digest_add(state: dict, items: list) -> None:
 
 
 DIGEST_HOUR = 12
+DIGEST_KEEP = 24 * 3600  # a waiting car VinVerdict hasn't confirmed by then is dropped
+
+
+def digest_ask(p: dict) -> dict | None:
+    """A waiting car as VinVerdict checks it: its link, the price its line says, and whether the line recommends it.
+    None when the line shows no price (it can't be checked)."""
+    m = re.search(r"\$(\d{1,3}(?:,\d{3})+|\d{3,6})(?![\d.,]*k)", p["line"])
+    if not m:
+        return None
+    return {"url": p["url"], "price": int(m.group(1).replace(",", "")), "kind": "check" if p["line"].startswith("To check:") else "recommend"}
+
+
+def digest_check(cfg: dict, state: dict, take: list[dict]) -> tuple[dict[str, dict], str | None]:
+    """
+    VinVerdict's answer now for each waiting car, by link: {"state": "backed" | "dropped" | "unconfirmed", "reason",
+    "line"}. The second value says why nothing could be checked (no answer, an error, a VinVerdict from before this
+    check, an answer that makes no sense); then no car has an answer and nothing may be sent.
+    """
+    items = [x for x in (digest_ask(p) for p in take) if x]
+    if not items:
+        return {}, None
+    try:
+        got = api(cfg, {"op": "digest", "items": items, "listed": listed_out(state, n=600), "deep": kept_answers(state.get("deep") or {}, on_page=True, n=DEEP_SENT)}, timeout=60)
+    except Exception as e:
+        return {}, f"VinVerdict didn't answer ({str(e)[:80]})"
+    if not isinstance(got, dict):
+        return {}, "VinVerdict's answer wasn't understood"
+    if "error" in got:
+        why = str(got["error"])[:120]
+        return {}, "this VinVerdict is an older version that can't check them" if why == "Unknown request." else f"VinVerdict said: {why}"
+    if not isinstance(got.get("digest"), list):
+        return {}, "VinVerdict's answer wasn't understood"
+    asked = {x["url"] for x in items}
+    out: dict[str, dict] = {}
+    for x in got["digest"]:
+        if not isinstance(x, dict) or not isinstance(x.get("url"), str) or x["url"] not in asked:
+            continue
+        what, line = x.get("state"), x.get("line")
+        line = " ".join(line.split())[:200] if isinstance(line, str) else ""
+        reason = " ".join(str(x.get("reason") or "no reason given").split())[:200]
+        # Backed without its line, a state it doesn't know, or two answers for one car: not a confirmation.
+        if what not in ("backed", "dropped") or (what == "backed" and not line) or x["url"] in out:
+            what, reason = "unconfirmed", reason if what == "unconfirmed" else "VinVerdict's answer wasn't understood"
+        out[x["url"]] = {"state": what, "reason": reason, "line": line}
+    return out, None if out else "VinVerdict's answer wasn't understood"
 
 
 def digest_send(cfg: dict, state: dict, base: str, now: float | None = None) -> str | None:
     """
-    The day's digest (Amogh: one note at 12 PM). The first run from 6 AM on sends what's waiting, held by ntfy until
-    12 PM (its free scheduled delivery); if the PC slept all morning, the first run after noon sends what was found
-    before noon right away. Cars found later wait for tomorrow's. Nothing waiting: no note. Returns what happened.
+    The day's digest (Amogh: one note at 12 PM), sent at the first chance from 12 PM on: the 12 PM `--flush`, else the
+    end of the next run. Never handed to ntfy ahead of time: a note scheduled at 7:48 AM can't be taken back when its
+    car changes by noon. Right before sending, VinVerdict checks every waiting car again (op "digest") and only the
+    ones it still backs go, in its words of that moment (Dec 25: a car the rules had stopped allowing hours before went
+    out as "Worth a look"). A dropped car leaves the list; one it couldn't confirm waits for the next chance, at most 24
+    hours from when it was found. No answer: nothing is sent and the day isn't done. Cars found after 12 PM wait for
+    tomorrow's. Returns what happened, in words.
     """
     if not cfg.get("phone"):
         return None
     now = time.time() if now is None else now
     lt = time.localtime(now)
     today = time.strftime("%Y-%m-%d", lt)
-    if state.get("digest_day") == today or lt.tm_hour < 6:
+    if state.get("digest_day") == today or lt.tm_hour < DIGEST_HOUR:
         return None
     noon = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, DIGEST_HOUR, 0, 0, 0, 0, -1))
-    pend = state.get("digest") or []
-    take = pend if now < noon else [p for p in pend if p.get("at", 0) < noon]
-    state["digest_day"] = today
+    found = lambda p: p["at"] if isinstance(p.get("at"), (int, float)) else 0  # noqa: E731
+    pend = [p for p in state.get("digest") or [] if isinstance(p, dict) and isinstance(p.get("url"), str) and isinstance(p.get("line"), str)]
+    take = [p for p in pend if found(p) < noon]
     if not take:
+        state["digest_day"] = today
         return "no digest today: nothing waiting"
-    lines = [p["line"] for p in take[:8]] + ([f"and {len(take) - 8} more on your Auto search page"] if len(take) > 8 else [])
-    link = base.rstrip("/") + "/searches#last-run"
-    msg = {"title": f"Today's cars: {len(take)} to look at", "message": "\n".join(lines), "click": link, "tags": ["spiral_notepad"], "priority": 3,
-           "actions": [{"action": "view", "label": "See them all", "url": link}]}
-    if now < noon:
-        msg["delay"] = str(int(noon))
-    if not phone_send(cfg, msg):
-        state["digest_day"] = None  # try again on the next run
-        return "digest not sent (ntfy unreachable)"
-    gone = {p["url"] for p in take}
+    answers, failed = digest_check(cfg, state, take)
+    send, gone, log = [], set(), []
+    for p in take:
+        a = answers.get(p["url"]) or {"state": "unconfirmed", "reason": failed or "VinVerdict gave no answer for it"}
+        if a["state"] == "backed":
+            send.append({"line": a["line"], "url": p["url"]})
+        elif a["state"] == "dropped":
+            gone.add(p["url"])
+            log.append(f"not sent, dropped ({a['reason']}): {p['line']}  {p['url']}")
+        elif now - found(p) > DIGEST_KEEP:
+            gone.add(p["url"])
+            log.append(f"not sent, dropped (not confirmed within 24 hours: {a['reason']}): {p['line']}  {p['url']}")
+        else:
+            log.append(f"not sent, waits for the next check ({a['reason']}): {p['line']}  {p['url']}")
     state["digest"] = [p for p in pend if p["url"] not in gone]
+    tail = "".join(f"\n  {x}" for x in log)
+    if not send:
+        if failed:
+            return f"digest not sent: {failed}" + tail
+        if any(p["url"] not in gone for p in take):  # not one could be confirmed: asked again at the next chance
+            return "digest not sent: no waiting car could be confirmed" + tail
+        state["digest_day"] = today
+        return "no digest today: VinVerdict no longer backs any waiting car" + tail
+    lines = [p["line"] for p in send[:8]] + ([f"and {len(send) - 8} more on your Auto search page"] if len(send) > 8 else [])
+    link = base.rstrip("/") + "/searches#last-run"
+    if not phone_send(cfg, {"title": f"Today's cars: {len(send)} to look at", "message": "\n".join(lines), "click": link, "tags": ["spiral_notepad"],
+                            "priority": 2 if quiet_hours(lt.tm_hour) else 3, "actions": [{"action": "view", "label": "See them all", "url": link}]}):
+        return "digest not sent (ntfy unreachable); its cars are checked again at the next chance" + tail
+    state["digest_day"] = today
+    went = {p["url"] for p in send}
+    state["digest"] = [p for p in state["digest"] if p["url"] not in went]
     # Each car as the phone shows it, with its link: the run log is where an audit checks the title it was sent on.
-    return f"digest of {len(take)} car{'s' if len(take) != 1 else ''} " + ("set for 12 PM" if now < noon else "sent") + "".join(f"\n  {p['line']}  {p['url']}" for p in take)
+    return f"digest of {len(send)} car{'s' if len(send) != 1 else ''} sent" + "".join(f"\n  {p['line']}  {p['url']}" for p in send) + tail
 
 
 def deal_text(d: dict) -> str:
@@ -1653,7 +1803,7 @@ def archive_run(started: float) -> None:
 
 
 # The run's lines worth a second look in the report: opens, the deep check, alerts, and what went wrong.
-NOTE = re.compile(r"^\s*(Opened \d|Deep check|Phone alert|Not a deal|couldn't open)|skipped|blocked|logged out|log in|read nothing", re.I)
+NOTE = re.compile(r"^\s*(Opened \d|Deep check|Offers:|WARNING|Phone alert|Not a deal|couldn't open)|skipped|blocked|logged out|log in|read nothing", re.I)
 
 
 def run_notes() -> list[str]:
@@ -1663,7 +1813,7 @@ def run_notes() -> list[str]:
 def listing_key(url: str) -> str:
     """One key per listing (a Facebook item by its number; otherwise the address without its query or trailing slash)."""
     m = re.search(r"facebook\.com/marketplace/item/(\d+)", url or "")
-    return f"facebook:{m.group(1)}" if m else (url or "").split("?")[0].split("#")[0].rstrip("/").lower()
+    return f"facebook:{m.group(1)}" if m else (url or "").split("?")[0].split("#")[0].rstrip("/").lower()[:300]
 
 
 def best_opens(cands: list[tuple[dict, str, float]], state: dict, n: int) -> list[tuple[dict, str]]:
@@ -1697,10 +1847,19 @@ def confirm_first(deals: dict, feed: dict, picks: list[tuple[dict, str]], n: int
     """The run's good deals, opened first on their own page: a feed's or a search card's miles or price can be wrong
     (Dec 14 and 15: the daily dealer search's "Good deals", a 2020 Accord Hybrid at $12,495 and a 2022 Camry Hybrid at
     $17,000, had 152,248 and 131,782 miles on their dealers' own pages, far over the search's miles a year). Then the
-    run's other picks."""
-    first = [(feed[d["url"]], d["url"]) for d in sorted(deals.values(), key=lambda d: d["price"]) if d["url"] in feed][:n]
+    run's other picks. The best deals first, not the cheapest cars: by price alone the opens went to the oldest,
+    highest-mile cars every run, whose pages settled nothing about the ones worth having."""
+    rank = lambda d: (d.get("tier") != "great", -(d.get("under") or 0), d["price"])  # noqa: E731
+    first = [(feed[d["url"]], d["url"]) for d in sorted(deals.values(), key=rank) if d["url"] in feed][:n]
     urls = {listing_key(u) for _, u in first}
     return first + [(s, u) for s, u in picks if listing_key(u) not in urls]
+
+
+def leads(got: dict) -> list:
+    """The new cars priced well in VinVerdict's answer: opened first, on their own page. Not deals: which ones may be
+    called that comes only with the whole run's review (send_run). An older VinVerdict sends them as "deals"."""
+    x = got.get("leads", got.get("deals"))
+    return x if isinstance(x, list) else []
 
 
 def drop_left(deals: dict, left, url: str) -> list[str]:
@@ -1727,87 +1886,550 @@ def unique_fits(rows: list[dict]) -> list[tuple[dict, dict]]:
     return out
 
 
-DEEP_PER_RUN = int(os.environ.get("VV_DEEP", "3"))
+DEEP_PER_RUN = int(os.environ.get("VV_DEEP", "8"))
 DEEP_KEEP_DAYS = 7
+# All of a run's deep checks together (one takes a minute or two), so a run ends well before the next.
+DEEP_RUN_SECONDS = 25 * 60
+# Listing pages one site is asked for in a run's deep checks: the rest of its cars keep their place for the next run.
+DEEP_SITE_READS = 3
+# Deep checks that failed in a row before the run stops asking: then it's VinVerdict, not the car.
+DEEP_ERRORS = 2
+# Answers one request carries (a run report, which is stored, carries 40).
+DEEP_SENT = 200
+# The deep check's request at most (VinVerdict's server refuses 4.5 MB): photos are left out first.
+DEEP_BODY_MAX = 4_200_000
 
 
 def run_fits(rows: list[dict]) -> list[dict]:
     return [{"url": k["url"], "label": k["label"], "where": r["where"], "search": r["search"]} for r, k in unique_fits(rows)]
 
 
-def deep_checks(cfg: dict, rows: list[dict], state: dict, gather=None) -> list[dict]:
-    """
-    VinVerdict's deep check of the best cars this run found (Auto search plan, step 4): the full check with the price
-    check and the free AI analyst, one car per request. VinVerdict picks the car and refuses beyond the day's even share
-    of the free quota; this only remembers which listings were checked (a week, unless the price drops) and how many
-    today, so the same car isn't checked twice. Every answer from the last week rides along with each run's report
-    (newest 10), so the Auto search page keeps showing it while the car is listed; the phone note names only new ones.
+def deep_day() -> str:
+    """The day the free quota is counted by (UTC)."""
+    return time.strftime("%Y-%m-%d", time.gmtime())
 
-    Deep check v2 (Dec 24): the buyer's report needs the listing's whole page, which only this PC's browser reads
-    reliably (servers get bot walls). VinVerdict may first answer {"gather": {"url", "key"}}: then gather(url) reads that
-    page in the run's browser (gather_page) and the same request goes again with it ("page"). One page per car, never
-    more; a VinVerdict that doesn't ask (no "gather") gets exactly the old exchange, and so does a run with no browser.
-    """
-    fits = run_fits(rows)
+
+def keep_only(state: dict, name: str, keep) -> dict:
+    """One of the state's dicts with only the entries `keep` accepts: the same dict, so who holds it sees every change."""
+    d = state.get(name)
+    if not isinstance(d, dict):
+        d = state[name] = {}
+    for k in [k for k, v in d.items() if not (isinstance(v, dict) and keep(v))]:
+        del d[k]
+    return d
+
+
+def deep_kept(state: dict) -> dict:
+    """The last week's deep checks, the older ones forgotten."""
     now = time.time()
-    checked = {k: v for k, v in state.get("deep", {}).items() if now - v.get("at", 0) < DEEP_KEEP_DAYS * 86400}
-    state["deep"] = checked
-    if not fits or DEEP_PER_RUN < 1:
-        print("Deep check: none (no listing in this run fits a search)." if not fits else "Deep check: off (VV_DEEP is 0).")
+    return keep_only(state, "deep", lambda v: now - v.get("at", 0) < DEEP_KEEP_DAYS * 86400)
+
+
+def deep_tries(state: dict) -> dict:
+    """How often each listing's check was started today without an answer."""
+    day = deep_day()
+    return keep_only(state, "deep_tries", lambda v: v.get("day") == day)
+
+
+def ledger_out(state: dict, n: int = 600, resting: int = 150) -> list[dict]:
+    """The Still listed? ledger for planning: the newest pages that couldn't be read always go (they're resting, so not
+    asked for again yet), then the listings seen gone and the newest others."""
+    rows = listed_out(state, n=1_000_000)
+    unread = [v for v in rows if v.get("state") == "unknown"][:resting]
+    return [v for v in rows if v.get("state") != "unknown"][:n - len(unread)] + unread
+
+
+def work_fields(state: dict, walled=None) -> dict:
+    """What VinVerdict plans from, the same for a deep check (op "deep") and the work list (op "work"): the week's checks
+    and answers, how many ran today, what's known of each listing's page, and the sites refusing this run's browser."""
+    checked, tries, day = deep_kept(state), deep_tries(state), deep_day()
+    return {
+        "done": [{"key": k, "price": v["price"]} for k, v in checked.items()],
+        "today": sum(1 for v in checked.values() if v.get("day") == day),
+        # Of today's, the ones that ran the paid price check: past those, VinVerdict's checks make no paid call.
+        "today_paid": sum(1 for v in checked.values() if v.get("day") == day and (v.get("result") or {}).get("priced") is True),
+        "listed": ledger_out(state),
+        "deep": kept_answers(checked, on_page=True, n=DEEP_SENT),
+        "tried": [k for k, v in tries.items() if v.get("n", 0) >= 2],
+        "resume": [k for k, v in checked.items() if isinstance(v.get("report"), dict) and (reviewed(v) or v.get("facts"))],
+        "walled": sorted(walled or []),
+        # Checked at any time before: the others go first, so none waits for ever behind better-priced ones.
+        "before": sorted({x["key"] for x in work_items(state) if x.get("runs") and isinstance(x.get("key"), str)})[:2000],
+    }
+
+
+def deep_ask(cfg: dict, body: dict, timeout: int) -> dict:
+    """One deep-check request. No answer (a time-out, no internet) is an error like any other, never the run's end."""
+    page = body.get("page")
+    if isinstance(page, dict) and page.get("photos"):
+        photos = list(page["photos"])
+        room = DEEP_BODY_MAX - len(json.dumps({**body, "page": {**page, "photos": []}}))
+        while photos and sum(len(p) + 4 for p in photos) > room:
+            photos.pop()
+        body = {**body, "page": {**page, "photos": photos}}
+    try:
+        got = api(cfg, body, timeout=timeout)
+    except Exception as e:
+        return {"error": f"VinVerdict didn't answer ({str(e)[:80]})"}
+    return got if isinstance(got, dict) else {"error": "VinVerdict's answer wasn't understood"}
+
+
+def page_read(cfg: dict, state: dict, ask: dict, read, send=None) -> bool:
+    """
+    What opening the deep check's listing showed (`gather_page`'s "read"), kept like any other listing the run opens. A
+    page that couldn't be read rests in the Still listed? ledger, so it isn't asked for again at once; one that says the
+    car is sold is said gone. Otherwise it's sent to its search (op "add"), so its VIN, fees, miles and history count.
+    True when the listing is gone.
+    """
+    if not isinstance(read, dict):
+        return False
+    ev, item = read.get("evidence"), read.get("item")
+    said = []
+    if isinstance(ev, dict):
+        try:
+            # A page that was read never rests, even when it couldn't be told from its heading that the car is still there.
+            said = send_checks(cfg, state, [ev], only=("gone", "listed") if ev.get("n") else None, quiet=True)
+        except Exception as e:
+            print("  Still listed?: not read:", str(e)[:120])
+    if any(e.get("state") == "gone" for e in said):
+        return True
+    if isinstance(item, dict) and send is not None and isinstance(ask.get("search"), int):
+        try:
+            got = send(ask["search"], item)
+            if isinstance(got, dict) and got.get("error"):
+                print("  Its page wasn't added to the search:", str(got["error"])[:120])
+        except Exception as e:
+            print("  Its page wasn't added to the search:", str(e)[:120])
+    return False
+
+
+def deep_checks(cfg: dict, rows: list[dict], state: dict, gather=None, send=None, walled=None, only: str | None = None, most: int | None = None) -> list[dict]:
+    """
+    VinVerdict's deep checks (Auto search plan, step 4): the full check with the free AI analyst, one car per request, and
+    the price check while the day's even share of the free quota lasts. VinVerdict picks the car, from the whole board
+    and not only this run's finds: every potential Great deal is checked, whether or not anyone is looking (Dec 26, 2026).
+    This remembers what was checked (a week, unless the price drops) and how many ran today. Every answer from the last
+    week rides along with each run's report, so the Auto search page keeps showing it while the car is listed.
+
+    VinVerdict first answers {"gather": {"url", "key", "search"}}: gather(url) reads that page in the run's browser
+    (gather_page) and the same request goes again with it ("page"). The page is also sent to its search (page_read), and
+    what it says can rule the car out: then the answer is the next car's gather, and that car is this one's next turn. A
+    VinVerdict that doesn't ask (no "gather") gets exactly the old exchange, and so does a run with no browser.
+
+    Until Dec 26 a run made one check in three days: it stopped at the first error, and after one free check. Now it goes
+    on while VinVerdict says there's another (`more`), up to `most` turns (DEEP_PER_RUN), DEEP_RUN_SECONDS and
+    DEEP_SITE_READS pages a site; a car that fails is left for the next run and the others still go. What's started is on
+    disk before its page is opened, so a crash can't lose it (work_begin). `only` "great": potential Great deals alone.
+    """
+    checked = deep_kept(state)
+    most = DEEP_PER_RUN if most is None else min(most, DEEP_PER_RUN)
+    if DEEP_PER_RUN < 1:
+        if not only:
+            print("Deep check: off (VV_DEEP is 0).")
         return kept_answers(checked)
-    day = time.strftime("%Y-%m-%d", time.gmtime())
-    for i in range(DEEP_PER_RUN):
-        today = sum(1 for v in checked.values() if v.get("day") == day)
-        # Of today's, the ones that ran the paid price check: past those, VinVerdict gives free reports (no paid call).
-        today_paid = sum(1 for v in checked.values() if v.get("day") == day and (v.get("result") or {}).get("priced") is True)
-        done = [{"key": k, "price": v["price"]} for k, v in checked.items()]
-        body = {"op": "deep", "fits": fits, "done": done, "today": today, "today_paid": today_paid, "listed": listed_out(state, gone_only=True, n=500)}
-        got = api(cfg, body, timeout=90)
+    tries = deep_tries(state)
+    if not only:
+        finish_reviews(cfg, state)
+    fits = run_fits(rows)
+    walled = set() if walled is None else walled
+    end = time.monotonic() + DEEP_RUN_SECONDS
+    # Listings not to be offered again in this call: ones that failed in it, or whose site was asked for enough pages.
+    passed: set[str] = set()
+    reads: dict[str, int] = {}
+    turns = errors = asked = 0
+    noted = False
+    nxt = None  # an answer that already names the next car
+
+    def request(page: dict | None = None, key: str | None = None) -> dict:
+        body = {"op": "deep", "fits": fits, **work_fields(state, walled), **({"only": only} if only else {}), **({"page": page} if page else {})}
+        # Never the car whose page goes along: it's the one being asked about, on its second try too.
+        # Sites with enough pages opened in this run: VinVerdict leaves their cars for the next one.
+        full = sorted(s for s, n in reads.items() if n >= DEEP_SITE_READS)
+        return {**body, "tried": sorted({*body["tried"], *passed} - {key}), **({"full": full} if full else {})}
+
+    def failed(key: str | None, why: str) -> None:
+        nonlocal errors
+        errors += 1
+        print("Deep check:", why)
+        if key:
+            passed.add(key)
+            work_end(state, key, False, f"Its check didn't finish: {why}")
+            save(STATE, state)
+
+    # `asked` ends a call whose turns are all passed over.
+    while turns < most and asked < most * 3 and errors < DEEP_ERRORS:
+        if time.monotonic() > end:
+            print(f"Deep checks: {DEEP_RUN_SECONDS // 60} minutes used; the rest go in the next run.")
+            break
+        got, nxt = (nxt, None) if nxt else (deep_ask(cfg, request(), 90), None)
+        asked += 1
         # How many deep checks VinVerdict may run today, and why (the free quota's numbers), once per run.
-        if i == 0 and isinstance(got.get("note"), str):
-            print("Deep check budget:", got["note"])
+        if not noted and isinstance(got.get("note"), str):
+            noted = True
+            if not only:
+                print("Deep check budget:", got["note"])
         ask = gather_request(got)
+        key = ask["key"] if ask else None
         if ask:
-            # VinVerdict wants the car's whole page first: read once (or say why it couldn't be), then asked again with
-            # it. The answer takes longer (the report is written then), hence the longer wait.
-            page = gather(ask["url"]) if gather else page_dict(ask["url"], "", [], [], "the run's browser wasn't open")
-            got = api(cfg, {**body, "page": page}, timeout=120)
+            site = listing_site(ask["url"])
+            if key in passed:
+                break  # offered again though it was passed over: an older VinVerdict, with nothing else to offer
+            if site not in walled and reads.get(site, 0) >= DEEP_SITE_READS:
+                passed.add(key)
+                continue
+            turns += 1
+            # Counted before the check: one that never answers may still have used the day's paid lookups. On disk before
+            # the page is opened: a crash from here on leaves it marked as started, and the next run takes it up again.
+            tries[key] = {"day": deep_day(), "n": tries.get(key, {}).get("n", 0) + 1}
+            work_begin(state, key)
+            save(STATE, state)
+            if site not in walled:
+                reads[site] = reads.get(site, 0) + 1
+            try:
+                page = gather(ask["url"]) if gather else page_dict(ask["url"], "", [], [], "the run's browser wasn't open")
+            except Exception as e:
+                page = page_dict(ask["url"], "", [], [], f"couldn't load the page ({str(e)[:60]})")
+            read = page.pop("read", None)
+            work_trace("page not read" if page.get("error") else "page read", work_rows(state, key), page.get("error") or "")
+            gone = page_read(cfg, state, ask, read, send)
+            save(STATE, state)
+            if gone:
+                # Sold or taken down: its page said so, and VinVerdict has it as gone from now on. Nothing left to check.
+                tries.pop(key, None)
+                passed.add(key)
+                work_end(state, key, False, "Its listing's page says it's gone")
+                save(STATE, state)
+                errors = 0
+                continue
+            got = deep_ask(cfg, request(page, key), 120)
+            then = gather_request(got)
+            if then and then["key"] == key:
+                failed(key, "VinVerdict asked for the same page again")
+                continue
+            if then:
+                # What the page said ruled this car out (its price, its history, not the car asked for): not a failure.
+                tries.pop(key, None)
+                passed.add(key)
+                work_end(state, key, False, "Its page was read, and what it says is counted")
+                save(STATE, state)
+                errors, nxt = 0, got
+                continue
+        elif got.get("result"):
+            turns += 1
         result = got.get("result")
-        if "error" in got or not result:
-            if got.get("error") and got["error"] != "Unknown request.":
-                print("Deep check:", got["error"])
-            elif got.get("stop"):
+        if "error" in got:
+            if got["error"] == "Unknown request.":
+                break
+            failed(key, str(got["error"])[:160])
+            continue
+        if not isinstance(result, dict):
+            if ask:
+                tries.pop(key, None)
+                work_end(state, key, False, "Its page was read, and what it says is counted")
+                save(STATE, state)
+            if got.get("stop") and not only:
                 print("Deep check:", got["stop"])
             break
-        checked[result["key"]] = {"at": now, "day": day, "price": result["price"], "result": result}
+        errors = 0
+        tries.pop(result["key"], None)
+        checked[result["key"]] = {"at": time.time(), "day": deep_day(), "price": result["price"], "result": result}
+        # The free AI was busy: its facts are kept, and the next run asks for its review alone (finish_reviews).
+        if isinstance(got.get("retry"), list):
+            checked[result["key"]]["facts"] = got["retry"]
         # The whole buyer's report (Deep check v2): the next run reports carry the newest few to VinVerdict's Deep checks
         # page (kept there too when its inbox is set up).
         full = (got.get("report") or {}).get("full")
         if isinstance(full, dict):
             checked[result["key"]]["report"] = full
-        state["deep"] = checked
+        for k in {result["key"], key or result["key"]}:
+            work_end(state, k, True, "Checked; its outcome is worked out next")
         save(STATE, state)
         print(f"Deep check: {result['name']} ${result['price']:,}: {result['decision']}")
         said = deep_report_line(result, got.get("report"))
         if said:
             print(said)
-        if got.get("left", 0) < 1:
+        # Whether there's another to check now; an older VinVerdict only says how many paid checks are left.
+        if not (got["more"] if isinstance(got.get("more"), bool) else got.get("left", 0) >= 1):
             break
-    state["deep"] = checked
+    if errors >= DEEP_ERRORS:
+        print(f"Deep checks: stopped after {errors} in a row didn't finish; they're tried again in the next run.")
     return kept_answers(checked)
 
 
-def kept_reports(state: dict, n: int = 3) -> list[dict]:
-    """The newest buyer's reports from the last week's deep checks (Deep check v2), newest first: a run report carries
-    them so the Deep checks page has them even before the inbox table exists (VinVerdict keeps them while they fit)."""
+# The work list (Dec 26, 2026: "zero silently skipped candidates"). VinVerdict works out every promising offer from what
+# it has stored and says what each one waits for or how it ended (src/lib/searches/work.ts); this PC keeps the list
+# (state["work"]) with when each check was started and finished, sends it back, and has what's really on disk checked at
+# the end of the run. An older VinVerdict doesn't know op "work": then nothing here does anything.
+WORK_LEASE = 15 * 60  # as LEASE_MS in src/lib/searches/work.ts
+WORK_TRACE_MAX = 2_000_000
+WORK_WAIT = 61
+
+
+def iso_now(ahead: float = 0) -> str:
+    """The time now (or `ahead` seconds from now) as VinVerdict writes it: "2026-12-26T17:45:00.123Z"."""
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(time.time() + ahead, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def work_items(state: dict, key: str | None = None) -> list[dict]:
+    """The work list, or one listing's current items (one per search that holds it; never a superseded one)."""
+    rows = [x for x in state.get("work") or [] if isinstance(x, dict) and isinstance(x.get("id"), str)]
+    return rows if key is None else [x for x in rows if x.get("key") == key and x.get("state") != "superseded"]
+
+
+def work_rows(state: dict, key: str) -> list[dict]:
+    """A listing's items for the trace, or just its key when the list doesn't have it yet (never with an older VinVerdict)."""
+    return work_items(state, key) or ([{"key": key}] if isinstance(state.get("work"), list) else [])
+
+
+def work_trace(event: str, items: list[dict], why: str = "") -> None:
+    """One line per item in WORK_TRACE: what happened to it and when. Only the listing's own key and VinVerdict's words;
+    never a collector key or anything about an owner. Past WORK_TRACE_MAX the older half goes. Never stops a run."""
+    if not items:
+        return
+    try:
+        at = iso_now()
+        lines = "".join(json.dumps({"at": at, "event": event, "id": x.get("id"), "key": x.get("key"), "state": x.get("state"), "why": str(why or x.get("why") or "")[:240]}, ensure_ascii=False) + "\n" for x in items)
+        HOME.mkdir(parents=True, exist_ok=True)
+        if WORK_TRACE.exists() and WORK_TRACE.stat().st_size + len(lines) > WORK_TRACE_MAX:
+            old = WORK_TRACE.read_text(encoding="utf-8", errors="replace")[-WORK_TRACE_MAX // 2:]
+            WORK_TRACE.write_text(old[old.find("\n") + 1:], encoding="utf-8", newline="\n")
+        with WORK_TRACE.open("a", encoding="utf-8", newline="\n") as f:
+            f.write(lines)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def work_begin(state: dict, key: str) -> None:
+    """Marks a listing's offer as being checked, for WORK_LEASE: past it, VinVerdict takes this PC to have stopped, and
+    the offer is back in line."""
+    items = work_items(state, key)
+    for x in items:
+        now = iso_now()
+        x.setdefault("started", now)
+        x.update(state="running", runs=(x["runs"] if isinstance(x.get("runs"), int) else 0) + 1, lease=iso_now(WORK_LEASE), why="Its deep check is running", next="Its answer, in this run", changed=now)
+        x.pop("outcome", None)
+        x.pop("finished", None)
+    work_trace("started", work_rows(state, key))
+
+
+def work_end(state: dict, key: str, finished: bool, why: str) -> None:
+    """The check is over: answered (`finished`) or not. Back in line until the next sync says how it ended (work_sync),
+    so a crash in between only has it looked at again."""
+    items = work_items(state, key)
+    for x in items:
+        now = iso_now()
+        x.update(state="queued", why=why[:240], next="VinVerdict works out its outcome at the end of this run", changed=now)
+        x.pop("lease", None)
+        if finished:
+            x["finished"] = now
+            x.setdefault("ended", now)  # its first answer: what its wait is measured by
+    work_trace("finished" if finished else "ended without an answer", work_rows(state, key), why)
+
+
+def work_keep(state: dict, items) -> None:
+    """VinVerdict's list in place of the one here, each item once, with what changed in the trace."""
+    was = {x["id"]: (x.get("state"), x.get("why")) for x in work_items(state)}
+    items = [x for x in items if isinstance(x, dict) and isinstance(x.get("id"), str)]
+    # The live one of two with the same id, whichever came last.
+    new = {x["id"]: x for x in sorted(items, key=lambda x: x.get("state") != "superseded")}
+    state["work"] = list(new.values())
+    for what in ("queued", "running", "blocked", "done", "superseded"):
+        work_trace(what, [x for x in new.values() if x.get("state") == what and was.get(x["id"]) != (x.get("state"), x.get("why"))])
+
+
+def work_ask(cfg: dict, state: dict, walled=None, **more) -> dict | None:
+    """One op "work" request. None from a VinVerdict that doesn't know it; {"error"} when it couldn't answer."""
+    try:
+        body = {"op": "work", "work": work_items(state), **work_fields(state, walled), **more}
+        got = api(cfg, body, timeout=90)
+        if isinstance(got, dict) and got.get("error") == "Too many requests.":
+            time.sleep(WORK_WAIT)  # its limit is per minute: the run's last word waits for it
+            got = api(cfg, body, timeout=90)
+    except Exception as e:
+        return {"error": f"VinVerdict didn't answer ({str(e)[:80]})"}
+    if not isinstance(got, dict):
+        return {"error": "VinVerdict's answer wasn't understood"}
+    return None if got.get("error") == "Unknown request." else got
+
+
+def work_sync(cfg: dict, state: dict, walled=None, starting: bool = False) -> dict | None:
+    """The work list brought up to date with what VinVerdict has stored, and saved. `starting`: a run just began, so
+    nothing marked as running still is. An answer that can't be used changes nothing. Never raises: None then, and {}
+    from an older VinVerdict."""
+    got = work_ask(cfg, state, walled, **({"starting": True} if starting else {}))
+    if got is None:
+        return {}
+    if got.get("error") or not isinstance(got.get("work"), list):
+        print("Offers: the work list wasn't updated:", str(got.get("error") or "VinVerdict's answer wasn't understood")[:160])
+        return None
+    work_keep(state, got["work"])
+    if isinstance(got.get("counts"), dict):
+        state["work_counts"] = got["counts"]
+    try:
+        save(STATE, state)
+    except OSError as e:
+        print("Offers: the work list wasn't saved:", str(e)[:120])
+    if got.get("missing"):
+        print(f"WARNING: {len(got['missing'])} promising offer(s) VinVerdict can't account for: {', '.join(str(x) for x in got['missing'][:5])}")
+    return got
+
+
+def work_line(counts: dict) -> str:
+    """The run's counts in one plain line."""
+    parts = [c for c in (counts.get("new"), counts.get("recovered")) if isinstance(c, dict)]
+    n = lambda k: sum(c[k] for c in parts if isinstance(c.get(k), (int, float)))  # noqa: E731
+    waits: dict[str, float] = {}
+    for c in parts:
+        for why, k in (c.get("blocked") or {}).items():
+            waits[why] = waits.get(why, 0) + k
+    top = sorted(waits.items(), key=lambda x: -x[1])
+    said = ", ".join(f"{why} {k:g}" for why, k in top[:8]) + (", ..." if len(top) > 8 else "")
+    return (f"Offers: {n('offers'):g} promising ({n('great'):g} potential Great): {n('queued') + n('running'):g} in line, {n('finished'):g} deep-checked, "
+            f"{sum(waits.values()):g} blocked{f' ({said})' if said else ''}, {n('qualified'):g} qualified, {n('review'):g} to review, {n('excluded'):g} ruled out, "
+            f"{counts.get('unaccounted', 0):g} unaccounted, {counts.get('overdue', 0):g} overdue.")
+
+
+def work_verify(cfg: dict, walled=None) -> dict | None:
+    """The run's last word on its offers: the list as it really is on disk, checked by VinVerdict against every promising
+    offer it has stored. It changes nothing; an offer without an entry is said loudly. Never raises."""
+    got = work_ask(cfg, load(STATE, {}), walled, verify=True)
+    if got is None:
+        return None
+    if got.get("error") or not isinstance(got.get("counts"), dict):
+        print("Offers: NOT verified this run:", str(got.get("error") or "VinVerdict's answer wasn't understood")[:160])
+        return None
+    try:
+        print(work_line(got["counts"]))
+        lost = [str(x) for x in got.get("unaccounted") or []]
+        n = max(len(lost), int(got["counts"].get("unaccounted") or 0))
+        if n:
+            print(f"WARNING: {n} PROMISING OFFER(S) UNACCOUNTED FOR: {', '.join(lost[:5])}")
+        part = got.get("partial") if isinstance(got.get("partial"), int) else 0
+        if part:
+            print(f"Offers: NOT fully verified: {part} of your searches hold more saved listings than VinVerdict could read, so an offer among the rest can't be ruled out. Nothing is recommended from them until they can be read.")
+        work_trace("verified", [{"id": None, "key": None, "state": "fault" if n else "partial" if part else "ok"}], work_line(got["counts"]))
+    except (TypeError, ValueError, AttributeError) as e:
+        print("Offers: NOT verified this run:", str(e)[:120])
+        return None
+    return got
+
+
+def work_first(cfg: dict, state: dict, walled: set[str], gather, send) -> None:
+    """At a run's start, before its search pages: the offers an earlier run left half done go back in line, and up to two
+    potential Great deals still waiting are checked now, so the best cars never wait for a whole run (or its crash)."""
+    try:
+        got = work_sync(cfg, state, walled, starting=True)
+        if got and isinstance(got.get("great"), int) and got["great"] > 0:
+            print(f"Offers: {got['great']} potential Great deal(s) already in line: up to 2 are checked before the search.")
+            deep_checks(cfg, [], state, gather=gather, send=send, walled=walled, only="great", most=2)
+    except Exception as e:  # never stops the run
+        print("Offers: the check before the search was skipped:", str(e)[:120])
+
+
+def reviewed(v: dict) -> bool:
+    """Whether a kept deep check has the free AI's review (VinVerdict checked its claims)."""
+    return (v.get("result") or {}).get("by") == "ai"
+
+
+REVIEWS_ASKED = 12  # requests a run at most, the ones that can't be reviewed any more included
+
+
+def finish_reviews(cfg: dict, state: dict, n: int = 3) -> int:
+    """
+    The AI review of deep checks made while the free AI was busy (a car is recommended only with one, Dec 26): VinVerdict
+    is sent the facts kept from the check and asks the AI again. Nothing is looked up again, so no price check is spent.
+    At most `n` a run, newest first; the first one still not answered ends it until the next run. One that can never be
+    reviewed (too old, against the car) gives up its facts and its place: until Dec 27 it held up all those behind it.
+    Returns how many came.
+    """
+    rows = [v for v in (state.get("deep") or {}).values() if isinstance(v.get("facts"), list) and isinstance(v.get("report"), dict) and not reviewed(v)]
+    came = 0
+    for v in sorted(rows, key=lambda v: -v.get("at", 0))[:REVIEWS_ASKED]:
+        if came >= n:
+            break
+        try:
+            got = api(cfg, {"op": "deep_ai", "result": v["result"], "report": v["report"], "facts": v["facts"]}, timeout=75)
+        except Exception as e:  # the check itself stands; its review waits
+            print("AI review: not this time:", str(e)[:120])
+            break
+        if not isinstance(got, dict) or got.get("error") == "Unknown request.":
+            break
+        if got.get("drop") is True or "wasn't understood" in str(got.get("error") or ""):
+            v.pop("facts", None)
+            save(STATE, state)
+            print(f"AI review: not possible any more for {(v.get('result') or {}).get('name', 'a car')}; the next one is asked.")
+            continue
+        if not isinstance(got.get("result"), dict) or not isinstance(got.get("report"), dict):
+            print("AI review: still pending" + (f" ({got['error']})" if got.get("error") else " (the free AI didn't answer)"))
+            break
+        v["result"], v["report"] = got["result"], got["report"]
+        v.pop("facts", None)
+        v.pop("on_page", None)
+        came += 1
+        save(STATE, state)
+        print(f"AI review done, no new price check: {v['result'].get('name', 'a car')}: {v['result'].get('decision')}")
+    return came
+
+
+def kept_reports(state: dict, n: int = 3, most: int = 8) -> list[dict]:
+    """The buyer's reports a run report carries to the Deep checks page (Deep check v2; VinVerdict keeps them while they
+    fit): the newest `n`, and any others from the last week its inbox hasn't taken, since a car is recommended only while
+    its report can be read. Those the inbox lacks go first, newest first, at most `most`."""
     rows = sorted((v for v in (state.get("deep") or {}).values() if isinstance(v.get("report"), dict)), key=lambda v: -v.get("at", 0))
-    return [v["report"] for v in rows[:n]]
+    lacks = [v for v in rows if not inboxed(v)]
+    return [v["report"] for v in (lacks + [v for v in rows[:n] if inboxed(v)])[:most]]
 
 
-def kept_answers(checked: dict) -> list[dict]:
-    """The last week's deep-check answers, newest first, at most 10 (what a run report carries)."""
-    rows = sorted((v for v in checked.values() if isinstance(v.get("result"), dict)), key=lambda v: -v.get("at", 0))
-    return [v["result"] for v in rows[:10]]
+def inboxed(v: dict) -> bool:
+    """Whether VinVerdict's inbox took a kept deep check's report."""
+    return ((v.get("result") or {}).get("report") or {}).get("saved") is True
+
+
+def mark_on_page(state: dict, reports) -> None:
+    """After a run report: which kept deep checks' reports it carried ({"key", "at", "by"} each), so the requests made
+    before the next one can say so."""
+    if not isinstance(reports, list):
+        return
+    there = {(r.get("key"), r.get("at"), r.get("by")) for r in reports if isinstance(r, dict)}
+    for v in (state.get("deep") or {}).values():
+        r = v.get("result") or {}
+        v["on_page"] = (r.get("key"), r.get("at"), r.get("by")) in there
+
+
+def complete(v: dict) -> bool:
+    """Whether every part of a kept deep check ran, the AI review included: one a recommendation can rest on."""
+    done = (v.get("result") or {}).get("done")
+    return isinstance(done, dict) and bool(done) and all(x is True for x in done.values()) and reviewed(v)
+
+
+def bad_news(v: dict) -> bool:
+    """Whether a kept deep check found something against the car: a Skip, a reported accident, a branded title."""
+    r = v.get("result") or {}
+    fit = r.get("fit") if isinstance(r.get("fit"), dict) else {}
+    said = lambda k: (fit.get(k) or {}).get("status") if isinstance(fit.get(k), dict) else None  # noqa: E731
+    return r.get("decision") == "skip" or (r.get("report") or {}).get("call") == "skip" or said("accident") == "reported" or said("title") == "branded"
+
+
+def kept_answers(checked: dict, on_page: bool = False, n: int = 40) -> list[dict]:
+    """The last week's deep-check answers: the complete ones first, then the newest, at most `n` (40 is what a run report
+    carries; a request, DEEP_SENT). A car leaves Best so far when its answer isn't sent, so a complete one never gives its
+    place to a check cut short; and bad news found about the same VIN goes right before it, so a clean answer is never
+    sent without it. The first 10 whole; the others without their long lists, so the report stays small (an
+    older VinVerdict reads the first 10). `on_page`: also mark the ones whose report the last run report carried; a
+    run report itself is marked by VinVerdict, from the reports it really has."""
+    rows = sorted((v for v in checked.values() if isinstance(v.get("result"), dict)), key=lambda v: (not complete(v), -v.get("at", 0)))
+    vin = lambda v: str(v["result"].get("vin") or "").upper()  # noqa: E731
+    against: dict[str, list[dict]] = {}
+    for v in rows:
+        if vin(v) and bad_news(v):
+            against.setdefault(vin(v), []).append(v)
+    ordered = [x for v in rows for x in ((against.get(vin(v), []) if complete(v) else []) + [v])]
+    rows = list({id(v): v for v in ordered}.values())
+    if on_page:
+        rows = [{**v, "result": {**v["result"], "report": {**v["result"]["report"], "saved": True}}} if v.get("on_page") and isinstance(v["result"].get("report"), dict) else v for v in rows]
+    short = ("confirmed", "assumptions", "todo", "changeMind")
+    return [v["result"] if i < 10 else {**v["result"], **{k: [] for k in short}, "reasons": (v["result"].get("reasons") or [])[:1]} for i, v in enumerate(rows[:n])]
 
 
 # The deep check's page read (Deep check v2, Dec 24): the listing's words, its Carfax/AutoCheck links and its photos,
@@ -1834,14 +2456,14 @@ READ_DEEP = """() => {
 
 
 def gather_request(got) -> dict | None:
-    """The listing VinVerdict wants read before its deep check ({"url", "key"}), or None: an answer with a result, an
+    """The listing VinVerdict wants read before its deep check ({"url", "key", "search"}), or None: an answer with a result, an
     error, or one from a VinVerdict that doesn't know the handshake (no "gather"), all handled as before."""
     if not isinstance(got, dict) or "error" in got or got.get("result"):
         return None
     g = got.get("gather")
     if not isinstance(g, dict) or not web_url(g.get("url")):
         return None
-    return {"url": g["url"], "key": g["key"] if isinstance(g.get("key"), str) else listing_key(g["url"])}
+    return {"url": g["url"], "key": g["key"] if isinstance(g.get("key"), str) else listing_key(g["url"]), **({"search": g["search"]} if isinstance(g.get("search"), int) else {})}
 
 
 def web_url(url, https_only: bool = False) -> bool:
@@ -1856,8 +2478,9 @@ def web_url(url, https_only: bool = False) -> bool:
 
 
 def cap_text(text, n: int = DEEP_TEXT_MAX) -> str:
-    """The page's words with its runs of spaces and blank lines made one space, at most n characters."""
-    return " ".join(str(text or "").split())[:n]
+    """The page's words, line by line, without blank lines or runs of spaces, at most n characters. The lines stay: they're
+    how VinVerdict tells this car from the "Similar vehicles" under it (joined, another car's "1 accident" was this one's)."""
+    return "\n".join(x for x in (" ".join(line.split()) for line in str(text or "").splitlines()) if x)[:n]
 
 
 def report_links(hrefs, n: int = DEEP_LINKS) -> list[str]:
@@ -1942,6 +2565,13 @@ def fetch_photos(ctx, urls: list[str], end: float) -> list[str]:
     return out
 
 
+def photos_on_page(imgs, picked: list) -> int:
+    """How many photos the page may have. 0 only when nothing on it could be one: a picture that hasn't loaded (no size
+    yet) counts, so "this listing has no photos" is never said of a page whose photos just didn't load."""
+    maybe = sum(1 for i in imgs or [] if isinstance(i, dict) and (not i.get("w") or i["w"] >= 200))
+    return max(len(picked), maybe)
+
+
 def page_dict(url: str, text, links, photos, error: str | None = None) -> dict:
     """What's sent back as "page": the words (capped), the report links, the photos; or, when the page couldn't be read,
     nothing of it and why."""
@@ -1950,10 +2580,25 @@ def page_dict(url: str, text, links, photos, error: str | None = None) -> dict:
     return {"url": url, "text": cap_text(text), "links": report_links(links), "photos": [p for p in photos or [] if isinstance(p, str)][:DEEP_PHOTOS]}
 
 
+def map_point(page, url: str) -> list | None:
+    """A Craigslist post's map point (its text has no state, so no distance otherwise)."""
+    if "craigslist.org" not in url:
+        return None
+    g = page.evaluate("() => { const m = document.querySelector('#map[data-latitude]'); return m ? [Number(m.dataset.latitude), Number(m.dataset.longitude)] : null }")
+    return g if isinstance(g, list) and len(g) == 2 else None
+
+
 def gather_page(win, status, url: str, walled: set[str], budget: float = DEEP_GATHER_SECONDS) -> dict:
-    """Reads the deep check's listing in the run's browser (its profile and session). A site whose bot check refused
-    the browser earlier in the run isn't tried; a bot check, Facebook's log-in wall, an error page or an empty page
-    sends why instead of the page. Nothing is solved or got around."""
+    """
+    Reads the deep check's listing in the run's browser (its profile and session). A site whose bot check refused the
+    browser earlier in the run isn't tried; a bot check, Facebook's log-in wall, an error page or an empty page sends why
+    instead of the page. Nothing is solved or got around. "read" is for this PC (page_read), never sent with the page:
+    "evidence", what opening it showed (for Still listed?), and "item", the page for its search, only when the browser
+    ended up on this same listing.
+    """
+    def why_not(why: str, ev: dict | None = None) -> dict:
+        return {**page_dict(url, "", [], [], why), "read": {"evidence": {"url": url, "expect": {}, **(ev or {"error": why})}}}
+
     if not web_url(url):
         return page_dict(str(url)[:300], "", [], [], "not a web address")
     site = listing_site(url)
@@ -1968,22 +2613,34 @@ def gather_page(win, status, url: str, walled: set[str], budget: float = DEEP_GA
         win.fit(force=True)
         win.wait(4000)
         final = page.url
-        if resp is not None and resp.status >= 400:
-            return page_dict(url, "", [], [], f"the page answered {resp.status}")
-        if "facebook.com" in final and ("/login" in final or "checkpoint" in final):
-            return page_dict(url, "", [], [], "a log-in wall")
         if bot_wall(page):
             walled.add(site)
-            return page_dict(url, "", [], [], "a bot check")
+            return why_not("a bot check")
+        if resp is not None and resp.status >= 400:
+            if resp.status in (403, 429):  # refusing this browser, whatever its page says: not asked again this run
+                walled.add(site)
+            return why_not(f"the page answered {resp.status}", {"status": resp.status, "final": final})
+        if "facebook.com" in final and ("/login" in final or "checkpoint" in final):
+            return why_not("a log-in wall")
         if "facebook.com" in final:
             expand_fb(page, win.wait)
+        history = read_history(page, win.wait, url)
+        if "truecar.com" in url:
+            print(f"  History section {'read' if history else 'not shown'}: {url}")
+        read_at = time.time()
         got = page.evaluate(READ_DEEP)
+        ev = page.evaluate(READ_LISTING)
+        point = map_point(page, url)
     except Exception as e:
-        return page_dict(url, "", [], [], f"couldn't load the page ({str(e)[:60]})")
+        return why_not(f"couldn't load the page ({str(e)[:60]})")
     if not isinstance(got, dict) or not cap_text(got.get("text")):
-        return page_dict(url, "", [], [], "an empty page")
-    shots = fetch_photos(win.ctx, pick_photos(got.get("imgs"), got.get("final") or url), end)
-    return page_dict(url, got.get("text"), got.get("links"), shots)
+        return why_not("an empty page")
+    read = {"evidence": {"url": url, "status": resp.status if resp is not None else None, "expect": {}, **(ev if isinstance(ev, dict) else {})}}
+    if listing_key(got.get("final") or final) == listing_key(url):
+        read["item"] = {"u": url, "t": with_history(history, got["text"]), "p": 1, "read_at": read_at, **({"g": point} if point else {})}
+    picked = pick_photos(got.get("imgs"), got.get("final") or url)
+    shots = fetch_photos(win.ctx, picked, end)
+    return {**page_dict(url, got.get("text"), got.get("links"), shots), "photos_found": photos_on_page(got.get("imgs"), picked), "read": read}
 
 
 def deep_report_line(result: dict, report) -> str | None:
@@ -2071,7 +2728,7 @@ def recheck_plan(cfg: dict, state: dict, walled: set[str], n: int) -> list[dict]
     return [x for x in items if listing_site(x["url"]) not in walled][:n]
 
 
-def recheck_listings(win, status, items: list[dict], walled: set[str]) -> list[dict]:
+def recheck_listings(win, status, items: list[dict], walled: set[str], send=None) -> list[dict]:
     """Opens each listing and takes what its page shows (or why it couldn't: never evidence it's gone). A site whose bot
     check refuses one waits for the next run; nothing is ever clicked, and Facebook stays logged out."""
     out = []
@@ -2094,46 +2751,68 @@ def recheck_listings(win, status, items: list[dict], walled: set[str]) -> list[d
                 walled.add(site)
             else:
                 ev.update(page.evaluate(READ_LISTING))
+                # A car that lacks only its history (lib/searches/listed-plan `historyReads`): the page is sent like any
+                # listing the run opens, so what it shows (or doesn't) is judged by the same reader.
+                if x.get("read") == "history" and isinstance(x.get("search"), int) and send is not None:
+                    history = read_history(page, win.wait, u)
+                    print(f"  History section {'read' if history else 'not shown'}: {u}")
+                    send(x["search"], {"u": u, "t": with_history(history, page.evaluate("() => document.body.innerText")), "p": 1, "read_at": time.time()})
+                # A car that lacks its VIN (`read` "page"): its page is sent the same way. Not when the browser ended up
+                # on another address (a sold listing that leads to a page of other cars).
+                elif x.get("read") == "page" and isinstance(x.get("search"), int) and send is not None and listing_key(ev.get("final") or "") == listing_key(u):
+                    send(x["search"], {"u": u, "t": page.evaluate("() => document.body.innerText"), "p": 1, "read_at": time.time()})
+                    print(f"  Page read for its VIN: {u}")
         except Exception as e:
             ev["error"] = f"couldn't load the page ({str(e)[:60]})"
         out.append(ev)
     return out
 
 
-def send_checks(cfg: dict, state: dict, checks: list[dict]) -> None:
-    """What each re-opened page showed, read by VinVerdict, kept in the ledger. VinVerdict unreachable: nothing changes."""
+def send_checks(cfg: dict, state: dict, checks: list[dict], only: tuple | None = None, quiet: bool = False) -> list[dict]:
+    """What each re-opened page showed, read by VinVerdict, kept in the ledger. VinVerdict unreachable: nothing changes.
+    `only`: the answers to keep ("gone", "listed"); `quiet`: no line of totals. Returns the entries kept."""
     if not checks:
-        return
+        return []
     try:
         got = api(cfg, {"op": "listed", "checks": checks, "listed": listed_out(state, n=600)}, timeout=60)
     except OSError as e:
         print("Still listed?: not read (VinVerdict didn't answer):", str(e)[:80])
-        return
+        return []
     if "error" in got:
         print("Still listed?: not read:", got["error"])
-        return
+        return []
+    kept = []
     ledger = state.setdefault("listed", {})
     said = {"listed": 0, "gone": 0, "unknown": 0}
     for e in got.get("entries") or []:
-        if not isinstance(e, dict) or not isinstance(e.get("key"), str) or not isinstance(e.get("url"), str):
+        if not isinstance(e, dict) or not isinstance(e.get("key"), str) or not isinstance(e.get("url"), str) or (only and e.get("state") not in only):
             continue
         was = ledger.get(e["key"], {})
         ledger[e["key"]] = e
+        kept.append(e)
         said[e.get("state", "unknown")] = said.get(e.get("state", "unknown"), 0) + 1
         if e.get("state") == "gone" and was.get("state") != "gone":
             print(f"  Taken down: {e['url']} ({e.get('signal')})")
         elif e.get("state") == "unknown":
             print(f"  Couldn't check: {e['url']} ({e.get('why')}); the car stays")
-    print(f"Still listed?: {len(checks)} checked: {said['listed']} still listed, {said['gone']} gone, {said['unknown']} couldn't check.")
+    if not quiet:
+        print(f"Still listed?: {len(checks)} checked: {said['listed']} still listed, {said['gone']} gone, {said['unknown']} couldn't check.")
+    return kept
 
 
-def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None, state: dict | None = None) -> set[str]:
+RUN_FITS_READ = 400  # as many of a run's listings as VinVerdict reviews (lib/searches/collector-run cleanFits)
+
+
+def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None, state: dict | None = None, kind: str | None = None) -> set[str] | None:
     """
     The run's report to VinVerdict, shown on the Auto search page ("Last collector run": every listing checked and
     sorted). VinVerdict answers with the run's phone notes, worked out from the whole run's review: a Strong candidate
     or a verified Great deal goes to the phone now, the rest waits for the 12 PM digest (Amogh, 2026-12-12). A failure
-    here never stops the run's own results. Returns the listings (by listing_key) the whole run's review left out or
-    the deep check said to skip, so the run's "good deal" notices leave them out too.
+    here never stops the run's own results. Returns the listings (by listing_key) the whole run's review left out, the
+    deep check said to skip or the board wouldn't recommend, so the run's "good deal" notices leave them out too; None
+    when VinVerdict didn't review the run (then nothing may be called a good deal). A good deal that wasn't among the
+    listings it reviewed is held back too. `kind` "work": a run between the searches (run_work). The work list goes with
+    it, and comes back with which picks the phone was told of, so none is said twice.
     """
     report = {
         "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"], **({"error": str(r["error"])[:120]} if r.get("error") else {})} for r in rows],
@@ -2142,13 +2821,39 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         "deep": deep or [],
         "listed": listed_out(state or {}, n=150),
         "reports": kept_reports(state or {}),
+        **({"kind": kind} if kind else {}),
+        **({"workCounts": state["work_counts"]} if state and isinstance(state.get("work_counts"), dict) else {}),
+        # What could really be bought each day so far (VinVerdict's lib/patient/history): it only passes through here.
+        **({"choices": state["choices"][-120:]} if state and isinstance(state.get("choices"), list) else {}),
     }
     if not report["pages"]:
-        return set()
-    got = api(cfg, {"op": "run", "report": report, "since": since})
+        return None if deals else set()
+    work = work_items(state or {})
+    got = api(cfg, {"op": "run", "report": report, "since": since, **({"work": work} if work else {})})
     if "error" in got:
         print("Run report not saved on VinVerdict:", got["error"])
-        return set()
+        return None
+    mark_on_page(state or {}, got.get("reports"))
+    if state is not None and isinstance(got.get("choices"), list) and got["choices"]:
+        state["choices"] = got["choices"][-120:]
+        save(STATE, state)
+    if work and isinstance(got.get("work"), list) and got["work"]:
+        work_keep(state, got["work"])
+        save(STATE, state)
+    if not isinstance(got.get("notDeals"), list):  # an older VinVerdict: nothing says which deals its review left out
+        out = None
+    else:
+        read = {listing_key(f["url"]) for f in report["fits"][:RUN_FITS_READ]}
+        out = {listing_key(u) for u in got["notDeals"] if isinstance(u, str)} | {k for k in (listing_key(d["url"]) for d in deals.values()) if k not in read}
+    # The only cars this PC may call good deals: the ones the board names after the whole run's review (Dec 26). An older
+    # VinVerdict doesn't say: then what's left after "notDeals".
+    if isinstance(got.get("deals"), list):
+        named = {d["url"]: d for d in got["deals"] if isinstance(d, dict) and isinstance(d.get("url"), str) and isinstance(d.get("price"), int) and d.get("tier") in ("great", "good")}
+        waiting = len([d for d in deals.values() if d["url"] not in named])
+        if waiting:
+            print(f"  {waiting} new listing{'s' if waiting != 1 else ''} priced well, not announced: a check is missing or a problem was found (they're on your Auto search page)")
+        deals.clear()
+        deals.update(named)
     phone = got.get("phone")
     pushed = got.get("pushed")
     if isinstance(pushed, dict):
@@ -2156,18 +2861,15 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         # inbox, sent now or at 7 AM / 12 PM by VinVerdict itself. No ntfy note, or he'd get each car twice.
         print(f"  Phone app: {pushed.get('added', 0)} new in Alerts, {pushed.get('sent', 0)} notification(s) sent now"
               f" to {pushed.get('devices', 0)} device(s)")
-        return {listing_key(u) for u in got.get("notDeals") or [] if isinstance(u, str)}
+        return out
     if isinstance(phone, dict) and state is not None:
         phone_now(cfg, phone.get("urgent") or [], state, base)
         digest_add(state, phone.get("digest") or [])
-        return {listing_key(u) for u in got.get("notDeals") or [] if isinstance(u, str)}
-    # A VinVerdict from before the phone notes: its one summary note, as before.
-    summary = got.get("summary")
-    if summary and cfg.get("phone"):
-        link = base.rstrip("/") + "/searches#last-run"
-        phone_send(cfg, {"title": "VinVerdict: new cars worth a look", "message": f"{summary}. Tap to see their checks.", "click": link, "tags": ["mag"], "priority": 3,
-                         "actions": [{"action": "view", "label": "See the report", "url": link}]})
-    return {listing_key(u) for u in got.get("notDeals") or [] if isinstance(u, str)}
+        return out
+    # A VinVerdict from before the phone notes (2026-12-12) sent one summary note, made without today's rules: not sent.
+    if got.get("summary") and cfg.get("phone"):
+        print("  Phone: nothing sent: this VinVerdict is an older version whose summary isn't checked by today's rules")
+    return out
 
 
 def phone_setup(arg: str) -> int:
@@ -2219,7 +2921,7 @@ def run(view: str = "hidden") -> int:
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     deals: dict[str, dict] = {}
     drops: dict[str, dict] = {}
-    # The run's good deals (link -> its search): opened on their own page before they're announced (confirm_first).
+    # The run's well-priced new cars (link -> its search): opened on their own page before they're announced (confirm_first).
     feed: dict[str, dict] = {}
 
     def keep(found, dropped=None, search: dict | None = None) -> None:
@@ -2227,7 +2929,8 @@ def run(view: str = "hidden") -> int:
         # Las Vegas dealer's Camry Hybrid was listed three times among the run's new deals).
         for d in found or []:
             k = f"vin:{d['vin'].upper()}" if isinstance(d.get("vin"), str) and d["vin"] else d["url"]
-            if k not in deals or d["price"] < deals[k]["price"]:
+            # The same listing again (its page was opened since): the newer answer, even at a higher price.
+            if k not in deals or d["price"] < deals[k]["price"] or d["url"] == deals[k]["url"]:
                 deals[k] = d
             if search is not None and isinstance(d.get("url"), str):
                 feed.setdefault(d["url"], search)
@@ -2249,7 +2952,7 @@ def run(view: str = "hidden") -> int:
             r = {"error": f"VinVerdict didn't answer ({str(e)[:60]})"}
         for x in r.get("searches", []):
             print(f"{x['name']}: dealers and private sellers: {x['note'] if x['ran'] else 'skipped (' + x['note'] + ')'}")
-            keep(x.get("deals"), x.get("drops"), next((q for q in searches if q.get("id") == x.get("search")), s))
+            keep(leads(x), x.get("drops"), next((q for q in searches if q.get("id") == x.get("search")), s))
             if x.get("ran"):
                 kept = [k for k in x.get("kept") or [] if isinstance(k, dict) and isinstance(k.get("url"), str)]
                 dealer_pages.append({"search": x["name"], "searchId": x["search"], "where": "Dealers MarketCheck", "url": None,
@@ -2309,11 +3012,22 @@ def run(view: str = "hidden") -> int:
         # Facebook logged out (fb_logged_in): said once, and on each Facebook page of the report.
         fb_out = False
 
+        def deep_read(u: str) -> dict:
+            return gather_page(win, status, u, walled)
+
+        def deep_send(sid: int, item: dict) -> dict:
+            """A listing's page the run opened again, for its search."""
+            return api(cfg, {"op": "add", "search": sid, "items": [item], "since": since, "listed": listed_out(state, gone_only=True, n=500)})
+
+        # First what an earlier run left: a crash, or a turn that didn't come.
+        work_first(cfg, state, walled, deep_read, deep_send)
+
         def take(s: dict, kind: str, hub: str, url: str, items: list[dict]) -> list[str]:
             """Sends one page's cards to VinVerdict (80 a call) and notes what fit, for the report and the opens.
             Returns the links of the cards that fit."""
             nonlocal added_total, fit_total, market_total
             photos.add(items)
+            items = [{**i, "read_at": time.time()} if isinstance(i, dict) else i for i in items]
             site = site_of(kind, hub)
             if str(s["id"]).startswith("market-"):
                 kept_n = added_n = 0
@@ -2336,7 +3050,7 @@ def run(view: str = "hidden") -> int:
             err = None
             for i in range(0, len(items), 80):
                 r = api(cfg, {"op": "add", "search": s["id"], "items": items[i:i + 80], "since": since, "listed": listed_out(state, gone_only=True, n=500)})
-                keep(r.get("deals"), r.get("drops"), s)
+                keep(leads(r), r.get("drops"), s)
                 added += r.get("added", 0) if isinstance(r.get("added"), int) else 0
                 matched += r.get("matched", 0) if isinstance(r.get("matched"), int) else 0
                 kept += [u for u in (r.get("kept") or []) if isinstance(u, str)]
@@ -2354,7 +3068,7 @@ def run(view: str = "hidden") -> int:
             state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
             print(f"{s['name']}: {where_of(kind, hub)}: {len(items)} read, {matched} fit, {added} new" + (f" ({err})" if err else ""))
             # Cards to open later (their miles, VIN and words aren't on a Facebook, Craigslist or OfferUp card; the
-            # big sites' cards have them): the ones that fit, ranked by the server, gathered from every page first.
+            # big sites' cards have all but the VIN, which `recheck_listings` reads for the well-priced): the ones that fit, ranked by the server, gathered from every page first.
             # An OfferUp card hides a rebuilt title and a dealer seller (Dec 11: a $8,999 2016 Camry Hybrid fit
             # from its card; its page says "Rebuilt title", sold by a verified dealer).
             if kind in ("fb", "cl") or site == "offerup":
@@ -2488,8 +3202,9 @@ def run(view: str = "hidden") -> int:
         # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).
         # Still listed?: a few of Best so far's cars re-opened, inside the run's listing budget (never a site that
         # refused the browser this run).
-        rechecks = recheck_plan(cfg, state, walled, min(RECHECKS_PER_RUN, LISTINGS_PER_RUN // 3))
-        picks = confirm_first(deals, feed, best_opens(to_open, state, max(0, LISTINGS_PER_RUN - len(rechecks))))
+        # Asked for after the opens below, so VinVerdict plans them knowing what those pages showed.
+        spare = min(RECHECKS_PER_RUN, LISTINGS_PER_RUN // 3)
+        picks = confirm_first(deals, feed, best_opens(to_open, state, max(0, LISTINGS_PER_RUN - spare)))
         names = {k["url"]: k["label"] for r in report for k in r.get("kept") or [] if isinstance(k, dict)}
         for k, (s, u) in enumerate(picks, 1):
             status.say(f"Reading listing {k} of {len(picks)}", f"{names.get(u) or 'A listing that fit'}: its miles, VIN, title and words", 0.8 + 0.15 * (k - 1) / max(1, len(picks)))
@@ -2506,15 +3221,16 @@ def run(view: str = "hidden") -> int:
                     # nothing of the car was read, so nothing is sent, and the log says a deal on it wasn't confirmed.
                     print(f"  couldn't read a listing (bot check): {names.get(u) or u}" + (" (a good deal, not confirmed on its page)" if any(listing_key(d["url"]) == listing_key(u) for d in deals.values()) else ""))
                     continue
-                text = page.evaluate("() => document.body.innerText")[:6000]
-                item = {"u": u, "t": text, "p": 1}
-                # A Craigslist post's map point (its text has no state, so no distance otherwise).
-                if "craigslist.org" in u:
-                    g = page.evaluate("() => { const m = document.querySelector('#map[data-latitude]'); return m ? [Number(m.dataset.latitude), Number(m.dataset.longitude)] : null }")
-                    if isinstance(g, list) and len(g) == 2:
-                        item["g"] = g
+                history = read_history(page, win.wait, u)
+                if "truecar.com" in u:
+                    print(f"  History section {'read' if history else 'not shown'}: {u}")
+                text = with_history(history, page.evaluate("() => document.body.innerText"))
+                item = {"u": u, "t": text, "p": 1, "read_at": time.time()}
+                g = map_point(page, u)
+                if g:
+                    item["g"] = g
                 got = api(cfg, {"op": "add", "search": s["id"], "items": [item], "since": since, "listed": listed_out(state, gone_only=True, n=500)})
-                keep(got.get("deals"), got.get("drops"))
+                keep(leads(got), got.get("drops"))
                 for why in drop_left(deals, got.get("left"), u):
                     print(f"  Not a deal after reading its page: {why}")
             except Exception as e:
@@ -2528,7 +3244,11 @@ def run(view: str = "hidden") -> int:
             opened += 1
             save(STATE, state)
         print(f"Opened {opened} listing{'s' if opened != 1 else ''} of {len({listing_key(u) for _, u, _ in to_open})} that fit.")
-        checks = recheck_listings(win, status, rechecks, walled)
+        # Not a page this run just opened (the end-to-end run of Dec 24 opened the same two pages twice).
+        just = {listing_key(u) for _, u in picks}
+        # With what the opens above left of the run's listing budget (Dec 26: they used 5 of 20).
+        rechecks = [x for x in recheck_plan(cfg, state, walled, max(spare, min(12, LISTINGS_PER_RUN - len(picks)))) if listing_key(x["url"]) not in just]
+        checks = recheck_listings(win, status, rechecks, walled, send=deep_send)
         photos.close()
         save(STATE, state)
         try:
@@ -2536,24 +3256,39 @@ def run(view: str = "hidden") -> int:
         except Exception as e:  # never stops the run's own report
             print("Still listed?: not read:", str(e)[:120])
         save(STATE, state)
-        status.say("Checking the run's best car", "The day's deep check: VinVerdict's full check of a Great or Good deal, if there is one", 0.96)
+        status.say("Checking the best cars found", "VinVerdict's deep check of each promising offer in line", 0.96)
+        # This run's finds get their place in line before the checks start, so how long each waited is known.
+        work_sync(cfg, state, walled)
         # Before the browser closes: VinVerdict may ask for the car's whole page, read in this browser (gather_page).
         try:
-            deep = deep_checks(cfg, report, state, gather=lambda u: gather_page(win, status, u, walled))
+            deep = deep_checks(cfg, report, state, gather=deep_read, send=deep_send, walled=walled)
         except Exception as e:  # a slow or unreachable VinVerdict never stops the run's own report
             print("Deep check skipped:", str(e)[:120])
             deep = kept_answers(state.get("deep", {}))
         win.close()
     save(STATE, state)
+    # What the checks changed, before the report: which offers are qualified, blocked (on what) or still in line.
+    work_sync(cfg, state, walled)
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
     try:
         out = send_run(cfg, report, deals, base, since, deep, state)
     except Exception as e:  # a network blip at the end: the PC report, the digest and the strip still finish
         print("Run report not sent to VinVerdict:", str(e)[:120])
-        out = set()
-    for k in [k for k, d in deals.items() if listing_key(d["url"]) in out]:
-        print(f"  Not a deal after the whole run's review: {deal_text(deals[k])}")
+        out = None
+    # Once more after the report (it can change what a pick rests on), then what's really on disk is checked.
+    work_sync(cfg, state, walled)
+    save(STATE, state)
+    work_verify(cfg, walled)
+    if out is None and deals:
+        print(f"  {len(deals)} possible good deal(s) not announced: VinVerdict couldn't review them. They're on your Auto search page once it answers.")
+        deals.clear()
+    held = [k for k, d in deals.items() if listing_key(d["url"]) in (out or set())]
+    for k in held[:10]:
+        print(f"  Not announced as a deal after the whole run's review: {deal_text(deals[k])}")
+    if len(held) > 10:
+        print(f"  and {len(held) - 10} more not announced (a check is missing, or a problem was found)")
+    for k in held:
         del deals[k]
     said = digest_send(cfg, state, base)
     if said:
@@ -2701,18 +3436,27 @@ def read_shared(url: str, out: Path) -> int:
 READING = HOME / "reading"
 
 
-def lock_after_read(wait: int = 300) -> bool:
-    """take_lock, waiting up to `wait` seconds while the lock is a shared listing's read (it takes a minute or so):
-    a scheduled run that starts meanwhile then runs instead of stopping."""
-    end = time.time() + wait
+WORKING = HOME / "working"
+
+
+def lock_after_read(wait: int = 300, work_wait: int = 2100) -> bool:
+    """take_lock, waiting while the lock is a shared listing's read (up to `wait` seconds: it takes a minute or so) or the
+    deep checks between runs (--work, up to `work_wait`): a scheduled run that starts meanwhile then runs instead of
+    stopping, which would leave the next search six hours away."""
+    began = time.time()
+
+    def held_by(mark: Path) -> bool:
+        try:
+            pid = int(mark.read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            return False
+        return bool(pid) and running(pid)
+
     while True:
         if take_lock():
             return True
-        try:
-            reader = int(READING.read_text(encoding="utf-8").strip() or 0)
-        except (OSError, ValueError):
-            reader = 0
-        if not reader or not running(reader) or time.time() > end:
+        waited = time.time() - began
+        if not (held_by(READING) and waited <= wait or held_by(WORKING) and waited <= work_wait):
             return False
         time.sleep(5)
 
@@ -2762,11 +3506,18 @@ def unblock() -> int:
 FLUSH_TASK = "VinVerdict notifications"
 
 
+def flush_body() -> dict:
+    """What --flush asks with: the last week's deep-check answers ride along, as a car is recommended only with one."""
+    state = load(STATE, {})
+    deep = state.get("deep") if isinstance(state, dict) else None
+    return {"op": "flush", "deep": kept_answers(deep if isinstance(deep, dict) else {}, on_page=True, n=DEEP_SENT), "listed": ledger_out(state) if isinstance(state, dict) else []}
+
+
 def flush() -> int:
     """
     The 7 AM and 12 PM deliveries to the installed VinVerdict app: the notes held overnight and the day's digest.
     VinVerdict keeps them and works out what's due; this only asks it to send them (op "flush"). The PC may have just
-    woken, so it waits up to a minute for the internet.
+    woken, so it waits up to a minute for the internet. From 12 PM on, also the PC's own ntfy digest (flush_digest).
     """
     cfg = load(CONFIG, None)
     if not cfg or not cfg.get("key"):
@@ -2775,7 +3526,7 @@ def flush() -> int:
     end = time.time() + 60
     while True:
         try:
-            got = api(cfg, {"op": "flush"}, timeout=40)
+            got = api(cfg, flush_body(), timeout=40)
             break
         except OSError:
             if time.time() > end:
@@ -2784,9 +3535,55 @@ def flush() -> int:
             time.sleep(10)
     if "error" in got:
         print("VinVerdict said:", got["error"])
-        return 1
-    print(f"Sent {got.get('sent', 0)} notification(s) ({got.get('notes', 0)} car(s)) to {got.get('devices', 0)} device(s).")
-    return 0
+    else:
+        print(f"Sent {got.get('sent', 0)} notification(s) ({got.get('notes', 0)} car(s)) to {got.get('devices', 0)} device(s).")
+    said = flush_digest(cfg)
+    if said:
+        print(f"Phone: {said}")
+    return 1 if "error" in got else 0
+
+
+DIGEST_LOG = HOME / "runs" / "digest.log"
+
+
+def flush_digest(cfg: dict, now: float | None = None, wait: int = 60) -> str | None:
+    """
+    The ntfy digest from the 12 PM task, so it's checked and sent at 12 PM itself. It changes the collector's state
+    file, which a run rewrites whole as it goes, so it holds the run's lock (marked as a short read: a run starting
+    meanwhile waits for it, lock_after_read). A run already going sends the digest itself when it ends. What happened
+    is kept in runs\\digest.log, as this task has no window or run log.
+    """
+    if not cfg.get("phone") or time.localtime(time.time() if now is None else now).tm_hour < DIGEST_HOUR:
+        return None
+    end = time.time() + wait
+    while not take_lock():
+        if time.time() >= end:
+            return "a search run is going: it sends the digest when it ends"
+        time.sleep(5)
+    try:
+        try:
+            READING.write_text(str(os.getpid()), encoding="utf-8")
+        except OSError:
+            pass
+        state = load(STATE, None)
+        if not isinstance(state, dict) or not state.get("digest"):
+            return None  # nothing waiting (or nothing readable): the state file is left as it is
+        said = digest_send(cfg, state, cfg.get("base", "https://vinverdict.vercel.app"), now)
+        if said:
+            save(STATE, state)
+            try:
+                DIGEST_LOG.parent.mkdir(parents=True, exist_ok=True)
+                with DIGEST_LOG.open("a", encoding="utf-8") as f:
+                    f.write(f"{time.strftime('%Y-%m-%d %H:%M')} {said}\n")
+            except OSError:
+                pass
+        return said
+    finally:
+        try:
+            READING.unlink()
+        except OSError:
+            pass
+        drop_lock()
 
 
 def schedule_flush() -> str:
@@ -2827,6 +3624,110 @@ def schedule(on: bool) -> int:
     return 0
 
 
+AUDIT = HOME / "audit.json"
+AUDIT_EVERY = 20 * 3600
+
+
+def audit_setup(on: str) -> int:
+    """--audit on / off: whether a regular run is followed, once a day, by the offline audit. Off until he turns it on."""
+    cfg = load(CONFIG, None)
+    if not cfg:
+        print("Set up the collector first (--setup with your collector key).")
+        return 2
+    save(CONFIG, {**cfg, "audit_daily": on == "on"})
+    print("The offline audit follows one run a day." if on == "on" else "The daily audit is off.")
+    return 0
+
+
+def audit(now: float | None = None) -> int:
+    """
+    The recommendation audit of the code on this PC (npm run audit:picks): made-up and recorded cars only. It reads no
+    site, asks no paid service, sends nothing and changes no saved car. Its result stays here, in audit.json.
+    """
+    repo = Path(__file__).resolve().parent.parent
+    if not (repo / "vitest.audit.config.mts").exists() or not (repo / "node_modules").exists():
+        print("Audit: the VinVerdict code isn't beside this script (or npm install hasn't been run), so there's nothing to audit.")
+        return 2
+    try:
+        r = subprocess.run([shutil.which("node") or "node", str(repo / "node_modules/vitest/vitest.mjs"), "run", "--config", "vitest.audit.config.mts", "--maxWorkers=2"],
+                           cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"Audit: it didn't finish ({type(e).__name__}). Nothing is known from it.")
+        return 2
+    passed = re.search(r"Tests\b.*?(\d+) passed", r.stdout)
+    failed = sorted(set(re.findall(r"^ FAIL .*> (.+)$", r.stdout, re.M)))[:20]
+    ok = r.returncode == 0 and passed is not None
+    save(AUDIT, {"at": time.time() if now is None else now, "ok": ok, "passed": int(passed[1]) if passed else 0, "failed": failed})
+    print(f"Audit: {passed[1]} checks passed." if ok else f"Audit: FAILED. {'; '.join(failed) or 'It did not run to the end.'}")
+    return 0 if ok else 1
+
+
+def audit_due(cfg: dict | None, last: dict | None, now: float) -> bool:
+    """Only when he turned it on, and once a day."""
+    return bool(cfg) and cfg.get("audit_daily") is True and now - float((last or {}).get("at") or 0) >= AUDIT_EVERY
+
+
+def run_work() -> int:
+    """
+    The deep checks in line, between the searches (--work): no search pages, always hidden, never a pop-up. The PC agent
+    starts it when a listing it just found is promising, so a car can be checked within minutes, not at the next search.
+    """
+    cfg = load(CONFIG, None)
+    if not cfg or not cfg.get("key"):
+        print("No collector key yet: make one on VinVerdict's Auto search page, then run --setup <key>.")
+        return 2
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    state = load(STATE, {"done": {}, "seen": {}})
+    listed_prune(state)
+    walled: set[str] = set()
+    got = work_sync(cfg, state, walled, starting=True)
+    if got is None:
+        return 1
+    if not got:
+        print("Offers: this VinVerdict is an older version without a work list: the next search run does the deep checks.")
+        return 0
+    if not got.get("queued") and not any(x.get("state") == "queued" for x in work_items(state)):
+        print("Offers: nothing is in line.")
+        work_verify(cfg, walled)
+        return 0
+    from playwright.sync_api import sync_playwright
+
+    def send(sid: int, item: dict) -> dict:
+        return api(cfg, {"op": "add", "search": sid, "items": [item], "since": since, "listed": listed_out(state, gone_only=True, n=500)})
+
+    status = Status(None)
+    deep = kept_answers(state.get("deep") or {})
+    with sync_playwright() as p:
+        win = Window(p, "hidden", status)
+        try:
+            checks = recheck_listings(win, status, recheck_plan(cfg, state, walled, RECHECKS_PER_RUN), walled, send=send)
+            send_checks(cfg, state, checks)
+            save(STATE, state)
+        except Exception as e:
+            print("Still listed?: not read:", str(e)[:120])
+        work_sync(cfg, state, walled)
+        try:
+            deep = deep_checks(cfg, [], state, gather=lambda u: gather_page(win, status, u, walled), send=send, walled=walled)
+        except Exception as e:
+            print("Deep check skipped:", str(e)[:120])
+            deep = kept_answers(state.get("deep") or {})
+        win.close()
+    save(STATE, state)
+    work_sync(cfg, state, walled)
+    page = {"search": "Between runs", "searchId": None, "where": "Deep checks only", "url": None, "read": 0, "fit": 0, "new": 0, "kept": []}
+    deals: dict[str, dict] = {}
+    try:
+        send_run(cfg, [page], deals, cfg.get("base", "https://vinverdict.vercel.app"), since, deep, state, kind="work")
+    except Exception as e:
+        print("Run report not sent to VinVerdict:", str(e)[:120])
+    work_sync(cfg, state, walled)
+    save(STATE, state)
+    work_verify(cfg, walled)
+    status.close(after=0)
+    print("Done: the deep checks in line, between the searches.")
+    return 0
+
+
 def main() -> int:
     # Listing titles carry dashes and emoji the Windows console can't show: never let that stop a run.
     try:
@@ -2843,11 +3744,13 @@ def main() -> int:
     ap.add_argument("--show", action="store_true", help="show the browser while it runs")
     ap.add_argument("--ask", action="store_true", help="ask first with a pop-up (start now, snooze, skip), then show the browser in the screen's corner: what the scheduled runs do")
     ap.add_argument("--watch", action="store_true", help="run now in the screen's corner, without the pop-up (the agent's tray menu: Run a search now)")
+    ap.add_argument("--work", action="store_true", help="only the deep checks in line, hidden, with no search pages (the PC agent starts it when a just-found listing is promising)")
     ap.add_argument("--schedule", action="store_true", help="run every 6 hours (Windows Task Scheduler)")
     ap.add_argument("--unschedule", action="store_true", help="stop the scheduled runs")
     ap.add_argument("--phone", nargs="?", const="on", choices=["on", "off"], help="phone notifications through the free ntfy app: Strong candidates, verified Great deals and Good deals under 100k miles with a clean title on record right away, a 12 PM digest of the rest (off: stop them)")
-    ap.add_argument("--flush", action="store_true", help="send the installed VinVerdict app's due notifications now (what the 7 AM and 12 PM task does)")
+    ap.add_argument("--flush", action="store_true", help="send the due notifications now: the installed VinVerdict app's, and from 12 PM the ntfy digest (what the 7 AM and 12 PM task does)")
     ap.add_argument("--report", action="store_true", help="open the last run's report (every page searched and listing found) in your browser")
+    ap.add_argument("--audit", nargs="?", const="now", choices=["now", "on", "off"], help="check offline that this code recommends only cars that pass everything; on/off: after one run a day (off unless turned on)")
     a = ap.parse_args()
     if a.setup:
         if not a.setup.startswith("vvc_") or len(a.setup) != 52:
@@ -2866,6 +3769,8 @@ def main() -> int:
         return phone_setup(a.phone)
     if a.flush:
         return flush()
+    if a.audit:
+        return audit() if a.audit == "now" else audit_setup(a.audit)
     if a.report:
         if not REPORT.exists():
             print("No report yet: it's written at the end of each run.")
@@ -2880,6 +3785,13 @@ def main() -> int:
         print("Another collector run is going (a snoozed and a catch-up run can meet): this one stops.")
         return 0
     try:
+        if a.work:
+            WORKING.write_text(str(os.getpid()), encoding="utf-8")  # a search that starts meanwhile waits (lock_after_read)
+            sys.stdout = sys.stderr = RunLog(sys.stdout, WORK_LOG)
+            try:
+                return run_work()
+            finally:
+                WORKING.unlink(missing_ok=True)
         if a.ask:
             asked = remote_ask()
             if asked and asked[0] == "skip":
@@ -2911,7 +3823,10 @@ def main() -> int:
         started = time.time()
         sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
         try:
-            return run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
+            code = run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
+            if audit_due(load(CONFIG, None), load(AUDIT, None), time.time()):
+                audit()
+            return code
         finally:
             archive_run(started)
     finally:

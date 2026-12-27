@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { COUNTED_BY_ALLOWANCE } from "@/lib/meter";
 import { isDemoPath } from "@/lib/auth/validate";
 import { hashVisitor } from "./allowance";
 import { acceptSiteverify } from "./turnstile";
@@ -52,7 +53,7 @@ vi.mock("@/lib/analyze", async () => {
 vi.mock("@/lib/live/client", () => ({ lookupLiveListing: vi.fn(async () => ({ listing: null, tried: ["Auto.dev"], configured: true, failed: [] })) }));
 vi.mock("@/lib/history/client", () => ({ fetchVinHistory: vi.fn(async () => []) }));
 vi.mock("@/lib/value/client", () => ({ fetchPriceSources: vi.fn(async () => ({ predicted: null, sold: null, active: null, zip: "08540", failed: [], calls: 2, marketDays: null })) }));
-vi.mock("@/lib/usage", () => ({ recordUsage: vi.fn(), quotaBlock: vi.fn(async () => null) }));
+vi.mock("@/lib/usage", () => ({ claimUsage: vi.fn(async () => null), quotaBlock: vi.fn(async () => null) }));
 
 describe("visitor Server Actions", () => {
   const form = (o: Record<string, string>) => {
@@ -94,14 +95,14 @@ describe("visitor Server Actions", () => {
     const { fetchPriceSources } = await import("@/lib/value/client");
     const { lookupLiveListing } = await import("@/lib/live/client");
     const { saveValue } = await import("@/lib/cars/store");
-    const { recordUsage } = await import("@/lib/usage");
+    const { claimUsage } = await import("@/lib/usage");
     vi.mocked(verifyTurnstile).mockResolvedValueOnce(true);
     const r = await priceCheckAction({ status: "idle" }, form({ zip: "08540", vin: "1HGCR2F8XHA000123", year: "2017", make: "Honda", model: "Accord", carId: "5", "cf-turnstile-response": "token-abc-123" }));
     expect(r).toMatchObject({ status: "done" });
-    expect(lookupLiveListing).toHaveBeenCalledWith("1HGCR2F8XHA000123", { autoDevOnly: true });
-    expect(vi.mocked(fetchPriceSources).mock.calls[0][1]).toEqual({ skipPriceModel: true });
+    expect(lookupLiveListing).toHaveBeenCalledWith("1HGCR2F8XHA000123", COUNTED_BY_ALLOWANCE, { autoDevOnly: true });
+    expect(vi.mocked(fetchPriceSources).mock.calls[0][2]).toEqual({ skipPriceModel: true });
     expect(saveValue).not.toHaveBeenCalled();
-    expect(recordUsage).not.toHaveBeenCalled();
+    expect(claimUsage).not.toHaveBeenCalled();
   });
 
   it("refuses a human visitor once the shared budget is used up", async () => {

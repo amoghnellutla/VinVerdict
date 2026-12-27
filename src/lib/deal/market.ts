@@ -56,6 +56,14 @@ export type MarketCar = {
   oneOwner?: true | null;
   /** The listing's own words, when its page was read (the collector): for the scam checks. Plain text, at most 4,000. */
   adText?: string;
+  /**
+   * The vehicle-history summary its own page states (lib/evidence/history-facts): accidents, owners, use, title, the
+   * provider and its date; `unread` when the page shows a provider's summary that couldn't be read. Never another
+   * car's badges (other cars' cards are cut off first).
+   */
+  history?: HistoryFacts;
+  /** Required charges and conditions its own page puts on the price (lib/deal/price-terms). */
+  priceTerms?: PriceTerms;
   /** Kept although just outside a saved search (searches/match.ts nearMiss): why. */
   miss?: "perYear" | "miles" | "price";
 };
@@ -63,6 +71,8 @@ export type MarketCar = {
 export type { Fee } from "./fees";
 import { alwaysHybrid } from "@/lib/cars/generations";
 import type { Fee } from "./fees";
+import type { HistoryFacts } from "@/lib/evidence/history-facts";
+import type { PriceTerms } from "./price-terms";
 
 /**
  * A car's name for people: "2021 Honda Accord Hybrid EX-L". "Hybrid" once, whether the feed puts it in the model

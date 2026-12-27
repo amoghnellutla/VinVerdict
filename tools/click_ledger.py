@@ -26,6 +26,12 @@ Faster: one run per role and viewport side by side (each --out its own file; own
 --reuse-login within 30 minutes), then combine them; a later file replaces an earlier one's rows for the same page:
   .venv/Scripts/python -I tools/click_ledger.py --base http://localhost:3106 --role guest --viewport phone --out .tmp/l-guest-phone
   .venv/Scripts/python -I tools/click_ledger.py --base http://localhost:3106 --merge .tmp/l-*.json
+
+Scoring (2026-12-18): discovered -> exercised -> observed change -> verified are separate columns, and only a verified
+outcome is "passed". Focus landing on the pressed button, text that changes on its own (a ticking clock), a removal
+alone (a stale toast hidden), an empty dialog, error text at the right URL and an empty download never pass; a
+one-option drop-down is "not-applicable". Self-test against local negative controls (no app, no network):
+  .venv/Scripts/python -I tools/click_ledger.py --selftest
 """
 
 from __future__ import annotations
@@ -222,6 +228,74 @@ FAKES_JS = r"""
 """
 
 
+# Background-churn filter. A MutationObserver remembers when each element last changed. Before a button is pressed
+# the ledger waits IDLE_MS doing nothing: whatever changes in that window (a ticking clock, a carousel, a countdown)
+# is "noisy", and its text is masked in the before/after snapshots, so it can never be read as the button's effect.
+# Something that changes on its own less often than once per IDLE_MS can still slip through; it is the honest limit.
+IDLE_MS = 1100
+WATCH_JS = r"""
+(() => {
+  if (window.__lm) return;
+  const W = new WeakMap();
+  const touch = (n) => { const el = n && (n.nodeType === 1 ? n : n.parentElement); if (!el) return; const r = W.get(el) || []; r.push(performance.now()); if (r.length > 12) r.shift(); W.set(el, r); };
+  const mo = new MutationObserver((ms) => { for (const m of ms) { if (m.type === 'attributes' && m.attributeName === 'data-lk') continue; touch(m.target); } });
+  mo.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  const noisy = (el, a, b) => { for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { const r = W.get(e); if (r && r.some(t => t >= a && t < b)) return true; } return false; };
+  // Visible text, one string per text node, with every noisy element's text replaced by a placeholder.
+  const snap = (a, b) => {
+    const out = []; if (!document.body) return out;
+    const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      const t = (n.textContent || '').replace(/\s+/g, ' ').trim(); if (!t) continue;
+      const p = n.parentElement; if (!p || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(p.tagName)) continue;
+      if (p.checkVisibility ? !p.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }) : !p.offsetParent) continue;
+      out.push(noisy(p, a, b) ? '\u25a2' : t);
+    }
+    return out;
+  };
+  const dialogs = () => [...document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog]')].filter(d => !d.hidden && (!d.checkVisibility || d.checkVisibility()));
+  const filled = (d) => {
+    const c = d.cloneNode(true); c.querySelectorAll('button, [role=button]').forEach(x => x.remove());
+    return (c.textContent || '').replace(/\s+/g, ' ').trim().length >= 3 || !!d.querySelector('input, select, textarea, a[href], img, video, canvas');
+  };
+  window.__lm = {
+    now: () => performance.now(),
+    begin(a, b, lk) {
+      const el = document.querySelector('[data-lk="' + lk + '"]');
+      const st = el ? ['aria-expanded', 'aria-pressed', 'aria-checked', 'aria-selected'].map(k => el.getAttribute(k) || '').join(',') : '';
+      this.a = a; this.b = b; this.lk = lk; this.st = st; this.before = snap(a, b); this.dlg = dialogs().length;
+    },
+    end() {
+      const after = snap(this.a, this.b), left = new Map();
+      for (const t of this.before) left.set(t, (left.get(t) || 0) + 1);
+      const added = [];
+      for (const t of after) { const k = left.get(t) || 0; if (k) left.set(t, k - 1); else if (t !== '\u25a2') added.push(t); }
+      const removed = []; for (const [t, k] of left) for (let i = 0; i < k; i++) if (t !== '\u25a2') removed.push(t);
+      const el = document.querySelector('[data-lk="' + this.lk + '"]');
+      const st = el ? ['aria-expanded', 'aria-pressed', 'aria-checked', 'aria-selected'].map(k => el.getAttribute(k) || '').join(',') : this.st;
+      const ds = dialogs(), ae = document.activeElement;
+      const controls = el ? (el.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean) : [];
+      return { added: added.slice(0, 40), removed: removed.slice(0, 40), stateChanged: st !== this.st,
+               dialogsBefore: this.dlg, dialogsAfter: ds.length, emptyDialog: ds.some(d => !filled(d)),
+               focusIntoControlled: !!(ae && controls.some(id => { const t = document.getElementById(id); return t && (t === ae || t.contains(ae)); })) };
+    },
+  };
+})();
+"""
+# Text that means the action failed, even though the page changed or the URL looks right.
+ERROR_RX = re.compile(
+    r"Application error|Unhandled Runtime Error|This page could not be found|^404$|Something went wrong|Internal Server Error|"
+    r"couldn.t load|could not load|failed to load",
+    re.I | re.M,
+)
+# Controls whose job is to close or clear something: a removal is their expected outcome.
+CLOSE_LIKE = re.compile(r"^(close|dismiss|cancel|hide|collapse|done|back|got it|not now)\b|[✕×]\s*$", re.I)
+# Controls whose job is a file: they pass only when a non-empty file arrives.
+DOWNLOAD_LIKE = re.compile(r"download|export|\.(csv|pdf|png|json|xlsx)\b|scorecard", re.I)
+# Controls meant to move focus: a focus change is their outcome (any other control moving focus proves nothing).
+FOCUS_LIKE = re.compile(r"^(skip|jump|go) to\b", re.I)
+
+
 @dataclass
 class Row:
     role: str
@@ -237,7 +311,13 @@ class Row:
     state: str = "on load"
     discovered: bool = True
     exercised: bool = False
-    status: str = "untested"  # passed / failed / blocked / skipped / no-effect / untested
+    # The four stages are separate on purpose: discovered (found on the page) -> exercised (pressed, typed, chosen)
+    # -> observed_change (something on the page differed afterwards, background churn and focus excluded) ->
+    # verified (the change is the one this kind of control promises). Only verified counts as "passed".
+    observed_change: bool | None = None
+    verified: bool = False
+    # passed / failed / blocked / skipped / no-effect / unverified / not-applicable / untested
+    status: str = "untested"
     reason: str = ""
     expected: str = ""
     actual: str = ""
@@ -397,11 +477,14 @@ class Crawler:
     # ---- setup -------------------------------------------------------------------------------------------------
     def new_page(self, role: str, vp: str):
         w, h = VIEWPORTS[vp]
-        opts = dict(viewport={"width": w, "height": h}, service_workers="block", accept_downloads=False)
+        # Downloads are accepted (into Playwright's temporary folder, deleted with the context) so a download control
+        # can be judged by the file it produced: an empty file is a failure, not a pass.
+        opts = dict(viewport={"width": w, "height": h}, service_workers="block", accept_downloads=True)
         if role == "owner":
             opts["storage_state"] = str(self.state)
         ctx = self.browser.new_context(**opts)
         ctx.add_init_script(FAKES_JS)
+        ctx.add_init_script(WATCH_JS)
         guard = Guard(self.base)
         ctx.route("**/*", guard.handle)
         page = ctx.new_page()
@@ -614,7 +697,7 @@ class Crawler:
             except Exception as e:
                 result = ("failed", f"error: {str(e).splitlines()[0][:160]}", True)
             status, actual, navigated = result
-            row.exercised = True
+            row.exercised = status != "not-applicable"
             row.status, row.actual = status, actual
             new_blocks = guard.blocked[n_block:]
             if new_blocks:
@@ -699,7 +782,9 @@ class Crawler:
             old = loc.input_value()
             other = next((o for o in opts if o != old), None)
             if other is None:
-                return ("passed", "only one option", False)
+                # Nothing to choose: not a pass (nothing was proved), not a failure (nothing is broken).
+                row.observed_change = False
+                return ("not-applicable", "only one option: nothing to choose", False)
             loc.select_option(other)
             page.wait_for_timeout(300)
             got = loc.input_value()
@@ -765,9 +850,11 @@ class Crawler:
                 ok = page.evaluate("(f) => { const t = f ? document.getElementById(decodeURIComponent(f)) : document.body; if (!t) return 'missing'; const r = t.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0 ? 'ok' : 'off-screen top=' + Math.round(r.top) + ' bottom=' + Math.round(r.bottom); }", frag)
                 return ("passed" if ok == "ok" else "failed", f"#{frag}: {ok}", False)
             row.expected = f"opens {tgt}"
+            start = page.url
             self.activate(page, c["lk"])
-            end = time.time() + 20
-            while time.time() < end and path_of(page.url) != tgt:
+            # Wait for the navigation itself (a link to the same path with a new query counts), not just the path.
+            end = time.time() + (20 if target_of(absu) != target_of(start) else 4)
+            while time.time() < end and page.url == start and path_of(page.url) != tgt:
                 page.wait_for_timeout(250)
             try:
                 page.wait_for_load_state("load", timeout=10000)
@@ -775,61 +862,157 @@ class Crawler:
                 pass
             page.wait_for_timeout(400)
             landed = path_of(page.url)
-            err = page.evaluate("() => { const t = document.body ? document.body.innerText : ''; return /Application error|Unhandled Runtime Error|This page could not be found|^404$/m.test(t.slice(0, 3000)) ? t.slice(0, 120) : ''; }")
+            body = page.evaluate("() => (document.body ? document.body.innerText : '').slice(0, 3000)")
+            row.observed_change = page.url != start
+            err = ERROR_RX.search(body)
             if landed != tgt:
                 return ("failed", f"landed on {landed}", True)
             if err:
-                return ("failed", f"error page: {err[:80]!r}", True)
+                return ("failed", f"error content at {target_of(page.url)}: {err.group(0)!r}", True)
             return ("passed", f"opened {landed}", True)
-        # Buttons and custom controls.
-        row.expected = "visible change (content, state, focus or navigation)"
+        return self.press_button(page, c, row, before)
+
+    def press_button(self, page, c: dict, row: Row, before: dict) -> tuple[str, str, bool]:
+        """Buttons and custom controls: pass only on the outcome this kind of control promises.
+
+        Kinds: close-like (something closes or goes away), download-like (a non-empty file arrives), focus-like (focus
+        lands where it points), and the rest (new visible content, its own pressed/expanded state toggles, a section
+        or a dialog with content opens, a field is filled, it navigates, or a faked print/share/copy/open is called).
+        A ticking element's text is masked, focus moving onto the button is ignored, and a removal alone (a stale toast
+        going away) is "unverified", not a pass."""
+        loc = page.locator(f'[data-lk="{c["lk"]}"]')
+        name = c["name"] or ""
+        kind = "download" if DOWNLOAD_LIKE.search(name) else "close" if CLOSE_LIKE.search(name) else "focus" if FOCUS_LIKE.search(name) else "act"
+        row.expected = {"download": "a non-empty file downloads", "close": "something closes or goes away",
+                        "focus": "focus moves to its target"}.get(kind, "new content, a state toggle, a dialog with content, or navigation")
         try:
             loc.scroll_into_view_if_needed(timeout=3000)
         except Exception:
             pass
-        self.activate(page, c["lk"])
-        page.wait_for_timeout(900)
+        watching = bool(page.evaluate("() => !!window.__lm"))
+        fakes0 = page.evaluate("() => Object.assign({}, window.__ledger || {})")
+        downloads: list = []
+
+        def on_download(d) -> None:
+            downloads.append(d)
+
+        page.on("download", on_download)
         try:
-            page.wait_for_load_state("networkidle", timeout=3000)
-        except Exception:
-            pass
+            if watching:
+                a = page.evaluate("() => window.__lm.now()")
+                page.wait_for_timeout(IDLE_MS)  # the idle window: what changes now changes on its own
+                b = page.evaluate("() => window.__lm.now()")
+                page.evaluate("([a, b, lk]) => window.__lm.begin(a, b, lk)", [a, b, c["lk"]])
+            self.activate(page, c["lk"])
+            page.wait_for_timeout(900)
+            try:
+                page.wait_for_load_state("networkidle", timeout=3000)
+            except Exception:
+                pass
+        finally:
+            page.remove_listener("download", on_download)
         after = page.evaluate(FINGERPRINT_JS)
-        fakes = page.evaluate("() => window.__ledger || {}")
         navigated = path_of(after["url"]) != path_of(before["url"])
-        changes = [k for k in ("url", "text", "nodes", "opened", "dialogs", "exp", "focus", "vals") if before[k] != after[k]]
-        if any(fakes.get(k) for k in ("print", "share", "open", "clip")):
-            changes.append("faked " + ",".join(k for k in ("print", "share", "open", "clip") if fakes.get(k)))
-        if changes:
-            return ("passed", "changed: " + ", ".join(changes), navigated)
+        fakes = page.evaluate("() => window.__ledger || {}")
+        called = [k for k in ("print", "share", "open", "clip") if (fakes.get(k) or 0) > (fakes0.get(k) or 0)]
+        diff = page.evaluate("() => window.__lm ? window.__lm.end() : null") if watching and not navigated else None
+        raw = [k for k in ("url", "text", "nodes", "opened", "dialogs", "exp", "focus", "vals") if before[k] != after[k]]
+        if navigated:
+            body = page.evaluate("() => (document.body ? document.body.innerText : '').slice(0, 3000)")
+            row.observed_change = True
+            err = ERROR_RX.search(body)
+            if err:
+                return ("failed", f"navigated to {target_of(after['url'])} with error content: {err.group(0)!r}", True)
+            return ("passed", f"navigated to {target_of(after['url'])}", True)
+        if diff is None:  # the watcher couldn't run (a page that blocks init scripts): fall back to raw changes, never a pass
+            row.observed_change = bool(raw or called)
+            return ("unverified" if raw or called else "no-effect", "raw change only (watcher unavailable): " + ", ".join(raw + called), False)
+        added, removed = diff["added"], diff["removed"]
+        opened_dialog = diff["dialogsAfter"] > diff["dialogsBefore"]
+        closed_dialog = diff["dialogsAfter"] < diff["dialogsBefore"]
+        meaningful = [k for k in ("url", "opened", "vals") if before[k] != after[k]]
+        if added:
+            meaningful.append("text")
+        if removed:
+            meaningful.append("removed text")
+        if diff["stateChanged"]:
+            meaningful.append("own state")
+        if opened_dialog or closed_dialog:
+            meaningful.append("dialog")
+        row.observed_change = bool(meaningful or called or downloads)
+        err = next((t for t in added if ERROR_RX.search(t)), None)
+        if err:
+            return ("failed", f"error content appeared: {err[:80]!r}", False)
+        if kind == "download":
+            if not downloads:
+                return ("unverified" if row.observed_change else "no-effect", "no file arrived" + (f" (changed: {', '.join(meaningful)})" if meaningful else ""), False)
+            d = downloads[0]
+            try:
+                p = d.path()
+                size = Path(p).stat().st_size if p else 0
+            except Exception as e:
+                return ("failed", f"download failed: {str(e).splitlines()[0][:80]}", False)
+            if size <= 0:
+                return ("failed", f"downloaded an empty file ({d.suggested_filename})", False)
+            return ("passed", f"downloaded {d.suggested_filename} ({size} bytes)", False)
+        if opened_dialog and diff["emptyDialog"]:
+            return ("failed", "opened a dialog with no content", False)
+        if kind == "close":
+            if closed_dialog or removed or before["opened"] != after["opened"] or diff["stateChanged"]:
+                return ("passed", "closed: " + ", ".join(meaningful), False)
+            return ("unverified" if row.observed_change else "no-effect", "nothing closed" + (f" (changed: {', '.join(meaningful)})" if meaningful else ""), False)
+        if kind == "focus" and diff["focusIntoControlled"]:
+            return ("passed", "focus moved into its aria-controls target", False)
+        if called:
+            return ("passed", "called " + ",".join(called) + " (faked)", False)
+        if added or opened_dialog or diff["stateChanged"] or any(before[k] != after[k] for k in ("url", "opened", "vals")):
+            what = f"new text {added[0][:60]!r}" if added else ", ".join(meaningful)
+            return ("passed", what, False)
+        if meaningful:
+            # Something went away and nothing replaced it (a stale toast hidden, a row cleared): not proof it worked.
+            return ("unverified", "only removed content: " + "; ".join(x[:40] for x in removed[:2]), False)
         invalid = loc.evaluate("b => { const f = b.form || b.closest('form'); return f ? !f.checkValidity() : false; }") if c["inForm"] else False
         if invalid:
-            return ("passed", "form's own validation stopped an empty submit", False)
-        return ("no-effect", "no visible change after the click", False)
+            row.observed_change = True
+            return ("unverified", "the browser's form validation stopped an empty submit (the handler wasn't reached)", False)
+        noise = [k for k in raw if k in ("text", "focus", "nodes", "exp")]
+        return ("no-effect", "no change of its own" + (f" (ignored: {', '.join(noise)} from focus or background churn)" if noise else ""), False)
 
 
 # ---- report ------------------------------------------------------------------------------------------------------------
 def summarize(rows: list[Row], pages: list[PageRec], base: str, elapsed: float) -> str:
     lines = ["# Click-coverage ledger", "", f"Base: {base} · run {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} · {elapsed / 60:.1f} min · Chromium (simulated viewports, not physical devices)", ""]
-    lines += ["Statuses: **passed** (exercised and the expected change happened), **failed**, **blocked** (the guard stopped a write/spend request it made), "
-              "**no-effect** (clicked, nothing visible changed), **skipped** (with reason), **untested** (not reached). "
-              "Header and footer controls are counted once per role and viewport under *(site chrome)*.", ""]
+    lines += ["Each control moves through four stages, counted separately: **discovered** (found on the page), **exercised** (pressed, typed or chosen), "
+              "**observed change** (the page differed afterwards; background churn such as a ticking clock, and focus landing on the control, are not counted) and "
+              "**verified** (the change is the outcome that kind of control promises: new content, its own state toggling, a dialog with content, a non-empty "
+              "download, navigation without error text). Only verified counts as **passed**.", "",
+              "Other statuses: **unverified** (something changed, but not the promised outcome, e.g. only a stale message went away), **failed**, "
+              "**blocked** (the guard stopped a write/spend request it made), **no-effect** (nothing of its own changed), **not-applicable** (a drop-down "
+              "with one option), **skipped** (with reason), **untested** (not reached). Header and footer controls are counted once per role and viewport "
+              "under *(site chrome)*.", ""]
     for role in ("guest", "owner"):
         rr = [r for r in rows if r.role == role]
         if not rr:
             continue
-        lines += [f"## {role.capitalize()}", "", "| Page | Viewport | Discovered | Exercised | Passed | Failed | Blocked | No effect | Skipped | Untested | Defects |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+        lines += [f"## {role.capitalize()}", "",
+                  "| Page | Viewport | Discovered | Exercised | Observed change | Verified (passed) | Unverified | Failed | Blocked | No effect | N/A | Skipped | Untested | Defects |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         groups: dict[tuple[str, str], list[Row]] = defaultdict(list)
         for r in rr:
             groups[(r.page, r.viewport)].append(r)
         tot = Counter()
+        cols = ("passed", "unverified", "failed", "blocked", "no-effect", "not-applicable", "skipped", "untested")
         for (pg, vp), g in sorted(groups.items()):
             st = Counter(r.status for r in g)
             d = sum(1 for r in g if r.defects)
             ex = sum(1 for r in g if r.exercised)
-            tot.update({"disc": len(g), "ex": ex, "def": d, **st})
-            lines.append(f"| {pg} | {vp} | {len(g)} | {ex} | {st['passed']} | {st['failed']} | {st['blocked']} | {st['no-effect']} | {st['skipped']} | {st['untested']} | {d} |")
-        lines.append(f"| **Total** | | **{tot['disc']}** | **{tot['ex']}** | **{tot['passed']}** | **{tot['failed']}** | **{tot['blocked']}** | **{tot['no-effect']}** | **{tot['skipped']}** | **{tot['untested']}** | **{tot['def']}** |")
-        lines.append("")
+            ob = sum(1 for r in g if r.observed_change)
+            tot.update({"disc": len(g), "ex": ex, "ob": ob, "def": d, **st})
+            lines.append(f"| {pg} | {vp} | {len(g)} | {ex} | {ob} | " + " | ".join(str(st[k]) for k in cols) + f" | {d} |")
+        lines.append(f"| **Total** | | **{tot['disc']}** | **{tot['ex']}** | **{tot['ob']}** | " + " | ".join(f"**{tot[k]}**" for k in cols) + f" | **{tot['def']}** |")
+        judged = tot["ex"] - tot["blocked"]
+        lines += ["", f"Behavioral coverage ({role}): {tot['passed']} verified of {judged} exercised and not blocked"
+                  + (f" ({100 * tot['passed'] / judged:.0f}%)" if judged else "") + f"; {tot['disc']} discovered.", ""]
     lines += ["## Pages", "", "| Role | Viewport | Page | HTTP | Load console errors | Overflow at load | Blocked requests | Note | s |", "|---|---|---|---|---|---|---|---|---|"]
     for p in pages:
         ov = p.overflow or {}
@@ -857,12 +1040,98 @@ def summarize(rows: list[Row], pages: list[PageRec], base: str, elapsed: float) 
         lines += ["", "## No visible effect (review by hand)", ""]
         for r in noeff:
             lines.append(f"- [{r.role}/{r.viewport}] {r.page} · {r.control_role} **{r.name or '(no name)'}** ({r.state})")
+    unver = [r for r in rows if r.status == "unverified"]
+    if unver:
+        lines += ["", "## Changed, but the promised outcome wasn't proved (review by hand)", ""]
+        for r in unver:
+            lines.append(f"- [{r.role}/{r.viewport}] {r.page} · {r.control_role} **{r.name or '(no name)'}** ({r.state}): {r.actual}")
     return "\n".join(lines) + "\n"
+
+
+def finalize(rows: list[Row]) -> None:
+    """verified mirrors passed; a row from an older ledger file (no observed_change) keeps None (not measured)."""
+    for r in rows:
+        r.verified = r.status == "passed"
+
+
+# ---- self-test ---------------------------------------------------------------------------------------------------------
+FIXTURES = Path(__file__).resolve().parent / "click_ledger_fixtures"
+# Negative controls: each is broken on purpose and must never count as a behavioral pass. The status named here is the
+# one the ledger is expected to give; the hard rule is "not passed". Before 2026-12-18 all eight were "passed".
+SELFTEST_NEGATIVE = {
+    "Apply discount": "no-effect",            # no handler: only focus moved onto the button
+    "Refresh prices": "no-effect",            # no handler, next to a clock that ticks every 0.4 s
+    "Open the latest results": "failed",      # same path, new query: the page shows "Something went wrong"
+    "Load saved results": "failed",           # same URL, error text appears in place
+    "Save changes": "unverified",             # hides a stale "Saved ✓" toast and does nothing else
+    "Download report": "failed",              # says "Download started" and downloads an empty file
+    "Sort by": "not-applicable",              # a drop-down with one option
+    "Show details": "failed",                 # opens an empty dialog
+}
+# Real working controls (beside the same kind of ticking clock): each must still pass.
+SELFTEST_POSITIVE = ["Skip to results", "Add $895 fee", "Show breakdown", "How fees are counted", "ZIP code", "Order",
+                     "Copy summary", "Download CSV", "Open help", "Close", "Fee rules"]
+
+
+def selftest(headed: bool = False) -> int:
+    """Serve the fixture pages on 127.0.0.1 (a random free port), crawl them as a guest at desktop width and check that
+    no negative control is counted as passed while the working controls still pass. Offline; writes nothing."""
+    import functools
+    import http.server
+    import threading
+
+    from playwright.sync_api import sync_playwright
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a) -> None:  # noqa: D401
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(FIXTURES)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    args = argparse.Namespace(max_controls=400, page_budget=240, reveal_cap=60, viewport="desktop")
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=not headed)
+            crawler = Crawler(browser, base, args)
+            for path in ("/negative.html", "/positive.html"):
+                crawler.crawl("guest", "desktop", path)
+            browser.close()
+    finally:
+        srv.shutdown()
+    finalize(crawler.rows)
+    problems: list[str] = []
+    by = {(r.page, r.name): r for r in crawler.rows}
+    print("Negative controls (must not pass):")
+    for name, want in SELFTEST_NEGATIVE.items():
+        r = by.get(("/negative.html", name))
+        got = r.status if r else "missing"
+        print(f"  {name:26} {got:15} {r.actual[:70] if r else ''}")
+        if not r or r.status == "passed" or r.verified:
+            problems.append(f"negative control '{name}' counted as {got}")
+        elif got != want:
+            problems.append(f"negative control '{name}': expected {want}, got {got}")
+    print("Working controls (must pass):")
+    for name in SELFTEST_POSITIVE:
+        r = by.get(("/positive.html", name))
+        got = r.status if r else "missing"
+        print(f"  {name:26} {got:15} {r.actual[:70] if r else ''}")
+        if got != "passed":
+            problems.append(f"working control '{name}' is {got}")
+    neg = [r for r in crawler.rows if r.page == "/negative.html"]
+    pos = [r for r in crawler.rows if r.page == "/positive.html"]
+    print(f"Negative controls counted as passed: {sum(r.verified for r in neg)} of {len(neg)}")
+    print(f"Working controls passed: {sum(r.verified for r in pos)} of {len(pos)}")
+    for msg in problems:
+        print("FAIL:", msg)
+    print("Self-test " + ("failed." if problems else "passed. (Local fixtures only: this proves the scoring rules, not the app.)"))
+    return 1 if problems else 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", required=True, help="the running app, e.g. http://localhost:3106")
+    ap.add_argument("--base", help="the running app, e.g. http://localhost:3106 (required unless --selftest)")
+    ap.add_argument("--selftest", action="store_true", help="crawl the local negative-control fixtures and check the scoring (offline)")
     ap.add_argument("--role", choices=["guest", "owner", "both"], default="both")
     ap.add_argument("--viewport", choices=["desktop", "phone", "both"], default="both")
     ap.add_argument("--pages", nargs="*", help="only these paths (default: the seed pages plus pages their links reach)")
@@ -876,6 +1145,10 @@ def main() -> int:
     ap.add_argument("--merge", nargs="+", metavar="JSON", help="combine ledgers from separate runs (e.g. one per role and viewport) into --out")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if args.selftest:
+        return selftest(args.headed)
+    if not args.base:
+        ap.error("--base is required (or use --selftest)")
     base = args.base.rstrip("/")
     OUT_DIR.mkdir(exist_ok=True)
     out = Path(args.out)
@@ -900,6 +1173,7 @@ def main() -> int:
                 by_row[k] = Row(**r)
             secs += d.get("seconds", 0)
         rows, pages = list(by_row.values()), list(by_page.values())
+        finalize(rows)
         data = {"base": base, "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "seconds": secs, "merged": args.merge,
                 "pages": [asdict(x) for x in pages], "controls": [asdict(r) for r in rows]}
         out.with_suffix(".json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -959,6 +1233,7 @@ def main() -> int:
                     print(f"    {len(r)} controls: " + ", ".join(f"{k} {v}" for k, v in st.most_common()), flush=True)
         browser.close()
     crawler.rows += list(crawler.chrome_pending.values())
+    finalize(crawler.rows)
     elapsed = time.time() - t0
     data = {"base": base, "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "seconds": round(elapsed),
             "pages": [asdict(p) for p in crawler.pages], "controls": [asdict(r) for r in crawler.rows]}

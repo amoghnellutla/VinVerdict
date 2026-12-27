@@ -14,7 +14,7 @@
  */
 
 import { DAMAGE_LABEL, type Damage } from "@/lib/history-report";
-import { SOURCE_NAME, type Finding, type ProofRead } from "@/lib/evidence/parse";
+import { docIdentity, findVins, SOURCE_NAME, type Finding, type ProofRead } from "@/lib/evidence/parse";
 import { checkVin } from "@/lib/vin";
 import type { ChatMessage, ContentPart } from "./client";
 import { plain, quoteIn } from "./guard";
@@ -108,7 +108,14 @@ const said = (e: HistoryEvent) => `${e.date ? `${e.date}: ` : ""}${e.text}`;
  */
 export function aiProofRead(ai: AiHistory, text: string, confirmed: boolean, who: string): ProofRead {
   const name = `${ai.source === "other" ? "History report" : SOURCE_NAME[ai.source]}, read by ${who}`;
-  const out: ProofRead = { source: ai.source === "other" ? "unknown" : ai.source, kind: "history", vins: ai.vin ? [ai.vin] : [], findings: [], report: {}, odometer: null, openRecalls: null };
+  // Whose report it is comes from the text it read, as for the built-in reader: a VIN or a car named there for another
+  // car keeps the AI's reading off this one (lib/evidence/combine proofMatch).
+  const id = docIdentity(text);
+  const vins = [...new Set([...(ai.vin ? [ai.vin] : []), ...findVins(text)])];
+  const out: ProofRead = {
+    source: ai.source === "other" ? "unknown" : ai.source, kind: "history", vins, findings: [], report: {}, odometer: null, openRecalls: null,
+    ...(id.masked.length ? { masked: id.masked } : {}), ...(id.cars.length ? { cars: id.cars } : {}),
+  };
   const add = (f: Finding) => out.findings.push(f);
   const inText = (w: string) => !!text && text.toLowerCase().includes(w.toLowerCase());
 

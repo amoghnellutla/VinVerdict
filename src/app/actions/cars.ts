@@ -12,7 +12,7 @@ import { lookupLiveListing } from "@/lib/live/client";
 import { feedBase } from "@/lib/deal/fees";
 import { rateLimit } from "@/lib/rate-limit";
 import { paidLookup } from "@/lib/plan/entitlements";
-import { recordUsage } from "@/lib/usage";
+import { claimUsage } from "@/lib/usage";
 
 export type CarActionState = { status: "idle" } | { status: "error" | "done"; message: string };
 
@@ -49,8 +49,7 @@ export async function recheckPriceAction(_prev: CarActionState, form: FormData):
   if (!found.ok || !found.value[0]) return { status: "error", message: "Couldn't find that car." };
   const car = found.value[0];
   if (!car.vin) return { status: "error", message: "This car has no VIN, so its listing can't be looked up again." };
-  const live = await lookupLiveListing(car.vin);
-  await recordUsage({ autodev: live.tried.includes("Auto.dev") ? 1 : 0, marketcheck: live.tried.includes("MarketCheck") ? 1 : 0 });
+  const live = await lookupLiveListing(car.vin, claimUsage);
   const l = live.listing;
   if (!l || l.removedAt || !l.price) {
     return { status: "done", message: l?.removedAt ? `The listing ended ${l.removedAt.slice(0, 10)}: it may have sold.` : "No active listing found for this VIN right now." };

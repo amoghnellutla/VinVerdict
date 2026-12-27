@@ -137,6 +137,8 @@ export type FitCar = {
   /** When the price is conditional (a balance after a required down payment, required products): the ad's total before
    * tax and registration, and the seller-reported one when the seller removed a required charge. */
   terms?: { total: number; revised: number | null } | null;
+  /** What the ad leaves open that could still be added to the price ("its dealer fees"): a figure under the cap isn't a pass then. */
+  open?: string | null;
   color: string | null;
   title: { status: "clean" | "branded" | "unknown"; from: string | null };
   /** orDamage: the ad says "accident or damage", so which it was isn't known. */
@@ -175,17 +177,21 @@ export function fitCheck(rules: BuyerRules, car: FitCar): Fit {
         ? { id: "price", rule, status: "unknown", detail: `The ad's price depends on its conditions: ${usd(t.total)} before tax and registration by the ad${t.revised != null ? `, ${usd(t.revised)} by the seller's word` : ""}` }
       : total == null
         ? { id: "price", rule, status: "unknown", detail: "The ad's price isn't known" }
+        : total <= max && car.open
+          ? { id: "price", rule, status: "unknown", detail: `${asking}, but it could still go up: ${car.open}` }
         : total <= max
           ? { id: "price", rule, status: "met", detail: asking }
           : { id: "price", rule, status: "unmet", detail: `${asking}, ${usd(total - max)} over` },
     );
   }
   if (rules.cleanTitle) {
-    const t = car.title;
+    // Only the ad's word isn't a record, as with accidents: the same answer by hand and in a deep check (2026-12-26).
+    const adOnly = car.title.status === "clean" && /\bthe ad\b/.test(car.title.from ?? "");
+    const t: FitCar["title"] = adOnly ? { status: "unknown", from: null } : car.title;
     items.push({
       id: "title", rule: "Clean title",
       status: t.status === "clean" ? "met" : t.status === "branded" ? "unmet" : "unknown",
-      detail: t.status === "clean" ? `Clean title (${t.from ?? "on record"})` : t.status === "branded" ? `Branded title (${t.from ?? "on record"})` : "No title status on record yet: ask for a history report",
+      detail: t.status === "clean" ? `Clean title (${t.from ?? "on record"})` : t.status === "branded" ? `Branded title (${t.from ?? "on record"})` : adOnly ? "The ad says clean; not on record yet" : "No title status on record yet: ask for a history report",
     });
   }
   if (rules.noAccidents) {
@@ -251,6 +257,8 @@ export function fitFacts(f: {
   year: number | null; make: string | null; model: string | null; hybrid: boolean | null; price: number | null; fee?: number | null; color: string | null;
   /** The ad's conditional price terms (listing/parse.ts), used only when there's no plain price. */
   terms?: PriceTerms | null;
+  /** A charge the ad leaves open (an unstated dealer fee, a product of unknown status), in words. */
+  open?: string | null;
   adTitle: string; adAccident: "none" | "reported" | "unknown";
   /** The ad says "accident or damage reported". */
   adAccidentOrDamage?: boolean;
@@ -273,5 +281,5 @@ export function fitFacts(f: {
             : f.report.damage === "none" ? { status: "none", from: "your history report" }
               : { status: "unknown", from: null, adSaysNone: f.adAccident === "none" };
   const terms = f.terms ? termsTotals(f.terms) : null;
-  return { year: f.year, make: f.make, model: f.model, hybrid: f.hybrid, price: f.price, fee: f.fee ?? null, color: f.color, title, accident, ...(terms ? { terms: { total: terms.total, revised: terms.revised } } : {}) };
+  return { year: f.year, make: f.make, model: f.model, hybrid: f.hybrid, price: f.price, fee: f.fee ?? null, color: f.color, title, accident, ...(terms ? { terms: { total: terms.total, revised: terms.revised } } : {}), ...(f.open ? { open: f.open } : {}) };
 }

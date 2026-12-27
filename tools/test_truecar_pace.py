@@ -127,3 +127,19 @@ class LensChrome(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoryFirst(unittest.TestCase):
+    """Best so far fix (2026-12-24): a TrueCar page's own history section goes first, labelled, within the cap."""
+
+    def test_history_first_and_capped(self):
+        body = "Recommended for you\n2014 Honda Civic\nNo accidents\nClean title\n" + "x" * 7000
+        t = ac.with_history("Vehicle history\n4 Accidents\n2 Owners\nPersonal use\nClean title", body)
+        self.assertTrue(t.startswith("Vehicle history (this car):\nVehicle history\n4 Accidents"))
+        self.assertIn("\nEnd of vehicle history (this car).\nRecommended for you", t)
+        self.assertLess(t.index("4 Accidents"), t.index("Recommended for you"))
+        self.assertEqual(len(t), 6000)
+
+    def test_no_history_leaves_the_page_as_it_was(self):
+        self.assertEqual(ac.with_history("", "page text"), "page text")
+        self.assertEqual(ac.with_history("   ", "a" * 7000), "a" * 6000)

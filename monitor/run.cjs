@@ -2,11 +2,18 @@
 // beyond each step's observed/unconfirmed state. Selectors follow the real UI in src/app and src/components:
 //  - home:     the "Or paste it yourself" box and the "Paste & check" button (components/analyzer/Analyzer.tsx)
 //  - quote:    "No paper yet? Try it with an example" fills the made-up RAV4 buyer's order ($21,998) into the
-//              "The dealer's numbers" box; parsed in the browser, no server call (components/analyzer/DealSheet.tsx)
+//              "The dealer's numbers" box; parsed in the browser, no server call (components/analyzer/DealSheet.tsx).
+//              Observed only when the check's own answer for it shows (QUOTE_ANSWER), not just the example text:
+//              a page that loads and fills the box but whose check is broken is unconfirmed.
 //  - guide:    the "Find a car" search (a GET form) lists Toyota Camry (app/cars/page.tsx)
 //  - accuracy: a visible "held-out ads" row (app/accuracy/page.tsx; the phone list and the table swap at 640 px)
+// "Listing input" sees only that the box and button are there: it never runs a check (that would post), so it says
+// nothing about whether a check works.
 const fs=require('node:fs')
 const ORIGIN='https://vinverdict.vercel.app'
+// The headline /deal shows for the used-car example (DealSheet.tsx). Pinned to the production rules by
+// src/lib/dealsheet/monitor-example.test.ts, so a change in the rules fails the tests until this is updated.
+const QUOTE_ANSWER='Up to $2,593 you can ask them to take off the price'
 const list=[
  ['home','Listing input','/'],
  ['quote','Dealer example','/deal'],
@@ -14,14 +21,17 @@ const list=[
  ['accuracy','Evaluation','/accuracy']
 ]
 // Same-origin GET/HEAD only: no form posts, Server Actions, analytics beacons or third-party scripts.
-const allowed=req=>{const url=new URL(req.url());return url.origin===ORIGIN&&['GET','HEAD'].includes(req.method())}
-async function probe(browser,[id,label,path]){
+const allowedFor=origin=>req=>{const url=new URL(req.url());return url.origin===origin&&['GET','HEAD'].includes(req.method())}
+const allowed=allowedFor(ORIGIN)
+// `origin` is only ever changed by the offline tests (monitor/test.cjs), which point it at a local stand-in page.
+async function probe(browser,[id,label,path],origin=ORIGIN){
  let page,state='unconfirmed',stage='open'
  try{
  page=await browser.newPage({permissions:[],serviceWorkers:'block'})
  page.setDefaultTimeout(12000)
- await page.route('**/*',route=>allowed(route.request())?route.continue():route.abort())
- const response=await page.goto(ORIGIN+path,{waitUntil:'domcontentloaded',timeout:22000})
+ const ok=allowedFor(origin)
+ await page.route('**/*',route=>ok(route.request())?route.continue():route.abort())
+ const response=await page.goto(origin+path,{waitUntil:'domcontentloaded',timeout:22000})
  stage='response'
  if(!response?.ok()||new URL(page.url()).pathname!==path)throw Error()
  if(id==='home'){
@@ -48,6 +58,9 @@ async function probe(browser,[id,label,path]){
  filled=await box.inputValue().then(v=>/RAV4/i.test(v)&&/21,?998/.test(v)).catch(()=>false)
  }
  if(!filled)throw Error()
+ // The example text in the box is only the input: the check must have answered it.
+ stage='example answer'
+ await page.getByText(QUOTE_ANSWER,{exact:true}).filter({visible:true}).first().waitFor()
  }
  if(id==='guide'){
  stage='search field'
@@ -88,7 +101,7 @@ function noReading(dir){
  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Night Drive · '+at+'\n\nThe monitor couldn’t run, so no status was published. The page shows No reading.\n')
  return true
 }
-module.exports={list,publish,allowed,noReading}
+module.exports={list,publish,allowed,noReading,probe,QUOTE_ANSWER}
 if(require.main===module)(async()=>{
  const browser=await require('playwright').chromium.launch()
  try{

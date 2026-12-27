@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { counts, proofMatch } from "@/lib/evidence/combine";
 import { loadThread, saveThread, toldKey } from "@/lib/assistant/store";
 import { goToSection, openAround } from "./reveal";
 import { analyzeCarAction, askCarAction, readHistoryAction } from "@/app/actions/ai";
@@ -8,7 +9,7 @@ import { ExternalLink } from "@/components/ExternalLink";
 import { Turnstile } from "@/components/Turnstile";
 import type { AskAction } from "@/lib/ai/ask";
 import { answerIntent, factsForQuestion, followUps, SMALL_TALK, smallTalk, starters, type Action, type PageContext, type Reply } from "@/lib/assistant/answers";
-import type { Told } from "@/lib/assistant/apply";
+import { usableGuide, type Told } from "@/lib/assistant/apply";
 import { factText, type Fact } from "@/lib/assistant/facts";
 import { TERMS } from "@/lib/assistant/glossary";
 import { isChat, sellerSide } from "@/lib/assistant/chat";
@@ -348,6 +349,11 @@ export function Assistant(props: {
         const card = proofFromText(text, null, label, thumb);
         if (!card) return reply(SMALL_TALK);
         if (!onProof(card)) return say({ text: "That's already attached, so it's counted once (nothing changed).", actions: [{ kind: "go", label: "See it", target: "#check-yourself" }] }, before);
+        // Another car's record (or one whose VIN is only partly shown) is set aside on the page: say so, and list none of its findings as this car's.
+        const whose = proofMatch(card, ctx.vin, ctx.fitCar ? { year: ctx.fitCar.year, make: ctx.fitCar.make, model: ctx.fitCar.model } : null);
+        if (!counts(whose.match)) {
+          return say({ text: `Added to Check it yourself, but not counted for this car. ${whose.why ?? ""}`.trim(), actions: [{ kind: "go", label: "See it", target: "#check-yourself" }] }, before);
+        }
         say({ text: `Added to Check it yourself as ${PROOF_NAME[route.source] ?? "proof"}:`, points: card.read.findings.map((f) => f.label), actions: [{ kind: "go", label: "See it", target: "#check-yourself" }] }, before);
         if ((route.source === "carfax" || route.source === "autocheck") && card.text) await closeRead(card.text, label, thumb);
         return;
@@ -454,13 +460,15 @@ export function Assistant(props: {
       case "facts": {
         // A trade-in value is what a dealer pays you, not a buying price: explained, never applied.
         const trade = route.facts.some((f) => f.kind === "guide" && f.guide === "trade");
-        const facts = route.facts.filter((f) => !(f.kind === "guide" && f.guide === "trade"));
+        const facts = route.facts.filter((f) => !(f.kind === "guide" && (f.guide === "trade" || !usableGuide(f.name))));
         if (facts.length) {
           onTell({ id: uid(), label: facts.map(factText).join(", "), facts });
           say({ text: `Got it: ${facts.map(factText).join("; ")}. Applied to the whole page (marked "you told VinVerdict"; undo it below).` }, before);
         }
-        if (trade) {
-          say({ text: "A trade-in value is what a dealer would pay you, not what you'd pay, so it isn't used for the price. Tell me the private party or dealer retail value instead (\"KBB private party 12,500\")." });
+        if (route.facts.some((f) => f.kind === "guide" && !usableGuide(f.name))) {
+          say({ text: "VinVerdict doesn't use Kelley Blue Book values: they're often far from what cars really sell for. Run the price check, or tell me an Edmunds value (\"Edmunds private party 12,500\")." });
+        } else if (trade) {
+          say({ text: "A trade-in value is what a dealer would pay you, not what you'd pay, so it isn't used for the price. Tell me the private party or dealer retail value instead (\"Edmunds private party 12,500\")." });
         }
         // A doc fee is a dealer's charge: on a private sale it's kept but doesn't go into out the door.
         const sellerFact = facts.find((f) => f.kind === "seller");
@@ -601,7 +609,7 @@ export function Assistant(props: {
       <h2 id={`${id}-t`} className="text-lg font-semibold">Tell VinVerdict or ask</h2>
       <p className="mt-1 max-w-2xl text-sm text-muted">
         {ctx.sell
-          ? <>Selling it: ask what it&apos;s worth or how to sell it safely, or paste a buyer&apos;s messages (or screenshots of them) to check them for scams. A KBB or Edmunds value you quote prices it. The whole result updates.</>
+          ? <>Selling it: ask what it&apos;s worth or how to sell it safely, or paste a buyer&apos;s messages (or screenshots of them) to check them for scams. An Edmunds value you quote prices it. The whole result updates.</>
           : <>Paste the seller&apos;s messages, the Carfax or an auction record (or screenshots of them), or say what you know (&quot;he&apos;d take 13,500&quot;). The whole result updates.</>}{" "}
         Most answers come from this page{ai ? "; a free AI (GLM by Z.ai, or Gemini or Groq) helps only with open questions and may keep what's sent" : ""}.
       </p>
@@ -700,7 +708,7 @@ export function Assistant(props: {
             void send();
           }
         }}
-        placeholder={ctx.sell ? `"KBB private party 16,000", "is this buyer a scam?", or paste their messages` : `"He'd take 13,500", "is this a scam?", or paste their messages`}
+        placeholder={ctx.sell ? `"Edmunds private party 16,000", "is this buyer a scam?", or paste their messages` : `"He'd take 13,500", "is this a scam?", or paste their messages`}
         className="field mt-4 w-full"
       />
       {ai && guest && <div className="mt-2"><Turnstile key={attempt} action="ai" onToken={setToken} /></div>}

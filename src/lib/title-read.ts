@@ -90,6 +90,9 @@ function brandOnlyLine(l: string): TitleBrand[] {
   if (!w.length || w.length > 5) return [];
   const found = brandsIn(l);
   if (!found.length) return [];
+  // "NOT" is a filler only for the odometer's "NOT ACTUAL MILEAGE" (never counted here): beside any other brand it
+  // denies it ("NOT SALVAGE", "NON-REBUILT"), so the line isn't a brand.
+  if (/\bNOT\b|\bNON[- ]?(?=REBUILT|SALVAGE|FLOOD)/.test(l.toUpperCase())) return [];
   const leftover = w.filter((x) => !BRAND_FILLER.test(x) && !brandsIn(x).length && !["REBUILT", "SALVAGE", "FLOOD", "JUNK", "LEMON", "TMU", "RECONSTRUCTED", "RESTORED", "REVIVED", "REBUILDABLE", "NONREPAIRABLE", "SCRAP", "DISMANTLED", "BUYBACK", "HAIL", "FIRE", "WATER"].includes(x));
   return leftover.length ? [] : found.filter((b) => b !== "odometer");
 }

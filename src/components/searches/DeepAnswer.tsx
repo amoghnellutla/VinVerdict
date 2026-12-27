@@ -41,16 +41,20 @@ export const DECISION_TONE: Record<Decision, Tone> = { strong: "good", "closer-l
  * VinVerdict's answer for a deep-checked car (Auto search plan, step 4): the decision and why, the money, then what is
  * confirmed (official records, records, bad news a feed reports) apart from what is assumed (the ad's words, estimates,
  * a feed's good news), each with its source or why it's only an assumption.
+ * `held`: what keeps the car off Best so far now (lib/searches/standing). The deep check is one of the checks a pick
+ * needs, not the decision: a held car's favorable answer is said as that check's, with the reason, never as the verdict.
  */
-export function DeepAnswer({ d, asking }: { d: DeepShown; asking: number }) {
+export function DeepAnswer({ d, asking, held = null }: { d: DeepShown; asking: number; held?: string | null }) {
   const m = d.money;
+  const hold = held && d.decision !== "skip" ? held.replace(/\.$/, "") : null;
   return (
     <section aria-label="VinVerdict's answer" className="mt-4">
       <p className="flex items-start gap-2 text-lg font-semibold leading-snug">
-        <Mark tone={DECISION_TONE[d.decision]} />
-        <span>{DECISION_TEXT[d.decision]}</span>
+        <Mark tone={hold ? "ask" : DECISION_TONE[d.decision]} />
+        <span>{hold ? "Not on Best so far" : DECISION_TEXT[d.decision]}</span>
       </p>
-      {headlineBody(d) && <p className="mt-1 max-w-[68ch] text-[0.95rem]">{headlineBody(d)}</p>}
+      {hold && <p className="mt-1 max-w-[68ch] text-[0.95rem]">{hold}. The deep check on its own said &ldquo;{DECISION_TEXT[d.decision]}&rdquo;.</p>}
+      {!hold && headlineBody(d) && <p className="mt-1 max-w-[68ch] text-[0.95rem]">{headlineBody(d)}</p>}
       {d.corrected && <p className="mt-1 text-sm text-muted">{d.corrected}</p>}
       {d.reasons.length > 0 && (
         <ul className="mt-2 max-w-[68ch] list-disc space-y-0.5 pl-5 text-[0.95rem]">
@@ -69,7 +73,7 @@ export function DeepAnswer({ d, asking }: { d: DeepShown; asking: number }) {
         <div className="mt-3">
           <p className="text-sm font-semibold">Money</p>
           <p className="nums text-[0.95rem]">
-            Fair range {usd(m.low)} to {usd(m.high)}, most likely {usd(m.likely)}.{m.label ? ` At ${usd(d.price)}: ${m.label.toLowerCase()}.` : ""}
+            Fair range {usd(m.low)} to {usd(m.high)}, most likely {usd(m.likely)}.{m.label && !hold ? ` At ${usd(d.price)}: ${m.label.toLowerCase()}.` : ""}
             {m.open != null ? ` Open at ${usd(m.open)}` : ""}{m.walkAway != null ? `${m.open != null ? "," : ""} walk away above ${usd(m.walkAway)}` : ""}{m.open != null || m.walkAway != null ? "." : ""}
           </p>
           <p className="text-sm text-muted">From {m.basis}; {m.confidence} confidence.</p>

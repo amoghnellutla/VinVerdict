@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
 import { CopyButton } from "@/components/CopyButton";
+import { CarOptions } from "@/components/CarOptions";
 import { ExternalLink } from "@/components/ExternalLink";
 import { Mark, type Tone } from "@/components/searches/DeepAnswer";
 import { usd } from "@/lib/format";
-import { CALL_TEXT, TAG_TEXT, type Alt, type BuyerReport, type Call, type Line, type Tag } from "@/lib/buyer-report/report";
+import { carFill } from "@/lib/listing/paste";
+import { linkedDeep, type DeepOption } from "@/lib/searches/car-options";
+import { CALL_TEXT, favours, TAG_TEXT, type Alt, type BuyerReport, type Call, type Line, type Tag } from "@/lib/buyer-report/report";
+import type { Earlier } from "@/lib/buyer-report/latest";
 
 /**
  * One buyer's report (deep check v2), top to bottom in the order a buyer decides: the call and why, what must check
@@ -96,6 +100,10 @@ function Bullets({ items }: { items: string[] }) {
   );
 }
 
+function AltOptions({ a, deep }: { a: Alt; deep: Record<string, DeepOption> }) {
+  return <CarOptions car={a.name} url={a.url} fill={carFill(a)} deep={linkedDeep(deep, a.url)} />;
+}
+
 function CarFacts({ year, mi, price, cost, feesIn }: { year?: number | null; mi: number | null; price: number; cost: number; feesIn: boolean }) {
   return (
     <dl className="nums mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-[0.95rem]">
@@ -115,26 +123,33 @@ function CarFacts({ year, mi, price, cost, feesIn }: { year?: number | null; mi:
   );
 }
 
-export function BuyerReportView({ report: r, id }: { report: BuyerReport; id?: string }) {
+/**
+ * `deep`: every kept deep check by listing, for this car and the ones it's compared with. `held`: what keeps the car off
+ * Best so far now (lib/searches/standing): a kept "Buy it" is then said as that day's answer, not as the call, and a "Buy only if" as what it still lacked.
+ */
+export function BuyerReportView({ report: r, id, earlier, gone, deep = {}, held = null }: { report: BuyerReport; id?: string; earlier?: Earlier | null; gone?: string | null; deep?: Record<string, DeepOption>; held?: string | null }) {
   const facts = [usd(r.price), r.miles != null ? miles(r.miles) : null, r.vin ? `VIN ${r.vin}` : null].filter(Boolean).join(" · ");
   const sms = r.phone && r.message ? smsHref(r.phone, r.message) : null;
   const { money } = r;
+  const hold = held && favours(r.call) ? held.replace(/\.$/, "") : null;
   return (
     <article id={id} aria-label={`Buyer's report: ${r.name}`} className="scroll-mt-24 break-words">
       {/* The call: what to do with this car, unmistakable at a glance. */}
-      <header className={`rounded-md border border-border border-l-[6px] bg-surface p-5 sm:p-6 print:break-inside-avoid ${CALL_EDGE[r.call]}`}>
+      <header className={`rounded-md border border-border border-l-[6px] bg-surface p-5 sm:p-6 print:break-inside-avoid ${hold ? "border-l-warn" : CALL_EDGE[r.call]}`}>
         <h3 className="text-xl sm:text-2xl">{r.name}</h3>
         <p className="nums mt-1 text-[0.95rem] text-muted">
           {facts}
           <span className="block">Deep-checked {day(r.at)}</span>
+          {gone && <span className="block font-semibold text-bad">{gone}: this report is kept for the record.</span>}
         </p>
-        <p className={`mt-4 flex items-start gap-3 text-[1.9rem] font-extrabold leading-tight tracking-tight sm:text-4xl ${CALL_COLOR[r.call]}`}>
+        <p className={`mt-4 flex items-start gap-3 text-[1.9rem] font-extrabold leading-tight tracking-tight sm:text-4xl ${hold ? "text-warn" : CALL_COLOR[r.call]}`}>
           <span className="mt-1.5 [&>svg]:h-7 [&>svg]:w-7" aria-hidden>
-            <Mark tone={CALL_TONE[r.call]} />
+            <Mark tone={hold ? "ask" : CALL_TONE[r.call]} />
           </span>
-          <span>{CALL_TEXT[r.call]}</span>
+          <span>{hold ? "Not on Best so far now" : CALL_TEXT[r.call]}</span>
         </p>
-        {r.headline && <p className="mt-3 max-w-[68ch] text-lg leading-snug">{r.headline}</p>}
+        {hold && <p className="mt-3 max-w-[68ch] text-lg leading-snug">{hold}. {r.call === "buy" ? <>On {day(r.at)} this deep check said &ldquo;{CALL_TEXT[r.call]}&rdquo;</> : <>This deep check, from {day(r.at)}, still had open questions</>}{r.why.length ? ", from what it read that day:" : "."}</p>}
+        {!hold && r.headline && <p className="mt-3 max-w-[68ch] text-lg leading-snug">{r.headline}</p>}
         {r.why.length > 0 && (
           <div className="mt-3 max-w-[68ch]">
             <Bullets items={r.why} />
@@ -142,7 +157,7 @@ export function BuyerReportView({ report: r, id }: { report: BuyerReport; id?: s
         )}
         {r.conditions.length > 0 && (
           <div className="mt-5 max-w-[68ch]">
-            <p className="font-semibold">Buy only if</p>
+            <p className="font-semibold">{hold ? "Still to settle that day" : "Buy only if"}</p>
             <ul className="mt-1 space-y-1">
               {r.conditions.map((c, k) => (
                 <li key={k} className="flex items-start gap-2 leading-snug">
@@ -153,20 +168,45 @@ export function BuyerReportView({ report: r, id }: { report: BuyerReport; id?: s
             </ul>
           </div>
         )}
+        {earlier && (
+          <div className="mt-5 max-w-[68ch] rounded-md border border-border-strong bg-surface-muted p-3 leading-snug">
+            <p className="flex items-start gap-2">
+              <Mark tone="bad" />
+              <span>
+                <span className="font-semibold">
+                  An earlier deep check of this car ({day(earlier.at)}
+                  {earlier.elsewhere ? `, at another listing: ${earlier.elsewhere}` : ""}) said {CALL_TEXT[earlier.call]}.
+                </span>{" "}
+                This check didn&apos;t find that again, which doesn&apos;t clear it.
+                {earlier.elsewhere ? " What it says about the car carries over; that seller's own terms (price, payment) don't." : ""}
+              </span>
+            </p>
+            {earlier.why.length > 0 && (
+              <div className="mt-1.5">
+                <Bullets items={earlier.why} />
+              </div>
+            )}
+          </div>
+        )}
         {r.instead && (
-          <p className="mt-5 max-w-[68ch] leading-snug">
+          <div className="mt-5 max-w-[68ch] leading-snug">
             <span className="font-semibold">Already found: </span>
-            <ExternalLink href={r.instead.url} className="link">{r.instead.name}</ExternalLink>
+            {r.instead.name}
             {", "}
             {[r.instead.miles != null ? miles(r.instead.miles) : null, `${usd(r.instead.cost)}${r.instead.feesIn ? " with fees" : ""}`].filter(Boolean).join(", ")}.
-          </p>
+            <AltOptions a={r.instead} deep={deep} />
+          </div>
         )}
         {r.url && (
-          <div className="mt-5 print-hidden">
-            <ExternalLink href={r.url} className="btn btn-primary">
-              Open the listing
-            </ExternalLink>
-          </div>
+          // This page is the deep check: with no newer answer kept, its results are this very report.
+          <CarOptions
+            className="mt-4"
+            car={r.name}
+            url={r.url}
+            fill={carFill({ ...r, url: r.url })}
+            deep={linkedDeep(deep, r.url) ?? (id ? { href: `#${id}`, note: "this report" } : undefined)}
+            gone={!!gone}
+          />
         )}
       </header>
 
@@ -314,9 +354,10 @@ export function BuyerReportView({ report: r, id }: { report: BuyerReport; id?: s
                 </div>
                 {money.alternatives.map((a: Alt, k) => (
                   <div key={k} className="rounded-md border border-border p-3 print:break-inside-avoid">
-                    <ExternalLink href={a.url} className="link font-semibold leading-snug">{a.name}</ExternalLink>
+                    <p className="font-semibold leading-snug">{a.name}</p>
                     <CarFacts year={a.year} mi={a.miles} price={a.price} cost={a.cost} feesIn={a.feesIn} />
                     {a.note && <p className="mt-1 text-sm text-muted">{a.note}</p>}
+                    <AltOptions a={a} deep={deep} />
                   </div>
                 ))}
               </div>

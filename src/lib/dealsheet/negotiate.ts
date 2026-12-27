@@ -67,7 +67,8 @@ export function negotiationPlan(input: { sheet: DealSheet; check: DealCheck; ad:
   // "Selling Price incl. Doc Fee" with no amount: the ad's fee is what's inside.
   const inside = insideLine || (live.some((l) => l.kind === "price" && l.feeInPrice) && adFeeShown != null ? adFeeShown : 0);
   const paperPrice = sum(["price"]) ? r2(sum(["price"]) - credits - inside + destination) : null;
-  const adPrice = ad?.price ?? null;
+  // The ad's price plus a down payment it requires is what the car sells for (see checkDealSheet).
+  const adPrice = ad?.price != null ? ad.price + (ad.down != null && ad.down > 0 ? ad.down : 0) : null;
   const carPrice = paperPrice == null ? adPrice : adPrice == null ? paperPrice : Math.min(paperPrice, adPrice);
   const adFee = ad && ad.sellerType === "dealer" ? ad.docFee : null;
   const paperDoc = sum(["docFee"]);
@@ -163,6 +164,9 @@ export function negotiationPlan(input: { sheet: DealSheet; check: DealCheck; ad:
       : `Hi, I'm interested in ${car}. Please send me an itemized out-the-door price.`);
   }
   if (priceOver) lines.push(`Your buyer's order shows ${usd(paperPrice!)} for the car; it was advertised at ${usd(adPrice!)}. Please honor the advertised price.`);
+  // An add-on the paper doesn't call required or optional: the fact is asked for first, in writing.
+  const unclear = check.rows.filter((r) => r.unclear && !r.line.declined && !r.line.fromAi).map((r) => `the ${r.line.label} (${usd(r.line.amount)})`);
+  if (unclear.length) lines.push(`Please confirm in writing whether ${unclear.length === 1 ? unclear[0] : `${unclear.slice(0, -1).join(", ")} and ${unclear[unclear.length - 1]}`} ${unclear.length === 1 ? "is" : "are"} required to buy the car, and whether ${unclear.length === 1 ? "it's" : "they're"} already in the selling price.`);
   if (removes.length) lines.push(`Please remove ${removes.length === 1 ? removes[0] : `${removes.slice(0, -1).join(", ")} and ${removes[removes.length - 1]}`}. I'm not buying any add-ons.`);
   if (askFees.length) lines.push(`Please tell me what ${askFees.length === 1 ? `the ${askFees[0].label} is` : `these are: ${askFees.map((l) => l.label).join(", ")}`} for, and whether ${askFees.length === 1 ? "it's" : "they're"} set by the state.`);
   if (L && L.verdict !== "right" && L.diff > 0) lines.push(`Your payment of ${cents(L.stated)} doesn't match ${cents(L.principal)} at ${L.aprPct}% for ${L.months} months (${cents(L.expected)}). Please list everything included in it.`);

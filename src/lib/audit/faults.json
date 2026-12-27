@@ -1,0 +1,758 @@
+[
+  {
+    "name": "fee-in-the-total-is-included",
+    "file": "src/lib/deal/offer.ts",
+    "from": "FEES_IN.test(s) && !aboutTotal(s, all[k - 1])",
+    "to": "FEES_IN.test(s)",
+    "about": "a fee inside the out-the-door price reads as inside the asking price"
+  },
+  {
+    "name": "first-car-wins",
+    "file": "src/lib/listing/subject.ts",
+    "from": "  if (cars.length < 2) return",
+    "to": "  if (cars.length < 99) return",
+    "about": "the page's first car (a menu's) is taken as the car for sale"
+  },
+  {
+    "name": "vin-says-nothing",
+    "file": "src/lib/listing/subject.ts",
+    "from": "add(byVin, 5);",
+    "to": "add(byVin, 0); add(byMiles, -2);",
+    "about": "the car the VIN and miles belong to no longer decides"
+  },
+  {
+    "name": "mixed-identity",
+    "file": "src/lib/identity.ts",
+    "from": "return same ? {",
+    "to": "return true ? { ...vin, model: ad.model ?? vin.model } : same ? {",
+    "about": "make from the VIN, model from the page"
+  },
+  {
+    "name": "labels-swapped",
+    "file": "src/lib/scam/rules.ts",
+    "from": "The listing says ${said(l)}. NHTSA says this VIN is a ${said(decoded)}.",
+    "to": "The listing says ${said(decoded)}. NHTSA says this VIN is a ${said(l)}.",
+    "about": "the ad's car and the VIN's car trade places"
+  },
+  {
+    "name": "conflict-hidden",
+    "file": "src/lib/scam/rules.ts",
+    "from": "if (mismatches.length) {",
+    "to": "if (mismatches.length > 3) {",
+    "about": "a real VIN conflict isn't said"
+  },
+  {
+    "name": "glossary-is-salvage",
+    "file": "src/lib/listing/parse.ts",
+    "from": "if (a) answers.push(a);\n    return \" \";",
+    "to": "return _;",
+    "about": "a history report's list of brands reads as this car's title"
+  },
+  {
+    "name": "discount-twice",
+    "file": "src/lib/deal/offers.ts",
+    "from": "    price: x.price, site, url: x.url,",
+    "to": "    price: x.price - (c.priceTerms?.promo?.off ?? 0), site, url: x.url,",
+    "about": "a discount already in the price is taken off again"
+  },
+  {
+    "name": "first-state-fee",
+    "file": "src/lib/deal/page-fee.ts",
+    "from": "car.state ? fee.byState[car.state.toUpperCase()]",
+    "to": "true ? Object.values(fee.byState)[0]",
+    "about": "the fee of the first state on the page is used"
+  },
+  {
+    "name": "any-page-counts",
+    "file": "src/lib/deal/page-facts.ts",
+    "from": "  if (why) return { ok: false, why };",
+    "to": "  void why;",
+    "about": "another car's page speaks for this one"
+  },
+  {
+    "name": "fee-on-included",
+    "file": "src/lib/deal/offers.ts",
+    "from": "const fee = c.feesIncluded !== true &&",
+    "to": "const fee =",
+    "about": "a fee is added to a price that includes it"
+  },
+  {
+    "name": "site-counts-twice",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "const k = o.facts.provider ?? o.where;",
+    "to": "const k = o.where;",
+    "about": "AutoCheck on three sites counts as three sources"
+  },
+  {
+    "name": "old-date-renews",
+    "file": "src/lib/deal/price-terms.ts",
+    "from": "now.getTime() >= dayEnds(d)",
+    "to": "false && now.getTime() >= dayEnds(d)",
+    "about": "a passed offer date counts as current"
+  },
+  {
+    "name": "unknown-accidents-pass",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (accident.state === \"unknown\") return",
+    "to": "if (accident.state === \"unknown\" && !realVin) return",
+    "about": "no accident history at all counts as none"
+  },
+  {
+    "name": "unnamed-source-pass",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "const unnamed = accident.state === \"none\" && !accident.providers.length;",
+    "to": "const unnamed = false;",
+    "about": "his own tick stands in for a history report that names itself"
+  },
+  {
+    "name": "unknown-title-pass",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "const titleOk = title.state === \"record\" || title.state === \"summary\";",
+    "to": "const titleOk = title.state !== \"branded\";",
+    "about": "the seller's word, an old title or none counts as a clean title"
+  },
+  {
+    "name": "old-title-pass",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "  titleDays: 30,",
+    "to": "  titleDays: 90,",
+    "about": "a clean title 31 to 90 days old makes a pick"
+  },
+  {
+    "name": "ai-review-skipped",
+    "file": "src/lib/searches/deep-complete.ts",
+    "from": "filter((k) => d.done?.[k] !== true || (k === \"ai\" && d.by !== \"ai\"))",
+    "to": "filter((k) => k !== \"ai\" && d.done?.[k] !== true)",
+    "about": "a deep check with no AI review is complete"
+  },
+  {
+    "name": "open-question-ignored",
+    "file": "src/lib/searches/deep-complete.ts",
+    "from": "  if (open.length) return",
+    "to": "  if (open.length > 99) return",
+    "about": "what the deep check left to settle, or an earlier check found, no longer holds the car"
+  },
+  {
+    "name": "report-not-stored",
+    "file": "src/lib/searches/deep-complete.ts",
+    "from": "const report = d.report?.saved !== true;",
+    "to": "const report = false;",
+    "about": "a pick whose report isn't in Deep checks"
+  },
+  {
+    "name": "vin-conflict-ignored",
+    "file": "src/lib/searches/review.ts",
+    "from": "flags.push(off.length ? { level: \"stop\", text: `The VIN decodes",
+    "to": "flags.push(off.length > 9 ? { level: \"stop\", text: `The VIN decodes",
+    "about": "a VIN that is another car's reads as matching the ad"
+  },
+  {
+    "name": "listing-check-ignored",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (words?.serious.length) return",
+    "to": "if (words && words.serious.length > 99) return",
+    "about": "a scam sign in the listing's own words doesn't stop a pick"
+  },
+  {
+    "name": "mileage-basis-ignored",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (basis) return out(\"review\", \"mileage-basis\"",
+    "to": "if (basis && !realVin) return out(\"review\", \"mileage-basis\"",
+    "about": "a report's own miles a year over his limit goes unsaid"
+  },
+  {
+    "name": "stale-alert-sent",
+    "file": "src/lib/push/policy.ts",
+    "from": "      if (!not) continue;",
+    "to": "      continue;",
+    "about": "a waiting note that recommends a car goes out though the board no longer would"
+  },
+  {
+    "name": "digest-without-deep",
+    "file": "src/lib/searches/run-view.ts",
+    "from": "if (!all.some((d) => d.outcome === \"best\" || ",
+    "to": "if (!all.some((d) => d.outcome === \"best\" || readyForDeep(d) || ",
+    "about": "a note recommends a car whose deep check isn't done"
+  },
+  {
+    "name": "deal-without-the-board",
+    "file": "src/lib/searches/review.ts",
+    "from": "if (seen.has(r.url) || decide(r, ctx).outcome !== \"best\") return [];",
+    "to": "if (seen.has(r.url)) return [];",
+    "about": "the PC calls a well-priced car a good deal before it's checked"
+  },
+  {
+    "name": "bad-news-expires",
+    "file": "src/lib/searches/review.ts",
+    "from": "    if (outside.length) k.outside = outside;",
+    "to": "",
+    "about": "a branded title on the VIN's listing outside the search is forgotten"
+  },
+  {
+    "name": "cut-list-is-whole",
+    "file": "src/lib/searches/read-all.ts",
+    "from": ": { rows: first, cut: true };",
+    "to": ": { rows: first, cut: false };",
+    "about": "the collector's 500 cheapest pass for the whole search"
+  },
+  {
+    "name": "failed-read-is-nothing",
+    "file": "src/app/searches/board-data.ts",
+    "from": "unread: missed || !seen.ok || parts.some((p) => !p),",
+    "to": "unread: false,",
+    "about": "a read that failed passes for nothing found"
+  },
+  {
+    "name": "feed-erases-page",
+    "file": "src/lib/searches/store.ts",
+    "from": "  rows = keepPageReads(rows, had);",
+    "to": "",
+    "about": "the dealer feed's blank copy overwrites an accident the page reported"
+  },
+  {
+    "name": "next-car-same-address",
+    "file": "src/lib/searches/match.ts",
+    "from": "if (otherCar(row.vin ?? row.car.vin, prev?.vin)) return row;",
+    "to": "",
+    "about": "another car at a stored address takes the old one's clean history"
+  },
+  {
+    "name": "rules-unread-pass",
+    "file": "src/app/searches/board-data.ts",
+    "from": "newestAnswers(r.ok && mine ?",
+    "to": "newestAnswers(r.ok ?",
+    "about": "deep checks count though his rules couldn't be read"
+  },
+  {
+    "name": "ai-sentence-unchecked",
+    "file": "src/lib/verdict/analyst.ts",
+    "from": "bad(claimProblems(text, cites.map((c) => byId.get(c)!), question))",
+    "to": "bad([])",
+    "about": "an AI sentence isn't held to the facts it cites"
+  },
+  {
+    "name": "ai-promise-kept",
+    "file": "src/lib/verdict/analyst.ts",
+    "from": "|| [...problems].some((p) => GRAVE.has(p))) return null;",
+    "to": ") return null;",
+    "about": "\"safe to buy\", a confidence score or a rank passes"
+  },
+  {
+    "name": "ai-ad-writes-facts",
+    "file": "src/lib/verdict/analyst.ts",
+    "from": ".replace(/\\s+/g, \" \").trim();\n  const lines",
+    "to": ";\n  const lines",
+    "about": "the ad's text can write a fact line of its own"
+  },
+  {
+    "name": "ai-no-from-unknown",
+    "file": "src/lib/ai/claims.ts",
+    "from": "if (!ways.has(t.way)) { out.add(\"flipped\"); continue; }",
+    "to": "if (!ways.has(t.way)) continue;",
+    "about": "\"not known\" becomes \"none\""
+  },
+  {
+    "name": "ai-at-least-dropped",
+    "file": "src/lib/ai/claims.ts",
+    "from": "same.every((h) => h.q.atLeast)) out.add(\"at-least\");",
+    "to": "same.every((h) => h.q.atLeast)) void 0;",
+    "about": "\"at least one\" becomes \"one\""
+  },
+  {
+    "name": "ai-any-unit",
+    "file": "src/lib/ai/claims.ts",
+    "from": "(h.q.unit === q.unit || (",
+    "to": "(true || (",
+    "about": "miles pass for dollars or years"
+  },
+  {
+    "name": "ai-price-field-ignored",
+    "file": "src/lib/ai/claims.ts",
+    "from": "!known.some((k) => [...f].some((x) => k.has(x)))) out.add(\"field\");",
+    "to": "!known.length) out.add(\"field\");",
+    "about": "one price passes for another (asking, fair, offer)"
+  },
+  {
+    "name": "ai-other-car",
+    "file": "src/lib/ai/claims.ts",
+    "from": "(talksOther || !others.has(s.fact))",
+    "to": "true",
+    "about": "another car's fact is said of this one"
+  },
+  {
+    "name": "ai-free-next-step",
+    "file": "src/lib/verdict/analyst-next.ts",
+    "from": "ok.find((s) => s === picked) ?? ok[0]",
+    "to": "(picked as NextStep) ?? ok[0]",
+    "about": "the AI makes up its own next step"
+  },
+  {
+    "name": "other-row-clears-brand",
+    "file": "src/lib/evidence/parse.ts",
+    "from": " || row === \"problem\") {",
+    "to": ") {",
+    "about": "a Carfax's \"Problem Reported\" under Damage Brands is cleared by No Problem under another row"
+  },
+  {
+    "name": "old-price-reviewed",
+    "file": "src/lib/searches/deep-ai.ts",
+    "from": "if (asked.length && !asked.includes(result.price)) return null;",
+    "to": "",
+    "about": "an AI review made later reads facts from another asking price"
+  },
+  {
+    "name": "history-unknown-passes",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (accident.state === \"unknown\") return out(",
+    "to": "if (false as boolean) return out(",
+    "about": "a car with no accident history is recommended"
+  },
+  {
+    "name": "old-history-passes",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "zeroHistoryDays: 30,",
+    "to": "zeroHistoryDays: 3_000,",
+    "about": "a months-old \"no accidents\" still clears"
+  },
+  {
+    "name": "title-unknown-passes",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (!titleOk) return out(",
+    "to": "if (false as boolean) return out(",
+    "about": "a car with no title on record is recommended"
+  },
+  {
+    "name": "branded-passes",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (title.state === \"branded\") return out(",
+    "to": "if (false as boolean) return out(",
+    "about": "a branded title isn't excluded"
+  },
+  {
+    "name": "accident-passes",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (hurt) return out(\"review\"",
+    "to": "if (false as boolean) return out(\"review\"",
+    "about": "a reported accident isn't held for review"
+  },
+  {
+    "name": "scam-words-pass",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (words?.serious.length) return out(",
+    "to": "if (false as boolean) return out(",
+    "about": "the listing check's serious findings don't count"
+  },
+  {
+    "name": "stale-offer-passes",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (!offerFresh) return out(",
+    "to": "if (false as boolean) return out(",
+    "about": "an offer nobody read for a day is recommended"
+  },
+  {
+    "name": "deep-check-skipped",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (deep.state === \"none\") return out(",
+    "to": "if (false as boolean) return out(",
+    "about": "a car never deep-checked is recommended"
+  },
+  {
+    "name": "old-deep-check-passes",
+    "file": "src/lib/searches/deep-complete.ts",
+    "from": "age >= DEEP_VALID_DAYS * 86_400_000",
+    "to": "age >= 99 * DEEP_VALID_DAYS * 86_400_000",
+    "about": "a deep check from last month still counts"
+  },
+  {
+    "name": "alert-not-rechecked",
+    "file": "src/lib/searches/run-view.ts",
+    "from": "if (!all.some((d) => d.outcome === \"best\"",
+    "to": "if (!all.some((d) => d.outcome !== \"unavailable\"",
+    "about": "a queued note stands though the board no longer backs its car"
+  },
+  {
+    "name": "other-cars-vin",
+    "file": "src/lib/listing/parse.ts",
+    "from": "= vinUnclear ? { vin: null, typed: null } : own.vin",
+    "to": "= own.vin",
+    "about": "with two cars' VINs on the page, the first one is taken"
+  },
+  {
+    "name": "total-loss-hidden",
+    "file": "src/lib/listing/parse.ts",
+    "from": "total loss (?:event )?(?:reported|indicated)",
+    "to": "total loss nobody says this",
+    "about": "a pasted \"Total loss reported\" shows nothing"
+  },
+  {
+    "name": "own-accident-hidden",
+    "file": "src/lib/listing/parse.ts",
+    "from": "OWN_ACCIDENT)) return \"reported\";",
+    "to": "OWN_ACCIDENT)) return \"none\";",
+    "about": "a history box's zero hides the accident the seller names"
+  },
+  {
+    "name": "paste-fee-of-wrong-state",
+    "file": "src/lib/listing/parse.ts",
+    "from": "place?.slice(-2) ?? null);",
+    "to": "\"MD\");",
+    "about": "a pasted page's fee list is read for a state the car isn't in"
+  },
+  {
+    "name": "paste-fee-in-price-added",
+    "file": "src/lib/listing/parse.ts",
+    "from": "if (inPrice || (",
+    "to": "if ((",
+    "about": "a fee already in the price is added again"
+  },
+  {
+    "name": "list-is-its-first-car",
+    "file": "src/lib/listing/subject.ts",
+    "from": "room(owners[0]) >= 500",
+    "to": "room(owners[0]) >= 0",
+    "about": "a page of cars speaks for its first one"
+  },
+  {
+    "name": "rollback-on-other-listing",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": " || live.some((x) => wentDown(x) && !x.stop && !newAccountDoubt(x));",
+    "to": ";",
+    "about": "a VIN whose miles went down on another listing is still a pick"
+  },
+  {
+    "name": "deep-check-other-miles",
+    "file": "src/lib/searches/deep-complete.ts",
+    "from": "if (miles != null && d.miles != null &&",
+    "to": "if (false && miles != null && d.miles != null &&",
+    "about": "a deep check made at other miles still counts"
+  },
+  {
+    "name": "note-without-his-rules",
+    "file": "src/lib/searches/phone.ts",
+    "from": "withRules(d, rules)",
+    "to": "withRules(d, null)",
+    "about": "the phone note ignores his saved rules"
+  },
+  {
+    "name": "note-forgets-other-listings",
+    "file": "src/lib/searches/phone.ts",
+    "from": "const twins = view.twins;",
+    "to": "const twins = twinsByVin([{ reviewed: cars }]);",
+    "about": "the phone note forgets the VIN's listings outside the run"
+  },
+  {
+    "name": "conditional-price-drops-car",
+    "file": "src/lib/deal/collect.ts",
+    "from": "if (conditional != null) l.price = conditional;",
+    "to": "",
+    "about": "a page with a financing-only price is dropped with its accidents"
+  },
+  {
+    "name": "site-line-is-no-fee",
+    "file": "src/lib/deal/page-fee.ts",
+    "from": "if (SITE_LINE.test(s) && !/\\$/.test(s)) continue;",
+    "to": "",
+    "about": "\"No additional dealer fees\" counts as a promised $0"
+  },
+  {
+    "name": "home-page-reads-clock",
+    "file": "src/lib/listing/parse.ts",
+    "from": "!!subject && carsNamed(t).some((c) => sameCar(c, subject));",
+    "to": "carsNamed(t).some((c) => !!subject && sameCar(c, subject));",
+    "about": "the home page can't be built: the reader asks what day it is"
+  },
+  {
+    "name": "uncounted-call-made",
+    "file": "src/lib/usage.ts",
+    "from": "if (!(await add(p, n))) return cant;",
+    "to": "await add(p, n);",
+    "about": "a paid lookup goes out although its count wasn't stored"
+  },
+  {
+    "name": "meter-unreadable-go",
+    "file": "src/lib/usage.ts",
+    "from": "  const used = await meterWithGuests();\n  if (!used) return cant;\n  for (const [p] of asked)",
+    "to": "  const used = await meterWithGuests();\n  if (!used) return null;\n  for (const [p] of asked)",
+    "about": "a paid lookup goes out although the month's total can't be read"
+  },
+  {
+    "name": "quota-line-past-free",
+    "file": "src/lib/usage.ts",
+    "from": "export const LAST_LINE = 0.98;",
+    "to": "export const LAST_LINE = 1.1;",
+    "about": "simultaneous checks run past the free quota"
+  },
+  {
+    "name": "called-before-counted",
+    "file": "src/lib/meter.ts",
+    "from": "    if (no) throw new QuotaRefused(no);",
+    "to": "",
+    "about": "a refused lookup is made anyway"
+  },
+  {
+    "name": "late-page-wins",
+    "file": "src/lib/searches/match.ts",
+    "from": "Date.parse(sent.car.seenAt) < Date.parse(was.seenAt);",
+    "to": "false;",
+    "about": "an older page that arrives late replaces what a newer one said"
+  },
+  {
+    "name": "kept-answer-other-words",
+    "file": "src/lib/searches/listing-check.ts",
+    "from": "decoded, checkText(r)]);",
+    "to": "decoded, r.url]);",
+    "about": "a listing's kept check is used after its words changed"
+  },
+  {
+    "name": "picks-read-last",
+    "file": "src/lib/searches/listed-plan.ts",
+    "from": ".slice(0, PICKS_FIRST);",
+    "to": ".slice(0, 0);",
+    "about": "picks are re-read only after pages that can close their site"
+  },
+  {
+    "name": "refused-page-asked-again",
+    "file": "src/lib/searches/listed.ts",
+    "from": "return now.getTime() < restEnds(e);",
+    "to": "return now.getTime() < 0 * restEnds(e);",
+    "about": "a page that keeps refusing is opened again every run"
+  },
+  {
+    "name": "check-waits-for-eligibility",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "x.grade === \"great\").map",
+    "to": "x.grade === \"great\" && false).map",
+    "about": "a potential Great deal isn't checked until it already has what the check would find (P0, 2026-12-26)"
+  },
+  {
+    "name": "blocked-check-counts",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": ".filter((d) => d.key === listingKey(r.url) || d.done?.pageRead === true || settled(d, r));",
+    "to": ";",
+    "about": "an ad counts as checked because the same car's blocked listing was"
+  },
+  {
+    "name": "one-check-per-vin",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "    const keys = listingKeys(x);\n",
+    "to": "    const keys = [...listingKeys(x), vinOfCar(x)];\n",
+    "about": "only one seller's ad of a VIN is ever checked (P0, 2026-12-26)"
+  },
+  {
+    "name": "gap-not-counted",
+    "file": "src/lib/searches/work.ts",
+    "from": "if (!say) missing.push(id);",
+    "to": "",
+    "about": "an offer nothing accounts for isn't counted"
+  },
+  {
+    "name": "lost-item-not-counted",
+    "file": "src/lib/searches/work.ts",
+    "from": "return current.get(id) === 1 ? [] : [id];",
+    "to": "return [];",
+    "about": "the end-of-run check never finds a lost offer"
+  },
+  {
+    "name": "lease-never-ends",
+    "file": "src/lib/searches/work.ts",
+    "from": "&& Date.parse(same.lease) > now.getTime();",
+    "to": ";",
+    "about": "a check whose PC stopped stays running for ever"
+  },
+  {
+    "name": "told-again",
+    "file": "src/lib/searches/work.ts",
+    "from": "...(toldAt <= r.price ? { told: true } : {}),",
+    "to": "...(same?.told ? { told: true } : {}),",
+    "about": "a refused page makes a pick news a second time"
+  },
+  {
+    "name": "wait-starts-over",
+    "file": "src/lib/searches/work.ts",
+    "from": "? same.at : since, changed",
+    "to": "? same.at : iso, changed",
+    "about": "a price that keeps moving hides how long an offer has waited"
+  },
+  {
+    "name": "fee-not-in-limit",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "(exactFee ? docFee : 0)",
+    "to": "0",
+    "about": "a dealer fee that takes the car over his limit isn't counted"
+  },
+  {
+    "name": "fee-counted-twice",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "const docFee = r.car.feesIncluded ? 0 : r",
+    "to": "const docFee = r",
+    "about": "a fee already in the price is added again"
+  },
+  {
+    "name": "state-maximum-as-fee",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "const exactFee = !r.car.fee || feeIsExact(r.car.fee);",
+    "to": "const exactFee = true;",
+    "about": "a state's legal maximum is taken for the dealer's fee"
+  },
+  {
+    "name": "blocked-listing-shown",
+    "file": "src/lib/searches/review.ts",
+    "from": "(opens(r) ? 4 : 0)",
+    "to": "0",
+    "about": "a car is shown under the listing that couldn't be read"
+  },
+  {
+    "name": "back-to-before-is-lost",
+    "file": "src/lib/searches/work.ts",
+    "from": "  const ids = new Set(out.map((x) => x.id));",
+    "to": "  const ids = new Set<string>();",
+    "about": "an offer whose price went back to what it was is lost on the PC's disk (2026-12-26)"
+  },
+  {
+    "name": "review-of-older-evidence",
+    "file": "src/lib/searches/deep-complete.ts",
+    "from": "if (rev && d.rev && d.rev !== rev)",
+    "to": "if (false)",
+    "about": "a pick rests on a deep check made before its history was known (2026-12-26)"
+  },
+  {
+    "name": "paid-before-ready",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "turn(\"great\", true)",
+    "to": "turn(\"great\", false)",
+    "about": "a paid price check is spent on a car still missing something, and again when it isn't"
+  },
+  {
+    "name": "cheap-first-for-ever",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "seenBefore(a) - seenBefore(b) || best(a, b)",
+    "to": "best(a, b)",
+    "about": "cars checked before keep taking the places of ones never checked"
+  },
+  {
+    "name": "reused-address-blocks-the-next-car",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "listingKeys(r).filter((k) => !known.has(k))",
+    "to": "listingKeys(r).filter((k) => k === listingKey(r.url) || !known.has(k))",
+    "about": "the price of a car gone from an address counts as the next car's check (2026-12-27)"
+  },
+  {
+    "name": "shared-address-turns-for-ever",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "if (!mine.length && sharedWith(r, i.board, i.answers)) return false;",
+    "to": "",
+    "about": "two cars at one address take each other's check for ever"
+  },
+  {
+    "name": "out-the-door-fee-kept",
+    "file": "src/lib/deal/collect.ts",
+    "from": "!says && saysFeesIn(",
+    "to": "!says && feesIncluded(",
+    "about": "a saved car keeps 'fees included' read from its out-the-door price (2026-12-27)"
+  },
+  {
+    "name": "wait-measured-from-the-last-change",
+    "file": "src/lib/searches/work.ts",
+    "from": "first: prev?.first ?? prev?.at ?? iso,",
+    "to": "first: same ? (prev?.first ?? iso) : iso,",
+    "about": "how long an offer took to start is lost when its evidence changes (2026-12-27)"
+  },
+  {
+    "name": "patient-unknown-is-zero",
+    "file": "src/lib/patient/money.ts",
+    "from": "high: lines.some((l) => l.status === \"unknown\") ? null : sum(\"high\")",
+    "to": "high: sum(\"high\")",
+    "about": "a cost nobody knows counts as nothing"
+  },
+  {
+    "name": "patient-savings-ignored",
+    "file": "src/lib/patient/money.ts",
+    "from": "breakEven - i.savings",
+    "to": "breakEven",
+    "about": "the trip may eat the savings the owner asks for"
+  },
+  {
+    "name": "patient-optimistic-rival",
+    "file": "src/lib/patient/policy.ts",
+    "from": "lowAgainst(rival, mine) - home.high;",
+    "to": "rival.home.high! - home.low;",
+    "about": "a car wins on its best case against the other's worst"
+  },
+  {
+    "name": "patient-old-quote",
+    "file": "src/lib/patient/policy.ts",
+    "from": "age <= QUOTE_DAYS * 86_400_000",
+    "to": "age >= 0",
+    "about": "a quote from last month is taken as today's price"
+  },
+  {
+    "name": "patient-badge-premium",
+    "file": "src/lib/patient/policy.ts",
+    "from": "!left.some((y) => y !== x && beats(y.costed, x.costed))",
+    "to": "true",
+    "about": "a dearer trim stays above the same car for less"
+  },
+  {
+    "name": "patient-held-car-forgotten",
+    "file": "src/lib/patient/policy.ts",
+    "from": "beats(y, x)), ...held];",
+    "to": "beats(y, x))];",
+    "about": "a nearby car held for its price alone no longer counts against a far one"
+  },
+  {
+    "name": "patient-own-listings-counted",
+    "file": "src/lib/patient/benchmark.ts",
+    "from": "(vin && vinOf(r) === vin) || mine.has(listingKey(r.url)) || ",
+    "to": "",
+    "about": "a car is compared with its own copies"
+  },
+  {
+    "name": "patient-copies-counted",
+    "file": "src/lib/patient/benchmark.ts",
+    "from": "  return onceEach(like);",
+    "to": "  return like;",
+    "about": "one car on 20 sites is 20 cars"
+  },
+  {
+    "name": "patient-refused-day-searched",
+    "file": "src/lib/patient/history.ts",
+    "from": "d.pages > 0 && d.refused / d.pages < 0.5",
+    "to": "d.pages > 0",
+    "about": "a day the sites refused counts as a day without bargains"
+  },
+  {
+    "name": "patient-shared-waits",
+    "file": "src/lib/patient/history.ts",
+    "from": "starts.find((x) => x > at + 30 * DAY - 1)",
+    "to": "starts.find((x) => x > at)",
+    "about": "overlapping waits are counted as separate ones"
+  },
+  {
+    "name": "patient-near-misses-unbounded",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": ".slice(0, Math.max(0, nearLeft))",
+    "to": "",
+    "about": "near misses can use up the day's free checks"
+  },
+  {
+    "name": "patient-near-miss-with-a-warning",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "stops.every((f) => f.text.includes(TOO_CHEAP))",
+    "to": "stops.some((f) => f.text.includes(TOO_CHEAP))",
+    "about": "a scam sign no longer keeps a cheap car out of the free checks"
+  },
+  {
+    "name": "floor-over-his-limit",
+    "file": "src/lib/searches/review.ts",
+    "from": "Math.min(s.market.p10, s.maxPrice)",
+    "to": "s.market.p10",
+    "about": "the cheapest cars he wants are never searched"
+  },
+  {
+    "name": "kbb-prices-a-car",
+    "file": "src/lib/assistant/apply.ts",
+    "from": "name !== \"KBB\"",
+    "to": "name !== \"\"",
+    "about": "a Kelley Blue Book value prices a car"
+  }
+]

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ExternalLink } from "@/components/ExternalLink";
+import { CarOptions } from "@/components/CarOptions";
+import { carFill } from "@/lib/listing/paste";
 import { cardToCar, COLLECTED_MAX_DAYS, loadCollected, mergeCollected, readCollectHash, saveCollected } from "@/lib/deal/collect";
 import type { MarketCar } from "@/lib/deal/market";
 import { mi, usd } from "@/lib/format";
@@ -66,8 +67,13 @@ export function CollectReceiver() {
                   {usd(c.price)}
                   {c.miles != null ? ` · ${mi(c.miles)}` : <span className="text-sm text-muted"> · miles not shown</span>}{" "}
                   {c.seenAt ? <span className="text-sm text-muted">collected {ageText(c.seenAt)} </span> : null}
-                  {c.url && <ExternalLink href={c.url} className="link text-sm">Open listing</ExternalLink>}
                 </span>
+                <CarOptions
+                  className="basis-full"
+                  car={[c.year, c.make, c.model].filter(Boolean).join(" ") || "Car"}
+                  url={c.url}
+                  fill={carFill({ name: [c.year, c.make, c.model].filter(Boolean).join(" "), price: c.price, miles: c.miles, vin: c.vin, url: c.url })}
+                />
               </li>
             ))}
           </ul>

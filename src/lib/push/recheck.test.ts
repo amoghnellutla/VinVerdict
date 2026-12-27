@@ -12,6 +12,8 @@ vi.mock("@/lib/searches/store", async (orig) => ({
   listFound: async (id: number) => ({ ok: true, value: db.found.get(id) ?? [] }),
   listCollectorRuns: async () => (db.runs ? { ok: true, value: db.runs } : { ok: false, reason: "error" }),
 }));
+vi.mock("@/app/actions/rules", () => ({ myRulesAction: async () => ({ rules: { maxAsking: null, cleanTitle: true, noAccidents: true, models: [], preferColor: null }, saved: false }) }));
+vi.mock("@/lib/deal/history-link-fetch", () => ({ dealerPage: async () => null }));
 vi.mock("@/lib/searches/vin-info", () => ({ vinInfo: async (vins: string[]) => fakeDecode(vins) }));
 
 const { inboxWithdrawn } = await import("./recheck");

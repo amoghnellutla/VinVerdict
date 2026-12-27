@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { DEEP_CHECK_CALLS, DEEP_KEPT_PER_DAY, dealerAllowance, dealerBlock, deepAllowance, deepBudget, MONTHLY_LIMIT, type Provider } from "./usage";
+import { DEEP_CHECK_CALLS, DEEP_KEPT_PER_DAY, dealerAllowance, dealerBlock, deepAllowance, deepBudget, deepGate, MONTHLY_LIMIT, type Provider } from "./usage";
 
 // Dec 11 of a 31-day month: 21 days left, today included. MarketCheck: 475 usable under the 5% margin.
 const now = new Date("2026-12-11T15:00:00Z");
@@ -138,5 +138,27 @@ describe("the allowances from the meter", () => {
     expect(r.why).toMatch(/never risks a paid call/);
     expect(r.note).toMatch(/never risks a paid call/);
     expect(await dealerBlock(1)).toMatch(/never risks a paid call/);
+  });
+});
+
+// R14: past the day's share, the month's quota or a meter that can't be read, a free report says why it isn't priced.
+describe("the next deep check: paid, free or none", () => {
+  it("inside the day's share: the paid check", () => {
+    expect(deepGate({ left: 1, why: null }, 0, 0, 2)).toEqual({ run: "paid" });
+  });
+  it("the month used up on the 31st: a free report that says so, never 'today's priced check has run'", () => {
+    const b = deepAllowance({ used: meter(475), now: new Date("2026-12-31T23:30:00Z"), today: 0 });
+    expect(b.left).toBe(0);
+    const g = deepGate(b, 0, 0, 2);
+    expect(g.run).toBe("free");
+    expect(g.noPrice).toMatch(/used up/);
+    expect(g.noPrice).not.toMatch(/today's priced/);
+  });
+  it("an unreadable meter: a free report that says so", () => {
+    expect(deepGate({ left: 0, why: "Can't read the free lookup meter right now, so no deep check runs (VinVerdict never risks a paid call)." }, 1, 1, 2).noPrice).toMatch(/Can't read the free lookup meter/);
+  });
+  it("the day's free reports used (a restart re-sends the same counts): none", () => {
+    expect(deepGate({ left: 0, why: "x" }, 3, 1, 2)).toEqual({ run: "none" });
+    expect(deepGate({ left: 0, why: "x" }, 3, 1, 2)).toEqual({ run: "none" });
   });
 });

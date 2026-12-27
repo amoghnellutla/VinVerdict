@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { capFor, DOC_FEE_CAPS, dealerSite, dealerSiteFee, dealerSiteIncludesFee, feedBase, feeFor, feeIsExact } from "./fees";
+import { capFor, DOC_FEE_CAPS, dealerSite, feedBase, feeFor, feeIsExact } from "./fees";
 import { betterForTheMoney, soldSummary, underPressure } from "./insights";
 import type { MarketCar } from "./market";
+import { pageFee } from "./page-fee";
 import { rankDeal } from "./rank";
 
 describe("a car's dealer fee, best source first (Amogh, 2026-12-06)", () => {
@@ -29,13 +30,13 @@ describe("a car's dealer fee, best source first (Amogh, 2026-12-06)", () => {
     for (const [st, c] of Object.entries(DOC_FEE_CAPS)) expect(c.source.href, st).toMatch(/^https:\/\/[^/]*(?:\.gov|\.us|ark\.org|revisor\.mn\.gov|oregonlegislature\.gov|mgaleg\.maryland\.gov|legis\.iowa\.gov|lmvc\.la\.gov|mmvc\.ms\.gov)\//);
   });
   it("reads a dealer's fee the way real dealer sites word it (Dec 2026)", () => {
-    expect(dealerSiteFee("Original price $18,339 Dealer fee $899")).toBe(899);
-    expect(dealerSiteFee("See dealer for details. Tax, tag, title, license and $399 service fee (unless itemized above) are extra.")).toBe(399);
-    expect(dealerSiteFee("Doc Fee:\n$180")).toBe(180);
-    expect(dealerSiteFee("Figures exclude taxes, title, registration, and dealer fees unless otherwise noted.")).toBeNull();
-    expect(dealerSiteFee("Dealer fee $18,339")).toBeNull();
-    expect(dealerSiteIncludesFee("The vehicle price includes the documentation fee. Sales tax, state Tag & Title fees are not.")).toBe(true);
-    expect(dealerSiteIncludesFee("Prices exclude dealer fees")).toBe(false);
+    expect(pageFee("Original price $18,339 Dealer fee $899")?.amount).toBe(899);
+    expect(pageFee("See dealer for details. Tax, tag, title, license and $399 service fee (unless itemized above) are extra.")?.amount).toBe(399);
+    expect(pageFee("Doc Fee:\n$180")?.amount).toBe(180);
+    expect(pageFee("Figures exclude taxes, title, registration, and dealer fees unless otherwise noted.")).toBeNull();
+    expect(pageFee("Dealer fee $18,339")).toBeNull();
+    expect(pageFee("The vehicle price includes the documentation fee. Sales tax, state Tag & Title fees are not.")?.included).toBe(true);
+    expect(pageFee("Prices exclude dealer fees")).toBeNull();
   });
   it("keys a fee by the dealer's own website, never a marketplace", () => {
     expect(dealerSite("https://www.toyotaofashland.com/used/123")).toBe("toyotaofashland.com");
