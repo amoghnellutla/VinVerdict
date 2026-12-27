@@ -6,6 +6,7 @@ import type { SearchInput } from "./match";
 import type { FoundListing } from "./store";
 import type { MarketCar } from "@/lib/deal/market";
 import { vinCheckDigit } from "@/lib/vin";
+import { onSite } from "@/lib/host";
 
 const NOW = new Date("2026-12-26T18:00:00Z");
 const SEARCH: SearchInput = { name: "Camry", make: "Toyota", model: "Camry", hybrid: true, minYear: 2013, maxYear: 2017, maxPrice: 15_000, maxMiles: null, maxPerYear: null, seller: "all", cleanTitle: false, zip: null };
@@ -40,7 +41,7 @@ describe("a well-priced car that lacks only its VIN", () => {
   it(`at most ${VIN_READS_PER_SITE} on one site a run, and the other sites' still come`, () => {
     const p = plan([...Array.from({ length: 7 }, (_, i) => at("autotrader.com", i)), at("cars.com", 9)]);
     expect(p.filter((x) => x.url.includes("autotrader"))).toHaveLength(VIN_READS_PER_SITE);
-    expect(p.some((x) => x.url.includes("cars.com"))).toBe(true);
+    expect(p.some((x) => onSite(x.url, "cars.com"))).toBe(true);
   });
   it("read last time, it waits behind the ones never read; one taken down isn't read", () => {
     const e = (u: string, state: "listed" | "gone") => ({ key: listedKey(u), url: u, state, at: NOW.toISOString() });

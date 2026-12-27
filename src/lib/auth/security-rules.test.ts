@@ -17,7 +17,7 @@ function files(dir: string, ext = /\.(ts|tsx|js|mjs)$/): string[] {
   if (statSync(abs).isFile()) return [dir];
   return readdirSync(abs).flatMap((f) => {
     const p = join(dir, f);
-    if (/node_modules|[\\/]dist$/.test(p)) return [];
+    if (p.includes("node_modules") || /[\\/]dist$/.test(p)) return [];
     return statSync(join(ROOT, p)).isDirectory() ? files(p, ext) : ext.test(f) && !/\.test\./.test(f) ? [p] : [];
   });
 }

@@ -138,7 +138,28 @@ function wayOf(clause: string, at: number, len: number): Way {
   return "yes";
 }
 
-const ASK = /^(?:(?:so|still|then|and|but|first|also|please|always|next|before [^,]+|if [^,]+),?\s+)*(?:ask|get|check|have|see|confirm|verify|request|read|run|call|make sure|don't|do not|never|test|inspect|look|find out|obtain|insist|demand|review|contact|order|pull|settle|compare|consider|wait|walk|skip|move on|treat|bring|take|use|negotiate|offer|expect|resolve|clarify|secure|require|schedule|arrange|need)\b/i;
+const VERBS = "(?:ask|get|check|have|see|confirm|verify|request|read|run|call|make sure|don't|do not|never|test|inspect|look|find out|obtain|insist|demand|review|contact|order|pull|settle|compare|consider|wait|walk|skip|move on|treat|bring|take|use|negotiate|offer|expect|resolve|clarify|secure|require|schedule|arrange|need)";
+const ASK_NOW = new RegExp(`^${VERBS}\\b`, "i");
+const ASK_LATER = new RegExp(`\\S\\s+${VERBS}\\b`, "i");
+/** Whether a line tells him to do something ("Then, before you go, ask for the title"). Read a word or phrase at a time: one pattern for it all could take forever on a crafted line. */
+export function asks(line: string): boolean {
+  for (let t = line; t; ) {
+    if (ASK_NOW.test(t)) return true;
+    const lead = /^(?:so|still|then|and|but|first|also|please|always|next),?\s+/i.exec(t);
+    if (lead) {
+      t = t.slice(lead[0].length);
+      continue;
+    }
+    // "If it's still there, ask" and "Before paying ask": the words up to the comma, then what follows it.
+    const when = /^(?:before|if) ([^,]+)/i.exec(t);
+    if (!when) return false;
+    if (ASK_LATER.test(when[1])) return true;
+    const rest = t.slice(when[0].length);
+    if (!/^,\s/.test(rest)) return false;
+    t = rest.slice(1).trimStart();
+  }
+  return false;
+}
 /** Clauses: sentences, and the halves of one that sets two things side by side. */
 const clausesOf = (t: string) => t.split(/(?<=[.!?])\s+(?=[A-Z0-9"$])|;\s*|:\s+(?=[a-z])|,\s*(?=(?:but|while|although|though|even though|whereas|yet|so)\b)|\s+(?=(?:while|although|even though|whereas)\b)/).map((c) => c.trim()).filter(Boolean);
 const bare = (c: string) => c.replace(/^(?:but|while|although|though|even though|whereas|yet|so|and)\s+/i, "");
@@ -225,7 +246,7 @@ export function claimProblems(said: string, cited: Fact[], question: string | nu
 
   for (const raw of clausesOf(whole)) {
     const c = bare(raw);
-    const ask = ASK.test(c);
+    const ask = asks(c);
     const mine = quantities(c);
     for (const q of mine) {
       if (asked.some((a) => a.v === q.v)) continue;
@@ -259,7 +280,7 @@ export function claimProblems(said: string, cited: Fact[], question: string | nu
       const at = c.toLowerCase().indexOf(n.toLowerCase());
       if (at < 0) continue;
       // "Read a report (Carfax or AutoCheck)" names them without either having said anything.
-      const near = usable.filter((s) => s.text.toLowerCase().includes(n.toLowerCase()) && !ASK.test(s.text));
+      const near = usable.filter((s) => s.text.toLowerCase().includes(n.toLowerCase()) && !asks(s.text));
       if (!near.length) { if (!ask && !OPEN.test(c) && SITES.includes(n)) out.add("whose"); continue; }
       const q = mine.find((x) => x.at > at && x.unit !== "bare") ?? [...mine].reverse().find((x) => x.at < at && x.unit !== "bare");
       if (q && !near.some((s) => quantities(s.text).some((x) => x.v === q.v)) && near.some((s) => quantities(s.text).length) && have.some((h) => h.q.v === q.v)) out.add("whose");
@@ -314,7 +335,7 @@ export function claimProblems(said: string, cited: Fact[], question: string | nu
  */
 const FINITE = /\b(?:is|are|was|were|has|had|have|been|exists?|reports|reported|shows|says|asks|lied|includes|requires|confirms|meets|comes|came|sold|starts|checks|passed|would|won't)\b|\b(?:it|there|that)'s\b/i;
 const TO_COME = /^(?:if|once|when|unless|a|an|any|proof|evidence)\b|^(?!.*\b(?:carfax|autocheck)\b)(?:[\w-]+ ){0,4}(?:report|history|inspection|test|quote|check) (?:shows|confirms|verifies|reveals|proves|comes back)\b/i;
-export const statesNow = (said: string) => FINITE.test(norm(said)) && !TO_COME.test(norm(said)) && !ASK.test(norm(said)) && !/\bif\b/i.test(said);
+export const statesNow = (said: string) => FINITE.test(norm(said)) && !TO_COME.test(norm(said)) && !asks(norm(said)) && !/\bif\b/i.test(said);
 export function conditionProblems(said: string, facts: Fact[], question: string | null = null): ClaimProblem[] {
   const p = claimProblems(said, facts, question);
   if (statesNow(said)) return p;

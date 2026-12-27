@@ -20,6 +20,15 @@ import type { Answer } from "./score";
 const live = process.env.AI_LIVE === "1";
 const CAP = 60;
 const COUNT = ".tmp/ai-live-count.json";
+/** Requests made so far today, kept between runs. */
+function countSoFar(): Record<ProviderId | "all", number> {
+  try {
+    return JSON.parse(readFileSync(COUNT, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    return { all: 0, glm: 0, gemini: 0, groq: 0 };
+  }
+}
 const PAUSE_MS = 9_000;
 
 function loadKeys() {
@@ -36,7 +45,7 @@ describe.skipIf(!live)("AI review quality, live", () => {
     loadKeys();
     mkdirSync(".tmp", { recursive: true });
     const run = (process.env.AI_RUN ?? "run").replace(/[^\w-]/g, "");
-    const count: Record<ProviderId | "all", number> = existsSync(COUNT) ? JSON.parse(readFileSync(COUNT, "utf8")) : { all: 0, glm: 0, gemini: 0, groq: 0 };
+    const count: Record<ProviderId | "all", number> = countSoFar();
     const usable = PROVIDERS.filter((p) => onlyFree(p) && process.env[p.keyEnv]);
     const stopped = new Set<ProviderId>();
     const out: Answer[] = [];

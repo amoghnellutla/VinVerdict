@@ -32,20 +32,20 @@ export function deepOption(r: Pick<Reviewed, "url" | "alsoOn" | "vin" | "car" | 
  * of a car that was checked on another's.
  */
 export function deepByListing(deep: DeepAnswers, now: Date, sightings: { vin: string; url: string }[] = []): Record<string, DeepOption> {
-  const out: Record<string, DeepOption> = {};
+  const out = new Map<string, DeepOption>();
   const byVin = new Map<string, DeepOption>();
   for (const [key, d] of [...deep].sort(([, a], [, b]) => Date.parse(b.at) - Date.parse(a.at))) {
     const o = { href: `/reports/car?u=${encodeURIComponent(d.url)}#deep`, note: NOTE[deepState(d, d.price, now).state] };
-    out[key] = o;
+    out.set(key, o);
     const vin = d.vin?.toUpperCase();
     if (vin && !byVin.has(vin)) byVin.set(vin, o);
   }
-  for (const [vin, o] of byVin) out[`vin:${vin}`] = o;
+  for (const [vin, o] of byVin) out.set(`vin:${vin}`, o);
   for (const s of sightings) {
     const o = byVin.get(s.vin.toUpperCase());
-    if (o) out[listingKey(s.url)] ??= o;
+    if (o && !out.has(listingKey(s.url))) out.set(listingKey(s.url), o);
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 /** A deep check drawn on the page itself, at `href`. */

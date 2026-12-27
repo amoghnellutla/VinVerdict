@@ -2620,12 +2620,12 @@ def gather_page(win, status, url: str, walled: set[str], budget: float = DEEP_GA
             if resp.status in (403, 429):  # refusing this browser, whatever its page says: not asked again this run
                 walled.add(site)
             return why_not(f"the page answered {resp.status}", {"status": resp.status, "final": final})
-        if "facebook.com" in final and ("/login" in final or "checkpoint" in final):
+        if on_site(final, "facebook.com") and ("/login" in final or "checkpoint" in final):
             return why_not("a log-in wall")
-        if "facebook.com" in final:
+        if on_site(final, "facebook.com"):
             expand_fb(page, win.wait)
         history = read_history(page, win.wait, url)
-        if "truecar.com" in url:
+        if on_site(url, "truecar.com"):
             print(f"  History section {'read' if history else 'not shown'}: {url}")
         read_at = time.time()
         got = page.evaluate(READ_DEEP)
@@ -2681,10 +2681,19 @@ def iso_seconds(s) -> float | None:
         return None
 
 
+def on_site(url: str, site: str) -> bool:
+    """Whether a link is on this site or a subdomain of it, not one that only mentions its name."""
+    try:
+        host = (urllib.parse.urlsplit(url or "").hostname or "").lower()
+    except ValueError:
+        return False
+    return host == site or host.endswith("." + site)
+
+
 def listing_site(url: str) -> str:
     """The site a listing is on, by the names the run's bot-check memory uses ("facebook", "craigslist", "autotrader")."""
     host = (urllib.parse.urlsplit(url or "").hostname or "").lower()
-    if host.endswith("craigslist.org"):
+    if on_site(url, "craigslist.org"):
         return "craigslist"
     parts = host.removeprefix("www.").split(".")
     return parts[-2] if len(parts) >= 2 else host
@@ -3214,7 +3223,7 @@ def run(view: str = "hidden") -> int:
                 page.goto(u, wait_until="domcontentloaded", timeout=45000)
                 win.fit(force=True)
                 win.wait(4000)
-                if "facebook.com" in u:
+                if on_site(u, "facebook.com"):
                     expand_fb(page, win.wait)
                 if bot_wall(page):
                     # A bot check instead of the listing (Dec 17: CarGurus' "Verification Required" to a cold browser):
@@ -3222,7 +3231,7 @@ def run(view: str = "hidden") -> int:
                     print(f"  couldn't read a listing (bot check): {names.get(u) or u}" + (" (a good deal, not confirmed on its page)" if any(listing_key(d["url"]) == listing_key(u) for d in deals.values()) else ""))
                     continue
                 history = read_history(page, win.wait, u)
-                if "truecar.com" in u:
+                if on_site(u, "truecar.com"):
                     print(f"  History section {'read' if history else 'not shown'}: {u}")
                 text = with_history(history, page.evaluate("() => document.body.innerText"))
                 item = {"u": u, "t": text, "p": 1, "read_at": time.time()}
@@ -3238,7 +3247,7 @@ def run(view: str = "hidden") -> int:
             seen = state["seen"].setdefault(str(s["id"]), [])
             seen.append(u)
             state["seen"][str(s["id"])] = seen[-3000:]
-            if "facebook.com" in u:
+            if on_site(u, "facebook.com"):
                 # Read with its whole description (expand_fb): never opened again for that (best_opens).
                 state["fb_whole"] = (state.get("fb_whole") or [])[-4999:] + [listing_key(u)]
             opened += 1
@@ -3393,7 +3402,7 @@ def read_shared(url: str, out: Path) -> int:
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
             win.wait(5000)
             final = page.url
-            if "facebook.com" in final and ("/login" in final or "checkpoint" in final):
+            if on_site(final, "facebook.com") and ("/login" in final or "checkpoint" in final):
                 win.close()
                 answer(False, "Facebook asked to log in before showing this listing (the PC reads Facebook logged out): copy the listing's text into VinVerdict instead.")
                 return 1
@@ -3406,11 +3415,11 @@ def read_shared(url: str, out: Path) -> int:
                 answer(False, "That link opened a page that isn't a listing site VinVerdict reads.")
                 return 1
             # A Facebook description is cut at "See more": open it, so the check reads all of the seller's words.
-            if "facebook.com" in final:
+            if on_site(final, "facebook.com"):
                 expand_fb(page, win.wait)
             text = page.evaluate("() => document.body.innerText")[:8000]
             g = None
-            if "craigslist.org" in final:
+            if on_site(final, "craigslist.org"):
                 g = page.evaluate("() => { const m = document.querySelector('#map[data-latitude]'); return m ? [Number(m.dataset.latitude), Number(m.dataset.longitude)] : null }")
             win.close()
         payload = {"op": "shared", "url": shared_url(final), "t": text}

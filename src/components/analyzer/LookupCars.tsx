@@ -85,7 +85,7 @@ export function ProofCard({ c, otd, away, sameColor, myColor }: { c: RankedCar; 
       {c.photo && !broken ? (
         // A dealer's own photo, shown as-is (no referrer sent).
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={c.photo} alt={carTitle(c)} referrerPolicy="no-referrer" loading="lazy" onError={() => setBroken(true)} className="aspect-[4/3] w-full bg-surface-muted object-cover" />
+        <img src={`https://${c.photo.replace(/^https?:\/\//i, "")}`} alt={carTitle(c)} referrerPolicy="no-referrer" loading="lazy" onError={() => setBroken(true)} className="aspect-[4/3] w-full bg-surface-muted object-cover" />
       ) : (
         <div className="flex aspect-[4/3] w-full items-center justify-center bg-surface-muted text-sm text-muted">{c.photo ? "Photo on the listing" : "No photo in the listing"}</div>
       )}

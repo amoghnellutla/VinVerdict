@@ -11,6 +11,7 @@ import { PAGE, readAll, readFirst } from "./read-all";
 import { badNews, type Sighting } from "./review";
 import type { KnownRow } from "./known";
 import type { FoundSimilar } from "./similar";
+import { onSite } from "@/lib/host";
 
 /**
  * Saved searches and what they found, in Supabase, with the logged-in owner's session (row-level security limits
@@ -186,7 +187,7 @@ export async function vinSightings(vins: string[]): Promise<Result<Sighting[]>> 
     value: got.flatMap((x) => x.rows ?? []).map((s) => {
       // A Facebook listing saved with its seller's reviews could say "rebuilt" or "accident" from them (lib/deal/collect
       // `pageWordsFixed` reads such a row again, from words not asked for here): only its history section counts.
-      const words = !/facebook\.com/.test(s.url);
+      const words = !onSite(s.url, "facebook.com");
       return {
         vin: s.vin, url: s.url, price: s.price, source: s.source, firstSeen: s.firstSeen, lastSeen: s.lastSeen,
         miles: typeof s.miles === "number" && Number.isFinite(s.miles) ? s.miles : null,

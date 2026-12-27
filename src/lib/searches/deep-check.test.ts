@@ -23,6 +23,7 @@ vi.mock("@/lib/ai/client", () => ({
 }));
 
 import { deepCheck, searchRules } from "./deep-check";
+import { onSite } from "@/lib/host";
 
 const car = { url: "https://www.autotrader.com/cars-for-sale/vehicle/7", price: 9_900, vin: "4T1C11AK3MU436772", car: { year: 2021, make: "Toyota", model: "Camry", trim: "LE", miles: 183_086, vin: "4T1C11AK3MU436772", adText: "2021 Toyota Camry LE" } } as unknown as Reviewed;
 const opts = (ms: number) => ({ search: { maxPrice: 20_000 }, zip: "08540", claim: async () => null, untilMs: Date.now() + ms, now: new Date("2026-12-11T12:00:00Z") });
@@ -159,7 +160,7 @@ describe("the deep check of one car", () => {
     expect(report.seller.map((l) => l.text).join(" ")).not.toMatch(/CARFAX|one owner/i);
     expect(report.phone).toBeNull();
     expect(report.money.otd.lines.find((l) => /Dealer fee/.test(l.label))?.amount ?? null).toBeNull();
-    expect(report.steps.map((s) => s.href).join(" ")).not.toMatch(/carfax\.com/);
+    expect(report.steps.some((s) => onSite(s.href, "carfax.com"))).toBe(false);
     expect(report.price).toBe(9_900);
     expect(report.evidence).toMatchObject({ pageRead: false, pageAgrees: false });
   });

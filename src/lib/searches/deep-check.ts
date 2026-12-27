@@ -164,7 +164,7 @@ export async function deepCheck(
     now,
   });
   const problems = reportProblems(report, { history: !!fc.history?.stints.length });
-  if (problems.length) console.error("buyer report", key.slice(0, 80), problems.join("; "));
+  if (problems.length) console.error("buyer report", key.slice(0, 80).replace(/[\r\n]/g, " "), problems.join("; "));
   // What really ran, for Best so far (lib/searches/deep-complete): a pick needs every part.
   const ran = deepDone({
     vin, price: r.price, miles: c.miles ?? null, ad: { year: c.year, make: c.make, model: c.model },

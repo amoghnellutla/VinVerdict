@@ -92,7 +92,7 @@ export function nearMissOffer(r: Reviewed, d: Decision): boolean {
 export function siteName(url: string): string {
   try {
     const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-    if (host.endsWith("craigslist.org")) return "craigslist";
+    if (host === "craigslist.org" || host.endsWith(".craigslist.org")) return "craigslist";
     const parts = host.split(".");
     return parts.length >= 2 ? parts[parts.length - 2] : host;
   } catch {

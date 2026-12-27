@@ -58,16 +58,16 @@ function statePairs(s: string): Record<string, number> | null | "unclear" {
   for (const m of s.matchAll(re(MONEY, "g"))) at.push({ at: m.index, n: value(m[1], m[2]) });
   if (!at.some((x) => x.n != null)) return null;
   at.sort((a, b) => a.at - b.at);
-  const out: Record<string, number> = {};
+  const out = new Map<string, number>();
   if (at.length % 2) return "unclear";
   for (let k = 0; k < at.length; k += 2) {
     const [a, b] = [at[k], at[k + 1]];
     const state = a.state ?? b.state;
     const n = a.n ?? b.n;
-    if (!state || n == null || !real(n) || (out[state] != null && out[state] !== n)) return "unclear";
-    out[state] = n;
+    if (!state || n == null || !real(n) || (out.get(state) ?? n) !== n) return "unclear";
+    out.set(state, n);
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 export function readFee(text: string): FeeReading {

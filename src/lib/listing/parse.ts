@@ -282,7 +282,7 @@ function findMakeModel(text: string): { make: string | null; model: string | nul
 
 /** Where the text (normalized) names this car's make or, without it, its model, right after its year. -1 when it doesn't. */
 function placeOf(text: string, c: Named): number {
-  const m = new RegExp(`\\b${c.year} (?:[a-z-]+ )??(?=(?:${[c.make, c.model, ...Object.entries(MAKE_ALIASES).filter(([, m]) => m === c.make).map(([a]) => a)].filter((x): x is string => !!x).map((x) => x.toLowerCase().replace(/[- ]/g, "[- ]?")).join("|")})\\b)`).exec(text);
+  const m = new RegExp(`\\b${Number(c.year)} (?:[a-z-]+ )??(?=(?:${[c.make, c.model, ...Object.entries(MAKE_ALIASES).filter(([, m]) => m === c.make).map(([a]) => a)].filter((x): x is string => !!x).map((x) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[- ]/g, "[- ]?")).join("|")})\\b)`).exec(text);
   return m ? m.index + m[0].length : -1;
 }
 

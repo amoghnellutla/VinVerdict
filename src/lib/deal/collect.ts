@@ -27,6 +27,7 @@ export const COLLECTED_KEY = "vv-collected-v1";
 
 // A listing's own page on each site: lib/deal/listing-link (Lens bundles it without the rest of this file).
 import { LISTING_LINK } from "./listing-link";
+import { onSite } from "@/lib/host";
 export { LISTING_LINK };
 
 // The PC collector sets window.__vvMax to read up to 400 cards a page (it sends them 80 a call); the bookmark keeps
@@ -280,7 +281,7 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
   const own = /facebook\.com/.test(card.u) ? card.t.split(FB_NOT_THIS_CAR)[0] : offerup ? ouPage.slice(Math.max(0, ouPage.search(/^Take action$/m))) : card.t;
   const page = own.split("\n").filter((x) => /[A-Za-z0-9$]/.test(x)).join("\n");
   // The car's own words: a Facebook seller's reviews (other sales) say how the seller sells, never what this car is.
-  const text = /facebook\.com/.test(card.u) ? withoutReviews(page) : page;
+  const text = onSite(card.u, "facebook.com") ? withoutReviews(page) : page;
   const l = parseListing(text);
   if (cardAside(card)) return null;
   // Several cars' VINs in the part about this one: its fees and its history could be any of theirs.
