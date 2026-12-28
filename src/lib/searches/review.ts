@@ -32,7 +32,7 @@ import type { HistoryFacts } from "@/lib/evidence/history-facts";
 import { generationOf, noHybridThatYear } from "@/lib/cars/generations";
 import { genCompare, genPlace, type GenPrice } from "./generation-price";
 import type { FoundListing } from "./store";
-import { carGone, goneText, listedKey, listedNote, type GoneMark, type Ledger } from "./listed";
+import { carGone, goneText, goneWords, listedKey, listedNote, type GoneMark, type Ledger } from "./listed";
 
 export type Flag = { level: "stop" | "check" | "good"; text: string };
 /**
@@ -329,7 +329,7 @@ const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 // The seller's words to settle before paying (scam-rule flags): shown as checks. A Craigslist post's "title status:
 // missing" or "lien" said nothing on Auto search (Dec 11). Price, miles and VIN flags aren't here: the review judges
 // those itself.
-const AT_PAYING = new Set(["curbstoning", "lien", "title-washing", "pay-app", "rushed", "auction-broker"]);
+const AT_PAYING = new Set(["curbstoning", "lien", "title-washing", "pay-app", "rushed", "auction-broker", "carfax-withheld"]);
 const SERIOUS = new Set(["pay-gift-card", "pay-wire", "pay-app-upfront", "deposit-first", "shipping-only", "seller-remote", "email-hidden", "title-brand", "odometer-unknown", "no-inspection", "story-title", "auction"]);
 
 export function reviewFound(
@@ -716,13 +716,17 @@ export function reviewFound(
 
   // Taken down (Amogh 2026-12-17): a listing's own page showed it's gone. The whole car leaves every pick and alert (it
   // is also "maybe sold", which they all leave out); another listing brings it back only with the same VIN listed again.
-  if (o.listed?.size) {
+  const said = (r: Reviewed) => {
+    const words = r.car.adText && r.car.seenAt ? goneWords(r.car.adText, r.car.model) : null;
+    return words ? { at: r.car.seenAt!, signal: words } : null;
+  };
+  if (o.listed?.size || out.some(said)) {
     const byUrl = new Map(out.map((r) => [r.url, r]));
     for (const k of kept) {
       const urls = [k.url, ...k.alsoOn.map((a) => a.url)];
       const listings = urls.flatMap((u) => {
         const r = byUrl.get(u);
-        return r ? [{ url: r.url, vin: r.vin ?? r.car.vin ?? null, firstSeen: r.firstSeen, kept: r.track?.kept ?? null }] : [];
+        return r ? [{ url: r.url, vin: r.vin ?? r.car.vin ?? null, firstSeen: r.firstSeen, kept: r.track?.kept ?? null, said: said(r) }] : [];
       });
       const g = carGone(listings, o.listed);
       if (g) {

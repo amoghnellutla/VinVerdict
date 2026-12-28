@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { zipPoint } from "@/lib/geo/distance";
 import { cardAside, collectSource, COLLECT_MAX } from "@/lib/deal/collect";
 import { breaksAskFor } from "@/lib/breaks/data";
 import { carsOf, sentCards } from "@/lib/deal/cards";
@@ -284,7 +285,7 @@ export async function POST(request: Request) {
     // Answers whose free AI review, or whose report's place on the page, the PC can finish: not paid for again.
     const resumable = strings(body.resume, 200);
     const before = strings(body.before, 2_000);
-    const turns = deepTurns({ board: reviewed, run: deepCandidates(view).map((c) => c.r!), done, answers, tried, resumable, paid: gate.run === "paid", ledger, walled, before });
+    const turns = deepTurns({ board: reviewed, run: deepCandidates(view).map((c) => c.r!), done, answers, tried, resumable, paid: gate.run === "paid", ledger, walled, before, home: zipPoint(searches.find((s) => s.zip)?.zip ?? "") });
     return { today, paidToday, budget, gate, reviewed, view, turns, tried, walled, unread: all.filter((x) => !x.rows).length, cut: new Set(all.filter((x) => x.cut).map((x) => x.s.id)) };
   };
 

@@ -17,7 +17,7 @@ import type { Recall } from "@/lib/nhtsa/parse";
 import type { FitItem } from "@/lib/rules/rules";
 import { raw, REF } from "@/lib/sources";
 import type { Decision } from "@/lib/verdict/analyst";
-import type { PhotoFinding, PhotoRead } from "@/lib/ai/photo-read";
+import { milesOff, type PhotoFinding, type PhotoRead } from "@/lib/ai/photo-read";
 import type { PageCheck, PageRead } from "./page";
 
 /** Where a line comes from: an official record or report, the seller's own words, or VinVerdict's working-out. */
@@ -310,8 +310,17 @@ export function buildReport(input: ReportInput): BuyerReport {
   });
   const photoReads = i.photos?.reads ?? [];
   const sawOdometer = photoReads.some((r) => r.odometer != null);
+  // The dashboard shows other miles than the ad: never a Buy until the seller explains it.
+  const odoOff = photoReads.find((r) => r.odometer != null && i.miles != null && milesOff(r.odometer, i.miles)) ?? null;
   const sawVin = photoReads.some((r) => r.vin != null || r.shows === "document");
-  const missing = i.photos ? [...(sawOdometer ? [] : ["No photo shows the odometer reading"]), ...(sawVin ? [] : ["No photo of the VIN plate or door sticker"]), ...(photoReads.some((r) => r.signs.some((s) => s.where === "underside")) ? [] : ["No photo underneath the car"])] : [];
+  // The page's own count ("Photos (36)"): only some photos are read, and what those don't show another may (Dec 27: 3 of
+  // a dealer's 36 were read, and the report said the listing had no odometer photo).
+  const counted = p?.photoCount ?? 0;
+  const photoTotal = Math.max(counted, i.photos?.total ?? 0);
+  const partial = !counted || photoReads.length < photoTotal;
+  // A dashboard photo may show the miles even when the AI made none out: he can look himself (photo 26 of 36, Dec 27).
+  const dash = photoReads.filter((r) => r.shows === "dashboard").map((r) => r.n);
+  const missing = i.photos ? [...(sawOdometer ? [] : [dash.length ? `No odometer reading made out: the dashboard is in photo ${dash.join(" and ")}, so look there yourself` : partial ? "The photos looked at don't show the odometer reading" : "No photo shows the odometer reading"]), ...(sawVin ? [] : [partial ? "The photos looked at don't show the VIN plate or door sticker" : "No photo of the VIN plate or door sticker"]), ...(photoReads.some((r) => r.signs.some((s) => s.where === "underside")) ? [] : [partial ? "The photos looked at don't show underneath the car" : "No photo underneath the car"])] : [];
   const wear = (i.photos?.findings ?? []).filter((f) => f.tone === "info" && /worn|hazy/i.test(f.title));
 
   // The call: a Stop or a broken rule is Skip; a Strong car with every rule met and all of `evidence` on record is Buy;
@@ -334,7 +343,7 @@ export function buildReport(input: ReportInput): BuyerReport {
     vinDecoded: !!i.vin && i.car.decoded && i.car.vinOk !== false,
     pageAgrees: !i.pageCheck?.otherVin && !i.pageCheck?.unsure && !i.pageCheck?.price,
     // Another listing of the same VIN with other miles (R15): one of the two odometer readings is wrong.
-    milesAgree: !(i.copies ?? []).some((c) => c.miles != null && i.miles != null && Math.abs(c.miles - i.miles) >= MILES_DISAGREE),
+    milesAgree: !odoOff && !(i.copies ?? []).some((c) => c.miles != null && i.miles != null && Math.abs(c.miles - i.miles) >= MILES_DISAGREE),
   };
   // The page asks more than the card (audit Deep Check risk 4): the call is judged at the higher of the two prices.
   const asks = Math.max(i.price, i.pageCheck?.price?.page ?? 0);
@@ -350,7 +359,8 @@ export function buildReport(input: ReportInput): BuyerReport {
   const conditions: string[] = [];
   if (call === "buy-if" || call === "not-as-listed") {
     for (const r of unknown) conditions.push(r.rule === "Clean title" || /title/i.test(r.rule) ? "A history report shows a clean title" : /accident/i.test(r.rule) ? "A history report shows no accidents" : `Confirm: ${r.rule}`);
-    for (const b of buyBlockers(evidence)) if (!conditions.includes(b) && !(b === BLOCKER.rulesMet && unknown.length)) conditions.push(b);
+    if (odoOff) conditions.push(`The seller explains, with records, why the dashboard in photo ${odoOff.n} reads ${odoOff.odometer!.toLocaleString("en-US")} miles and the ad says ${i.miles!.toLocaleString("en-US")}`);
+    for (const b of buyBlockers(evidence)) if (odoOff && b === BLOCKER.milesAgree) continue; else if (!conditions.includes(b) && !(b === BLOCKER.rulesMet && unknown.length)) conditions.push(b);
     if (i.battery?.over) conditions.push("A hybrid battery health test comes back good");
     if (i.photos && !sawOdometer) conditions.push("An odometer photo (or your own look) matches the ad's miles");
     if (m?.open != null && m.open < i.price) conditions.push(`The price comes down toward ${usd(m.open)}`);
@@ -375,7 +385,7 @@ export function buildReport(input: ReportInput): BuyerReport {
   if (i.vin && i.car.vinOk === false) {
     car.push(line(`VIN ${i.vin} fails the check digit: ask for a photo of the VIN plate.`, "record", "NHTSA VIN decoder", raw.decode(i.vin)));
   } else if (i.vin && i.car.decoded) {
-    const decodedAs = [i.car.year, i.car.make, i.car.model, i.car.decodedTrim].filter(Boolean).join(" ");
+    const decodedAs = [i.car.year, i.car.make, i.car.decodedTrim?.toLowerCase().startsWith((i.car.model ?? "").toLowerCase()) ? null : i.car.model, i.car.decodedTrim].filter(Boolean).join(" ");
     car.push(line(`VIN ${i.vin}${decodedAs ? ` decodes to a ${decodedAs}` : ""}${i.car.plant ? `, built in ${i.car.plant}` : ""}${digit}.`, "record", "NHTSA VIN decoder", raw.decode(i.vin)));
   } else if (i.vin) {
     // The decoder didn't answer: nothing here is NHTSA's word. The year, make and model are the listing's.
@@ -437,7 +447,7 @@ export function buildReport(input: ReportInput): BuyerReport {
   const titleUnknown = rules.some((r) => r.status === "unknown" && /title|accident/i.test(r.rule));
   if (titleUnknown && !(p?.links.carfax || p?.links.autocheck)) ask.push(p?.claims.cleanHistory ? `the ${p.claims.cleanHistory.replace(/^clean\s+/i, "")} report your ad mentions` : "a Carfax or AutoCheck report");
   if (i.seller.kind !== "private" && (p?.docFee == null || p?.feeTerms === "excluded")) ask.push("the out-the-door price in writing, with every fee listed");
-  if (!sawOdometer) ask.push("a clear photo of the odometer with the car running");
+  if (!sawOdometer || odoOff) ask.push("a clear photo of the odometer with the car running");
   if ((i.miles ?? 0) >= 100_000 || i.battery?.over) ask.push(`any service records${i.car.hybrid ? ", especially for the hybrid system" : ""}`);
   if (recalls.length) ask.push(`whether ${recalls.length === 1 ? `recall ${recalls[0].id} has` : `recalls ${recalls.map((r) => r.id).join(" and ")} have`} been done on this car`);
   const carLabel = [i.car.year, i.car.make, i.car.model, i.car.trim].filter(Boolean).join(" ") || i.name;
@@ -464,7 +474,7 @@ export function buildReport(input: ReportInput): BuyerReport {
     conditions: conditions.slice(0, 6), instead,
     rules, car, timeline: life.timeline.slice(0, 8),
     story: [...(life.odometer ? [line(life.odometer.text, life.odometer.text.startsWith("No earlier") ? "estimate" : "record", "Listing history (MarketCheck)")] : []), ...life.story].slice(0, 6),
-    photos: i.photos ? { read: photoReads.length, total: i.photos.total, seen: i.photos.findings.slice(0, 8).map((f) => line(`${f.title}. ${f.text}`, "estimate", "VinVerdict's read of the listing photos")), missing } : null,
+    photos: i.photos ? { read: photoReads.length, total: photoTotal, seen: i.photos.findings.slice(0, 8).map((f) => line(`${f.title}. ${f.text}`, "estimate", "VinVerdict's read of the listing photos")), missing } : null,
     seller,
     money: { fair, otd: otdOf(i), offer, leverage: leverage.slice(0, 5), alternatives: alts },
     costs, recalls, steps, message: clip(message, 900), phone: p?.phone ?? null,

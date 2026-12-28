@@ -36,13 +36,17 @@ export function cleanPageIn(raw: unknown): PageIn | null {
   if (!url) return null;
   const text = typeof p.text === "string" ? p.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").slice(0, MAX_TEXT) : "";
   const links = (Array.isArray(p.links) ? p.links.slice(0, 10) : []).map(https).filter((x): x is string => !!x);
-  const photos = (Array.isArray(p.photos) ? p.photos.slice(0, MAX_PHOTOS) : []).flatMap((x) => {
+  // Each photo with its place in the page's gallery, when the collector says it: a dropped one takes its place with it.
+  const places = Array.isArray(p.photo_at) ? p.photo_at : [];
+  const kept = (Array.isArray(p.photos) ? p.photos.slice(0, MAX_PHOTOS) : []).flatMap((x, k) => {
     if (typeof x !== "string" || x.length > Math.ceil((MAX_PHOTO_BYTES * 4) / 3) + 4 || !/^[A-Za-z0-9+/=\s]+$/.test(x)) return [];
     const b = Buffer.from(x, "base64");
-    return b.length <= MAX_PHOTO_BYTES && imageKind(b) ? [b] : [];
+    return b.length <= MAX_PHOTO_BYTES && imageKind(b) ? [{ b, at: Number.isInteger(places[k]) && places[k] > 0 && places[k] <= 500 ? (places[k] as number) : null }] : [];
   });
+  const photos = kept.map((x) => x.b);
+  const photoAt = photos.length && kept.every((x) => x.at != null) ? kept.map((x) => x.at!) : null;
   const error = typeof p.error === "string" && p.error.trim() ? p.error.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 160) : null;
   // How many photos the page has, when the collector counted them: only then can "no photos" be told from failed downloads.
   const photosFound = typeof p.photos_found === "number" && Number.isInteger(p.photos_found) && p.photos_found >= 0 ? p.photos_found : null;
-  return { url, text, links, photos, error, ...(photosFound != null ? { photosFound } : {}) };
+  return { url, text, links, photos, error, ...(photosFound != null ? { photosFound } : {}), ...(photoAt ? { photoAt } : {}) };
 }

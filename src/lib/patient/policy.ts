@@ -40,6 +40,8 @@ export type Costed = {
   trip: Amount;
   before: Total;
   home: Total;
+  /** What a dollar of dealer fee adds once it's taxed as well: 1.066 in New Jersey. */
+  feeDollar?: number;
 };
 
 export const kindOf = (r: Pick<Reviewed, "car">) => {
@@ -51,7 +53,8 @@ export const kindOf = (r: Pick<Reviewed, "car">) => {
 export function costed(i: { r: Reviewed; name: string; charges: number; away: number | null; state: StateCode | null; prefs: PatientPrefs; now: Date; extra?: Amount[] }): Costed {
   const lines = [...beforeTrip({ price: i.r.price, car: i.r.car, charges: i.charges, readAt: i.r.lastSeen, state: i.state, prefs: i.prefs, now: i.now }), ...(i.extra ?? [])];
   const trip = tripCost(i.away, i.prefs);
-  return { r: i.r, kind: kindOf(i.r), name: i.name, away: i.away, local: i.away != null && i.away <= (i.prefs.localMiles ?? LOCAL_MILES), lines, trip, before: totalOf(lines), home: totalOf([...lines, trip]) };
+  const taxAt = (charges: number) => beforeTrip({ price: i.r.price, car: { ...i.r.car, fee: undefined, feesIncluded: true }, charges, readAt: i.r.lastSeen, state: i.state, prefs: i.prefs, now: i.now }).filter((l) => /tax/i.test(l.label)).reduce((s, l) => s + l.high, 0);
+  return { feeDollar: 1 + (taxAt(1_000) - taxAt(0)) / cents(1_000), r: i.r, kind: kindOf(i.r), name: i.name, away: i.away, local: i.away != null && i.away <= (i.prefs.localMiles ?? LOCAL_MILES), lines, trip, before: totalOf(lines), home: totalOf([...lines, trip]) };
 }
 
 export type Advice = {
@@ -140,12 +143,22 @@ export function advise(i: { car: Costed; picks: Costed[]; also?: Costed[]; bench
 
   const enough = home.high != null && !over && (cap == null || home.high <= cap) && (rival ? gain! > 0 && gain! >= savings : strong);
   const action: Action = enough ? (quote != null ? "inspect" : "terms") : "wait";
+  // Only the dealer fee is missing: the most it can be with this car still winning, the hard way round.
+  const missing = [...mine, x.trip].filter((l) => l.status === "unknown");
+  const known = totalOf([...mine, x.trip].filter((l) => l.status !== "unknown")).high!;
+  const rooms = [rival ? lowAgainst(rival, mine) - Math.max(cents(1), savings) - known : null, cap == null ? null : cap - known].filter((n): n is number => n != null);
+  const room = quote == null && rival && missing.length === 1 && missing[0].label === "Dealer fee" ? Math.floor(Math.min(...rooms) / (x.feeDollar ?? 1) / 100) * 100 : null;
+  // Dearer than the other car's high end before the unknown cost is even added.
+  const lost = home.high == null && rival ? home.low + sharedDoubt(rival.lines, mine) - rival.home.high! : 0;
   const nearby = (y: Costed) => (y.local ? "nearby" : "other");
 
   const headline =
     action !== "wait" ? (rival ? `${dollars(gain!)} less than the next car like it, once both are home.` : `${dollars(under!)} under the middle of ${bench!.n} cars like it.`)
       : over ? `It costs ${dollars(home.low - cap!)} more to get home than you want to spend.`
         : limit?.limit != null && limit.limit < 0 ? (limit.by === "local" ? "A nearby car like it wins before the trip is even paid for." : "Your limit is used up before the trip home.")
+          : lost > 0 ? `The ${nearby(rival!)} car is at least ${dollars(lost)} cheaper once ${x.local ? "both are home" : "delivered"}.`
+          : room != null && room > 0 ? `The dealer fee decides this one: it wins at ${dollars(room)} or less.`
+          : room != null ? `Too close to the ${nearby(rival!)} car to call, even with no dealer fee.`
           : home.high == null ? `${open?.label ?? "A cost"} isn't known, and it decides this one.`
             : cap != null && home.high > cap ? `It could cost ${dollars(home.high - cap)} more than you want to spend.`
               : rival && home.low + sharedDoubt(rival.lines, mine) >= rival.home.high! && gain! < 0 ? `The ${nearby(rival)} car is ${dollars(-gain!)} cheaper once ${x.local ? "both are home" : "delivered"}.`
@@ -160,6 +173,9 @@ export function advise(i: { car: Costed; picks: Costed[]; also?: Costed[]; bench
           ? limit.by === "local"
             ? `Getting it home for under ${dollars(limit.breakEven!)} would make it the cheaper car${savings > 0 ? `; ${dollars(limit.limit)} or less saves the ${dollars(savings)} you ask for` : ""}.`
             : `Your limit leaves ${dollars(limit.limit)} for getting it home. No nearby car like it has passed the checks, so this is a budget, not a saving.`
+          : lost > 0 ? `A price at least ${dollars(lost + savings)} lower.`
+          : room != null && room > 0 ? `The dealer fee in writing. At ${dollars(room)} or less, this car ${savings > 0 ? `saves the ${dollars(savings)} you ask for` : "costs less"}.`
+          : room != null ? "A lower price, in writing with every fee."
           : open ? `Knowing this: ${open.label.toLowerCase()} (${open.from.toLowerCase()}).`
             : rival ? `A price ${dollars(Math.max(cents(1), savings - gain!))} lower.`
               : bench ? `A price ${dollars(Math.max(cents(ADVANTAGE.dollars), cents(bench.median) * ADVANTAGE.share) - under!)} lower, or more cars to compare it with.` : "More cars like it to compare it with.";

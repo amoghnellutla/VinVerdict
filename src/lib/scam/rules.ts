@@ -157,6 +157,13 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
       "Nothing says whether it's been in an accident. Ask the seller, run the free NICB VINCheck, and get a Carfax if a dealer offers one.");
   }
 
+  // "Carfax is only available at our dealership, we are unable to provide it over the phone or through email" (Dec 27).
+  const report = String.raw`(?:carfax|autocheck|(?:vehicle )?history reports?)`;
+  if (new RegExp(String.raw`\b${report}\b[^.\n]{0,40}\bonly (?:be )?(?:available|seen|viewed|shown|provided) (?:at|in|on)\b|\b(?:unable to|can['’]?t|cannot|can not|won['’]?t|will not|do not|don['’]?t) (?:provide|send|email|e-mail|text|share)\b[^.\n]{0,30}\b${report}\b`).test(t)) {
+    add("carfax-withheld", "flag", "The seller won't send the history report",
+      "The ad says the report can only be seen in person. Don't make the trip for it: ask for a photo of it, and run the VIN through NICB VINCheck (free) first. Count the title and accidents as unknown until you've read it.");
+  }
+
   // "Multiple Owners" with no count: kept as said, the number left to the history report.
   if (l.ownersMultiple) {
     add("owners-multiple", "info", "More than one owner (how many isn't said)",

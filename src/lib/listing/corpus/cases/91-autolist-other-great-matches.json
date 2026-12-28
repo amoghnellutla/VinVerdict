@@ -1,0 +1,13 @@
+{
+  "note": "Opened Autolist page (audit of the Dec 27 13:51 collector run), phone removed. Traps: the other cars start at 'OTHER GREAT MATCHES', a heading the reader didn't know, so with many prices and miles it read none; '0% less than similar listings' above the miles is about this car.",
+  "expect": {
+    "kind": "text",
+    "year": 2015,
+    "make": "Honda",
+    "model": "Accord",
+    "price": 8900,
+    "miles": 190720
+  },
+  "scam": false,
+  "origin": "real"
+}

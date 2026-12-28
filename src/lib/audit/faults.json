@@ -754,5 +754,89 @@
     "from": "name !== \"KBB\"",
     "to": "name !== \"\"",
     "about": "a Kelley Blue Book value prices a car"
+  },
+  {
+    "name": "patient-legal-cap-is-zero",
+    "file": "src/lib/patient/money.ts",
+    "from": "...exact(0, cents(capped.amount))",
+    "to": "...exact(0, 0)",
+    "about": "a fee nobody stated counts as zero"
+  },
+  {
+    "name": "patient-fee-untaxed",
+    "file": "src/lib/patient/policy.ts",
+    "from": "/ (x.feeDollar ?? 1) / 100",
+    "to": "/ 100",
+    "about": "the fee a car can bear forgets the tax on it"
+  },
+  {
+    "name": "patient-waits-on-a-lost-car",
+    "file": "src/lib/patient/policy.ts",
+    "from": "home.high == null && rival ? home.low +",
+    "to": "home.high == null && !rival ? home.low +",
+    "about": "a car already dearer than another is said to hang on its fee"
+  },
+  {
+    "name": "line-forgets-home",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "<= DAY_TRIP;",
+    "to": "<= 0;",
+    "about": "cars near home wait behind every far one"
+  },
+  {
+    "name": "lost-cars-stay-lost",
+    "file": "src/lib/searches/listed-plan.ts",
+    "from": "export const LOST_READS = 2;",
+    "to": "export const LOST_READS = 0;",
+    "about": "a well-priced car the searches stopped showing is never opened again"
+  },
+  {
+    "name": "sold-words-ignored",
+    "file": "src/lib/searches/listed.ts",
+    "from": "return \"its own page says it has been sold\";",
+    "to": "return null;",
+    "about": "a page that says \"This Accord has just been sold\" still counts as for sale"
+  },
+{
+    "name": "sold-page-read-in-a-run-ignored",
+    "file": "src/lib/searches/review.ts",
+    "from": "said: said(r) }] : [];",
+    "to": "said: null }] : [];",
+    "about": "a page opened in a run says the car is sold, and the car stays on the board"
+  },
+  {
+    "name": "dash-one-read-is-enough",
+    "file": "src/lib/searches/deep-check.ts",
+    "from": "return (await read()) === one ? one : null;",
+    "to": "return one;",
+    "about": "one misread dashboard photo says the ad's miles are wrong"
+  },
+  {
+    "name": "dash-other-miles-still-agree",
+    "file": "src/lib/buyer-report/report.ts",
+    "from": "milesAgree: !odoOff && ",
+    "to": "milesAgree: ",
+    "about": "a dashboard photo with other miles than the ad doesn't stop a Buy"
+  },
+  {
+    "name": "autolist-matches-read-as-this-car",
+    "file": "src/lib/evidence/page-parts.ts",
+    "from": "more like this|other great matches|related",
+    "to": "more like this|related",
+    "about": "an Autolist page's other cars count as part of this car's page"
+  },
+  {
+    "name": "autolist-heading-unknown-to-the-reader",
+    "file": "src/lib/listing/parse.ts",
+    "from": "|more like this|other great matches|",
+    "to": "|more like this|",
+    "about": "an opened Autolist page gives no car, because the other cars' prices are read too"
+  },
+  {
+    "name": "carfax-kept-back-not-said",
+    "file": "src/lib/scam/rules.ts",
+    "from": "add(\"carfax-withheld\", \"flag\"",
+    "to": "void (\"carfax-withheld\", \"flag\"",
+    "about": "a dealer who won't send the Carfax isn't warned about"
   }
 ]

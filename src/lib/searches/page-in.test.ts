@@ -24,6 +24,14 @@ describe("the page the collector read", () => {
     expect(p.photos.length).toBe(8);
     expect(p.error).toBe("bot wall");
   });
+  it("keeps each photo's place in the gallery, and drops a dropped photo's place with it", () => {
+    const b = (x: Buffer) => x.toString("base64");
+    const read = (photos: string[], photo_at: unknown) => cleanPageIn({ url: "https://x.example/car", text: "x", photos, photo_at })!.photoAt;
+    expect(read([b(jpeg), "not base64 !!", b(png)], [1, 6, 26])).toEqual([1, 26]);
+    expect(read([b(jpeg), b(png)], [1])).toBeUndefined();
+    expect(read([b(jpeg)], ["26"])).toBeUndefined();
+    expect(read([b(jpeg)], undefined)).toBeUndefined();
+  });
   it("refuses a page without an address", () => {
     expect(cleanPageIn({ text: "x" })).toBeNull();
     expect(cleanPageIn({ url: "javascript:alert(1)" })).toBeNull();

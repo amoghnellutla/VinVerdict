@@ -46,6 +46,33 @@ describe("the dealer page", () => {
   });
 });
 
+describe("photos the check didn't open (Dec 27: 3 of a dealer's 36 were read)", () => {
+  const page = (n: number) => ({ ...readPage(A.PAGE_TEXT, []), photoCount: n });
+  it("counts the page's own number, and says only what the ones it looked at don't show", () => {
+    expect(readPage("2014 Honda Accord Hybrid\n$4,699\nPhotos (36)\nShare Vehicle").photoCount).toBe(36);
+    const r = buildReport(accord({ page: page(36) }));
+    expect(r.photos).toMatchObject({ read: A.PHOTO_READS.length, total: 36 });
+    expect(r.photos?.missing.join(" ")).not.toMatch(/\bNo photo\b/);
+  });
+  it("points at the dashboard photo whose miles it couldn't read, by its place in the gallery", () => {
+    const reads = [{ n: 1, shows: "exterior" as const }, { n: 26, shows: "dashboard" as const }].map((x) => ({ ...x, signs: [], lights: [], odometer: null, vin: null }));
+    const text = (r: typeof reads) => buildReport(accord({ page: page(36), photos: { total: 8, reads: r, findings: [] } })).photos!.missing.join("\n");
+    expect(text(reads)).toContain("the dashboard is in photo 26, so look there yourself");
+    expect(text(reads)).not.toMatch(/don't show the odometer/);
+    expect(text(reads.slice(0, 1))).toContain("The photos looked at don't show the odometer reading");
+  });
+  it("control: with every photo looked at, a missing one is missing", () => {
+    const n = A.PHOTO_READS.length;
+    const reads = A.PHOTO_READS.map((r) => ({ ...r, shows: "exterior" as const }));
+    const r = buildReport(accord({ page: page(n), photos: { total: n, reads, findings: [] } }));
+    expect(r.photos?.missing).toContain("No photo shows the odometer reading");
+  });
+  it("writes the VIN's model once", () => {
+    const a = accord();
+    expect(buildReport({ ...a, car: { ...a.car, decodedTrim: "Accord Hybrid Touring" } }).car[0].text).toMatch(/2017 Honda Accord Hybrid Touring/);
+  });
+});
+
 describe("deep-report corpus: the 2017 Accord Hybrid Touring (the check called 0% useful)", () => {
   const r = buildReport(accord());
   it("is decision-ready (the quality gate passes)", () => {
@@ -70,7 +97,7 @@ describe("deep-report corpus: the 2017 Accord Hybrid Touring (the check called 0
     expect(r.story.map((l) => l.text).join("\n")).toMatch(/The ad says 2 owners; 1 earlier sale on record fits that/);
   });
   it("lists what the photos show and what they leave out", () => {
-    expect(r.photos?.missing).toContain("No photo shows the odometer reading");
+    expect(r.photos?.missing.join("\n")).toMatch(/No odometer reading made out: the dashboard is in photo \d+/);
     expect(r.photos?.seen.map((l) => l.text).join(" ")).toMatch(/Worn seats or steering wheel/);
     expect(r.money.leverage.join(" ")).toMatch(/hazy or yellowed headlights/);
   });
@@ -173,6 +200,14 @@ describe("a Buy needs positive evidence", () => {
       ...over,
     }));
 
+  it("a dashboard photo with other miles than the ad: not a Buy, and the condition says both numbers", () => {
+    const look = (odometer: number) => strong({ photos: { total: 1, reads: [{ n: 26, shows: "dashboard", signs: [], lights: [], odometer, vin: null }], findings: [] } });
+    const r = look(241_300);
+    expect(r.call).toBe("buy-if");
+    expect(r.conditions).toContain("The seller explains, with records, why the dashboard in photo 26 reads 241,300 miles and the ad says 192,910");
+    expect(r.conditions.join()).not.toMatch(/another listing of this VIN/);
+    expect(look(192_950).call).toBe("buy"); // control
+  });
   it("everything on record: Buy it (control)", () => {
     const r = strong();
     expect(r.call).toBe("buy");

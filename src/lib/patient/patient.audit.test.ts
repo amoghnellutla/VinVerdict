@@ -86,10 +86,32 @@ describe("costs: unknown is unknown, and nothing is added twice", () => {
     expect(by(lines(r), "Dealer fee")).toMatchObject({ status: "unknown" });
     expect(totalOf(lines(r)).high).toBeNull();
     const c = costed({ r, name: "Car", charges: 0, away: 10, state: "NJ", prefs: prefs(), now: NOW });
-    expect(say(c, [c, NEAR()])).toMatchObject({ action: "wait", headline: "Dealer fee isn't known, and it decides this one." });
+    const near = NEAR();
+    const a = say(c, [c, near], prefs({ minSavings: 300 }));
+    expect(a.action).toBe("wait");
+    // The most the fee can be, and it's right: a dollar or two more, stated, and it no longer saves what he asks for.
+    const most = Number(/^The dealer fee decides this one: it wins at \$([\d,]+) or less\.$/.exec(a.headline)![1].replace(",", ""));
+    const stated = (amount: number) => costed({ r: car({ price: 10_000, car: { feesIncluded: null, fee: { amount, source: "ad" } } }), name: "Car", charges: 0, away: 10, state: "NJ", prefs: prefs(), now: NOW });
+    const at = (fee: number) => { const x = stated(fee); return say(x, [x, near], prefs({ minSavings: 300 })).action; };
+    expect([at(most), at(most + 2)]).toEqual(["terms", "wait"]);
+    // With no other car to beat there's no such figure.
+    expect(say(c, [c]).headline).toBe("Dealer fee isn't known, and it decides this one.");
+  });
+  it("a car that's dearer before its unknown fee is even added isn't waiting on that fee", () => {
+    const dear = costed({ r: car({ price: 14_500, car: { feesIncluded: null, fee: null } }), name: "Car", charges: 0, away: 10, state: "NJ", prefs: prefs(), now: NOW });
+    expect(say(dear, [dear, NEAR()])).toMatchObject({ action: "wait", headline: expect.stringMatching(/^The nearby car is at least \$[\d,]+ cheaper once both are home\.$/) });
+    const close = costed({ r: car({ price: 13_300, car: { feesIncluded: null, fee: null } }), name: "Car", charges: 0, away: 10, state: "NJ", prefs: prefs(), now: NOW });
+    expect(say(close, [close, NEAR()]).headline).toBe("Too close to the nearby car to call, even with no dealer fee.");
   });
   it("a fee in the price adds nothing; a stated one is added once; a private seller has none", () => {
     expect(by(lines(car()), "Dealer fee")).toMatchObject({ status: "included", low: 0 });
+    // The law of the dealer's state gives a fee nobody stated a top: never zero, and taxed as well.
+    const ny = lines(car({ car: { feesIncluded: null, state: "NY" } }));
+    expect(by(ny, "Dealer fee")).toMatchObject({ status: "added", low: 0, high: cents(175), from: "Not stated; NY law allows up to $175 (2026 figure)" });
+    const plain = by(lines(car()), "Tax, title and registration")!;
+    expect(by(ny, "Tax, title and registration")).toMatchObject({ low: plain.low, high: plain.high + Math.round(17_500 * 0.06625) });
+    expect(by(lines(car({ car: { feesIncluded: null, state: "GA" } })), "Dealer fee")).toMatchObject({ status: "unknown" });
+    expect(by(lines(car({ car: { seller: "private", feesIncluded: null, state: "NY" } })), "Dealer fee")).toBeUndefined();
     const stated = lines(car({ car: { feesIncluded: null, fee: { amount: 499, source: "page" } } }));
     expect(by(stated, "Dealer fee")).toMatchObject({ status: "added", low: cents(499) });
     expect(stated.filter((l) => l.low === cents(499))).toHaveLength(1);

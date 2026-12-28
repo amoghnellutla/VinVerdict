@@ -108,6 +108,9 @@ export function checkPhotos(count: number) {
 /** This many lights lit together is the key-on bulb check, not faults. */
 const BULB_CHECK = 4;
 
+/** An odometer reading that isn't the ad's miles, beyond rounding ("269k") and the drive to the lot. */
+export const milesOff = (odometer: number, ad: number): boolean => Math.abs(odometer - ad) > Math.max(1_000, ad * 0.03);
+
 export type PhotoFinding = { tone: "bad" | "warn" | "info" | "good"; photo: number; title: string; text: string };
 
 /** What to look at in person, from the read photos and the ad's miles and VIN. */
@@ -129,8 +132,7 @@ export function photoFindings(reads: PhotoRead[], ad: { miles: number | null; vi
       out.push({ tone: "warn", photo: r.n, title: `A warning light looks lit (the ${LIGHTS[k].name.toLowerCase()}), photo ${r.n}`, text: `If it is: ${LIGHTS[k].why} Check which symbol it is on the car.` });
     }
     if (r.odometer !== null && ad.miles) {
-      const gap = Math.max(1_000, ad.miles * 0.03);
-      if (Math.abs(r.odometer - ad.miles) > gap) {
+      if (milesOff(r.odometer, ad.miles)) {
         out.push({ tone: "warn", photo: r.n, title: `The odometer reads ${r.odometer.toLocaleString("en-US")}, the ad says ${ad.miles.toLocaleString("en-US")} (photo ${r.n})`, text: "Ask the seller why (an old photo, a typo, or kilometers). A lower reading than the car's records is the serious case: check a history report." });
       } else {
         out.push({ tone: "good", photo: r.n, title: `The odometer in photo ${r.n} matches the ad's miles`, text: `It reads about ${r.odometer.toLocaleString("en-US")}. Check it again on the car.` });

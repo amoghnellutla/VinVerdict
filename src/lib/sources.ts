@@ -118,6 +118,7 @@ export const RULE_SOURCE: Record<string, SourceRef> = {
   "accident-reported": REF.nicb,
   "owners-multiple": REF.nicb,
   "accident-unknown": REF.nicbVincheck,
+  "carfax-withheld": REF.nicbVincheck,
   "no-vin": REF.nicb,
   "vin-invalid": REF.vinRule,
   "pay-gift-card": REF.ftcPay,

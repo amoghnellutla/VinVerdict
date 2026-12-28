@@ -157,6 +157,12 @@ describe("does a found car fit the search?", () => {
     expect(review("missing").stop).toBe(false);
     expect(review("clean").flags.some((f) => /^(Title not in|Lien on)/.test(f.text))).toBe(false);
   });
+  it("a dealer who won't send the Carfax is a check on the board, not a stop", () => {
+    const ad = "2015 Honda Accord Hybrid Touring $8,849 191,807 miles. Carfax is only available at our dealership, we are unable to provide it over the phone or through email.";
+    const r = reviewFound([found(5, { adText: ad })], { model: "Camry", hybrid: true }, { vins: {}, sightings: [], now: NOW })[0];
+    expect(r.flags).toContainEqual({ level: "check", text: expect.stringMatching(/^The seller won't send the history report: /) });
+    expect(r.stop).toBe(false);
+  });
   it("stores only http(s) links and names the source", () => {
     expect(toRow(car({ url: "javascript:alert(1)" }), "x")).toBeNull();
     expect(sourceOf("https://www.facebook.com/marketplace/item/1/")).toBe("facebook");
