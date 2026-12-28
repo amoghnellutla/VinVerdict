@@ -120,6 +120,24 @@ const HEAD_GONE: [RegExp, string][] = [
 ];
 /** How much of the main block counts as "the top" (the listing itself, before similar cars, reviews or a footer). */
 const TOP = 1_500;
+// The seller's own sentence naming the car: "This Honda Accord Hybrid has just been Sold." (a Craigslist dealer's post,
+// Dec 27: its VIN was still on the page, so it read as listed). It must start the sentence ("once this car has been
+// sold" is a promise), end with "sold" ("has been sold new here" is history), and name this car's model.
+const SOLD_LINE = /(?:^|[\n.!?])[^\w\n.!?]*this ((?:[\w'&/-]+ ){1,8})has (?:(?:just|already|now|recently) )?been sold[^\w\n.!?]*(?:[.!\n]|$)/gi;
+const BARE_CAR = /^(?:vehicle|car|truck|suv|listing|item|unit)$/i;
+
+/** The words at the top of a listing's own page that say the car is gone, or null. */
+export function goneWords(text: string, model: string | null | undefined): string | null {
+  // Craigslist dealers' tools write it with no-break spaces.
+  const top = text.slice(0, TOP).replace(/[^\S\n]+/g, " ");
+  for (const [re, said] of EXACT_GONE) if (re.test(top)) return said;
+  const m = (model ?? "").toLowerCase().trim();
+  for (const x of top.matchAll(SOLD_LINE)) {
+    const what = x[1].trim().toLowerCase();
+    if (BARE_CAR.test(what) || (m && ` ${what} `.includes(` ${m} `))) return "its own page says it has been sold";
+  }
+  return null;
+}
 /** A dealer's inventory search, where a sold car's page often sends the browser. */
 const INVENTORY = /^(?:(?:used|new|pre-owned|certified|all)[-_]?)?(?:inventory|vehicles|cars|cars-for-sale|all-cars|used-cars-for-sale|search|searchresults|searchused|searchnew|used|new|pre-owned)(?:\.(?:aspx|htm|html|xhtml|php))?$/i;
 const PRICE = /\$\s?\d{1,3}(?:,\d{3})+|\$\s?\d{4,6}\b/;
@@ -170,6 +188,7 @@ export function classifyListingPage(e: PageEvidence): PageCheck {
   const n = typeof e.n === "number" && Number.isFinite(e.n) ? e.n : main.length;
   const final = clean(e.final, 1_000);
   const head = `${title}\n${h1}\n${main.slice(0, TOP)}`;
+  const sold = goneWords(main, e.expect?.model);
   const status = typeof e.status === "number" ? e.status : null;
 
   // Failed reads first: whatever else the page says, these are never evidence.
@@ -185,9 +204,11 @@ export function classifyListingPage(e: PageEvidence): PageCheck {
     if (fbSold(h1, main, e.expect)) return { state: "gone", signal: "Facebook: marked Sold" };
   } else if (site.id === "craigslist") {
     for (const [re, said] of CL_GONE) if (re.test(`${title}\n${h1}\n${main}`)) return { state: "gone", signal: `Craigslist: ${said}` };
+    if (sold) return { state: "gone", signal: `Craigslist: ${sold}` };
   } else {
     for (const [re, said] of HEAD_GONE) if (re.test(`${title}\n${h1}`)) return { state: "gone", signal: `${site.name}: ${said}` };
     for (const [re, said] of EXACT_GONE) if (re.test(head)) return { state: "gone", signal: `${site.name}: ${said}` };
+    if (sold) return { state: "gone", signal: `${site.name}: ${sold}` };
     const vin = e.expect?.vin ? String(e.expect.vin) : null;
     if (sentToInventory(e.url, final, vin, `${title}\n${h1}\n${main}`)) return { state: "gone", signal: `${site.name}: sent to its inventory search, the car isn't there` };
   }
@@ -308,7 +329,7 @@ export function ledgerOf(lists: ListedEntry[][]): Ledger {
 }
 
 /** One of a car's listings, as the review has it (`kept`: the owner's "Put it back", from the tracker). */
-export type CarListing = { url: string; vin: string | null; firstSeen: string; kept?: { at: string } | null };
+export type CarListing = { url: string; vin: string | null; firstSeen: string; kept?: { at: string } | null; /** Its page, opened in a run, said the car is gone (`goneWords`): when it was read, and the words. */ said?: { at: string; signal: string } | null };
 
 /**
  * Whether a car (all its listings: the same car on several sites is one row) was taken down. Gone when one of its
@@ -318,10 +339,14 @@ export type CarListing = { url: string; vin: string | null; firstSeen: string; k
  * result or feed still carrying the old link isn't the listing's page.
  */
 export function carGone(listings: CarListing[], ledger: Ledger | undefined): GoneMark | null {
-  if (!ledger?.size) return null;
   const marks: (GoneMark & { vin: string | null })[] = [];
   for (const l of listings) {
-    const e = ledger.get(listedKey(l.url));
+    const e = ledger?.get(listedKey(l.url));
+    // What its own page said when a run opened it, unless it was seen listed again since, or he put it back.
+    if (l.said && !(e && Date.parse(e.listedAt ?? "") > Date.parse(l.said.at)) && !(l.kept && Date.parse(l.kept.at) >= Date.parse(l.said.at)) && !(e?.state === "gone")) {
+      marks.push({ url: l.url, at: l.said.at, signal: l.said.signal, vin: l.vin ? l.vin.toUpperCase() : null });
+      continue;
+    }
     if (!e || e.state !== "gone" || !e.goneAt) continue;
     if (l.kept && Date.parse(l.kept.at) >= Date.parse(e.goneAt)) continue;
     marks.push({ url: l.url, at: e.goneAt, signal: e.signal ?? "taken down", vin: l.vin ? l.vin.toUpperCase() : null });
@@ -330,7 +355,7 @@ export function carGone(listings: CarListing[], ledger: Ledger | undefined): Gon
     const t = Date.parse(m.at);
     return !listings.some((l) => {
       if (listedKey(l.url) === listedKey(m.url) || !m.vin || !l.vin || l.vin.toUpperCase() !== m.vin) return false;
-      const e = ledger.get(listedKey(l.url));
+      const e = ledger?.get(listedKey(l.url));
       return (e?.state === "listed" && Date.parse(e.at) > t) || Date.parse(l.firstSeen) > t;
     });
   });

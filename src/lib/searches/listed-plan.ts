@@ -4,7 +4,7 @@
  *
  * The recheck list is the cars Best so far would show, then the ones a listing page itself could settle (`readsHistory`:
  * no history read yet, everything else in place), then the best-priced ones that only lack a VIN, each of their listings
- * once: never checked first, then the one confirmed longest ago. A listing already seen gone isn't re-opened. Without the
+ * once, with two a run for well-priced cars the searches stopped showing (`lostReads`): never checked first, then the one confirmed longest ago. A listing already seen gone isn't re-opened. Without the
  * middle group an empty board would stay empty: a car missing only its history was never opened again, so it could never
  * show one (release review of df3fd7a: evidence collection first).
  * The collector opens a few each run inside its listing budget, never on a site that refused it (lib/searches/listed
@@ -12,7 +12,7 @@
  */
 import { askFirst, bestAcross, boardGroups } from "./best";
 import { listedKey, resting, type Ledger } from "./listed";
-import type { Reviewed } from "./review";
+import { fraudDoubt, isPassed, noAccidentSeen, type Reviewed } from "./review";
 
 type Items = { search: { id: number; name: string }; reviewed: Reviewed[] }[];
 
@@ -48,6 +48,25 @@ const site = (url: string) => {
 };
 /** Private sellers' sites: the run already opens their pages whole, and one without a VIN has none to show. */
 const OPENED_BY_THE_RUN = /(?:^|\.)(?:facebook|craigslist|offerup)\.(?:com|org)$/;
+
+/** Well-priced cars the searches stopped showing, re-opened a run at most. */
+export const LOST_READS = 2;
+/**
+ * Great and Good cars nobody has confirmed lately ("Not confirmed since Dec 18"), with a VIN and nothing against them, best
+ * priced first. Dropping out of a search's first pages isn't being sold, and nothing else ever opened them again: on Dec
+ * 25, 2026 364 of 903 cars were held for this, 53 of them well priced. The page settles it: still there, or taken down.
+ */
+export function lostReads(items: Items): RecheckItem[] {
+  const vin = (r: Reviewed) => (r.vin ?? r.car.vin ?? "").toUpperCase();
+  const live = new Set(items.flatMap((i) => i.reviewed.filter((r) => !r.maybeSold && !r.gone).map(vin)));
+  const seen = new Set<string>();
+  return items
+    .flatMap(({ search, reviewed }) => reviewed.map((r) => ({ search, r })))
+    .filter(({ r }) => r.maybeSold && !r.gone && !!vin(r) && !live.has(vin(r)) && (r.tier === "great" || r.tier === "good") && !r.stop && !r.titleRisk && !r.car.miss && !r.car.titleBranded && !isPassed(r) && !fraudDoubt(r) && noAccidentSeen(r) && !OPENED_BY_THE_RUN.test(site(r.url)))
+    .sort((a, b) => Number(b.r.tier === "great") - Number(a.r.tier === "great") || (b.r.below ?? 0) - (a.r.below ?? 0))
+    .filter(({ r }) => !seen.has(vin(r)) && !!seen.add(vin(r)))
+    .map(({ search, r }) => ({ url: r.url, expect: { year: r.car.year ?? null, model: r.car.model ?? null, vin: vin(r) }, search: search.id, read: "page" as const }));
+}
 
 /** The listings that could settle a car whose only gap is its history, closest to a decision first. */
 export function historyReads(items: Items, max = HISTORY_READS): RecheckItem[] {
@@ -109,7 +128,8 @@ export function recheckPlan(items: Items, ledger: Ledger, max = 6, now = new Dat
     return e && e.state !== "unknown" ? Date.parse(e.at) || 0 : 0;
   };
   const reads = historyReads(items, Infinity).filter((x) => !tried(x.url)).sort((a, b) => opened(a.url) - opened(b.url)).slice(0, HISTORY_READS);
-  const asked = new Set(reads.map((x) => listedKey(x.url)));
+  const lost = lostReads(items).filter((x) => !tried(x.url)).sort((a, b) => opened(a.url) - opened(b.url)).slice(0, LOST_READS);
+  const asked = new Set([...reads, ...lost].map((x) => listedKey(x.url)));
   const perSite = new Map<string, number>();
   const left = rest.filter((x) => {
     if (asked.has(listedKey(x.url))) return false;
@@ -132,7 +152,7 @@ export function recheckPlan(items: Items, ledger: Ledger, max = 6, now = new Dat
   }
   const first = [...best.values()].sort((a, b) => all.indexOf(a) - all.indexOf(b)).slice(0, PICKS_FIRST);
   const own = all.filter((x) => !first.includes(x));
-  return [...first, ...reads, ...own, ...left.filter((x) => !picks.has(listedKey(x.url)))].slice(0, Math.max(0, max));
+  return [...first, ...reads, ...lost, ...own, ...left.filter((x) => !picks.has(listedKey(x.url)))].slice(0, Math.max(0, max));
 }
 
 /** The cars taken down (newest first, each once, not the ones he passed on): Best so far's "No longer listed". */

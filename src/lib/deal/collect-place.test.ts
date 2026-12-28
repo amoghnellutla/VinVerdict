@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardToCar } from "./collect";
+import { cardToCar, dealerSignsOf } from "./collect";
 
 describe("a card's place line (live audit 2026-12-11)", () => {
   it("TrueCar's 'Dealer - City, ST': the dealer isn't part of the city", () => {
@@ -120,7 +120,6 @@ describe("a 'private' listing that sells like a dealer's (live check 2026-12-11)
   });
 
   it("a doc fee, a stock number, financing options, reviews calling them a dealer (Dec 16, 1:48 AM run)", async () => {
-    const { dealerSignsOf } = await import("./collect");
     // The 2021 Camry Hybrid SE in Everett, WA.
     const everett = "We welcome trade-ins and offer financing options for qualified buyers. The listed price excludes tax and registration fees, plus a negotiable $200 doc fee.\nStock #69552A See less\nSeller reviews\nJason our salesman, was very friendly";
     expect(dealerSignsOf(everett)).toBe("it offers financing, it charges a doc fee, it gives a stock number and its seller's reviews call them a dealer");
@@ -185,5 +184,20 @@ describe("a card that says its price includes the dealer's fees (live check 2026
     expect(feeFor({ seller: c.seller, price: c.price, feesIncluded: c.feesIncluded, state: "MD" })).toEqual({ amount: 0, source: "included" });
     const at = cardToCar({ u: "https://www.autotrader.com/cars-for-sale/vehicle/1", t: "Used 2015 Toyota Camry Hybrid XLE\n127K mi\n$11,928\nEstimate includes dealer fees: $799\nSmith Toyota" }, "autotrader.com")!;
     expect(at.feesIncluded).toBeNull();
+  });
+});
+
+describe("the runs of Dec 27, 2026", () => {
+  const body = `CL\nsacramento >\ncars+trucks\n2018 Honda Accord Hybrid EX - $14,269 (WHERE)\nodometer: 148,695\nfuel: hybrid\n${"clean and ready. ".repeat(40)}`;
+  const read = (where: string) => cardToCar({ u: "https://www.craigslist.org/view/d/roseville-2018-honda-accord-hybrid/AbCdEf0123456789", t: body.replace("WHERE", where) }, "craigslist.org")!;
+  it("a shop's name in the place's spot isn't a city; a real place still is", () => {
+    expect(read("Future Ford Lincoln of Roseville").city).toBeNull();
+    expect(read("roseville").city).toBe("Roseville");
+    expect(read("Carson City").city).toBe("Carson City");
+  });
+  it("DLR at the end of a line marks a dealer", () => {
+    expect(dealerSignsOf("Serious buyers only\nThank you DLR\nKeywords: hybrid")).toBe("it's marked DLR (dealer)");
+    expect(dealerSignsOf("Private sale, no DLR.")).toBeNull();
+    expect(dealerSignsOf("DLR trade-in offer was $8,000, I want more")).toBeNull();
   });
 });

@@ -268,7 +268,7 @@ export function BuyerReportView({ report: r, id, earlier, gone, deep = {}, held 
           {r.photos ? (
             <>
               <p className="text-muted">
-                Looked at {r.photos.read} of the listing&apos;s {r.photos.total} photos.
+                {r.photos.total > r.photos.read ? `Looked at ${r.photos.read} of the listing's ${r.photos.total} photos.` : `Looked at ${r.photos.read} ${r.photos.read === 1 ? "photo" : "photos"} from the listing.`}
               </p>
               {r.photos.seen.length > 0 && (
                 <>

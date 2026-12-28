@@ -39,7 +39,7 @@ const BRAND = /\b(rebuilt|reconstructed|salvage|branded|flood|lemon|buy ?back|to
 const STATES_TITLE = /\b(rebuilt|reconstructed|salvage|branded)\b[^.!?\n]{0,25}\btitle\b|\btitle\b[^.!?\n]{0,25}\b(rebuilt|reconstructed|salvage|branded)\b|\b[rR]-?title\b/i;
 const BOILERPLATE = /\b(we buy|sell us|cash for|trade[- ]?in|financ\w*|credit|apply|warranty|privacy|cookies?|terms|copyright|newsletter|sign up|subscribe|disclaimer|all vehicles are subject)\b/i;
 const NOT = /\b(no|not|never|without|none|clean)\b[^.!?\n]{0,30}\b(rebuilt|reconstructed|salvage|branded|flood|lemon|buy ?back|total loss|theft|frame damage)\b|\b(clean|clear)\s+title\b/i;
-const OTHER_CARS = /\b(similar (vehicles|cars|inventory)|you (may|might) also like|recently viewed|other vehicles|related vehicles|more vehicles like this|featured vehicles|compare (to|with) similar)\b/i;
+const OTHER_CARS = /\b(similar (vehicles|cars|inventory)|you (may|might) also like|recently viewed|other great matches|other vehicles|related vehicles|more vehicles like this|featured vehicles|compare (to|with) similar)\b/i;
 
 export function pageTitleWords(text: string): PageTitleWords {
   const cut = text.search(OTHER_CARS);

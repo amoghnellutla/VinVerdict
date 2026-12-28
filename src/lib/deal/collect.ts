@@ -124,6 +124,8 @@ const FB_NOT_THIS_CAR = /\n\s*(?:Today[’']s picks|Related listings|Similar lis
  * prices and places) and the seller's other offers (with their miles) follow it (live check 2026-12-11).
  */
 const OFFERUP_NOT_THIS_CAR = /\n\s*(?:Related searches|Similar items|Item location map)\s*\n/i;
+/** A shop's name where Craigslist puts the place: "(Future Ford Lincoln of Roseville)" isn't a city. */
+const SHOP = /\b(?:toyota|honda|ford|lexus|nissan|hyundai|kia|mazda|subaru|chevrolet|chevy|motors?|auto(?:s|motive)?|cars?|dealer(?:ship)?|sales|imports|inc|llc)\b/i;
 /** A whole price on its own line ("$8,999"). */
 const MONEY_LINE = /^\$\s?(\d{1,3}(?:,\d{3})*)$/;
 
@@ -238,6 +240,8 @@ export function dealerSignsOf(text: string): string | null {
   if (/\b(?:financ(?:e|ing) (?:is )?available|we finance|in-house financing|buy here,? pay here|easy financing|bad credit,? no problem|(?:we )?offer(?:s|ing)? financing|financing options)\b/i.test(text)) signs.push("it offers financing");
   if (/(?<!\bno\s)(?<!\bno\s\$?\d{1,4}\s)\b(?:doc|documentation) fees?\b/i.test(text)) signs.push("it charges a doc fee");
   if (/\bstock\s*(?:#|no\.?|number)\s*:?\s*[A-Z0-9-]*\d[A-Z0-9-]*\b/i.test(text)) signs.push("it gives a stock number");
+  // "Thank you DLR" at the end of a line (Dec 27: a 2013 Camry in Auburn, WA, saved as a private seller's).
+  if (/(?<!\b(?:no|non|not a)[ -])\bDLR\b(?=[ \t]*(?:#|\d|[.!)*]|\r?$))/m.test(text)) signs.push("it's marked DLR (dealer)");
   const reviews = text.split(/\n\s*Seller reviews\s*\n/i)[1] ?? "";
   if (/\b(?:dealership|auto group|auto sales|car lot)\b/i.test(reviews)) signs.push("its seller's reviews name a dealership");
   else if (/\b(?:this dealer|(?:our|the|car) sales(?:man|person|woman))\b/i.test(reviews)) signs.push("its seller's reviews call them a dealer");
@@ -405,7 +409,7 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
     // the dealer: no name, so the car still joins its own listing on another site (review's sameSeller).
     dealer: /(?:^|\.)autolist\.com$/.test(host) ? null : place?.dealer ?? (verified ? /^Sold by\n(.{2,60})$/m.exec(text)?.[1].trim() : null) ?? host,
     // A Craigslist post's own place, in its title ("(mount joy)"), when nothing else names one.
-    city: place?.city ?? (head?.[2] && /^[A-Za-z .'-]{2,40}$/.test(head[2].trim()) ? head[2].trim().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : null),
+    city: place?.city ?? (head?.[2] && /^[A-Za-z .'-]{2,40}$/.test(head[2].trim()) && !SHOP.test(head[2]) ? head[2].trim().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : null),
     state: place?.state ?? null,
     lat: null,
     lng: null,

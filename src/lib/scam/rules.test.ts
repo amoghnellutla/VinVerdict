@@ -242,3 +242,10 @@ describe("check engine light: off isn't on; cleared codes are worth a look (swee
     expect(problem("I reset the codes and it's fine now")).toMatch(/codes recently cleared/);
   });
 });
+
+describe("a report kept back (Dec 27: a Houston dealer's 2015 Accord)", () => {
+  const AD = "2015 Honda Accord Hybrid Touring $8,849 191,807 miles ";
+  const held = (ph: string) => run(AD + ph).hits.some((h) => h.id === "carfax-withheld");
+  it.each(["(CARFAX IS ONLY AVAILABLE AT OUR DEALERSHIP, WE ARE UNABLE TO PROVIDE IT OVER THE PHONE OR THROUGH EMAIL)", "We cannot email the Carfax.", "History report can only be viewed in person"])("%s", (ph) => expect(held(ph)).toBe(true));
+  it.each(["Free Carfax available online.", "Carfax available at our dealership or by email.", "We don't provide loans. Clean Carfax!", "Only one owner on the Carfax."])("control: %s", (ph) => expect(held(ph)).toBe(false));
+});

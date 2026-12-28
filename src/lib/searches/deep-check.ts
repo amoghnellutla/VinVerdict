@@ -1,7 +1,8 @@
 import "server-only";
 
 import { aiJson } from "@/lib/ai/client";
-import { checkPhotos, photoFindings, photoMessages, type PhotoFinding, type PhotoRead } from "@/lib/ai/photo-read";
+import { checkDash, dashMessages, dashMiles } from "@/lib/ai/dash-read";
+import { checkPhotos, milesOff, photoFindings, photoMessages, type PhotoFinding, type PhotoRead } from "@/lib/ai/photo-read";
 import { analyzeListing } from "@/lib/analyze";
 import { atMiles, breaksText } from "@/lib/breaks/breaks";
 import { PAGE_TEXT_MAX, pageAgainstCard, pageIdentity, readPage, wholePage } from "@/lib/buyer-report/page";
@@ -49,16 +50,46 @@ export const searchRules = (s: Pick<SavedSearch, "maxPrice">): BuyerRules => ({ 
 const PHOTOS_READ = 8;
 
 /** The listing's page as the PC collector read it (deep check v2): its words, the report links on it, its photos. */
-export type PageIn = { url: string; text: string; links: string[]; photos: Buffer[]; error: string | null; /** Photos on the page, when counted. */ photosFound?: number };
+export type PageIn = { url: string; text: string; links: string[]; photos: Buffer[]; error: string | null; /** Photos on the page, when counted. */ photosFound?: number; /** Each photo's place in the page's gallery, in the order of `photos`. */ photoAt?: number[] };
+
+/** Dashboard photos read again on their own. */
+const DASH_READS = 2;
+
+/**
+ * The miles on a dashboard photo, read alone: among 8 photos the AI saw the 2014 Accord's dashboard but no number; alone it
+ * read 269,427 three times of three (Dec 27). Its lights aren't used: it took the hybrid battery gauge for a warning each
+ * time. Miles that contradict the ad count only when two reads give the same number.
+ */
+async function dashOdometer(jpeg: string, first: number | null, adMiles: number | null, end: number): Promise<number | null> {
+  const read = async (): Promise<number | null> => {
+    const left = end - Date.now();
+    if (left < 4_000) return null;
+    const ai = await aiJson({ messages: dashMessages(jpeg), vision: true, validate: checkDash, maxTokens: 300, deadlineMs: Math.min(left, 15_000) }).catch(() => null);
+    return ai?.ok ? dashMiles(ai.data) : null;
+  };
+  const off = (m: number) => adMiles != null && milesOff(m, adMiles);
+  const one = (await read()) ?? first;
+  if (one == null || !off(one)) return one;
+  return (await read()) === one ? one : null;
+}
 
 /** The photos read by the free vision AI, or null when there were none or it was busy. */
-async function readPhotos(photos: Buffer[], ad: { miles: number | null; vin: string | null }, deadlineMs: number): Promise<{ total: number; reads: PhotoRead[]; findings: PhotoFinding[] } | null> {
+async function readPhotos(photos: Buffer[], at: number[] | undefined, ad: { miles: number | null; vin: string | null }, deadlineMs: number): Promise<{ total: number; reads: PhotoRead[]; findings: PhotoFinding[] } | null> {
   if (!photos.length || deadlineMs < 6_000) return null;
-  const jpegs = (await Promise.all(photos.slice(0, PHOTOS_READ).map((b) => aiJpeg(b)))).filter((x): x is string => !!x);
+  const end = Date.now() + deadlineMs;
+  const sent = (await Promise.all(photos.slice(0, PHOTOS_READ).map(async (b, k) => ({ jpeg: await aiJpeg(b), n: at?.[k] ?? k + 1 })))).filter((x) => !!x.jpeg);
+  const jpegs = sent.map((x) => x.jpeg!);
   if (!jpegs.length) return null;
   const ai = await aiJson({ messages: photoMessages(jpegs), vision: true, validate: checkPhotos(jpegs.length), maxTokens: 900, deadlineMs }).catch(() => null);
   if (!ai?.ok) return null;
-  return { total: photos.length, reads: ai.data, findings: photoFindings(ai.data, ad) };
+  const again = new Set(ai.data.filter((r) => r.shows === "dashboard" || r.odometer != null).slice(0, DASH_READS));
+  // Numbered as in the page's gallery, so "photo 26" is the one he finds there.
+  const reads = await Promise.all(ai.data.map(async (r) => {
+    const from = sent[r.n - 1];
+    const odometer = again.has(r) && from ? await dashOdometer(from.jpeg!, r.odometer, ad.miles, end) : again.has(r) ? r.odometer : null;
+    return { ...r, n: from?.n ?? r.n, odometer };
+  }));
+  return { total: photos.length, reads, findings: photoFindings(reads, ad) };
 }
 
 export async function deepCheck(
@@ -103,7 +134,7 @@ export async function deepCheck(
     ? Object.fromEntries(Object.entries({ year: c.year, make: c.make, model: c.model, price: r.price, miles: c.miles }).filter(([, v]) => v != null && v !== ""))
     : null;
   const vin = r.vin ?? c.vin ?? null;
-  const photoJob = readPhotos(pagePhotos, { miles: c.miles ?? null, vin }, Math.min(30_000, o.untilMs - Date.now() - 12_000));
+  const photoJob = readPhotos(pagePhotos, o.page?.photoAt, { miles: c.miles ?? null, vin }, Math.min(30_000, o.untilMs - Date.now() - 12_000));
   const [first, p] = await Promise.all([
     analyzeListing(text, fixes),
     o.noPrice

@@ -318,6 +318,8 @@ class GatherPage(Base):
         self.assertEqual(walled, {"dealer1"})
         self.assertNotIn("read", self.one(Page(), walled=walled))  # not opened again, so nothing was seen
         self.assertEqual(self.one(Page(status=404))["read"]["evidence"]["status"], 404)
+        # A Craigslist ad its seller took down (Dec 27): the status goes along, so VinVerdict can say it's gone.
+        self.assertEqual(self.one(Page(text="This posting has expired.", status=410), "https://cnj.craigslist.org/cto/8004621987.html")["read"]["evidence"]["status"], 410)
         self.assertEqual(self.one(Page(text=" "))["read"]["evidence"]["error"], "an empty page")
 
 

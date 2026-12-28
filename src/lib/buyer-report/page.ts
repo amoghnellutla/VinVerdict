@@ -21,6 +21,8 @@ export type PageRead = {
   equipment: string[];
   phone: string | null;
   links: HistoryLinks;
+  /** How many photos the page says it has ("Photos (36)"), when it does. */
+  photoCount?: number;
 };
 
 const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 };
@@ -124,7 +126,9 @@ export function readPage(text: string, links: string[] = [], car: { state?: stri
   const owners = own.match(/\b(one|two|three|four|five|[1-5])[- ]owners?\b/i);
   const warranty = own.match(/\b(\d{1,3}[- ](?:day|month|mile)s?(?:\s*\/\s*[\d,]+[- ]miles?)?\s+(?:limited\s+)?(?:powertrain\s+)?warranty|warranty\s+included|powertrain\s+warranty)\b/i);
   const phone = text.replace(/\s+/g, " ").match(/\(?\b(\d{3})\)?[\s.-]?(\d{3})[\s.-](\d{4})\b/);
+  const photoCount = Number(/\bphotos?\s*\((\d{1,3})\)/i.exec(own)?.[1] ?? 0);
   return {
+    ...(photoCount ? { photoCount } : {}),
     // "Excludes tax and title" and "includes the dealer's fees" can both be true: the fee is what's asked here.
     feeTerms: included ? "included" : excluded ? "excluded" : null,
     docFee,

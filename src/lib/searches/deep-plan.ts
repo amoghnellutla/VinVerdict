@@ -14,6 +14,7 @@ import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision } from "./
 import { listedKey, resting, type Ledger } from "./listed";
 import { byCarKey, TOO_CHEAP, type Reviewed } from "./review";
 import { listingKey } from "./run-view";
+import { milesBetween, type Point } from "@/lib/geo/distance";
 
 export type DeepPlanInput = {
   /** Every car the searches hold, reviewed. */
@@ -38,6 +39,8 @@ export type DeepPlanInput = {
   walled?: Set<string>;
   /** Listings checked at any time before (the PC's work list): the others go first, so a full line can't starve anyone. */
   before?: Set<string>;
+  /** Where he lives (his ZIP's middle): cars within a day's trip take every second place among the plausible ones. */
+  home?: Point | null;
   now?: Date;
 };
 
@@ -69,6 +72,28 @@ export function promising(r: Reviewed, d: Decision): "great" | "plausible" | nul
   if (d.outcome !== "checking" && d.outcome !== "best") return null;
   if (r.tier === "great") return "great";
   return r.tier === "good" || !!d.price.held || d.code === "no-typical" || readyForDeep(d) || d.outcome === "best" ? "plausible" : null;
+}
+
+/** A drive there and back in a day. A car this near can win on the trip alone, so it isn't left behind a line of far ones. */
+export const DAY_TRIP = 300;
+
+/**
+ * The plausible line in the order to check it. Most of a check is about the VIN, so a car's second ad (another seller, or
+ * the same car on a marketplace) waits until every car had its first (`checked`: VINs whose page was read; one that failed leaves the other ad its place); and a car near home takes every second place. On
+ * Dec 25, 2026 8 of 84 places went to second ads, and two of the four cars within 100 miles were 73rd and 84th.
+ */
+export function inLine(line: Reviewed[], opens: (r: Reviewed) => boolean, home?: Point | null, checked: Set<string> = new Set()): Reviewed[] {
+  const first = new Map<string, Reviewed>();
+  for (const r of line) {
+    if (checked.has(vinOfCar(r))) continue;
+    const have = first.get(vinOfCar(r));
+    if (!have || (!opens(have) && opens(r))) first.set(vinOfCar(r), r);
+  }
+  const lead = line.filter((r) => first.get(vinOfCar(r)) === r);
+  const isNear = (r: Reviewed) => !!home && r.car.lat != null && r.car.lng != null && milesBetween(home, { lat: r.car.lat, lng: r.car.lng }) <= DAY_TRIP;
+  const [near, far] = [lead.filter(isNear), lead.filter((r) => !isNear(r))];
+  const woven = Array.from({ length: Math.max(near.length, far.length) }, (_, k) => [near[k], far[k]]).flat().filter((r) => !!r);
+  return [...woven, ...line.filter((r) => first.get(vinOfCar(r)) !== r)];
 }
 
 /** Free checks a day kept for near misses, out of the day's own: the price model may have undervalued them. */
@@ -188,7 +213,7 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
   // Without a VIN little can be looked up: its page is read for one first (lib/searches/listed-plan), then it's in line.
   const plausible = rest.filter((x) => x.grade === "plausible" && vinOfCar(x.r)).map((x) => x.r).sort(fresh);
   const isGreat = new Set(great);
-  const line = plausible.filter((r) => wanted(r, false));
+  const line = inLine(plausible.filter((r) => wanted(r, false)), (r) => !!openable(r, now, i.ledger, i.walled), i.home, new Set(i.answers.flatMap((d) => (d.vin && d.done?.pageRead === true ? [d.vin.toUpperCase()] : []))));
   const near = decided.filter(({ r, d }) => !isReady.has(r) && nearMissOffer(r, d)).map((x) => x.r);
   const nearLeft = NEAR_MISSES_A_DAY - near.filter((r) => checksOf(r).some((d) => d.at.slice(0, 10) === today)).length;
   const openVins = new Set(i.board.filter((r) => vinOfCar(r) && !r.maybeSold && openable(r, now, i.ledger, i.walled)).map(vinOfCar));

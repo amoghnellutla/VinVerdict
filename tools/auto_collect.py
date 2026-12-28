@@ -2445,12 +2445,18 @@ DEEP_PHOTO_BYTES = 1_500_000
 DEEP_PHOTOS_TOTAL = 2_000_000
 DEEP_PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
 DEEP_PHOTO_MIN_W = 400
+DEEP_THUMB_BYTES = 10_000  # a late-loading picture smaller than this is a thumbnail
 REPORT_HOSTS = ("carfax.com", "autocheck.com")
-# The page's text, the links on it, its images (shown size, srcset, lazy data-src) and where the browser ended up.
+# The page's text, the links on it, its images (shown size, srcset, the address a late-loading one will show) and where the
+# browser ended up. `other`: a picture of another car (inside a link to another page, or below "Similar vehicles").
 READ_DEEP = """() => {
   const b = document.body ? document.body.innerText : '';
   const links = Array.from(document.querySelectorAll('a[href]')).map(a => a.href).filter(h => /carfax\\.com|autocheck\\.com/i.test(h)).slice(0, 50);
-  const imgs = Array.from(document.images).slice(0, 400).map(i => ({ src: i.currentSrc || i.src || '', w: i.naturalWidth || 0, srcset: i.getAttribute('srcset') || '', data: i.getAttribute('data-src') || '' }));
+  const late = i => ['data-src', 'data-lazy', 'data-lazy-src', 'data-original'].map(a => i.getAttribute(a)).find(v => v && !v.startsWith('data:')) || '';
+  const away = i => { const a = i.closest('a[href]'); if (!a || !/^http/.test(a.href)) return false; const u = new URL(a.href); return !(u.origin + u.pathname).startsWith(location.origin + location.pathname) && !/\\.(jpe?g|png|webp|avif)$|\\b(photos?|gallery|images?)\\b/i.test(u.pathname); };
+  const more = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5')).find(h => /^\\s*(similar|related|recommended|you (may|might) also|more (cars|vehicles|from|like)|other (cars|vehicles)|recently viewed)\\b/i.test(h.innerText || ''));
+  const below = i => !!more && !!(more.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const imgs = Array.from(document.images).slice(0, 400).map(i => ({ src: i.currentSrc || i.src || '', w: i.naturalWidth || 0, srcset: i.getAttribute('srcset') || '', data: late(i), other: away(i) || below(i) }));
   return { text: b.slice(0, 100000), links, imgs, final: location.href };
 }"""
 
@@ -2513,12 +2519,32 @@ def srcset_largest(srcset: str) -> tuple[str, int]:
     return (best, w) if best else (last, 0)
 
 
-def pick_photos(imgs, base: str, n: int = DEEP_PHOTOS * 2, min_w: int = DEEP_PHOTO_MIN_W) -> list[str]:
-    """The listing's gallery photos to download, in page order: images at least min_w px wide (as loaded, or as their
-    srcset says), the biggest version each offers, each address once. Twice as many as are sent, for the ones that fail."""
+# A picture that isn't of the car, by its file's own address: the dealer's logo, a badge, a stand-in.
+NOT_A_PHOTO = re.compile(r"(?:^|[/_.-])(?:(?:dealer)?logo|placeholder|no[-_]?(?:image|photo)|(?:photo|image)s?[-_]?coming[-_]?soon|coming[-_]?soon|badge|sprite|icon)s?(?=[/_.-]|$)", re.I)
+
+
+def pick_photos(imgs, base: str, min_w: int = DEEP_PHOTO_MIN_W, unsure: set | None = None) -> list[str]:
+    """
+    The listing's gallery photos, in page order, each address once: images at least min_w px wide (as loaded, or as their
+    srcset says), the biggest version each offers. One that loads late shows a stand-in until someone scrolls to it: its
+    own address is taken and the stand-in never (Dec 27: of a dealer's 36 photos the check got one, with the dealer's
+    logo and a drawing of a sports car). How big those are isn't known yet: they're put in `unsure`. Other cars'
+    pictures, logos and stand-ins are left out.
+    """
     out, seen = [], set()
-    for i in imgs or []:
-        if not isinstance(i, dict):
+    rows = [i for i in imgs or [] if isinstance(i, dict) and not i.get("other")]
+    standin = {i["src"] for i in rows if i.get("data") and i.get("src") and urllib.parse.urljoin(base, str(i["data"])) != i["src"]}
+    for i in rows:
+        late = i.get("data") if isinstance(i.get("data"), str) and (not i.get("src") or i["src"] in standin) else ""
+        if late:
+            u = urllib.parse.urljoin(base, late.strip()).split("#")[0]
+            if web_url(u) and u not in seen and not NOT_A_PHOTO.search(urllib.parse.urlsplit(u).path):
+                seen.add(u)
+                out.append(u)
+                if unsure is not None:
+                    unsure.add(u)
+            continue
+        if i.get("src") in standin:
             continue
         big, sw = srcset_largest(i.get("srcset") or "")
         try:
@@ -2529,13 +2555,20 @@ def pick_photos(imgs, base: str, n: int = DEEP_PHOTOS * 2, min_w: int = DEEP_PHO
         if w < min_w or not isinstance(u, str) or not u:
             continue
         u = urllib.parse.urljoin(base, u.strip()).split("#")[0]
-        if not web_url(u) or u in seen:
+        if not web_url(u) or u in seen or NOT_A_PHOTO.search(urllib.parse.urlsplit(u).path):
             continue
         seen.add(u)
         out.append(u)
-        if len(out) >= n:
-            break
     return out
+
+
+def spread(urls: list[str], n: int = DEEP_PHOTOS) -> list[str]:
+    """Which photos to try, best first: n spread evenly over the gallery (its first are all outside shots; the seats, the
+    dashboard and the engine come later), then as many again for the ones that fail."""
+    if len(urls) <= n:
+        return list(urls)
+    at = [round(k * (len(urls) - 1) / (n - 1)) for k in range(n)]
+    return [urls[k] for k in at] + [u for k, u in enumerate(urls) if k not in at][:n]
 
 
 def photo_ok(ctype, body, used: int = 0) -> bool:
@@ -2544,9 +2577,10 @@ def photo_ok(ctype, body, used: int = 0) -> bool:
     return kind in DEEP_PHOTO_TYPES and 0 < len(body or b"") <= DEEP_PHOTO_BYTES and used + len(body) <= DEEP_PHOTOS_TOTAL
 
 
-def fetch_photos(ctx, urls: list[str], end: float) -> list[str]:
+def fetch_photos(ctx, urls: list[str], end: float, unsure=frozenset(), took: list | None = None) -> list[str]:
     """Downloads the photos with the browser's own session (context.request: its cookies, as the page loaded them),
-    base64 without a data: prefix. One try each; a failure is skipped; stops at DEEP_PHOTOS or the gather's end."""
+    base64 without a data: prefix. One try each; a failure is skipped, and so is a thumbnail among `unsure`; stops at
+    DEEP_PHOTOS or the gather's end. `took` gets the addresses of the ones returned."""
     out, used = [], 0
     for u in urls:
         left = end - time.monotonic()
@@ -2559,8 +2593,10 @@ def fetch_photos(ctx, urls: list[str], end: float) -> list[str]:
             ctype, body = r.headers.get("content-type", ""), r.body()
         except Exception:
             continue
-        if photo_ok(ctype, body, used):
+        if photo_ok(ctype, body, used) and not (u in unsure and len(body) < DEEP_THUMB_BYTES):
             used += len(body)
+            if took is not None:
+                took.append(u)
             out.append(base64.b64encode(body).decode("ascii"))
     return out
 
@@ -2638,9 +2674,12 @@ def gather_page(win, status, url: str, walled: set[str], budget: float = DEEP_GA
     read = {"evidence": {"url": url, "status": resp.status if resp is not None else None, "expect": {}, **(ev if isinstance(ev, dict) else {})}}
     if listing_key(got.get("final") or final) == listing_key(url):
         read["item"] = {"u": url, "t": with_history(history, got["text"]), "p": 1, "read_at": read_at, **({"g": point} if point else {})}
-    picked = pick_photos(got.get("imgs"), got.get("final") or url)
-    shots = fetch_photos(win.ctx, picked, end)
-    return {**page_dict(url, got.get("text"), got.get("links"), shots), "photos_found": photos_on_page(got.get("imgs"), picked), "read": read}
+    unsure, took = set(), []
+    picked = pick_photos(got.get("imgs"), got.get("final") or url, unsure=unsure)
+    shots = fetch_photos(win.ctx, spread(picked), end, unsure, took)
+    # In the gallery's order, with each one's place in it ("photo 26"), so he can find it on the page.
+    pairs = sorted((picked.index(u) + 1, shot) for u, shot in zip(took, shots))
+    return {**page_dict(url, got.get("text"), got.get("links"), [s for _, s in pairs]), "photo_at": [k for k, _ in pairs], "photos_found": photos_on_page(got.get("imgs"), picked), "read": read}
 
 
 def deep_report_line(result: dict, report) -> str | None:

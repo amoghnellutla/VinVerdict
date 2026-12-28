@@ -6,7 +6,7 @@
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { STATE_TAX } from "@/lib/costs/stateTax";
 import { NJ_RATES } from "@/lib/costs/nj";
-import { feeIsExact } from "@/lib/deal/fees";
+import { capFor, feeIsExact } from "@/lib/deal/fees";
 import type { MarketCar } from "@/lib/deal/market";
 import { usd } from "@/lib/format";
 import type { StateCode } from "@/lib/geo/zip";
@@ -33,7 +33,7 @@ export function totalOf(lines: Amount[]): Total {
   return { low: sum("low"), high: lines.some((l) => l.status === "unknown") ? null : sum("high") };
 }
 
-type CostCar = Pick<MarketCar, "year" | "seller" | "fee" | "feesIncluded">;
+type CostCar = Pick<MarketCar, "year" | "seller" | "fee" | "feesIncluded" | "state">;
 const exact = (low: number, high = low) => ({ status: "added" as const, low, high });
 
 /** Everything before the trip: the seller's price and charges, the state's, and the inspection. `charges`: dollars the ad requires on top. */
@@ -42,9 +42,12 @@ export function beforeTrip(i: { price: number; car: CostCar; charges: number; re
   const isPrivate = car.seller === "private";
   const fee = car.fee;
   const known = !isPrivate && !car.feesIncluded && !!fee && feeIsExact(fee) && fee.source !== "included" && fee.amount != null;
+  const capped = isPrivate || known || car.feesIncluded || fee?.source === "included" ? null : capFor(car.state ?? null, i.price);
   const lines: Amount[] = [{ label: "Asking price", ...exact(cents(i.price)), from: "The listing", at: i.readAt }];
   if (car.feesIncluded || fee?.source === "included") lines.push({ label: "Dealer fee", status: "included", low: 0, high: 0, from: "The listing says it's in the price", at: i.readAt });
   else if (known) lines.push({ label: "Dealer fee", ...exact(cents(fee.amount!)), from: "Stated by the dealer", at: i.readAt });
+  // The law of the dealer's state sets the most it can be: a real top, so the fee no longer decides everything. Still not zero.
+  else if (capped) lines.push({ label: "Dealer fee", ...exact(0, cents(capped.amount)), from: `Not stated; ${car.state!.toUpperCase()} law allows ${capped.amount ? `up to ${usd(Math.round(capped.amount))}` : "none at this price"} (${capped.cap.year} figure)` });
   else if (!isPrivate) lines.push({ label: "Dealer fee", status: "unknown", low: 0, high: 0, from: "Not stated" });
   if (i.charges > 0) lines.push({ label: "Required extras", ...exact(cents(i.charges)), from: "The ad requires them", at: i.readAt });
 
@@ -52,12 +55,12 @@ export function beforeTrip(i: { price: number; car: CostCar; charges: number; re
   else {
     // Taxed as the state does it (lib/costs): on the price with the dealer's own charges.
     const extra = (known ? fee.amount! : 0) + i.charges;
-    const at = (financed: boolean) => outTheDoor({ state, price: i.price, docFee: extra, seller: isPrivate ? "private" : "dealer", modelYear: car.year, inspection: 0, nj: { weightClass: "light", financed }, now: i.now }).total - i.price - extra;
-    const tax = cents(at(false));
+    const at = (fees: number) => cents(outTheDoor({ state, price: i.price, docFee: fees, seller: isPrivate ? "private" : "dealer", modelYear: car.year!, inspection: 0, nj: { weightClass: "light", financed: false }, now: i.now }).total - i.price - fees);
+    const [tax, most] = [at(extra), at(extra + (capped?.amount ?? 0))];
     const from = state === "NJ" ? `New Jersey's rates, checked ${NJ_RATES.asOf}; a cash purchase of a car under 3,500 lb` : `${state}'s car tax`;
     // Over 3,500 lb costs more a year in New Jersey, and the listing doesn't say the weight.
     const reg = NJ_RATES.registration;
-    lines.push(state === "NJ" ? { label: "Tax, title and registration", ...exact(tax, tax + cents(reg.heavy.older - reg.light.older)), from } : { label: "Car tax", ...exact(tax), from });
+    lines.push(state === "NJ" ? { label: "Tax, title and registration", ...exact(tax, most + cents(reg.heavy.older - reg.light.older)), from } : { label: "Car tax", ...exact(tax, most), from });
     if (state !== "NJ") lines.push({ label: "Title and registration", status: "unknown", low: 0, high: 0, from: `See ${state}'s motor vehicle office` });
     if (STATE_TAX[state].local) lines.push({ label: "Local car tax", status: "unknown", low: 0, high: 0, from: "Your city or county's rate" });
   }

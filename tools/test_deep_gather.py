@@ -63,16 +63,33 @@ class PageParts(unittest.TestCase):
             {"src": "https://img.x.com/1.jpg", "w": 1024},
             {"src": "https://img.x.com/1.jpg", "w": 1024},  # the same photo twice (gallery and lightbox)
             {"src": "https://img.x.com/2-small.jpg", "w": 300, "srcset": "/2-small.jpg 300w, /2-big.jpg 1280w"},  # srcset's biggest
-            {"src": "", "w": 0, "data": "https://img.x.com/lazy.jpg"},  # not loaded, size unknown: skipped
+            {"src": "", "w": 0, "data": "https://img.x.com/lazy.jpg"},  # loads late: its own address, size unknown
+            {"src": "https://img.x.com/unloaded.jpg", "w": 0},  # not loaded, no other address: skipped
             {"src": "data:image/png;base64,AAAA", "w": 800},  # not a web address
             {"src": "blob:https://x.com/1", "w": 800},
             {"src": "/3.webp#zoom", "w": 640},  # relative, fragment dropped
             "not an image",
         ]
         self.assertEqual(ac.pick_photos(imgs, "https://www.x.com/listing/9"),
-                         ["https://img.x.com/1.jpg", "https://www.x.com/2-big.jpg", "https://www.x.com/3.webp"])
-        lots = [{"src": f"https://img.x.com/{i}.jpg", "w": 800} for i in range(40)]
-        self.assertEqual(len(ac.pick_photos(lots, URL)), ac.DEEP_PHOTOS * 2)
+                         ["https://img.x.com/1.jpg", "https://www.x.com/2-big.jpg", "https://img.x.com/lazy.jpg", "https://www.x.com/3.webp"])
+
+    def test_late_gallery(self):
+        # A Carsforsale dealer's page (Dec 27): one photo loaded, 35 behind the same drawing, the logo at 600 px.
+        draw = "https://cdn.x.com/images/sports_car_front_view-700.png"
+        car = lambda k: f"https://cdn.x.com/{k}/800x600/2014-honda-accord.jpg"
+        imgs = [{"src": "https://cdn.x.com/dealerlogos/1/logo.png", "w": 600}, {"src": car(1), "w": 800}]
+        imgs += [{"src": draw, "w": 700, "data": car(k)} for k in range(2, 37)] * 2  # the gallery and its full-screen copy
+        imgs += [{"src": draw, "w": 700}, {"src": "https://cdn.x.com/similar/9.jpg", "w": 800, "other": True}]
+        unsure = set()
+        got = ac.pick_photos(imgs, URL, unsure=unsure)
+        self.assertEqual(got, [car(k) for k in range(1, 37)])
+        self.assertEqual(unsure, set(got[1:]))
+        self.assertEqual([got.index(u) + 1 for u in ac.spread(got)[:8]], [1, 6, 11, 16, 21, 26, 31, 36])
+        self.assertEqual(len(set(ac.spread(got))), 16)
+        self.assertEqual(ac.spread(got[:5]), got[:5])
+        self.assertEqual(ac.spread(got[:8]), got[:8])
+        # Control: loaded since, the same page gives the same photos.
+        self.assertEqual(ac.pick_photos([{"src": car(k), "w": 800, "data": car(k)} for k in range(1, 37)], URL), got)
 
     def test_photo_ok(self):
         self.assertTrue(ac.photo_ok("image/jpeg", b"x" * 100))
@@ -122,6 +139,12 @@ class Fetch(unittest.TestCase):
         self.assertEqual(out, [base64.b64encode(b"A").decode(), base64.b64encode(b"E").decode()])
         self.assertEqual(ctx.asked, list("abcde"))  # one try each, never again
         self.assertFalse(out[0].startswith("data:"))
+
+    def test_a_late_thumbnail_is_no_photo(self):
+        ctx = Ctx({"small": Resp(body=b"x" * 5_000), "big": Resp(body=b"x" * 50_000), "seen": Resp(body=b"x" * 5_000)})
+        took = []
+        self.assertEqual(len(ac.fetch_photos(ctx, ["small", "big", "seen"], time.monotonic() + 60, {"small", "big"}, took)), 2)
+        self.assertEqual(took, ["big", "seen"])
 
     def test_stops_at_eight_and_at_the_end(self):
         ctx = Ctx({str(i): Resp() for i in range(16)})
