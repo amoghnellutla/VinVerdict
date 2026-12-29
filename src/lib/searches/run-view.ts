@@ -13,7 +13,9 @@
  * nothing is hidden. Pure.
  */
 
-import { decide, readyForDeep, type ReasonCode, twinsByVin } from "./eligibility";
+import { decideFor } from "@/lib/profile/decide";
+import type { BuyerPolicy } from "@/lib/profile/policy";
+import { readyForDeep, type ReasonCode, twinsByVin } from "./eligibility";
 import type { DeepOf } from "./deep-lookup";
 import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
@@ -138,7 +140,8 @@ export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null
   if (!isVinFormat(vin) || vinCheckDigit(vin) !== vin[8]) return { reason: "bad-vin", why: `The VIN ${vin} fails its check digit: it's mistyped or made up` };
   if (!r.flags.some((f) => f.text === VIN_MATCH_TEXT)) return { reason: "vin-unconfirmed", why: LEFT_TEXT["vin-unconfirmed"] };
   if (r.car.miss) return { reason: "outside", why: `Just outside your search: ${MISS_TEXT[r.car.miss]}` };
-  if (r.tier === "overpay") return { reason: "overpay", why: LEFT_TEXT.overpay };
+  // Under the buyer policy its value gate judges the price (lib/profile/gates).
+  if (r.tier === "overpay" && !r.buyer) return { reason: "overpay", why: LEFT_TEXT.overpay };
   if (r.maybeSold) return { reason: "sold", why: LEFT_TEXT.sold };
   return null;
 }
@@ -149,7 +152,7 @@ export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null
  * left out with a serious warning. `deepOf`: the deep checks' answers (lib/searches/deep-lookup): without them every car is
  * held, since a recommendation needs a complete one.
  */
-export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<string, string[]>, deepOf?: DeepOf): RunView {
+export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<string, string[]>, deepOf?: DeepOf, policy: BuyerPolicy | null = null): RunView {
   const byKey = new Map<string, Reviewed>();
   // One listing in two overlapping searches has a row in each: the one that fits a search wins over one just outside a
   // narrower search (overnight brief A1: a $14,800 car fitting the $15,000 search showed as "just outside" the $14,000
@@ -167,7 +170,7 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
   const byVin = new Map<string, Reviewed[]>();
   let repeats = 0;
   const worth: RunCar[] = [];
-  const decided = new Map<string, ReturnType<typeof decide>>();
+  const decided = new Map<string, ReturnType<typeof decideFor>>();
   const twins = twinsByVin([{ reviewed }]);
   const askTitle: RunCar[] = [];
   const left = new Map<LeftReason, (RunCar & { why: string })[]>();
@@ -176,7 +179,7 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
   const passedRow = new Map(reviewed.filter((r) => r.track?.status === "passed" && vinOf(r)).map((r) => [vinOf(r)!, r]));
   // A dealer's fee can take a car past one search's limit and not another's: judged under the one it fits (2026-12-26),
   // whichever of its listings the run read first.
-  const overLimit = (r: Reviewed) => decide(r, { twins: twins.get(vinOf(r) ?? "") }).code === "charges-over-limit";
+  const overLimit = (r: Reviewed) => decideFor(policy, r, { twins: twins.get(vinOf(r) ?? "") }).code === "charges-over-limit";
   const fitting = (r: Reviewed) => {
     const others = (twins.get(vinOf(r)!) ?? []).filter((x) => x.searchId !== r.searchId && !x.car.miss && sameSeller(x, r));
     return others.length && overLimit(r) ? others.find((x) => !overLimit(x)) ?? r : r;
@@ -206,7 +209,7 @@ export function runView(fits: RunFit[], reviewed: Reviewed[], serious?: Map<stri
     const out = found.length ? { reason: "warning" as const, why: `VinVerdict's check of the listing: ${found.join("; ")}` } : leftFor(r);
     if (out) add(out.reason, { fit, r, why: out.why });
     else {
-      const d = decide(r, { twins: twins.get(vinOf(r) ?? ""), deep: deepOf?.(r) });
+      const d = decideFor(policy, r, { twins: twins.get(vinOf(r) ?? ""), deep: deepOf?.(r) });
       decided.set(r.url, d);
       // A pick's clean title can be on record where the ad's words don't say it (the listing's own history section).
       (cleanTitleFrom(r) || d.outcome === "best" ? worth : askTitle).push({ fit, r });
@@ -323,14 +326,14 @@ export function withdrawn(urls: string[], reviewed: Reviewed[], noted?: Map<stri
  * `carriesReport`: the note itself carries the car's deep-check report, so that report's place on the Deep checks page
  * isn't asked for; everything else is.
  */
-export const notBacked = (urls: string[], reviewed: Reviewed[], deepOf?: DeepOf, carriesReport = false): Map<string, string> =>
-  new Map([...backing(urls, reviewed, deepOf, carriesReport)].map(([url, x]) => [url, x.why]));
+export const notBacked = (urls: string[], reviewed: Reviewed[], deepOf?: DeepOf, carriesReport = false, policy: BuyerPolicy | null = null): Map<string, string> =>
+  new Map([...backing(urls, reviewed, deepOf, carriesReport, policy)].map(([url, x]) => [url, x.why]));
 
 /** Not a pick now for something that settles by itself (NHTSA or the AI answering, a run reading the listing again): the note waits instead of closing. */
 const SETTLES: ReasonCode[] = ["vin-no-answer", "listing-unchecked", "offer-stale", "ai-pending", "report-pending", "records-unread"];
 
 /** `notBacked` with whether the note may wait. `deepOf` left out (the deep checks or his rules couldn't be read): a car that lacks only that waits too. */
-export function backing(urls: string[], reviewed: Reviewed[], deepOf?: DeepOf, carriesReport = false): Map<string, { why: string; wait: boolean }> {
+export function backing(urls: string[], reviewed: Reviewed[], deepOf?: DeepOf, carriesReport = false, policy: BuyerPolicy | null = null): Map<string, { why: string; wait: boolean }> {
   const out = new Map<string, { why: string; wait: boolean }>();
   const twins = twinsByVin([{ reviewed }]);
   for (const url of urls) {
@@ -341,7 +344,7 @@ export function backing(urls: string[], reviewed: Reviewed[], deepOf?: DeepOf, c
       continue;
     }
     // The same car can sit in two searches: one that backs it is enough.
-    const all = rows.map((r) => decide(r, { twins: twins.get((r.vin ?? r.car.vin ?? "").toUpperCase()), deep: deepOf?.(r) }));
+    const all = rows.map((r) => decideFor(policy, r, { twins: twins.get((r.vin ?? r.car.vin ?? "").toUpperCase()), deep: deepOf?.(r) }));
     if (!all.some((d) => d.outcome === "best" || (carriesReport && d.code === "report-pending"))) out.set(url, { why: `Not recommended now: ${all[0].reason}`, wait: all.some((d) => SETTLES.includes(d.code) || (!deepOf && readyForDeep(d))) });
   }
   return out;

@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { cardToCar } from "@/lib/deal/collect";
+import type { MarketCar } from "@/lib/deal/market";
+import { matches, nearMiss, whyNot, type SavedSearch } from "@/lib/searches/match";
+import { namedCar, whyNotProfile } from "./card";
+import { profileSearchInput } from "./policy";
+
+const marker = { ...profileSearchInput("08540"), id: 9, active: true, lastDealerRun: null, lastCollectorRun: null } as SavedSearch;
+const read = (t: string, u = "https://www.cars.com/vehicledetail/1/") => cardToCar({ u, t }, "x", new Date("2026-12-28"))!;
+const car = (title: string, more: Partial<MarketCar> = {}) => ({ ...read(`${title}\n$9,900\n90,000 mi`), ...more });
+
+describe("a card against the nationwide profile", () => {
+  it.each([
+    ["2009 Toyota Camry Hybrid sedan", "year"],
+    ["2010 Honda Civic Sedan 5-speed manual", "manual"],
+    ["2014 Mazda3 i Sport 6MT", "manual"],
+    ["2012 Toyota Prius Two", "body"],
+    ["2016 Honda Civic hatchback", "body"],
+    ["2015 Honda Fit EX", "body"],
+    ["2019 Toyota RAV4 LE", "body"],
+    ["2013 Honda Accord Coupe EX", "body"],
+  ])("%s is out: %s", (title, why) => expect(whyNotProfile(car(title), title)).toBe(why));
+  it.each(["2010 Toyota Corolla LE Sedan 4D", "2016 Mazda3 i Touring", "2015 Nissan Versa S Plus", "2017 Honda Civic LX sedan with manual mode automatic", "2012 Dodge Charger SE", "2014 Kia Forte LX 6-speed", "2024 Toyota Crown XLE"])(
+    "%s stays: nothing it says rules it out",
+    (title) => expect(whyNotProfile(car(title), title)).toBeNull(),
+  );
+  it("never for its price, its miles, its seller or an accident", () => {
+    for (const x of [{ price: 1_500 }, { price: 48_000 }, { miles: 290_000 }, { miles: null }, { seller: "private" as const }, { accident: "reported" as const }, { hybrid: null }]) expect(matches(car("2016 Honda Civic LX", x), marker)).toBe(true);
+  });
+  it("a branded title said by the ad is out, one not stated stays", () => {
+    expect(whyNot(car("2016 Honda Civic LX", { titleBranded: true }), marker)).toBe("title");
+    expect(whyNot(car("2016 Honda Civic LX", { cleanTitle: null }), marker)).toBeNull();
+  });
+  it("an opened page's own gearbox and body fields count", () => {
+    const page = (f: string) => ({ ...car("2013 Volkswagen Jetta SE"), adText: `2013 Volkswagen Jetta SE\n${f}\nRuns great` });
+    expect(whyNotProfile(page("transmission: manual"))).toBe("manual");
+    expect(whyNotProfile(page("transmission: automatic\nMazda manual included"))).toBeNull();
+    expect(whyNotProfile(page("type: hatchback"))).toBe("body");
+    expect(whyNotProfile(page("type: sedan"))).toBeNull();
+  });
+  it("a car just outside isn't shown as a near miss", () => expect(nearMiss(car("2009 Honda Civic LX"), marker)).toBeNull());
+  it("names the seeds the reader doesn't know", () => {
+    const c = read("2016 Scion iA Sedan 4D\n$7,900\n61,000 miles");
+    expect(namedCar(c, "2016 Scion iA Sedan 4D")).toMatchObject({ make: "Scion", model: "iA" });
+    expect(namedCar(read("2017 Toyota Yaris iA\n$8,900"), "2017 Toyota Yaris iA")).toMatchObject({ model: "Yaris iA" });
+    expect(namedCar({ make: "Ford", model: "F-150" }, "2016 Scion iA")).toEqual({ make: "Ford", model: "F-150" });
+  });
+  it("another search is judged as before", () => {
+    const camry = { ...marker, make: "Toyota", model: "Camry", minYear: 2013, maxYear: 2017 };
+    expect(whyNot(car("2016 Honda Civic LX"), camry)).toBe("model");
+  });
+});

@@ -317,7 +317,7 @@
   {
     "name": "title-unknown-passes",
     "file": "src/lib/searches/eligibility.ts",
-    "from": "if (!titleOk) return out(",
+    "from": "if (!titleOk && !policy) return out(",
     "to": "if (false as boolean) return out(",
     "about": "a car with no title on record is recommended"
   },
@@ -797,7 +797,7 @@
     "to": "return null;",
     "about": "a page that says \"This Accord has just been sold\" still counts as for sale"
   },
-{
+  {
     "name": "sold-page-read-in-a-run-ignored",
     "file": "src/lib/searches/review.ts",
     "from": "said: said(r) }] : [];",
@@ -838,5 +838,656 @@
     "from": "add(\"carfax-withheld\", \"flag\"",
     "to": "void (\"carfax-withheld\", \"flag\"",
     "about": "a dealer who won't send the Carfax isn't warned about"
+  },
+  {
+    "name": "policy-fail-is-not-out",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "  if (failed.length) return out(",
+    "to": "  if (failed.length > 99) return out(",
+    "about": "a known failed requirement of the buyer policy no longer leaves the car out"
+  },
+  {
+    "name": "policy-pending-passes",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "  const open = inState(\"pending\");",
+    "to": "  const open = inState(\"pending\").slice(0, 0);",
+    "about": "a car with an unknown requirement becomes a pick"
+  },
+  {
+    "name": "policy-forgotten-by-a-caller",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "ctx.policy ?? (row.buyer ? NATIONWIDE_SEDAN : null)",
+    "to": "ctx.policy ?? null",
+    "about": "a page that doesn't pass the policy falls back to the older rules"
+  },
+  {
+    "name": "policy-not-in-the-evidence",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "...(d.policyRev ? [",
+    "to": "...(d.policyRev === \"\" ? [",
+    "about": "a deep check made without the policy still counts under it"
+  },
+  {
+    "name": "mpg-by-the-best-version",
+    "file": "src/lib/profile/gates.ts",
+    "from": "if (m.low >= p.epaCombinedMpgMin) return g(",
+    "to": "if (m.high >= p.epaCombinedMpgMin) return g(",
+    "about": "a car that may be the 29 MPG version passes on the 32 MPG one"
+  },
+  {
+    "name": "total-owners-are-previous",
+    "file": "src/lib/profile/gates.ts",
+    "from": "counts.find((c) => (c.total ?? 0) - 1 > max)",
+    "to": "counts.find((c) => (c.total ?? 0) > max)",
+    "about": "four owners in all is read as four before today's"
+  },
+  {
+    "name": "auction-listing-is-a-sale",
+    "file": "src/lib/profile/gates.ts",
+    "from": "const sold = events.find((e) => e.sold);",
+    "to": "const sold = events[0];",
+    "about": "being listed at an auction counts as sold there"
+  },
+  {
+    "name": "no-accidents-covers-damage",
+    "file": "src/lib/profile/gates.ts",
+    "from": "GATE_DAYS.accidents) && o.facts.detail?.damageNone)",
+    "to": "GATE_DAYS.accidents))",
+    "about": "\"no accidents\" is read as \"no damage\""
+  },
+  {
+    "name": "undated-is-fresh",
+    "file": "src/lib/profile/gates.ts",
+    "from": "  return a != null && a < days;",
+    "to": "  return a == null || a < days;",
+    "about": "a report with no date counts as current"
+  },
+  {
+    "name": "listing-clears-itself",
+    "file": "src/lib/profile/gates.ts",
+    "from": "o.confidence !== \"claim\" && !!o.facts.provider;",
+    "to": "!!o.facts.provider;",
+    "about": "the listing's own words pass the history gates"
+  },
+  {
+    "name": "untested-battery-passes",
+    "file": "src/lib/profile/gates.ts",
+    "from": "best.t.underLoad ? null : \"that it was under load\"",
+    "to": "null",
+    "about": "a hybrid battery called excellent without a load test passes"
+  },
+  {
+    "name": "washed-title-ignored",
+    "file": "src/lib/profile/gates.ts",
+    "from": "/^Title washing risk/.test(f.text)",
+    "to": "/^Title washing risk!/.test(f.text)",
+    "about": "a brand from another state is cleared by today's clean title"
+  },
+  {
+    "name": "old-limits-under-the-policy",
+    "file": "src/lib/searches/review.ts",
+    "from": "const full = limits as SearchInput;",
+    "to": "const full = search as SearchInput;",
+    "about": "an old search's price and years hide cars the policy allows"
+  },
+  {
+    "name": "high-bid-is-a-sale",
+    "file": "src/lib/ai/vin-research.ts",
+    "from": "(?:winning bid|sold for|",
+    "to": "(?:high bid|winning bid|sold for|",
+    "about": "an auction's high bid is shown as the price the car sold for"
+  },
+  {
+    "name": "unsold-final-bid-is-a-sale",
+    "file": "src/lib/ai/vin-research.ts",
+    "from": "if (/\\b(?:not sold|",
+    "to": "if (/\\b(?:not sold!|",
+    "about": "the last bid on a car that didn't sell is shown as its sale price"
+  },
+  {
+    "name": "title-note-any-vin",
+    "file": "src/lib/evidence/paste.ts",
+    "from": "if (on.length > 1 || on[0] !== own)",
+    "to": "if (on.length > 9)",
+    "about": "another car's title proves this seller holds the title"
+  },
+  {
+    "name": "title-note-in-any-text",
+    "file": "src/lib/evidence/paste.ts",
+    "from": "if (t.length > 300 || !/^title seen\\b/i.test(t)) return null;",
+    "to": "if (!/title/i.test(t)) return null;",
+    "about": "an ad's or a report's own words prove the seller holds the title"
+  },
+  {
+    "name": "title-in-another-name-passes",
+    "file": "src/lib/profile/gates.ts",
+    "from": "note?.facts.detail?.titleHolder === \"other\") return",
+    "to": "note?.facts.detail?.titleHolder === \"nobody\") return",
+    "about": "a title in someone else's name passes for a private seller"
+  },
+  {
+    "name": "title-note-never-ages",
+    "file": "src/lib/profile/gates.ts",
+    "from": "&& o.confidence === \"owner-reviewed\" && fresh(o.at, now, GATE_DAYS.title))",
+    "to": "&& o.confidence === \"owner-reviewed\")",
+    "about": "a title seen long ago still proves who holds it"
+  },
+  {
+    "name": "unnamed-items-dropped",
+    "file": "src/lib/profile/service.ts",
+    "from": "if (gap && item.id == null) unread.push(item.label);",
+    "to": "if (gap && item.id == null) void 0;",
+    "about": "work no history report names is dropped, so a service history looks complete"
+  },
+  {
+    "name": "reminder-items-dropped",
+    "file": "src/lib/profile/service.ts",
+    "from": "      byCar.push(item.label);\n",
+    "to": "",
+    "about": "work Honda leaves to the car's own reminder is taken as done"
+  },
+  {
+    "name": "schedule-of-another-engine",
+    "file": "src/lib/profile/schedules.ts",
+    "from": "(e.litres == null || (",
+    "to": "(e.litres == null || true || (",
+    "about": "a turbo car is held to another engine's schedule"
+  },
+  {
+    "name": "cloud-says-done",
+    "file": "src/lib/profile/coverage.ts",
+    "from": "state: c.state === \"done\" && c.by === \"pc\" && lost === 0",
+    "to": "state: c.state === \"done\" && lost === 0",
+    "about": "a cloud slot that only looked at a few pages passes for a finished one"
+  },
+  {
+    "name": "lost-jobs-hidden",
+    "file": "src/lib/profile/coverage.ts",
+    "from": "c.by === \"pc\" && lost === 0",
+    "to": "c.by === \"pc\"",
+    "about": "a run with searches nothing accounts for says it's done"
+  },
+  {
+    "name": "future-reading-counts",
+    "file": "src/lib/profile/coverage.ts",
+    "from": "return t && Date.parse(t) <= now.getTime() + 300_000 ? t : null;",
+    "to": "return t;",
+    "about": "a state dated in the future counts as read"
+  },
+  {
+    "name": "stale-state-covered",
+    "file": "src/lib/profile/coverage.ts",
+    "from": "covered: states.filter((s) => s.at && !s.stale).length",
+    "to": "covered: states.filter((s) => s.at).length",
+    "about": "a state read long ago still counts as covered"
+  },
+  {
+    "name": "missed-slots-unsaid",
+    "file": "src/lib/profile/coverage.ts",
+    "from": "missed: last ? slotsBetween(slotTime(last.c.slot!)!, now).map(slotId) : []",
+    "to": "missed: []",
+    "about": "slots nobody ran aren't said"
+  },
+  {
+    "name": "refusal-wipes-success",
+    "file": "src/lib/profile/sources.ts",
+    "from": "state.lastSuccess = later(state.lastSuccess, x.lastSuccess);",
+    "to": "state.lastSuccess = x.lastSuccess;",
+    "about": "a refused source forgets when it last really answered"
+  },
+  {
+    "name": "redirect-means-sold",
+    "file": "src/lib/searches/listed.ts",
+    "from": "return o.strict ? { state: \"unknown\", why: REDIRECTED } : { state: \"gone\"",
+    "to": "return false ? { state: \"unknown\", why: REDIRECTED } : { state: \"gone\"",
+    "about": "a listing that redirects to the dealer's inventory is taken for sold"
+  },
+  {
+    "name": "over-room-unsaid",
+    "file": "src/lib/profile/intake.ts",
+    "from": "over: rows.filter((r) => !kept.has(r))",
+    "to": "over: [] as R[]",
+    "about": "cars left out for lack of room aren't counted"
+  },
+  {
+    "name": "two-cars-make-a-middle",
+    "file": "src/lib/profile/intake.ts",
+    "from": "ps.length >= 5",
+    "to": "ps.length >= 2",
+    "about": "a middle asking price rests on two cars"
+  },
+  {
+    "name": "old-collector-gets-marker",
+    "file": "src/app/api/collector/route.ts",
+    "from": "const given = body.profile === 1 ? searches : searches.filter((s) => !isProfileSearch(s));",
+    "to": "const given = searches;",
+    "about": "an older collector is sent a search for a car called Any"
+  },
+  {
+    "name": "fast-lane-reads-marker",
+    "file": "src/app/api/collector/route.ts",
+    "from": "fastPlan(searches.filter((s) => !isProfileSearch(s)))",
+    "to": "fastPlan(searches)",
+    "about": "the fast lane searches Craigslist for a car called Any"
+  },
+  {
+    "name": "late-machine-saves",
+    "file": "src/app/api/collector/route.ts",
+    "from": "if (added.data === -2) return \"stale\" as const;",
+    "to": "if (added.data === -2) added.data = 0;",
+    "about": "a machine that lost its slot is told its page was saved"
+  },
+  {
+    "name": "card-overwrites-opened-page",
+    "file": "src/app/api/collector/route.ts",
+    "from": "if (all.cut && !c.adText && opened.has(c.url!) && !had.has(c.url!)) { held++; return []; }",
+    "to": "",
+    "about": "a card is written over an opened listing's facts that couldn't be read back"
+  },
+  {
+    "name": "cloud-passes-for-pc",
+    "file": "src/app/api/collector/route.ts",
+    "from": "if (!run || run.coverage?.by !== \"cloud\") return bad(",
+    "to": "if (!run) return bad(",
+    "about": "a cloud report may say it's the PC's"
+  },
+  {
+    "name": "best-without-every-gate",
+    "file": "src/lib/profile/facts.ts",
+    "from": "  return GATES.every((id) => gates.some((g) => g.id === id)) && gates.every(settled) ? \"best\" : \"checking\";",
+    "to": "  return gates.every(settled) ? \"best\" : \"checking\";",
+    "about": "a pick the policy's gates were never applied to is shown as the best offer"
+  },
+  {
+    "name": "green-for-a-sellers-word",
+    "file": "src/lib/profile/facts.ts",
+    "from": "(e.scope === \"vehicle\" ? !!e.vin && e.vin.toUpperCase() === vin :",
+    "to": "(e.scope === \"vehicle\" ? true :",
+    "about": "a claim that names no VIN, or another car's, is shown in green"
+  },
+  {
+    "name": "promising-overrides-bad-news",
+    "file": "src/lib/profile/facts.ts",
+    "from": "  if (bad) return no(bad.text);\n",
+    "to": "",
+    "about": "a car with a known failure can still be called promising"
+  },
+  {
+    "name": "promising-on-thin-comparisons",
+    "file": "src/lib/profile/facts.ts",
+    "from": "if (!money || !money.comps.strong) return",
+    "to": "if (!money) return",
+    "about": "three similar cars are enough for a promising alert"
+  },
+  {
+    "name": "promising-before-fraud-checks",
+    "file": "src/lib/profile/facts.ts",
+    "from": "if (!r.flags.some((f) => f.text === VIN_MATCH_TEXT) || !r.listing) return",
+    "to": "if (!r.listing) return",
+    "about": "an alert goes out for a VIN nobody confirmed"
+  },
+  {
+    "name": "price-flap-is-news",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "const low = least - s.price >= 100 ? s.price : Math.min(least, before.length ? Infinity : s.price);",
+    "to": "const low = s.price;",
+    "about": "a price that goes up and comes back is told again"
+  },
+  {
+    "name": "wording-is-news",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "return [flag, Math.round(price), against || \"-\", history].join(\"|\")",
+    "to": "return [flag, Math.round(price), against || \"-\", history, d.reason].join(\"|\")",
+    "about": "a reason worded another way tells the same state again"
+  },
+  {
+    "name": "mirrors-are-two-offers",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "const g = same ?? (maybe.length === 1 ? maybe[0] :",
+    "to": "const g = same ?? (maybe.length === 9 ? maybe[0] :",
+    "about": "one seller's copy on another site becomes a second offer"
+  },
+  {
+    "name": "two-sellers-are-one",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "const same = groups.find((y) => sellerName(y[0].r) === sellerName(x.r));",
+    "to": "const same = groups[0];",
+    "about": "two sellers of one VIN are told as one offer"
+  },
+  {
+    "name": "correction-each-scan",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "    if (t.kind === \"fix\") continue;\n    const s",
+    "to": "    const s",
+    "about": "every scan after the bad news corrects the correction"
+  },
+  {
+    "name": "no-correction",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "if (!s || s.flag !== \"bad\") continue;",
+    "to": "continue;",
+    "about": "a late accident report never takes back the note he got"
+  },
+  {
+    "name": "stale-note-goes-out",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "else if (s.flag === \"bad\" || newest",
+    "to": "else if (newest",
+    "about": "a note queued overnight goes out though an accident turned up since"
+  },
+  {
+    "name": "told-before-recorded",
+    "file": "src/lib/push/send.ts",
+    "from": "if (claim && told.length && !(await claim.mark(told, true).catch(() => false))) due",
+    "to": "if (claim && told.length && false) due",
+    "about": "a crash after sending leaves no record that he was told, so nothing corrects it"
+  },
+  {
+    "name": "notes-without-a-record",
+    "file": "src/lib/profile/alert-run.ts",
+    "from": "    if (error || !Array.isArray(data)) return null;\n",
+    "to": "    if (error || !Array.isArray(data)) return [];\n",
+    "about": "without the outbox table notes are queued that could never be corrected"
+  },
+  {
+    "name": "old-rules-still-alert",
+    "file": "src/app/api/collector/route.ts",
+    "from": "    if (policy) {\n      // The nationwide rules' own notes",
+    "to": "    if (policy && false) {\n      // The nationwide rules' own notes",
+    "about": "the old rules' phone notes go out beside the nationwide ones"
+  },
+  {
+    "name": "paused-rules-still-send",
+    "file": "src/app/api/collector/route.ts",
+    "from": "if (policy || due.some((d) => noteKind(d.title))) {",
+    "to": "if (policy) {",
+    "about": "notes queued before the rules were paused still go out"
+  },
+  {
+    "name": "another-accounts-rules",
+    "file": "src/app/searches/load.ts",
+    "from": "  if (!policyFor(searches)) return null;\n",
+    "to": "",
+    "about": "an account without the nationwide search gets its board"
+  },
+  {
+    "name": "two-markers",
+    "file": "src/app/actions/profile.ts",
+    "from": "after.mine[0].id !== made.value",
+    "to": "false",
+    "about": "two taps at once leave two nationwide searches"
+  },
+  {
+    "name": "anyone-can-switch",
+    "file": "src/app/actions/profile.ts",
+    "from": "  if (!user) return { ok: false, message: \"Your login has expired. Reload the page and log in again.\" };\n",
+    "to": "",
+    "about": "the switch works without the owner's login"
+  },
+  {
+    "name": "pending-not-said",
+    "file": "src/lib/profile/report.ts",
+    "from": "`Pending. ${row.status}`",
+    "to": "row.status",
+    "about": "an unfinished report doesn't say it's pending on page one"
+  },
+  {
+    "name": "message-asks-what-is-known",
+    "file": "src/lib/profile/message.ts",
+    "from": "const has = (id: GateId) => open.some((g) => g.id === id);",
+    "to": "const has = (id: GateId) => id !== \"battery\" || open.length > 0;",
+    "about": "the seller is asked for things the car's checks already answer"
+  },
+  {
+    "name": "money-down-payment-is-the-price",
+    "file": "src/lib/profile/cash.ts",
+    "from": "  const as = kept.find((k) => k.amount === p);",
+    "to": "  const as = kept.find((k) => k.amount === p && k.kind !== \"down-payment\");",
+    "about": "\"$600 down\" is read as a $600 car"
+  },
+  {
+    "name": "money-conditional-discount-earned",
+    "file": "src/lib/profile/cash.ts",
+    "from": "return from != null ? out(one(from), false,",
+    "to": "return from != null ? out(one(p), true,",
+    "about": "a discount that needs financing is taken off for a cash buyer"
+  },
+  {
+    "name": "money-fee-counted-twice",
+    "file": "src/lib/profile/money.ts",
+    "from": "charges: side.charges.filter((c) => c !== named[0]) };",
+    "to": "charges: side.charges };",
+    "about": "the ad's own dealer fee is added as the fee and again as a charge"
+  },
+  {
+    "name": "money-unknown-is-zero",
+    "file": "src/lib/profile/money.ts",
+    "from": "plus(s, l.amount ?? { low: 0, high: null })",
+    "to": "plus(s, l.amount ?? { low: 0, high: 0 })",
+    "about": "a cost nobody knows counts as $0"
+  },
+  {
+    "name": "money-ship-route-skips-the-visit",
+    "file": "src/lib/profile/money.ts",
+    "from": "route(\"ship\", [...visit.lines, look, transport]",
+    "to": "route(\"ship\", [look, transport]",
+    "about": "shipping a car leaves out going to see it first"
+  },
+  {
+    "name": "money-walk-away-is-free",
+    "file": "src/lib/profile/money.ts",
+    "from": "plus(plus(goThere, back), inspectTop)",
+    "to": "plus(goThere, back)",
+    "about": "walking away forgets the inspection he paid for"
+  },
+  {
+    "name": "money-open-route-wins",
+    "file": "src/lib/profile/money.ts",
+    "from": "const known = routes.filter((x) => x.total.high != null);",
+    "to": "const known = routes.map((x) => ({ ...x, total: { low: x.total.low, high: x.total.high ?? x.total.low } }));",
+    "about": "a way home with no known top beats one that has a price"
+  },
+  {
+    "name": "money-work-paid-twice",
+    "file": "src/lib/profile/money.ts",
+    "from": "return by.set(w.id, { ...w, amount });",
+    "to": "return by.set(`${w.id}${by.size}`, { ...w, amount });",
+    "about": "tires named as a repair and as overdue service are paid for twice"
+  },
+  {
+    "name": "money-doubtful-car-lasts",
+    "file": "src/lib/profile/money.ts",
+    "from": "const early = s === \"high\" && doubts.length > 0;",
+    "to": "const early = false;",
+    "about": "a car that may not last five years is costed as if it does"
+  },
+  {
+    "name": "money-second-check-blind",
+    "file": "src/lib/profile/recompute.ts",
+    "from": "!(Math.abs(said! - again) <= 1)",
+    "to": "Math.abs(said! - again) > 100",
+    "about": "the second working-out lets a $37 error or a broken number through"
+  },
+  {
+    "name": "comps-four-are-enough",
+    "file": "src/lib/profile/comps.ts",
+    "from": "export const MIN_COMPS = 5;",
+    "to": "export const MIN_COMPS = 4;",
+    "about": "a saving is claimed from four cars"
+  },
+  {
+    "name": "comps-mirrors-count",
+    "file": "src/lib/profile/comps.ts",
+    "from": "    const had = byVin.get(vin);\n",
+    "to": "    const had = undefined as { r: Reviewed; at: string[] } | undefined;\n    if (byVin.has(vin)) byVin.set(`${vin}*`, byVin.get(vin)!);\n",
+    "about": "one car on two sites counts as two cars"
+  },
+  {
+    "name": "comps-own-doubt-hidden",
+    "file": "src/lib/profile/comps.ts",
+    "from": "const top = on === \"delivered\" ? m.delivered.high : m.cash.high;",
+    "to": "const top = on === \"delivered\" ? m.delivered.high ?? m.delivered.low : m.cash.high;",
+    "about": "a car with an unknown fee is compared at its lowest cost"
+  },
+  {
+    "name": "comps-one-lot-is-the-market",
+    "file": "src/lib/profile/comps.ts",
+    "from": "under > 0 && !oneSeller;",
+    "to": "under > 0;",
+    "about": "one dealer's own cars make the market price"
+  },
+  {
+    "name": "reliability-badge-is-enough",
+    "file": "src/lib/profile/reliability.ts",
+    "from": "      group ??= \"not-enough\";\n      support.push({ about: \"gap\", text: `No evidence yet",
+    "to": "      support.push({ about: \"gap\", text: `No evidence yet",
+    "about": "a model's good name stands in for this car's missing records"
+  },
+  {
+    "name": "order-unknown-mpg-first",
+    "file": "src/lib/profile/rank.ts",
+    "from": "return unknown.length ? [...out, unknown] : out;",
+    "to": "return unknown.length ? [unknown, ...out] : out;",
+    "about": "a car whose MPG isn't confirmed is put above confirmed ones"
+  },
+  {
+    "name": "order-low-end-decides",
+    "file": "src/lib/profile/rank.ts",
+    "from": "out.push(left.filter((x) => x.s.low <= top).map((x) => x.c));",
+    "to": "out.push(left.filter((x) => x.s.low <= left[0].s.low).map((x) => x.c));",
+    "about": "overlapping prices are ranked as if their low ends were exact"
+  },
+  {
+    "name": "audit-gate-green-on-the-ads-word",
+    "file": "src/lib/profile/facts.ts",
+    "from": "e.scope === \"offer\" ? OF_THE_OFFER.includes(g.id)",
+    "to": "e.scope === \"offer\" ? true",
+    "about": "a check passed on the ad's word alone shows green"
+  },
+  {
+    "name": "audit-copies-are-more-sources",
+    "file": "src/lib/profile/evidence.ts",
+    "from": "slug(o.quotes ?? o.origin).replace(/^(carfax|autocheck)\\b.*$/, \"$1\")",
+    "to": "slug(`${o.quotes ?? o.origin} ${o.url}`)",
+    "about": "one report printed on three sites counts as three"
+  },
+  {
+    "name": "audit-correction-by-anyone",
+    "file": "src/lib/profile/evidence.ts",
+    "from": "if (originKey(o) !== originKey(was) && !OFFICIAL.test(o.origin)) return",
+    "to": "if (false) return",
+    "about": "any record maker can take back another's bad news"
+  },
+  {
+    "name": "audit-bad-news-expires",
+    "file": "src/lib/profile/evidence.ts",
+    "from": "if (o.adverse || days == null) return \"always\";",
+    "to": "if (days == null) return \"always\";",
+    "about": "old bad news stops counting"
+  },
+  {
+    "name": "audit-wrong-vin-used",
+    "file": "src/lib/profile/reviewers.ts",
+    "from": "if (o.scope !== \"model\" && o.vin && car && o.vin.toUpperCase() !== car) {",
+    "to": "if (false) {",
+    "about": "a record of another VIN is used as this car's"
+  },
+  {
+    "name": "audit-ai-turns-a-record-round",
+    "file": "src/lib/profile/skeptic-ai.ts",
+    "from": "if (!match.some((c) => c.o.adverse === (polarity === \"against\"))) return [\"reversed\"];",
+    "to": "",
+    "about": "the AI may call bad news good"
+  },
+  {
+    "name": "audit-second-check-forgets-damage",
+    "file": "src/lib/profile/independent.ts",
+    "from": "const hurt = [...of(\"accidents\"), ...of(\"damage\")].filter((x) => x.adverse);",
+    "to": "const hurt = of(\"damage\").filter((x) => x.adverse && false);",
+    "about": "the audit's own check doesn't see accidents"
+  },
+  {
+    "name": "audit-unread-is-checked",
+    "file": "src/lib/profile/auditor.ts",
+    "from": "if (!page) return none(\"its page wasn't opened\");",
+    "to": "if (!page) return { ...none(\"\"), state: \"same\" };",
+    "about": "a page nobody opened counts as held to its original"
+  },
+  {
+    "name": "audit-false-best-not-said",
+    "file": "src/lib/profile/auditor.ts",
+    "from": "if (page.bad.length && !own.against.length) add(live ? \"false-best\" : \"missed-bad-news\"",
+    "to": "if (page.bad.length && !own.against.length) add(\"missed-bad-news\"",
+    "about": "a recommended car whose own page tells of bad news doesn't stop the search"
+  },
+  {
+    "name": "audit-drift-learns-the-broken-week",
+    "file": "src/lib/profile/drift.ts",
+    "from": "all.filter((d) => !d.off && d.day !== now?.day)",
+    "to": "all.filter((d) => d.day !== now?.day)",
+    "about": "a broken week becomes the new normal"
+  },
+  {
+    "name": "audit-quarantine-loses-bad-news",
+    "file": "src/lib/profile/drift.ts",
+    "from": "if (car.history) car.history = badOnly(car.history);",
+    "to": "if (car.history) delete car.history;",
+    "about": "setting a broken reader aside drops the bad news it read"
+  },
+  {
+    "name": "audit-pause-ends-on-the-same-release",
+    "file": "src/lib/profile/guard.ts",
+    "from": "guard.release && o.release !== guard.release) settle(guard);",
+    "to": "guard.release) settle(guard);",
+    "about": "a clean night of the very version that failed ends the pause"
+  },
+  {
+    "name": "audit-broken-pause-is-no-pause",
+    "file": "src/lib/profile/guard.ts",
+    "from": "if (raw === null || raw === undefined) return null;",
+    "to": "if (raw === null || raw === undefined || typeof raw !== \"object\") return null;",
+    "about": "a pause that can't be read is taken as none"
+  },
+  {
+    "name": "audit-paused-still-sends",
+    "file": "src/lib/profile/guard.ts",
+    "from": "(g ? all.map((s) => (s.flag === \"best\" || s.flag === \"lead\" ? { ...s, flag: \"open\" as S[\"flag\"] } : s)) : all)",
+    "to": "all",
+    "about": "good news still goes to the phone while paused"
+  },
+  {
+    "name": "other-trims-are-comparable",
+    "file": "src/lib/profile/comps.ts",
+    "from": "const like = trim ? near.filter((x) => x.trim === trim || (!x.trim && trims.size <= 1)) : near;",
+    "to": "const like = near;",
+    "about": "a plain trim looks like a bargain beside dearer trims"
+  },
+  {
+    "name": "few-dollars-is-news",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "least - s.price >= 100",
+    "to": "least - s.price >= 1",
+    "about": "a dollar off sends another phone note"
+  },
+  {
+    "name": "manual-title-line-lost",
+    "file": "src/lib/profile/card.ts",
+    "from": "if (c.adSays === \"manual\") return \"manual\";",
+    "to": "",
+    "about": "a gearbox named only in the ad title is forgotten once saved"
+  },
+  {
+    "name": "twins-unread-still-sends",
+    "file": "src/app/api/collector/route.ts",
+    "from": "(policy && rules && patient && twins && canBack()",
+    "to": "(policy && rules && patient && canBack()",
+    "about": "a phone note goes out though a paused search with bad news could not be read"
+  },
+  {
+    "name": "part-of-a-report-is-whole",
+    "file": "src/lib/evidence/history-detail.ts",
+    "from": "Math.min(rows.length, PART_ROWS)",
+    "to": "rows.length",
+    "about": "five oil changes count as a full history report"
   }
 ]

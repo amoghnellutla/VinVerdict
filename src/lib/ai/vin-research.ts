@@ -108,9 +108,11 @@ export function docIn(text: string): { state: string; kind: string } | null {
 /**
  * The price a car sold for at auction, as an auction-record page states it ("Final bid: $5800", "sold for $5,800",
  * "Winning bid $5,800"); never an estimate, an "average price" or a repair cost. Only read on auction-record pages.
+ * A high bid isn't a sale (the seller can turn it down), nor is a final bid unless the page says the car sold.
  */
 export function auctionPriceIn(text: string): number | null {
-  const m = /\b(?:final bid|winning bid|sold for|sale price|sold price|high bid)\s*[:\-]?\s*\$\s?([\d,]{3,7})(?:\.\d{2})?\b/i.exec(text);
+  if (/\b(?:not sold|unsold|didn't sell|no sale|reserve (?:was )?not met)\b/i.test(text)) return null;
+  const m = /\b(?:winning bid|sold for|sale price|sold price)\s*[:\-]?\s*\$\s?([\d,]{3,7})(?:\.\d{2})?\b/i.exec(text) ?? (/\bsold\b/i.test(text) ? /\bfinal bid\s*[:\-]?\s*\$\s?([\d,]{3,7})(?:\.\d{2})?\b/i.exec(text) : null);
   const n = m ? Number(m[1].replace(/,/g, "")) : NaN;
   return Number.isFinite(n) && n >= 100 && n <= 300_000 ? n : null;
 }

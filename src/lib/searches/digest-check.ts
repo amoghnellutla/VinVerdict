@@ -7,6 +7,7 @@
  */
 
 import { carName } from "@/lib/deal/market";
+import type { BuyerPolicy } from "@/lib/profile/policy";
 import { decide, twinsByVin } from "./eligibility";
 import { digestLine } from "./phone";
 import type { Reviewed } from "./review";
@@ -46,8 +47,10 @@ const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
  * deep checks' answers with his rules applied, as every surface has them; null when they or his rules couldn't be read
  * (then nothing can be recommended, and nothing is dropped for it either).
  */
-export function digestCheck(items: DigestAsk[], reviewed: Reviewed[] | null, deepOf: DeepOf | null = null): DigestAnswer[] {
+export function digestCheck(items: DigestAsk[], reviewed: Reviewed[] | null, deepOf: DeepOf | null = null, policy: BuyerPolicy | null = null): DigestAnswer[] {
   const answer = (url: string, state: DigestAnswer["state"], reason: string, line: string | null = null, price: number | null = null): DigestAnswer => ({ url, state, reason: reason.slice(0, 200), line, price });
+  // The nationwide rules send their own notes (lib/profile/alerts): one queued by the old rules isn't sent beside them.
+  if (policy) return items.map((x) => answer(x.url, "dropped", "The nationwide sedan rules send their own notes"));
   if (!reviewed) return items.map((x) => answer(x.url, "unconfirmed", "Your saved searches couldn't be read"));
   const urls = items.map((x) => x.url);
   const gone = withdrawn(urls, reviewed, new Map(items.map((x) => [x.url, x.price])));

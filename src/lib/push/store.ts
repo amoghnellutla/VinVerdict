@@ -111,6 +111,17 @@ export async function listInbox(limit = 120): Promise<Got<InboxRow[]>> {
   }
 }
 
+/** Whether the record of what the nationwide search told him is there (supabase/migrations/20261228b_outbox.sql). */
+export async function outboxReady(): Promise<Got<null>> {
+  try {
+    const db = await createSupabase();
+    const { error } = await db.from("push_outbox").select("offer").limit(1);
+    return error ? fail(error) : { ok: true, value: null };
+  } catch {
+    return { ok: false, error: "failed" };
+  }
+}
+
 /** Marks notes read (only read_at can change: the table's grants). Ids that aren't his are ignored by RLS. */
 export async function markRead(ids: number[]): Promise<boolean> {
   if (!ids.length) return true;

@@ -36,6 +36,8 @@ export type MarketCar = {
   cleanTitle: true | null;
   /** The listing itself says the title is branded (salvage, rebuilt, flood...): only from its own words. */
   titleBranded?: true;
+  /** What the ad's own title line ruled the car out by for the nationwide search (lib/profile/card): kept, since the line itself isn't stored. */
+  adSays?: "manual" | "body";
   /** A Facebook or Craigslist listing that sells like a dealer's (it offers financing, its seller's reviews name a dealership): what was seen. */
   dealerSigns?: string;
   /** A Facebook seller's reviews say a car they sold had a salvage, rebuilt or flood title (`reviewsSayBranded`). */

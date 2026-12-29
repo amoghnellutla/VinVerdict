@@ -17,6 +17,9 @@ import { redact } from "@/lib/report/redact";
 import { MAX_LISTING_CHARS } from "@/lib/listing/parse";
 import { rateLimit } from "@/lib/rate-limit";
 import { buildVerdict } from "@/lib/verdict";
+import type { PolicyAnswer } from "@/lib/profile/check";
+import { isProfileSearch } from "@/lib/profile/policy";
+import { listSearches } from "@/lib/searches/store";
 
 export type AnalyzeState =
   | { status: "idle" }
@@ -33,6 +36,8 @@ export type AnalyzeState =
       saveNote: string | null;
       /** Other saved cars whose listing had the same phone number. */
       phoneMatches: PhoneMatch[];
+      /** His nationwide rules' answer for this car, by the same decision as his board; null while that search is off. */
+      policy?: PolicyAnswer | null;
       /** Live lookups and AI are rationed (a visitor, or a login without the owner's or a Hunt Pass's plan). */
       guest: boolean;
     };
@@ -137,6 +142,19 @@ export async function analyzeAction(_prev: AnalyzeState, formData: FormData): Pr
       existingId: carId,
     };
   }
+  // With his nationwide search on, the pasted car gets the board's own decision too. It never stops the check itself.
+  const policy = l.kind === "url" ? null : await policyOf(analysis);
   // A free account saves like the owner, but its live lookups and AI are rationed like a visitor's.
-  return { status: "done", id: Date.now(), analysis, carId, pending, saveNote, phoneMatches, guest: !privileged(await account()) };
+  return { status: "done", id: Date.now(), analysis, carId, pending, saveNote, phoneMatches, policy, guest: !privileged(await account()) };
+}
+
+async function policyOf(analysis: Analysis): Promise<PolicyAnswer | null> {
+  try {
+    const searches = await listSearches();
+    if (!searches.ok || !searches.value.some((s) => s.active && isProfileSearch(s))) return null;
+    const { decisionForCheck, policyAnswer } = await import("@/lib/profile/check");
+    return policyAnswer(decisionForCheck(analysis, searches.value));
+  } catch {
+    return null;
+  }
 }

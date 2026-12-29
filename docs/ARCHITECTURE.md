@@ -233,6 +233,76 @@ A pick has passed every check. This says whether it's worth acting on, and it ca
 
 The integrated check runs outside the repo's tests: a local Supabase with the real migrations, a production build with no paid, AI or real push keys, two synthetic owners who log in with a password and a code, and the real collector with only the websites replaced by made-up pages. Pushes are answered on the PC and decrypted with a throwaway key. It covers a car that qualifies, one found damaged while its note waits, an older page arriving late, a pasted page and its removal, stale evidence, NHTSA unreachable, changed limits, an empty board, and the second owner. Evidence is aged in the database, since moving the clock would expire the logins. It doesn't show that a live site will serve its page.
 
+## Nationwide sedans (`lib/profile/`)
+
+The owner's own buying policy, as code. It's **off** until he turns on Settings, My rules, "Nationwide sedans", which adds one marker search (`policy.ts` `isProfileSearch`). Pausing that search turns all of it off again and every page works as before; tests hold that (`profile.audit.test.ts`, `parity.audit.test.ts`). Nothing in it can buy, book, pay or contact anyone.
+
+### One decision
+
+- `lib/searches/eligibility` `decide()` is still the only decision. With the owner's policy on it also reads `lib/profile/gates` `profileGates()`: one answer per requirement (16), each pass, fail, conflict, pending or not applicable, with its evidence and the one thing that would settle it. Any fail: excluded, every reason said. Conflict: needs review. Pending: still being checked. Only all pass (or not applicable) plus a complete deep check: a pick.
+- **How it reaches every page**: `lib/profile/stamp` `stampFor(searches)` goes into `reviewFound` as `buyer`; each reviewed car then carries `buyer` (body, gearbox, EPA versions, NHTSA's year). `decide()` applies the policy to any car that has it, so a caller can't forget. `epa.json` stays on the server (`catalog.ts` is server-only); `gates.ts` never imports it, because a client component reaches it.
+- **Limits**: under the policy an old search's years, price, miles, miles a year and seller, the old price rating and the saved deal rules decide nothing. The model, hybrid and plug-in match, stops, fraud and odometer doubts, brands and the deep check all stay.
+- **Freshness** (`GATE_DAYS`): title 90 days by the report's date (the older rule's is 30), accidents and damage 30, owners, use and auctions 90, battery test 90, recalls 30, the offer 24 hours. Bad news never expires. A report with no date never passes a gate.
+- **Evidence code**: `evidenceRev` starts with the policy's version and one letter a gate, so a deep check made under another policy, or before a gate moved, is out of date. Left out: offer, value and mechanical (they move with the clock, the market or the check itself), and the reports' dates (a summary redated daily would ask for a new check daily).
+- **Pasted reports**: with the policy on, `readPaste` keeps the report's own rows (`lib/evidence/history-detail`).
+- **Pasted listings**: `lib/profile/check` `decisionForCheck()` gives the same gates, and the result page shows them above the report (`components/analyzer/PolicyCheck.tsx`) while the search is on.
+- **Tests**: `decide.audit.test.ts` (the decision rows), `parity.audit.test.ts` (1,000 generated cars against `reference.ts`, a second implementation that shares no code, in both report orders).
+- **EPA list**: `epa.json` holds 12,062 versions, 2010 to 2027, from EPA's own vehicles file of 2026-11-20 (`python -I tools/build_sedans.py` rebuilds it). Rebuild yearly.
+- **Service schedules** (`lib/profile/schedules.ts`, put on each car by `stampFor`): copied from the makers' own guides, each with its link and the day it was read (2026-12-27). A car whose guide wasn't read has none and its service stays pending. Items no history report names (`id: null`) and items Honda leaves to its Maintenance Minder (no interval) stay open and are named, never dropped. Read: Toyota Camry Hybrid 2011-2024, Camry 2018-2024, Corolla 2010 and 2012-2024, Corolla Hybrid 2020-2024, Yaris 2010-2012 and 2020, Yaris iA 2017-2018, Yaris sedan 2019; Mazda3 sedan 2010-2018, 2020, 2021; Hyundai Elantra 2014, 2016, and the 2.0 of 2017, 2021, 2022; Sonata Hybrid 2014, 2017-2020, 2022; Volkswagen Jetta 1.4 2019; Honda Accord Hybrid 2014, 2017-2022, Accord 2018-2022, Civic sedan 2017-2021 and 2023, Insight 2019-2022.
+
+- **Proof of title** (private sellers): the owner pastes "Title seen: VIN ..., in the seller's name" (or "not in the seller's name") where reports are pasted. `readPaste` keeps only whose title it is, the VIN and the day, never the name. No VIN or another VIN is refused; it counts for 90 days; someone else's name is a conflict. An ad's or a report's words never count.
+
+- **Auction prices** (`lib/ai/vin-research` `auctionPriceIn`): a high bid is no longer a sale price, and a final bid is one only when the page says the car sold. For everyone: "Sold at auction for $X" loses its price in those cases; the flag itself stays.
+
+### What it searches
+
+- **What to search**: `src/lib/profile/seeds.ts` (candidate sedans), `regions.ts` (a Craigslist area in every state and DC, 15 Facebook hubs), `queries.ts` (models, body searches by price band, title words). With today's lists that is 891 searches.
+- **Who gets it**: `/api/collector` op "searches" gives the marker only to a collector that sends `profile: 1`. An older one never sees it. It never runs a metered dealer search.
+- **At the card**: `card.ts` leaves out only what the ad itself shows fails the policy (year, body, manual, title); everything unknown is kept. `intake.ts` adds at most 400 new cars a run, the cheapest of each model first, and counts the rest. At most about 6,000 live cars are kept, because a longer read fails and then nothing is recommended.
+- **Turns** (`tools/profile_jobs.py`): each run reads one page in every Craigslist area and 30 browser pages (one from TrueCar). Two in three browser pages go to the searches that waited longest, a quarter of those to the states read longest ago; the rest go to the searches that gave the best priced cars. Every planned page ends as read, failed, refused or left, and what's left goes first next run. A list the site cut short is split by model year. A round takes about 3 days if all four daily runs happen and nothing refuses.
+- **Refusals**: a 401, 403, 429, log-in page or bot check closes that site for the nationwide search until its Retry-After, or 6, 12, 24, then 48 hours. It is never news about a car. With the profile on, a redirect to a dealer's inventory is "couldn't check", not "gone", and old marks made that way are opened again.
+- **Slots** (`slots.ts`, `20261228_slots.sql`): 0, 6, 12, 18 UTC. One machine claims a slot and gets a growing token; a write with an older token is refused. The PC may take a slot from the cloud, never the other way round. Without the SQL the PC works alone, as before.
+- **The cloud's slot** (`tools/profile_slot.py`): written and tested, but its workflow isn't in the repo: it needs a secret and a decision on GitHub's terms, so it's for the owner. Until then a slot the PC sleeps through is missed, and the board says so.
+- **What may be said** (`coverage.ts`, `sources.ts`): coverage comes only from the runs' reports. A state never read, a slot nobody ran and a source that refused are all said.
+
+### What a car costs
+
+- `rates.ts`: every outside figure with its page and the day it was read (IRS mileage, GSA nights, BTS air fares, Pennsylvania Turnpike tolls, a published car-shipping guide, three states' drive-out permits, EIA gas, Argonne and AAA upkeep, iSeeCars depreciation, NHTSA typical life). Recheck yearly; GSA each October, IRS each January and after a mid-year change.
+- `cash.ts`: which number is the cash price. Down payments, monthly payments, finance and trade-in prices and amounts off are kept apart.
+- `money.ts` `moneyFor`: price and required fees once (the fee and tax arithmetic is `lib/patient/money`), the state's charges, two ways home (drive, ship) with the visit, inspection and walking away, and five years in three cases. Unknown amounts are null and leave the top open. Insurance is never estimated.
+- `recompute.ts`: the same totals worked out on their own. Any mismatch means the car can't be shown as best.
+- `comps.ts`: one index per board (`buildPool`), then `compare` per car, only against its own generation, powertrain, body and trim. `strong` = 5+ other VINs, no seller over 40% of them, and this car's highest delivered cost (with work it needs now) under their lower quarter.
+- `worth.ts`: puts the costs on every search's cars together, once. A repair the ad names has no price, so that car's cost has no top; with that or an open recall it isn't offered to be driven home.
+- `reliability.ts`: five groups with evidence, no score. NHTSA complaint counts are shown and move nothing: the repo has no exposure figures to turn them into rates.
+- `rank.ts` `rankCars`: `policy.ranking` in order. Overlapping ranges are split into steps so the order is total. `promising` orders held cars for checking.
+- `context.ts` `moneyContext(...)`: what a loader calls.
+
+Assumptions, said as such where they show: the road is up to 1.3 times the straight line; 10,000/12,000/15,000 miles a year until his own are saved; a $25,000 price new for the repair formula; an early end after 3 years when five are in doubt; 12% a year middle depreciation (already used by the ownership cost).
+
+### Where it shows
+
+**Switch.** Settings, My rules, "Nationwide sedans" (`components/settings/NationwideSetting.tsx`, owner only) shows what the policy requires and how open points are read, all worked from `lib/profile/policy.ts` by `lib/profile/words.ts`. One button calls `setProfileAction` (`app/actions/profile.ts`), which makes, resumes or pauses the one marker search. The marker can't be edited like a search or run through the paid dealer search, and it's always one of the five searches the board reads.
+
+**One car's facts.** `lib/profile/facts.ts` reads the shared decision's gates. Nothing there decides; it only holds back: a "best" without all 16 gates passed counts as still being checked (`outcomeOf`; `lib/profile/decide.ts` applies the same to every caller). `proven` allows green only for a record that names this VIN. `leadOf` is the "promising" flag.
+
+**The parts' seam.** `lib/profile/parts.ts` `PARTS` is the only place where money, evidence, ranking facts and source states are plugged in. A missing part is said as not known; one that throws costs that car its facts only.
+
+**Board.** `app/searches/load.ts` `loadProfile` builds the input from the same rows and decisions as Best so far; `lib/profile/view.ts` makes the words; `components/searches/ProfileBoard.tsx` draws them. Off: the old board, untouched.
+
+**Report.** `/reports/car` draws `OfferReportView` from `lib/profile/report.ts` while the rules are on: page one the answer, page two cost and gaps, then sources (full copy only). PDF is the browser's own print. The time it was made and the address of its current state are on page one.
+
+**Seller draft.** `lib/profile/message.ts`: only this car's open gates that a seller can answer, each once. Copied by hand, never sent.
+
+**Phone notes.** `lib/profile/alerts.ts` (pure) and `lib/profile/alert-run.ts`. Three kinds: "Promising, still checking", "Passed every check", "Correction". An offer is a VIN and its seller; mirrors join it. A price has to fall $100 to be news. The owner's listings of the same VIN in paused searches are read first (`collector_found_twins`); unread, notes wait. `materialState` is price, flag, what's against it, and whether title and accident history are in. `supabase/migrations/20261228b_outbox.sql` keeps one row per offer and state, written in one step with its inbox note, and marked just before the note is handed to a phone. Notes are judged again when due (`sortNotes`). Bad news after a note was told gives one correction. Without the table nothing is queued, because nothing could be corrected; Settings says so. While the rules are on, the old rules' notes, `deals`, `phone` and the PC's own digest send nothing; paused, waiting nationwide notes are closed.
+
+### Evidence, night check and pause
+
+`lib/profile/evidence.ts` (pure) turns what's stored about a car into single observations: what it says, who made the record, the VIN it names, its own date, when it was read. Their ids are the ones the gates cite, and `PARTS.evidence` hands them to the board: a passed check is green only when a record naming this VIN (or, for body, gearbox and MPG, EPA's list) is behind it. Copies of one report count once, bad news outlives later blank reads, and a correction has to name what it corrects. `roles.ts` lists the ten roles, the code that does each and who checks it; they aren't ten sources. `reviewers.ts` holds the evidence and skeptical reviewers; `skeptic-ai.ts` lets a free model add to the skeptic, each sentence checked against the records it cites, and the code's answer stands without it.
+
+Once a day, at the end of a search run, `tools/nightly_audit.py` asks op `audit` (`audit-run.ts`), which stops before the 60-second limit and goes on in the next request (at most 8 a run) or the next run. `auditor.ts` replays every earlier pick and note, bad news that changed, at least 10 left-out cars per source where there are that many, and a rotating sample of listings that couldn't be opened. It uses its own check (`independent.ts`, which shares no code with the gates) and works the money out again (`recompute.ts`). A stored field is held to the original only when the PC reopened that page in the last two days (up to 3 a run, inside the run's usual number); every other car is counted as unaudited, never as right. `drift.ts` compares each site's fields with its own last two weeks; a reader that falls is set aside: its good news and numbers aren't trusted, its bad news stays.
+
+`guard.ts` pauses the profile after a wrong pick, a note sent twice, two workings-out of the money that differ, a way to be charged, or another account's rows. Paused, every surface that decides through `lib/profile/decide` holds its picks, good notes wait and corrections still go; no evidence is removed. The pause is in the PC's `guard.json`, in every request it sends and in every run report, where the board reads it. A pause that can't be read counts as a pause. It ends when the owner presses "I've looked, go on" for that very pause, or after a whole clean night on another release; never on the same release. The night's counts are folded under the board as "Last night check".
+
 ## Login (Phase 2b)
 
 | File | Job |

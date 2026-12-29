@@ -84,8 +84,13 @@ export async function sendTest(d: Device): Promise<"ok" | "gone" | "failed" | "o
   return r.ok.length ? "ok" : r.gone.length ? "gone" : "failed";
 }
 
+/**
+ * Notes whose telling is put on record right before they're handed over (lib/profile/alert-run), so a crash after that
+ * still counts as told. One that can't be recorded waits; one no device took is taken off the record again.
+ */
+export type Claim = { ids: number[]; mark: (ids: number[], sending: boolean) => Promise<boolean> };
 /** The due notes checked right before sending: the ids to close unsent, and (when given apart) the ones to keep for the next delivery. */
-export type Withdraw = (due: DueRow[]) => Promise<number[] | { close: number[]; hold: number[] }>;
+export type Withdraw = (due: DueRow[]) => Promise<number[] | { close: number[]; hold: number[]; claim?: Claim }>;
 
 type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
 
@@ -104,15 +109,19 @@ export async function flushDue(rpc: Rpc, keyHash: string, known?: Device[], with
   // next try (never sent unchecked); answers about a shared listing still go.
   let gone: number[] = [];
   let held: number[] = [];
+  let claim: Claim | undefined;
   if (withdraw) {
     try {
       const x = await withdraw(queued);
       [gone, held] = Array.isArray(x) ? [x, []] : [x.close, x.hold];
+      if (!Array.isArray(x)) claim = x.claim;
     } catch {
       held = queued.filter((r) => r.kind !== "shared" && !!r.url).map((r) => r.id);
     }
   }
-  const due = queued.filter((r) => !gone.includes(r.id) && !held.includes(r.id));
+  let due = queued.filter((r) => !gone.includes(r.id) && !held.includes(r.id));
+  const told = claim ? due.filter((r) => claim.ids.includes(r.id)).map((r) => r.id) : [];
+  if (claim && told.length && !(await claim.mark(told, true).catch(() => false))) due = due.filter((r) => !told.includes(r.id));
   const payloads = bundle(due);
   if (!payloads.length) {
     if (gone.length) await rpc("collector_push_done", { p_key_hash: keyHash, p_sent: gone, p_ok: [], p_gone: [], p_failed: [] });
@@ -123,6 +132,7 @@ export async function flushDue(rpc: Rpc, keyHash: string, known?: Device[], with
   const badge = (typeof before === "number" ? before : 0) + due.length;
   const r = await deliver(devices, payloads, badge);
   const sent = r.ok.length ? payloads.flatMap((p) => p.ids) : [];
+  if (claim && told.length && !sent.length) await claim.mark(told, false).catch(() => false);
   await rpc("collector_push_done", { p_key_hash: keyHash, p_sent: [...sent, ...gone], p_ok: r.ok, p_gone: r.gone, p_failed: r.failed });
   return { devices: devices.length, sent: r.ok.length ? payloads.length : 0, notes: sent.length };
 }

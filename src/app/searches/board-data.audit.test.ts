@@ -17,6 +17,7 @@ vi.mock("@/lib/searches/dealer-pages", async (orig) => ({ ...(await orig<object>
 vi.mock("@/lib/searches/vin-info", () => ({ vinInfo: async (vins: string[]) => Object.fromEntries(vins.map((v) => [v, { valid: true, status: "decoded", year: 2016, make: "TOYOTA", model: "Camry" }])) }));
 vi.mock("@/lib/searches/store", async (orig) => ({
   ...(await orig<object>()),
+  listSearches: async () => ({ ok: true, value: [] }),
   listFound: async (id: number) => { const f = st.found.get(id); return f ? { ok: true, value: f } : { ok: false, reason: "error" }; },
   listTraining: async () => ({ ok: true, value: [] }),
   vinSightings: async () => (st.sightings ? { ok: true, value: [] } : { ok: false, reason: "error" }),

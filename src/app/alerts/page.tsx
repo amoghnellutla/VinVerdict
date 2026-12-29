@@ -10,15 +10,18 @@ import { listInbox } from "@/lib/push/store";
 import type { ReactNode } from "react";
 import { myRulesAction } from "@/app/actions/rules";
 import { DeepAnswer } from "@/components/searches/DeepAnswer";
-import { cleanDeep, withRules } from "@/lib/searches/deep-result";
+import { cappedUnder, cleanDeep, rulesUnder, withRules } from "@/lib/searches/deep-result";
 import { storedReport } from "@/lib/buyer-report/clean";
 import { reportAnchor } from "@/lib/buyer-report/report";
 import { linkedDeep, sharedDeep, type DeepOption } from "@/lib/searches/car-options";
 import { recommends } from "@/lib/push/policy";
-import { badNewsAt, heldAt, standingAt } from "@/lib/searches/standing";
+import { noteKind, noteNow } from "@/lib/profile/alerts";
+import { rowFor } from "@/lib/profile/view";
+import { listingKey } from "@/lib/searches/run-view";
+import { BOARD_UNREAD, badNewsAt, heldAt, standingAt } from "@/lib/searches/standing";
 import { listSearches } from "@/lib/searches/store";
-import { deepLinks } from "../searches/board-data";
-import { boardOrNull } from "../searches/load";
+import { deepLinks, policyOnce } from "../searches/board-data";
+import { boardOrNull, loadProfile } from "../searches/load";
 
 export const metadata: Metadata = { title: "Alerts" };
 
@@ -69,14 +72,24 @@ async function Inbox() {
   // shared himself is held only when the board knows the car and holds it: its answer is the check he asked for. A "To
   // check" note stands until the board knows bad news ("accident history unavailable" once 4 accidents are on record).
   const held: Record<number, string> = {};
+  // The nationwide rules' notes are read against their own board, and only when there are any.
+  const own = r.value.some((n) => noteKind(n.title)) ? await listSearches().then((s) => (s.ok ? loadProfile(s.value) : undefined)).catch(() => undefined) : null;
   for (const n of r.value) {
     if (!n.url || withdrawn[n.id]) continue;
+    if (n.kind !== "shared" && noteKind(n.title)) {
+      const key = listingKey(n.url);
+      const row = own ? rowFor(own.input, (x) => [x.url, ...x.alsoOn.map((a) => a.url)].some((u) => listingKey(u) === key))?.row ?? null : null;
+      const why = own === undefined && noteKind(n.title) !== "fix" ? BOARD_UNREAD : noteNow(n.title, row, !!own);
+      if (why) held[n.id] = why;
+      continue;
+    }
     const s = n.kind === "shared" ? (board ? standingAt(board, n.url) : null) : null;
     const why = n.kind === "shared" ? (s && !s.best ? s.reason : null) : recommends(n.title) ? heldAt(board, n.url) : n.title.startsWith("To check: ") ? badNewsAt(board, n.url) : null;
     if (why) held[n.id] = why;
   }
   const answers: Record<number, ReactNode> = {};
-  for (const { id, d } of shared) answers[id] = <DeepAnswer d={withRules(d, rules)} asking={d.price} held={held[id]} />;
+  const policy = shared.length ? await policyOnce() : null;
+  for (const { id, d } of shared) answers[id] = <DeepAnswer d={cappedUnder(policy, withRules(d, rulesUnder(policy, rules)))} asking={d.price} held={held[id]} />;
   // A deep check's buyer's report is read on the Deep checks page: the note links to its place there.
   const reports: Record<number, string> = {};
   for (const n of r.value) {

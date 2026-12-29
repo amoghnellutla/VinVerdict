@@ -509,6 +509,9 @@ html {
   .car-report h2, .car-report dt { break-after: avoid; }
   .car-report .report-topic { break-inside: avoid-page; }
   .car-report a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 0.75em; word-break: break-all; color: #555; }
+  /* A nationwide report's pages: the answer, then the cost and what's open, then the sources (full copy only). */
+  .car-report .offer-page + .offer-page { break-before: page; margin-top: 0; }
+  .car-report .offer-page li { break-inside: avoid; }
   html.print-quick .car-report .report-full-only { display: none !important; }
   html.print-quick .car-report { font-size: 9.5pt; }
   html.print-quick .car-report .report-topic { margin-top: 0.6rem; break-inside: auto; }

@@ -16,6 +16,7 @@ import { decide, freeReport, readyForDeep, twinsByVin, type Decision, type Decid
 import type { DeepOf } from "./deep-lookup";
 import type { DeepShown } from "./deep-result";
 import { listingKey } from "./run-view";
+import { inPolicyOrder } from "@/lib/profile/pick-order";
 
 export type BestCar = { search: { id: number; name: string }; r: Reviewed; verified: boolean; done: string[]; left: string[]; decision: Decision; deep?: DeepShown };
 export type { DeepOf };
@@ -113,8 +114,9 @@ export function bestAcross(items: { search: { id: number; name: string }; review
   const taken = new Map<number, number>();
   // One car once, whichever searches found it (two searches can overlap, and one car is listed on several sites).
   const shown = new Set<string>();
-  return all
-    .sort(
+  // Under the buyer policy its own order decides, and one nationwide search may fill the list (lib/profile/pick-order).
+  const policy = all.length > 0 && all.every((x) => !!x.decision.gates);
+  const ordered = policy ? inPolicyOrder(all) : all.sort(
       (a, b) =>
         deepRank(a) - deepRank(b) ||
         Number(heavy(a.r)) - Number(heavy(b.r)) ||
@@ -122,12 +124,13 @@ export function bestAcross(items: { search: { id: number; name: string }; review
         tier(a.r) - tier(b.r) ||
         (b.r.below ?? -Infinity) - (a.r.below ?? -Infinity) ||
         byCarKey(a.r, b.r),
-    )
+    );
+  return ordered
     .filter((x) => {
       const k = carKey(x.r);
       if (shown.has(k) || (x.r.alsoOn ?? []).some((o) => shown.has(listingKey(o.url).toUpperCase()))) return false;
       const n = taken.get(x.search.id) ?? 0;
-      if (n >= perSearch) return false;
+      if (!policy && n >= perSearch) return false;
       taken.set(x.search.id, n + 1);
       shown.add(k);
       shown.add(listingKey(x.r.url).toUpperCase());
@@ -164,7 +167,7 @@ export function finishChecking(checking: Grouped[], max = 3): Finish[] {
   const kind = (x: Finish) => (x.free && x.decision.code.startsWith("history") ? 0 : 1);
   const quick = (x: Finish) => (["fees-missing", "price-unsettled", "conditional-price", "offer-stale"].includes(x.decision.code) ? 0 : 1);
   return checking
-    .filter((x) => HIS.has(x.decision.code))
+    .filter((x) => HIS.has(x.decision.code) || (x.decision.code === "policy-pending" && !/^Nothing to do/.test(x.decision.action)))
     .map((x) => ({ ...x, summary: checkSummary(x.decision), free: freeReport(x.r) }))
     .sort((a, b) => kind(a) - kind(b) || missing(a.decision) - missing(b.decision) || quick(a) - quick(b) || byCarKey(a.r, b.r))
     .slice(0, max);
@@ -209,8 +212,9 @@ export function boardGroups(items: { search: { id: number; name: string }; revie
   const counts = { best: 0, review: 0, checking: 0, excluded: 0, unavailable: 0 } as Record<Decision["outcome"], number>;
   for (const x of all) counts[x.decision.outcome]++;
   const missing = (d: Decision) => d.checks.filter((c) => c.status === "missing" || c.status === "unavailable").length;
-  // Over his miles a year by model year, under it by the report's own figure: his to decide, so it's shown.
-  const good = (x: Grouped) => (!x.r.car.miss || x.decision.code === "mileage-basis") && (x.r.tier === "great" || x.r.tier === "good" || x.r.tier === "fair");
+  // Over his miles a year by model year, under it by the report's own figure: his to decide, so it's shown. Under the buyer
+  // policy neither the old limits nor the price rating say which cars are shown.
+  const good = (x: Grouped) => (!!x.decision.gates || !x.r.car.miss || x.decision.code === "mileage-basis") && (!!x.decision.gates || x.r.tier === "great" || x.r.tier === "good" || x.r.tier === "fair");
   const review = all.filter((x) => x.decision.outcome === "review" && good(x)).sort((a, b) => (b.r.below ?? -Infinity) - (a.r.below ?? -Infinity) || byCarKey(a.r, b.r));
   const checking = all
     .filter((x) => x.decision.outcome === "checking" && good(x) && !!(x.r.vin ?? x.r.car.vin))

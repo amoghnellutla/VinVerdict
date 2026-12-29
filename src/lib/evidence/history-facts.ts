@@ -28,6 +28,8 @@
  * owner-reviewed evidence.
  */
 
+import { cleanHistoryDetail, type HistoryDetail } from "./history-detail";
+
 /** Where the words were captured. */
 export type Channel =
   /** A marketplace's own vehicle-history section, read by the collector from this listing's page between its markers. */
@@ -78,6 +80,8 @@ export type HistoryFacts = {
   vin?: string | null;
   /** When VinVerdict read it (ISO time). Never the history's own date: that's `asOf`. */
   seenAt?: string | null;
+  /** A whole report's own rows (./history-detail): only read and kept for an owner with the buyer policy on. */
+  detail?: HistoryDetail;
 };
 
 /**
@@ -242,10 +246,13 @@ export function accidentsText(f: Pick<HistoryFacts, "accidents" | "damageReporte
 
 /** "Dec 24, 2026": a bare date as it is, a moment as its day in Eastern time, like every other time on the site (8 PM on
  * Dec 24 is already Dec 25 in UTC, which the report of the end-to-end run printed). */
+const words = (timeZone: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone });
+// Made once: a new one for every date was most of the time a decision takes.
+const [DAY_WORDS, TIME_WORDS] = [words("UTC"), words("America/New_York")];
 export function dateWords(iso: string): string {
   const bare = iso.length <= 10;
   const d = new Date(bare ? `${iso}T12:00:00Z` : iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: bare ? "UTC" : "America/New_York" });
+  return Number.isNaN(d.getTime()) ? iso : (bare ? DAY_WORDS : TIME_WORDS).format(d);
 }
 
 /** Keeps only well-formed facts (stored JSON is read back through this). */
@@ -281,5 +288,7 @@ export function cleanHistoryFacts(raw: unknown): HistoryFacts | null {
   if (CHANNELS.includes(r.channel as Channel)) out.channel = r.channel as Channel;
   if (typeof r.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/.test(r.vin)) out.vin = r.vin;
   if (typeof r.seenAt === "string" && r.seenAt.length <= 40 && !Number.isNaN(Date.parse(r.seenAt))) out.seenAt = new Date(r.seenAt).toISOString();
+  const detail = cleanHistoryDetail(r.detail);
+  if (detail) out.detail = detail;
   return Object.keys(out).length ? out : null;
 }

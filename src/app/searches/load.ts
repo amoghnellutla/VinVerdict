@@ -4,6 +4,13 @@ import { cleanDays } from "@/lib/patient/history";
 import { NO_PREFS } from "@/lib/patient/prefs";
 import { boardView } from "@/lib/searches/board-view";
 import { deepLookup } from "@/lib/searches/deep-lookup";
+import { auditLines, auditOf } from "@/lib/profile/audit-report";
+import { NO_FACTS } from "@/lib/profile/facts";
+import { underPause } from "@/lib/profile/guard-store";
+import { factsWith, PARTS, type ProfileParts } from "@/lib/profile/parts";
+import { isProfileSearch, policyFor } from "@/lib/profile/policy";
+import { profileBoard, type ProfileBoard, type ProfileInput } from "@/lib/profile/view";
+import { optionsOf } from "@/lib/searches/car-options";
 import type { SavedSearch } from "@/lib/searches/match";
 import { checkPicks } from "@/lib/searches/pick-check";
 import { runView } from "@/lib/searches/run-view";
@@ -14,11 +21,46 @@ import { deepAnswers, reviewActive, rulesOnce, runsOnce } from "./board-data";
 export async function loadBoard(searches: SavedSearch[]) {
   const [items, deep, mine, runs] = await Promise.all([reviewActive(searches), deepAnswers(), rulesOnce(), runsOnce()]);
   const now = new Date();
+  // His nationwide policy, while its marker search is on: every page that reads the board decides under it.
+  const { policy, guard } = await underPause(policyFor(searches), runs);
   const deepOf = deepLookup(deep.values());
   const rules = mine?.rules ? { noAccidents: mine.rules.noAccidents, cleanTitle: mine.rules.cleanTitle } : null;
   // The newest run report's log of what could be bought each day: the PC carries it from run to run.
   const choices = runs.ok ? runs.value.find((x) => x.report.choices?.length)?.report.choices ?? [] : [];
-  return { items, deep, deepOf, now, rules, view: boardView({ searches, items, deepOf, deepRead: runs.ok && !!mine, rules, now, patient: { prefs: mine?.patient ?? NO_PREFS, choices: cleanDays(choices) } }) };
+  return { items, deep, deepOf, now, rules, policy, guard, view: boardView({ searches, items, deepOf, deepRead: runs.ok && !!mine, rules, now, policy, patient: { prefs: mine?.patient ?? NO_PREFS, choices: cleanDays(choices) } }) };
+}
+
+/**
+ * The nationwide board and what a car's own report needs to say the same thing, or null while the profile is off. The
+ * money, evidence, ranking and source parts are plugged in at one place (lib/profile/parts `PARTS`).
+ */
+export async function loadProfile(searches: SavedSearch[], parts: ProfileParts = PARTS): Promise<{ board: ProfileBoard; input: ProfileInput } | null> {
+  if (!policyFor(searches)) return null;
+  const [b, runs] = await Promise.all([loadBoard(searches), runsOnce()]);
+  const policy = b.policy!;
+  const zip = searches.find((s) => s.active && isProfileSearch(s))?.zip ?? null;
+  const decided = b.view.groups.every;
+  const of = decided.length ? factsWith(parts, { policy, now: b.now, all: decided }, (id) => b.items.find((i) => i.search.id === id)?.zip ?? zip) : () => NO_FACTS;
+  // The last search that finished: one that read nothing says nothing about what's for sale, and a round of deep checks isn't one.
+  const last = runs.ok ? runs.value.find((x) => x.report.kind !== "work" && x.report.pages.some((p) => !p.error || p.read > 0)) : undefined;
+  const failed = last?.report.pages.filter((p) => p.error && p.read === 0).length ?? 0;
+  const sources = (() => {
+    try {
+      return runs.ok ? parts.sources?.(runs.value, b.now) ?? null : null;
+    } catch {
+      return null;
+    }
+  })();
+  const audit = runs.ok ? auditOf(runs.value.map((r) => r.report)) : null;
+  const input: ProfileInput = {
+    policy, now: b.now, decided, ranked: b.view.ranked, facts: of, sources, coverage: b.view.coverage,
+    options: (r) => optionsOf(r, b.deep, b.now),
+    until: (key) => b.view.picks.find((p) => p.key === key)?.until ?? null,
+    scan: last ? { at: last.ranAt, pages: last.report.pages.length, failed } : null,
+    pause: b.guard ? { id: b.guard.id, words: policy.paused!, found: b.guard.trips.map((t) => t.text) } : null,
+    audit: audit ? auditLines(audit) : [],
+  };
+  return { board: profileBoard(input), input };
 }
 
 /** The board for a page that isn't the board (lib/searches/standing): null when it can't be read, so nothing gets praised. */
@@ -40,9 +82,10 @@ export async function loadLastRun(searches: SavedSearch[]) {
   const earlier = runs.value.filter((x) => x !== last && x.report.kind !== "work");
   const reviewed = checked.flatMap((i) => i.reviewed);
   const deepOf = deepLookup(deep.values());
-  const first = runView(last.report.fits, reviewed, undefined, deepOf);
+  const { policy } = await underPause(policyFor(searches), runs);
+  const first = runView(last.report.fits, reviewed, undefined, deepOf, policy);
   const zip = searches.find((s) => s.active && s.zip)?.zip ?? null;
   const checks = await checkPicks([...first.worth, ...first.askTitle].map((c) => c.r!), zip);
   const serious = new Map([...checks].filter(([, c]) => c.serious.length).map(([url, c]) => [url, c.serious]));
-  return { state: "ok" as const, last, earlier, reviewed, deep, zip, market, view: serious.size ? runView(last.report.fits, reviewed, serious, deepOf) : first };
+  return { state: "ok" as const, last, earlier, reviewed, deep, zip, market, view: serious.size ? runView(last.report.fits, reviewed, serious, deepOf, policy) : first };
 }

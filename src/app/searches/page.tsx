@@ -5,16 +5,18 @@ import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { CollectorSetup, NewSearchForm, SearchRowActions } from "@/components/searches/SearchControls";
 import { mi, usd } from "@/lib/format";
+import { isProfileSearch } from "@/lib/profile/policy";
 import type { SavedSearch } from "@/lib/searches/match";
 import { collectorKeyInfo, listSearches } from "@/lib/searches/store";
 import { GENERATIONS } from "@/lib/cars/generations";
 import { agoWords } from "@/lib/searches/until";
 import { generationPrices } from "@/lib/searches/generation-price";
 import { BestBoard } from "@/components/searches/BestBoard";
+import { ProfileBoard } from "@/components/searches/ProfileBoard";
 import { LastRunCard } from "@/components/searches/LastRunCard";
 import { YourPc } from "@/components/agent/YourPc";
 import { genRowsOnce } from "./board-data";
-import { loadBoard, loadLastRun } from "./load";
+import { loadBoard, loadLastRun, loadProfile } from "./load";
 
 export const metadata: Metadata = { title: "Auto search" };
 
@@ -66,13 +68,15 @@ async function Searches() {
                 <div className="min-w-0">
                   <Link href={`/searches/${s.id}`} className="link text-lg font-semibold">{s.name}</Link>
                   {!s.active && <span className="tag ml-2 bg-surface-muted text-muted">Paused</span>}
-                  <p className="text-sm text-muted">
+                  {isProfileSearch(s) ? (
+                    <p className="nums text-sm text-muted">Any make, by the nationwide rules in <Link href="/settings#nationwide" className="link">Settings</Link></p>
+                  ) : <p className="text-sm text-muted">
                     {s.minYear}–{s.maxYear} {s.make} {s.model}{s.hybrid ? " Hybrid" : ""}
                     {s.maxPrice ? ` · up to ${usd(s.maxPrice)}` : ""}{s.maxMiles ? ` · up to ${mi(s.maxMiles)}` : ""}
                     {s.maxPerYear ? ` · ${s.maxPerYear.toLocaleString("en-US")} miles a year or less` : ""}
                     {s.seller !== "all" ? ` · ${s.seller === "dealer" ? "dealers" : "private sellers"} only` : ""}{s.cleanTitle ? " · clean title" : ""}
-                  </p>
-                  <p className="text-sm text-muted">Dealers and private sellers: {ago(s.lastDealerRun)}. Facebook and Craigslist (your PC): {ago(s.lastCollectorRun)}.</p>
+                  </p>}
+                  <p className="text-sm text-muted">{isProfileSearch(s) ? "Your PC" : `Dealers and private sellers: ${ago(s.lastDealerRun)}. Facebook and Craigslist (your PC)`}: {ago(s.lastCollectorRun)}.</p>
                 </div>
                 <SearchRowActions id={s.id} active={s.active} />
               </li>
@@ -105,6 +109,8 @@ function SetupSteps() {
 
 async function BestSoFar({ searches }: { searches: SavedSearch[] }) {
   if (!searches.some((s) => s.active)) return null;
+  const profile = await loadProfile(searches);
+  if (profile) return <ProfileBoard b={profile.board} />;
   const { view } = await loadBoard(searches);
   return <BestBoard view={view} />;
 }
