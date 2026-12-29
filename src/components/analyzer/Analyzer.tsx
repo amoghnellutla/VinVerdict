@@ -16,6 +16,7 @@ import { HomePlay } from "@/components/play/HomePlay";
 import type { PlayData } from "@/lib/demo/play";
 import { Bookmarklet } from "./Bookmarklet";
 import { useElapsed } from "./LookupProgress";
+import { PolicyCheck } from "./PolicyCheck";
 import { Result } from "./Result";
 
 const initial: AnalyzeState = { status: "idle" };
@@ -507,6 +508,7 @@ export function Analyzer({ guest = false, intro = null, outro = null, play = nul
           />
         )}
         {/* key resets the checklist answers for each new analysis */}
+        {!example && done?.policy && <PolicyCheck answer={done.policy} />}
         {!example && done && (
           <Result key={done.id} analysis={done.analysis} carId={done.carId} pending={done.pending} saveNote={done.saveNote} phoneMatches={done.phoneMatches} guest={done.guest} shots={shots} onCheckVin={(vin) => check(vin)} onRecheck={(t) => check(t, shots)} onFix={(f, ai) => check(done.analysis.text, shots, f, ai)} onSummary={(x) => setLot((l) => {
             if (!l.some((c) => c.vin === x.vin)) return l;

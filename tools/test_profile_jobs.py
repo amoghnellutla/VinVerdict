@@ -1,0 +1,638 @@
+"""
+The nationwide search's turns, slots and pages (tools/profile_jobs.py and the nation_* parts of auto_collect.py), played
+with made-up pages and a made-up VinVerdict: no site, no server, no scheduled task.
+
+Run: .venv\\Scripts\\python -I tools/test_profile_jobs.py
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.parse
+from datetime import datetime, timezone
+from email.message import Message
+from pathlib import Path
+from unittest import mock
+
+HOME = tempfile.TemporaryDirectory()
+os.environ["VV_COLLECTOR_HOME"] = HOME.name
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auto_collect as ac  # noqa: E402
+import profile_jobs as pj  # noqa: E402
+
+HOUR = 3600
+NOW = datetime(2026, 12, 28, 0, 10, tzinfo=timezone.utc).timestamp()
+STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split()
+
+
+def query(i, kind="model", **k):
+    return {"id": i, "kind": kind, "hybrid": None, "minYear": 2010, "maxYear": 2027, "minPrice": None, "maxPrice": None, **k}
+
+
+def plan(models=20, room=400):
+    """The shape VinVerdict sends (src/lib/profile/queries.ts): models, body searches, words, and each state's areas."""
+    qs = [query(f"m{i}", make="Honda", model=f"Civic {i}") for i in range(models)]
+    qs += [query("sedan-low", "body", maxPrice=4000), query("sedan-mid", "body", minPrice=4000, maxPrice=15000), query("hybrid-mid", "body", hybrid=True, minPrice=4000, maxPrice=15000)]
+    qs += [query("words-1", "words", words=["accord", "yaris ia"]), query("words-2", "words", words=["camry"])]
+    hub = lambda s: "a" + s.lower()  # noqa: E731
+    regions = [{"states": [s], "kind": "cl", "hub": hub(s)} for s in STATES]
+    regions += [{"states": STATES[i:i + 5], "kind": "fb", "hub": f"fb{chr(97 + i // 5)}"} for i in range(0, 51, 5)]
+    return {"rev": 1, "queries": qs, "regions": regions, "stored": 0, "room": room, "asks": {"honda|civic": 10000}}
+
+
+def play(state, now, profile=None, act=None, pages=30, stop=None):
+    """One run: every planned job is read, unless `act(job)` says "refused", "failed" or None (never got to it)."""
+    t = pj.Turns(state, profile or plan(), now, pages, pj.slot_of(now))
+    for n, job in enumerate(list(t.todo)):
+        if stop is not None and n >= stop:
+            return t  # the PC went off: nothing is closed
+        if t.resting(job["site"], now):
+            continue
+        how = act(job) if act else "read"
+        if how == "read":
+            t.read(job, now, 20, {"added": 2, "opens": []})
+        elif how == "refused":
+            t.refused(job, now, "HTTP 429")
+        elif how == "failed":
+            t.failed(job, now, "timed out")
+    t.coverage(now)
+    t.finish(now)
+    return t
+
+
+class Slots(unittest.TestCase):
+    def test_a_slot_is_utc_through_new_yorks_clock_changes(self):
+        at = lambda s: pj.slot_of(datetime.fromisoformat(s).timestamp())  # noqa: E731
+        # 1 AM twice in New York on 2026-11-01 (EDT, then EST): two moments, one UTC slot each, none skipped or doubled.
+        self.assertEqual(at("2026-11-01T01:30:00-04:00"), "2026-11-01T00Z")
+        self.assertEqual(at("2026-11-01T01:30:00-05:00"), "2026-11-01T06Z")
+        # Spring: 2 AM doesn't exist; four slots all the same.
+        day = datetime(2026, 3, 8, tzinfo=timezone.utc).timestamp()
+        self.assertEqual([pj.slot_of(day + h * HOUR) for h in (0, 5.99, 6, 12, 18, 23.99)],
+                         ["2026-03-08T00Z", "2026-03-08T00Z", "2026-03-08T06Z", "2026-03-08T12Z", "2026-03-08T18Z", "2026-03-08T18Z"])
+
+    def test_the_task_starts_at_the_next_slot_in_utc(self):
+        self.assertEqual(pj.start_boundary(NOW), "2026-12-28T06:00:00Z")
+        self.assertEqual(pj.start_boundary(datetime(2026, 12, 28, 18, 0, tzinfo=timezone.utc).timestamp()), "2026-12-29T00:00:00Z")
+        fix = ac.schedule_fix(pj.start_boundary(NOW))
+        self.assertIn("StartBoundary = '2026-12-28T06:00:00Z'", fix)
+        self.assertIn("StartWhenAvailable = $true", fix)  # a run missed while asleep still runs once on waking
+
+    def test_retry_after(self):
+        self.assertEqual(pj.retry_after("120", NOW), NOW + 120)
+        self.assertEqual(pj.retry_after("Mon, 28 Dec 2026 02:10:00 GMT", NOW), NOW + 2 * HOUR)
+        self.assertEqual(pj.retry_after("99999999", NOW), NOW + 7 * 24 * HOUR)
+        for bad in (None, "", "soon", "-5", "0", "Mon, 28 Dec 2020 02:10:00 GMT"):
+            self.assertIsNone(pj.retry_after(bad, NOW), bad)
+
+
+class Rotation(unittest.TestCase):
+    def test_every_search_and_state_is_read_in_a_round_and_nothing_is_starved(self):
+        state, last, worst, runs = {}, {}, 0, 14
+        for r in range(runs):
+            now = NOW + r * 6 * HOUR
+            t = play(state, now)
+            state = json.loads(json.dumps(state))  # what a file keeps
+            for k, how in t.run["end"].items():
+                self.assertEqual(how, "read")
+                worst = max(worst, r - last.get(k, -1))
+                last[k] = r
+            self.assertLessEqual(len([k for k in t.run["plan"] if not k.startswith("craigslist")]), 30)
+            self.assertEqual({j["hub"] for j in t.all if j["kind"] == "cl"}, {k.split("|")[1] for k in t.run["plan"] if k.startswith("craigslist")})
+        keys = {j["key"] for j in pj.jobs_of(plan())}
+        self.assertEqual(set(last), keys)
+        self.assertEqual(sorted(state["profile"]["states"]), sorted(STATES))
+        web = len([k for k in keys if not k.startswith("craigslist")])
+        # By need alone the longest wait would be web/20 runs (a third of the pages may go to the promising ones).
+        self.assertLessEqual(worst, web // 20 + 3)
+        self.assertGreaterEqual(state["profile"].get("rounds", 0), 1)
+
+    def test_promising_searches_get_a_third_of_the_pages_and_never_the_rest(self):
+        state = {"profile": {"done": {}, "yield": {}}}
+        keys = [j["key"] for j in pj.jobs_of(plan()) if j["kind"] == "web"]
+        for i, k in enumerate(keys):
+            state["profile"]["done"][k] = NOW - (30 if i < 25 else 90) * HOUR
+            if i < 25:
+                state["profile"]["yield"][k] = 9
+        t = pj.Turns(state, plan(), NOW, 30, "s")
+        good = [k for k in t.run["plan"] if k in keys[:25]]
+        self.assertEqual(len(good), 10)
+        # And one read an hour ago isn't read again so soon, however much it gave.
+        state["profile"]["done"].update({k: NOW - HOUR for k in keys[:25]})
+        self.assertEqual([k for k in pj.Turns(state, plan(), NOW, 30, "s2").run["plan"] if k in keys[:25]], [])
+
+    def test_a_page_that_always_fails_takes_only_its_turn(self):
+        state, tried = {}, {}
+        bad = {"autolist|m1", "autotempest|m2"}
+        for r in range(10):
+            t = play(state, NOW + r * 6 * HOUR, act=lambda j: "failed" if j["key"] in bad else "read")
+            for k in t.run["plan"]:
+                tried[k] = tried.get(k, 0) + 1
+        self.assertLessEqual(max(tried[k] for k in bad), 4)
+        self.assertEqual(state["profile"].get("rounds", 0), 0)  # a round with a search never read isn't said to be done
+        self.assertNotIn("autolist|m1", state["profile"]["done"])
+
+    def test_one_truecar_page_a_run(self):
+        t = pj.Turns({}, plan(), NOW, 200, "s")
+        self.assertEqual(len([k for k in t.run["plan"] if k.startswith("truecar")]), 1)
+
+    def test_a_hubs_models_take_turns(self):
+        t = pj.Turns({}, plan(models=3), NOW, 90, "s")
+        job = next(j for j in t.all if j["key"].endswith("|models"))
+        got = []
+        for _ in range(4):
+            got.append(t.query(job)["q"]["id"])
+            t.read(job, NOW, 5, {})
+        self.assertEqual(got, ["m0", "m1", "m2", "m0"])
+
+    def test_a_list_the_site_cut_short_is_split_by_year(self):
+        state = {}
+        t = pj.Turns(state, plan(), NOW, 90, "s")
+        job = next(j for j in t.all if j["key"] == "autotrader|m0")
+        t.read(job, NOW, 100, {})
+        self.assertEqual(t.cars["cut"], 1)
+        parts = [j for j in pj.jobs_of(plan(), state["profile"]["split"]) if j["base"] == "autotrader|m0"]
+        self.assertEqual([(j["q"]["minYear"], j["q"]["maxYear"]) for j in parts], [(2010, 2018), (2019, 2027)])
+        self.assertIn("startYear=2019&endYear=2027", pj.url_of(parts[1]))
+        newer = plan()
+        for q in newer["queries"]:
+            q["maxYear"] = 2028  # a new model year joins the newest part
+        self.assertEqual([j["q"]["maxYear"] for j in pj.jobs_of(newer, state["profile"]["split"]) if j["base"] == "autotrader|m0"], [2018, 2028])
+
+
+class Refusals(unittest.TestCase):
+    def test_a_site_is_left_alone_as_long_as_it_asks_then_longer_each_time(self):
+        state = {}
+        t = pj.Turns(state, plan(), NOW, 30, "a")
+        job = next(j for j in t.todo if j["site"] == "craigslist")
+        t.refused(job, NOW, "HTTP 429", NOW + 9 * HOUR)
+        self.assertTrue(t.resting("craigslist", NOW + 8 * HOUR))
+        self.assertFalse(t.resting("craigslist", NOW + 9 * HOUR))
+        self.assertFalse(any(k.startswith("craigslist") for k in pj.Turns(state, plan(), NOW + 6 * HOUR, 30, "b").run["plan"]))
+        waits = []
+        for _ in range(5):
+            t.rest("craigslist", NOW)
+            waits.append((state["profile"]["sources"]["craigslist"]["nextRetry"] - NOW) / HOUR)
+        self.assertEqual(waits, [12, 24, 48, 48, 48])
+        t.read(job, NOW, 10, {})
+        self.assertFalse(t.resting("craigslist", NOW))
+        t.rest("craigslist", NOW)
+        self.assertEqual(state["profile"]["sources"]["craigslist"]["nextRetry"], NOW + 6 * HOUR)
+
+    def test_a_refusal_touches_only_its_site_and_is_said(self):
+        state = {}
+        t = play(state, NOW, act=lambda j: "refused" if j["site"] == "craigslist" else "read")
+        c = t.coverage(NOW)
+        self.assertEqual(c["state"], "partial")
+        self.assertEqual(c["jobs"]["planned"], c["jobs"]["read"] + c["jobs"]["failed"] + c["jobs"]["refused"] + c["jobs"]["left"])
+        self.assertEqual((c["jobs"]["read"], c["jobs"]["refused"], c["jobs"]["left"]), (30, 1, 50))
+        cl = next(s for s in c["sources"] if s["id"] == "craigslist")
+        self.assertEqual((cl["tried"], cl["read"], cl["why"]), (1, 0, "HTTP 429"))
+        self.assertEqual(cl["nextRetry"], "2026-12-28T06:10:00Z")
+        self.assertIsNone(cl["lastSuccess"])
+        # Next run, still resting: its line stays in the report, not a silent hole.
+        self.assertIn("craigslist", [s["id"] for s in play(state, NOW + 5 * HOUR).coverage(NOW + 5 * HOUR)["sources"]])
+
+    def test_a_state_is_dated_only_by_a_page_that_was_read(self):
+        state = {}
+        play(state, NOW, act=lambda j: "failed" if j["states"] else "read")
+        self.assertEqual(state["profile"]["states"], {})
+
+
+class Crash(unittest.TestCase):
+    def test_the_same_slot_goes_on_with_what_was_left(self):
+        state = {}
+        first = play(state, NOW, stop=40)
+        state = json.loads(json.dumps(state))
+        again = pj.Turns(state, plan(), NOW + HOUR, 30, pj.slot_of(NOW))
+        self.assertEqual([j["key"] for j in again.todo], first.run["plan"][40:])
+        self.assertEqual(again.cars["read"], 40 * 20)
+
+    def test_a_new_slot_starts_with_what_was_left(self):
+        state = {}
+        first = play(state, NOW, stop=60)  # Craigslist's 51 areas and 9 browser pages
+        left = first.run["plan"][60:]
+        nxt = pj.Turns(state, plan(), NOW + 6 * HOUR, 30, pj.slot_of(NOW + 6 * HOUR))
+        self.assertFalse(set(first.run["plan"][51:60]) & set(nxt.run["plan"]))
+        self.assertTrue(set(left) & set(nxt.run["plan"]))
+
+    def test_a_broken_memory_starts_over(self):
+        for bad in ({"profile": "x"}, {"profile": {"done": [], "run": 4, "round": "?"}}, {"profile": {"done": {"gone|job": 5, "autolist|m1": "x"}}}):
+            t = pj.Turns(bad, plan(), NOW, 30, "s")
+            self.assertEqual(len(t.todo), 81)
+            self.assertEqual(t.m["done"], {})
+
+    def test_junk_from_the_server_makes_no_job(self):
+        self.assertEqual(pj.jobs_of({"queries": [None, {"id": 1}, query("x", "model"), query("y", "words", words=[]), query("z", "body", maxYear=2000)], "regions": [{"hub": "../x", "kind": "cl"}, 7]}), [])
+
+
+class Line(unittest.TestCase):
+    def job(self, t, kind="cl"):
+        return next(j for j in t.all if j["kind"] == kind)
+
+    def test_two_in_three_best_priced_and_the_rest_longest_waiting(self):
+        t = pj.Turns({}, plan(), NOW, 30, "s")
+        for i in range(30):
+            t.offer(self.job(t), [{"u": f"u{i:02d}", "price": 10000 - i * 100, "k": "honda|civic"}], NOW + i)
+        got = t.to_open(NOW + 60, 12, {"u29"}, lambda u: u)
+        self.assertEqual(got[:8], [f"u{i}" for i in range(28, 20, -1)])
+        self.assertEqual(got[8:], ["u00", "u01", "u02", "u03"])
+        self.assertEqual(len(t.m["line"]), 29)  # nothing leaves the line before it was opened
+        t.was_opened("u00")
+        self.assertNotIn("u00", t.to_open(NOW + 60, 12, set(), lambda u: u))
+
+    def test_a_price_far_too_low_goes_last_and_an_unknown_model_isnt_called_a_bargain(self):
+        t = pj.Turns({}, plan(), NOW, 30, "s")
+        good = t.offer(self.job(t), [{"u": "down", "price": 500, "k": "honda|civic"}, {"u": "fair", "price": 9500, "k": "honda|civic"}, {"u": "who", "price": 3000, "k": "x|y"}, {"u": "bad"}, "junk"], NOW)
+        self.assertEqual(good, 1)
+        self.assertEqual(t.to_open(NOW, 3, set(), lambda u: u)[:2], ["who", "fair"])
+
+    def test_what_leaves_the_line_unopened_is_counted(self):
+        t = pj.Turns({}, plan(), NOW, 30, "s")
+        t.offer(self.job(t), [{"u": "old", "price": 9000}], NOW - 11 * 24 * HOUR)
+        t.offer(self.job(t), [{"u": "new", "price": 9000}], NOW)
+        self.assertEqual(t.to_open(NOW, 5, set(), lambda u: u), ["new"])
+        self.assertIn("1 dropped", t.finish(NOW))
+
+    def test_a_refused_sites_listings_keep_their_place(self):
+        t = pj.Turns({}, plan(), NOW, 30, "s")
+        t.offer(self.job(t), [{"u": "fb/1", "price": 9000}, {"u": "cl/1", "price": 9000}], NOW)
+        self.assertEqual(t.to_open(NOW, 5, set(), lambda u: u, skip=lambda u: u.startswith("fb")), ["cl/1"])
+        self.assertIn("fb/1", t.m["line"])
+
+    def test_the_first_pages_cant_use_all_the_room(self):
+        t = pj.Turns({}, plan(room=300), NOW, 30, "s")
+        self.assertEqual(t.room_now(), 300 // 81)
+        for job in t.todo:
+            t.read(job, NOW, 50, {"added": t.room_now(), "over": 1})
+        self.assertGreaterEqual(t.room, 0)
+        self.assertEqual(t.cars["noRoom"], 81)
+        self.assertIn("81 not saved for lack of room", t.finish(NOW))
+        self.assertEqual(pj.Turns({}, plan(room=0), NOW, 30, "s").room_now(), 0)
+
+
+class Server:
+    """VinVerdict's slots, as supabase/migrations/20261228_slots.sql has them (src/lib/profile/slots.model.ts is the full one)."""
+
+    def __init__(self):
+        self.now, self.n, self.rows, self.up, self.setup = NOW, 0, {}, True, True
+
+    def __call__(self, b):
+        if not self.up:
+            raise OSError("no route")
+        if not self.setup:
+            return {"ok": False, "why": "not-set-up", "note": "The slots aren't set up yet."}
+        slot = pj.slot_of(self.now)
+        if b["do"] == "claim":
+            r = self.rows.get(slot)
+            if r and (r["done"] or (r["done"] is False and b["worker"] == "cloud")):
+                return {"ok": False, "why": "done" if r["done"] else "partial", "slot": slot}
+            if r and r["done"] is None and r["until"] > self.now and b.get("token") != r["token"] and not (b["worker"] == "pc" and r["worker"] == "cloud"):
+                return {"ok": False, "why": "busy", "slot": slot, "note": f"The {r['worker']} has this slot."}
+            self.n += 1
+            self.rows[slot] = {"token": self.n, "worker": b["worker"], "until": self.now + 900, "done": None}
+            return {"ok": True, "token": self.n, "slot": slot, "watermark": {}}
+        row = next((r for r in self.rows.values() if r["token"] == b["token"] == self.n and r["done"] is None), None)
+        if not row:
+            return {"ok": False}
+        if b["do"] == "renew":
+            row["until"] = self.now + 900
+        else:
+            row["done"] = b["done"] and row["worker"] == "pc"
+            row["until"] = 0
+        return {"ok": True}
+
+
+class Claims(unittest.TestCase):
+    def worker(self, srv, who="pc", state=None):
+        return pj.Slot(srv, {} if state is None else state, who, lambda: srv.now)
+
+    def test_not_set_up_the_pc_works_alone_and_the_cloud_doesnt(self):
+        srv = Server()
+        srv.setup = False
+        pc, cloud = self.worker(srv), self.worker(srv, "cloud")
+        self.assertTrue(pc.claim())
+        self.assertEqual((pc.token, pc.stamp()), (None, {}))
+        self.assertTrue(pc.tick())
+        self.assertFalse(cloud.claim())
+        self.assertEqual(cloud.why, "not-set-up")
+
+    def test_a_partition_before_the_claim(self):
+        srv = Server()
+        srv.up = False
+        self.assertTrue(self.worker(srv).claim())
+        self.assertFalse(self.worker(srv, "cloud").claim())
+
+    def test_one_machine_a_slot(self):
+        srv = Server()
+        pc, cloud = self.worker(srv), self.worker(srv, "cloud")
+        self.assertTrue(pc.claim())
+        self.assertFalse(cloud.claim())
+        self.assertEqual(cloud.why, "busy")
+        self.assertTrue(pc.finish(True, {}))
+        self.assertFalse(cloud.claim())
+        self.assertEqual(cloud.why, "done")
+
+    def test_the_pc_sleeps_the_cloud_takes_over_then_the_pc_wakes(self):
+        srv = Server()
+        pc, cloud = self.worker(srv), self.worker(srv, "cloud")
+        self.assertTrue(pc.claim())
+        srv.now += 2000  # asleep past its claim
+        self.assertTrue(cloud.claim())
+        self.assertTrue(pc.tick())  # late: its old claim is refused, and it takes the slot back with a new one
+        self.assertEqual((pc.token, cloud.token), (3, 2))
+        srv.now += 300
+        self.assertFalse(cloud.tick())  # now the cloud is the late one: it stops
+        self.assertEqual((cloud.token, cloud.why, cloud.stamp()), (None, "lost", {}))
+        self.assertFalse(cloud.finish(True, {}))
+        self.assertTrue(pc.finish(True, {}))
+
+    def test_what_the_cloud_ended_the_pc_may_still_do(self):
+        srv = Server()
+        cloud = self.worker(srv, "cloud")
+        self.assertTrue(cloud.claim())
+        self.assertTrue(cloud.finish(True, {}))
+        self.assertIs(srv.rows[cloud.id]["done"], False)  # the cloud never makes a slot done
+        self.assertFalse(self.worker(srv, "cloud").claim())
+        self.assertTrue(self.worker(srv).claim())
+
+    def test_a_pc_that_slept_into_a_later_slot_leaves_its_old_one(self):
+        srv = Server()
+        pc = self.worker(srv)
+        self.assertTrue(pc.claim())
+        srv.now += 7 * HOUR
+        other = self.worker(srv)
+        self.assertTrue(other.claim())
+        self.assertFalse(pc.tick())
+        self.assertEqual(pc.why, "lost")
+
+    def test_a_crash_takes_its_own_slot_back_at_once(self):
+        srv, state = Server(), {}
+        self.assertTrue(self.worker(srv, state=state).claim())
+        self.assertFalse(self.worker(srv).claim())  # another one, without the first one's token
+        srv.now += 60
+        again = self.worker(srv, state=json.loads(json.dumps(state)))
+        self.assertTrue(again.claim())
+        self.assertEqual(again.token, 2)
+
+    def test_a_partition_while_working_isnt_a_loss(self):
+        srv = Server()
+        pc = self.worker(srv)
+        pc.claim()
+        srv.now += 300
+        srv.up = False
+        self.assertTrue(pc.tick())
+        srv.up = True
+        srv.now += 300
+        self.assertTrue(pc.tick())
+        self.assertEqual(srv.rows[pc.id]["until"], srv.now + 900)
+
+
+class Pages(unittest.TestCase):
+    """The parts of the run around a page, with a made-up VinVerdict."""
+
+    def setUp(self):
+        self.asked = []
+        self.answers = []
+        self.enter(mock.patch.object(ac, "api", side_effect=self.api))
+        self.enter(mock.patch.object(ac, "save"))
+        self.out = io.StringIO()
+        self.enter(contextlib.redirect_stdout(self.out))
+        self.marker = {"id": 7, "name": "Nationwide sedan", "make": "Any", "model": "Nationwide sedan", "zip": "66952", "profile": plan()}
+        self.state = {"done": {}, "seen": {}}
+
+    def enter(self, cm):
+        cm.__enter__()
+        self.addCleanup(cm.__exit__, None, None, None)
+
+    def api(self, cfg, body, **_):
+        self.asked.append(body)
+        if body["op"] == "slot":
+            return {"ok": True, "token": 5, "slot": "2026-12-28T00Z"}
+        return self.answers.pop(0) if self.answers else {"read": 1, "added": 1, "kept": [body["items"][0]["u"]], "over": 0, "out": {}, "opens": []}
+
+    def cards(self, n):
+        return [{"u": f"https://bham.craigslist.org/cto/d/x/{7000000000 + i}.html", "t": f"2015 Honda Civic ${9000 - i * 10:,}"} for i in range(n)]
+
+    def test_the_marker_names_no_car(self):
+        self.assertTrue(ac.no_car(self.marker))
+        self.assertTrue(ac.no_car({"make": "ANY", "model": "nationwide Sedan"}))
+        self.assertFalse(ac.no_car({"make": "Honda", "model": "Civic"}))
+
+    def test_without_a_marker_nothing_is_asked_or_kept(self):
+        nation, slot = ac.nation_start({}, self.state, None)
+        self.assertEqual((nation, self.asked, self.state), (None, [], {"done": {}, "seen": {}}))
+        self.assertEqual((ac.nation_pages(None, None), ac.nation_opens(None, None, self.state, set(), set()), ac.nation_end(None, self.state, [])), ([], [], None))
+        self.assertEqual(slot.stamp(False), {})
+
+    def test_a_page_goes_in_cheapest_first_with_its_room_and_token(self):
+        nation, slot = ac.nation_start({}, self.state, self.marker)
+        pages = ac.nation_pages(nation, self.marker)
+        self.assertEqual(len(pages), 81)
+        self.assertTrue(all(p[3].startswith("https://") for p in pages))
+        self.state["seen"]["7"] = [self.cards(3)[2]["u"]]
+        report = []
+        s, kind, hub, url = pages[0]
+        ac.nation_take({}, self.state, self.marker, nation, slot, s["job"], self.cards(100), report)
+        adds = [b for b in self.asked if b["op"] == "add"]
+        self.assertEqual([len(b["items"]) for b in adds], [80, 20])
+        self.assertEqual(adds[0]["token"], 5)
+        self.assertIn("$8,010", adds[0]["items"][0]["t"])
+        self.assertEqual([adds[0]["room"], adds[1]["room"]], [4, 3])
+        self.assertEqual([c["u"] for b in adds for c in b["items"] if c.get("o")], [self.cards(3)[2]["u"]])
+        self.assertEqual((report[0]["read"], report[0]["fit"], report[0]["new"]), (100, 2, 2))
+        self.assertEqual(nation.run["end"][s["job"]["key"]], "read")
+
+    def test_a_page_vinverdict_didnt_take_isnt_read(self):
+        nation, slot = ac.nation_start({}, self.state, self.marker)
+        self.answers = [{"error": "busy"}]
+        job = nation.todo[0]
+        ac.nation_take({}, self.state, self.marker, nation, slot, job, self.cards(3), [])
+        self.assertEqual(nation.run["end"][job["key"]], "failed")
+        self.assertEqual(nation.m["states"], {})
+
+    def test_the_run_report_says_every_site_and_every_page(self):
+        nation, slot = ac.nation_start({}, self.state, self.marker)
+        report = [{"search": "Camry", "searchId": 1, "where": "x", "url": "u", "read": 1, "fit": 1, "new": 1, "kept": [{"url": "https://a.com/1", "label": "a"}]}]
+        for job in nation.todo[:3]:
+            ac.nation_take({}, self.state, self.marker, nation, slot, job, self.cards(2), report)
+        fb = next(j for j in nation.todo if j["site"] == "facebook")
+        nation.refused(fb, NOW, "asked to log in")
+        c = ac.nation_end(nation, self.state, report)
+        self.assertEqual((c["jobs"]["read"], c["jobs"]["refused"], c["jobs"]["left"]), (3, 1, 77))
+        self.assertEqual([r["where"] for r in report[1:]], ["Craigslist (3 of 3 pages)", "Facebook (0 of 1 pages)"])
+        self.assertEqual(report[2]["error"], "asked to log in")
+        self.assertIn("77 left for the next run", self.out.getvalue())
+        self.assertTrue(all(set(k) == {"url", "label"} for r in report[1:] for k in r["kept"]))
+
+    def test_a_late_run_reports_only_his_own_searches(self):
+        self.answers = [{"stale": True, "error": "late"}, {"saved": True, "alerts": []}]
+        rows = [{"search": "Camry", "searchId": 1, "where": "x", "url": "u", "read": 1, "fit": 0, "new": 0, "kept": []}]
+        with mock.patch.object(ac, "mark_on_page"):
+            ac.send_run({}, rows, {}, "https://x", "2026-12-28", [], {}, coverage={"rev": 1}, token=5)
+        a, b = [x for x in self.asked if x["op"] == "run"]
+        self.assertEqual((a["token"], "coverage" in a["report"]), (5, True))
+        self.assertEqual(("token" in b, "coverage" in b["report"]), (False, False))
+
+
+class WholeRun(unittest.TestCase):
+    """run() from end to end with a made-up browser, sites and VinVerdict: the wiring, not the sites."""
+
+    def setUp(self):
+        self.asked, self.opened, self.slot_ok, self.refuse, self.cl_error = [], [], True, set(), None
+        self.marker = {"id": 7, "name": "Nationwide sedan", "make": "Any", "model": "Nationwide sedan", "zip": "66952", "profile": plan(models=3)}
+        self.camry = {"id": 1, "name": "Camry", "make": "Toyota", "model": "Camry", "zip": "66952", "minYear": 2015, "maxYear": 2020, "maxPrice": 15000}
+        self.searches = [self.camry, self.marker]
+        page = mock.MagicMock()
+        page.url = "about:blank"
+
+        def goto(url, **_):
+            self.opened.append(url)
+            page.url = url
+            r = mock.MagicMock()
+            r.status, r.headers = (429, {"retry-after": "7200"}) if any(x in url for x in self.refuse) else (200, {})
+            return r
+
+        page.goto.side_effect = goto
+        page.evaluate.return_value = "2015 Honda Civic $5,000 clean title"
+        win = mock.MagicMock()
+        win.alive.return_value = page
+        fake = mock.MagicMock()
+        for k, v in {"api": self.api, "Window": lambda *a: win, "Status": mock.MagicMock(), "PhotoMemory": mock.MagicMock(), "load_all": mock.MagicMock(), "pause": lambda: None, "bot_wall": lambda p: False,
+                     "collect_page": lambda p, s: [{"u": f"https://www.facebook.com/marketplace/item/{len(self.opened)}001/", "t": "2015 Honda Civic $5,000"}], "cl_read": self.cl, "read_history": lambda *a: None, "map_point": lambda *a: None, "expand_fb": lambda *a: None,
+                     "deep_checks": lambda *a, **k: [], "work_first": lambda *a: None, "work_sync": lambda *a: None, "work_verify": lambda *a: None, "recheck_plan": lambda *a: [], "recheck_listings": lambda *a, **k: [], "send_checks": lambda *a: None,
+                     "digest_send": lambda *a: "", "train_weekly": lambda *a: "", "write_report": lambda *a: None, "notify": lambda *a: None, "mark_on_page": lambda *a: None, "fb_logged_in": lambda *a: False}.items():
+            p = mock.patch.object(ac, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        for p in (mock.patch.dict(sys.modules, {"playwright": fake, "playwright.sync_api": fake}), mock.patch.object(ac.time, "sleep"), mock.patch.object(ac, "NATION_PAGES", 9)):
+            p.start()
+            self.addCleanup(p.stop)
+        ac.HOME.mkdir(exist_ok=True)
+        ac.STATE.unlink(missing_ok=True)
+        ac.CONFIG.write_text(json.dumps({"key": "k", "base": "https://example.invalid"}), encoding="utf-8")
+
+    def cl(self, url):
+        if self.cl_error:
+            raise self.cl_error
+        return [{"u": "https://bham.craigslist.org/cto/d/x/70000000%02d.html" % (len(self.asked) % 90), "t": "2015 Honda Civic $5,000"}], True
+
+    def api(self, cfg, b, **_):
+        self.asked.append(b)
+        if b["op"] == "searches":
+            return {"searches": json.loads(json.dumps(self.searches if b.get("profile") else [s for s in self.searches if s is not self.marker]))}
+        if b["op"] == "script":
+            return {"script": "x"}
+        if b["op"] == "slot":
+            return {"ok": True, "token": 5, "slot": pj.slot_of(ac.time.time())} if self.slot_ok else {"ok": False, "why": "done", "note": "This slot is done."}
+        if b["op"] == "add":
+            us = [x["u"] for x in b["items"]]
+            return {"read": len(us), "matched": len(us), "added": len(us), "kept": us, "open": us, "opens": [{"u": u, "score": 0.9, "price": 5000, "k": "honda|civic"} for u in us], "over": 0, "out": {}}
+        return {"saved": True, "notDeals": []}
+
+    def go(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(ac.run(), 0)
+        return out.getvalue(), json.loads(ac.STATE.read_text(encoding="utf-8"))
+
+    def of(self, op, search=None):
+        return [b for b in self.asked if b["op"] == op and (search is None or b.get("search") == search)]
+
+    def test_both_kinds_of_search_in_one_run(self):
+        out, state = self.go()
+        self.assertEqual({b["search"] for b in self.of("dealers")}, {1})  # never a metered search for the marker
+        mine = self.of("add", 7)
+        self.assertTrue(mine and all(b["token"] == 5 for b in mine))
+        self.assertTrue(all("token" not in b for b in self.of("add", 1)))
+        run = self.of("run")[-1]
+        c = run["report"]["coverage"]
+        self.assertEqual((run["token"], c["state"], c["jobs"]), (5, "done", {"planned": 60, "read": 60, "failed": 0, "refused": 0, "left": 0}), out)
+        self.assertEqual(len(c["states"]), 51)
+        self.assertEqual(sum(1 for b in mine if b["items"][0].get("p")), 12)
+        self.assertEqual([b["do"] for b in self.of("slot")], ["claim", "finish"])
+        self.assertNotIn("Any", " ".join(self.opened))
+
+    def test_without_the_marker_the_run_is_the_old_one(self):
+        self.searches = [self.camry]
+        out, state = self.go()
+        self.assertNotIn("profile", state)
+        self.assertNotIn("slot", state)
+        self.assertEqual(self.of("slot"), [])
+        self.assertNotIn("coverage", self.of("run")[-1]["report"])
+        self.assertNotIn("Nationwide", out)
+
+    def test_another_machine_has_the_slot(self):
+        self.slot_ok = False
+        out, state = self.go()
+        self.assertEqual(self.of("add", 7), [])
+        self.assertTrue(self.of("add", 1))
+        self.assertNotIn("coverage", self.of("run")[-1]["report"])
+        self.assertIn("not this run. This slot is done.", out)
+
+    def test_refusals_are_waited_out_and_never_got_around(self):
+        self.refuse = {"facebook.com"}
+        self.cl_error = ac.ClLimited("HTTP 429", "3600")
+        out, state = self.go()
+        c = self.of("run")[-1]["report"]["coverage"]
+        self.assertEqual(c["state"], "partial")
+        self.assertEqual(c["jobs"]["planned"], sum(c["jobs"][k] for k in ("read", "failed", "refused", "left")))
+        cl = next(s for s in c["sources"] if s["id"] == "craigslist")
+        self.assertTrue(cl["nextRetry"])
+        self.assertFalse([u for u in self.opened if "craigslist" in u])  # not through the browser either
+        self.assertEqual(sum("fb" in u.split("/marketplace/")[-1][:3] for u in self.opened if "facebook.com/marketplace/fb" in u), 1)
+        self.assertEqual({b["op"] for b in self.asked if "sold" in json.dumps(b) or "gone" in json.dumps(b)}, set())
+        self.assertGreater(state["profile"]["sources"]["craigslist"]["nextRetry"], ac.time.time() + 3000)
+
+
+class Answers(unittest.TestCase):
+    def test_a_late_write_is_told_apart_from_other_errors(self):
+        def said(code, body):
+            e = urllib.error.HTTPError("https://x", code, "no", Message(), io.BytesIO(json.dumps(body).encode()))
+            with mock.patch.object(ac.urllib.request, "urlopen", side_effect=e):
+                return ac.api({"key": "k", "base": "https://x"}, {"op": "run"})
+        self.assertEqual(said(409, {"error": "late", "stale": True}), {"error": "late", "stale": True})
+        self.assertEqual(said(503, {"error": "busy"}), {"error": "busy"})
+
+
+class Craigslist(unittest.TestCase):
+    URL = "https://www.craigslist.org/search/area/bham?cat=cta"
+
+    def test_a_refusal_says_how_long(self):
+        h = Message()
+        h["Retry-After"] = "600"
+        with mock.patch.object(ac.urllib.request, "urlopen", side_effect=urllib.error.HTTPError(self.URL, 429, "no", h, None)):
+            with self.assertRaises(ac.ClLimited) as e:
+                ac.cl_read(self.URL)
+        self.assertEqual((str(e.exception), e.exception.after), ("HTTP 429", "600"))
+
+    def test_an_area_with_no_such_car_isnt_a_page_that_isnt_there(self):
+        for html, url, there in (('<ol class="cl-static-search-results"></ol>', self.URL, True), ("<html>choose a city</html>", self.URL, False), ('<ol class="cl-static-search-results"></ol>', "https://www.craigslist.org/about/sites", False)):
+            r = mock.MagicMock()
+            r.__enter__.return_value = r
+            r.read.return_value, r.geturl.return_value = html.encode(), url
+            with mock.patch.object(ac.urllib.request, "urlopen", return_value=r):
+                self.assertEqual(ac.cl_read(self.URL), ([], there))
+
+
+class Addresses(unittest.TestCase):
+    def test_each_sites_page(self):
+        by = {}
+        for j in pj.jobs_of(plan()):
+            by.setdefault((j["site"], j["q"]["id"]), pj.url_of(j))
+        q = lambda k: dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(by[k]).query))  # noqa: E731
+        self.assertEqual(q(("craigslist", "words-1"))["query"], 'accord|"yaris ia"')
+        self.assertNotIn("min_price", q(("craigslist", "sedan-low")))
+        self.assertEqual((q(("facebook", "sedan-mid"))["minPrice"], q(("facebook", "sedan-mid"))["maxPrice"]), ("4000", "15000"))
+        self.assertEqual(q(("autotempest", "hybrid-mid"))["keywords"], "hybrid")
+        self.assertNotIn(("craigslist", "hybrid-mid"), by)
+
+    def test_a_cards_price(self):
+        self.assertEqual([pj.price_of(t) for t in ("2015 Civic $9,500 90k mi", "$850", "no price", "")], [9500, 850, float("inf"), float("inf")])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -19,6 +19,8 @@ import { benchmark, type Benchmark } from "@/lib/patient/benchmark";
 import { bestSeen, patienceWords, type ChoiceDay } from "@/lib/patient/history";
 import { ACTION_TEXT, advise, beats, costed, inOrder, termsQuestion, type Advice, type Costed } from "@/lib/patient/policy";
 import type { PatientPrefs } from "@/lib/patient/prefs";
+import { held, withPolicy } from "@/lib/profile/decide";
+import type { BuyerPolicy } from "@/lib/profile/policy";
 import { DECISION_TEXT } from "@/lib/verdict/analyst";
 import { bestAcross, boardGroups, decideAll, type BestCar, type BoardContext, type Grouped } from "./best";
 import { carReport } from "./car-report";
@@ -72,6 +74,8 @@ export type BoardView = {
   /** The best offer that passed every check since the log began, when it isn't a pick now: a yardstick only. */
   seen: string | null;
   groups: ReturnType<typeof boardGroups>;
+  /** The picks in the ranking's own order, before what to do now moves any (lib/profile/view reads it). */
+  ranked: BestCar[];
 };
 
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
@@ -245,6 +249,8 @@ export type BoardInput = {
   now: Date;
   /** His patient-buyer settings and the log of past choices; without them the picks are listed as before. */
   patient?: { prefs: PatientPrefs; choices: ChoiceDay[] };
+  /** His nationwide policy, while it's on (lib/profile/policy `policyFor`): every decision here is made under it. */
+  policy?: BuyerPolicy | null;
 };
 
 /** The same lists with only this car's own rows and its copies: all that its decision reads. */
@@ -254,18 +260,20 @@ const sameCar = (items: BoardItem[], r: Reviewed): BoardItem[] => {
 };
 
 export function boardView(i: BoardInput): BoardView {
-  const ctx = { now: i.now, rules: i.rules };
+  const ctx = withPolicy(i.policy, { now: i.now, rules: i.rules });
+  const decideAt = (items: BoardItem[], at: Date) => decideAll(items, i.deepOf, { ...ctx, now: at }).map((x) => (i.policy ? { ...x, decision: held(i.policy, x.decision) } : x));
   // Every pick: a list cut short would make the header's count and the rows disagree.
-  const decided = decideAll(i.items, i.deepOf, ctx);
+  const decided = decideAt(i.items, i.now);
   const ranked = bestAcross(i.items, Infinity, i.deepOf, ctx, decided);
   const groups = boardGroups(i.items, i.deepOf, ctx, decided);
   const rows = i.items.flatMap((x) => x.reviewed);
-  const plan = i.patient ? planPicks(i, ranked, decided, rows) : null;
+  // The patient buyer's order is for his old searches: under the buyer policy the policy's own order stands.
+  const plan = i.patient && !i.policy ? planPicks(i, ranked, decided, rows) : null;
   const best = plan ? plan.map((p) => p.best) : ranked;
   const last = rows.map((r) => r.lastSeen).sort().at(-1) ?? null;
   const first = rows.map((r) => r.firstSeen).sort()[0];
   return {
-    picks: best.map((x, k) => pickRow(best, k, i.items, i.now, (at) => bestAcross(sameCar(i.items, x.r), Infinity, i.deepOf, { ...ctx, now: at }).length > 0, plan)),
+    picks: best.map((x, k) => pickRow(best, k, i.items, i.now, (at) => bestAcross(sameCar(i.items, x.r), Infinity, i.deepOf, { ...ctx, now: at }, decideAt(sameCar(i.items, x.r), at)).length > 0, plan)),
     updatedAt: last,
     builtAt: i.now.toISOString(),
     counts: groups.counts,
@@ -274,6 +282,7 @@ export function boardView(i: BoardInput): BoardView {
     coverage: coverageOf(i, last),
     seen: i.patient?.choices.length ? seenWords(i.patient.choices, new Set(ranked.map((x) => (x.r.vin ?? x.r.car.vin ?? listingKey(x.r.url)).toUpperCase()))) : null,
     groups,
+    ranked,
   };
 }
 

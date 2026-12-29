@@ -10,6 +10,7 @@ import { cleanLedger, type ListedEntry } from "./listed";
 import { cleanCounts, type WorkCounts } from "./work";
 import { cleanReport } from "@/lib/buyer-report/clean";
 import type { BuyerReport } from "@/lib/buyer-report/report";
+import { cleanCoverage, type RunCoverage } from "@/lib/profile/coverage";
 import { cleanDays, fitDays, type ChoiceDay } from "@/lib/patient/history";
 
 /** `error`: what went wrong reading the page (shown so a blocked or logged-out site is noticed), else absent. */
@@ -25,7 +26,7 @@ export type RunFit = { url: string; label: string; where: string; search: string
  * `deep`: the deep checks the collector asked for during the run (lib/searches/deep-result), absent on older runs.
  * `listed`: the collector's ledger of listing pages it re-opened (lib/searches/listed), gone ones first, absent on older runs.
  */
-export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number; deep?: DeepResult[]; listed?: ListedEntry[]; reports?: BuyerReport[]; /** The work ledger's counts at the end of the run (lib/searches/work). */ work?: WorkCounts; /** What could really be bought each day (lib/patient/history), carried by the PC from run to run. */ choices?: ChoiceDay[]; /** "work": deep checks between two searches, no page searched. */ kind?: "work" };
+export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number; deep?: DeepResult[]; listed?: ListedEntry[]; reports?: BuyerReport[]; /** What the nationwide search covered (lib/profile/coverage); absent when it's off. */ coverage?: RunCoverage; /** Pages sent past what a report holds (only said when there were). */ pagesLeft?: number; /** The work ledger's counts at the end of the run (lib/searches/work). */ work?: WorkCounts; /** What could really be bought each day (lib/patient/history), carried by the PC from run to run. */ choices?: ChoiceDay[]; /** "work": deep checks between two searches, no page searched. */ kind?: "work" };
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
 const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(100_000, Math.floor(v)) : 0);
@@ -51,22 +52,24 @@ export function cleanFits(raw: unknown): RunFit[] {
 export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
   const r = raw as { pages?: unknown; fits?: unknown; deals?: unknown; deep?: unknown; listed?: unknown; reports?: unknown; workCounts?: unknown; kind?: unknown; choices?: unknown } | null;
   if (!r || typeof r !== "object" || !Array.isArray(r.pages)) return null;
-  const pages: RunPage[] = r.pages.slice(0, 150).flatMap((x) => {
+  const pages: RunPage[] = r.pages.slice(0, PAGES_KEPT).flatMap((x) => {
     const p = x as Record<string, unknown>;
     const where = text(p?.where, 60);
     const error = text(p.error, 120);
     return where ? [{ search: text(p.search, 80), searchId: Number.isInteger(p.searchId) ? (p.searchId as number) : null, where, url: url(p.url), read: int(p.read), fit: int(p.fit), added: int(p.new ?? p.added), ...(error ? { error } : {}) }] : [];
   });
   const fits = cleanFits(r.fits);
+  const coverage = cleanCoverage((r as { coverage?: unknown }).coverage, now);
   if (!pages.length) return null;
   let deep = cleanDeepList(r.deep);
-  const listed = cleanLedger(r.listed);
+  // The nationwide search opens far more listings: more of its ledger is kept, so a car taken down stays off.
+  const listed = cleanLedger(r.listed, coverage ? 250 : 150);
   const work = cleanCounts(r.workCounts);
   // The oldest answers past the newest 10 go first when the report would come near the row's limit (see below).
-  const room = RUN_ROOM - JSON.stringify([pages, fits, listed]).length;
+  const room = RUN_ROOM - JSON.stringify([pages, fits, listed, ...(coverage ? [coverage] : [])]).length;
   while (deep.length > 10 && JSON.stringify(deep).length > room) deep = deep.slice(0, -1);
   const choices = fitDays(cleanDays(r.choices));
-  const run: CollectorRun = { at: now.toISOString(), pages, fits, deals: int(r.deals), ...(choices.length ? { choices } : {}), ...(deep.length ? { deep } : {}), ...(listed.length ? { listed } : {}), ...(work ? { work } : {}), ...(r.kind === "work" ? { kind: "work" as const } : {}) };
+  const run: CollectorRun = { at: now.toISOString(), pages, fits, deals: int(r.deals), ...(coverage ? { coverage } : {}), ...(coverage && r.pages.length > PAGES_KEPT ? { pagesLeft: r.pages.length - PAGES_KEPT } : {}), ...(choices.length ? { choices } : {}), ...(deep.length ? { deep } : {}), ...(listed.length ? { listed } : {}), ...(work ? { work } : {}), ...(r.kind === "work" ? { kind: "work" as const } : {}) };
   // The last few buyer reports (deep check v2), newest first, only while the whole report stays well inside the stored
   // row's 200 KB limit: a run report over it isn't saved at all, so a report never costs the run.
   const reports: BuyerReport[] = [];
@@ -89,3 +92,5 @@ export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
 /** Buyer reports a run report carries at most (the collector sends the newest 3, and any the inbox doesn't have), and the characters the whole run report may come to with them. */
 export const REPORTS_KEPT = 8;
 const RUN_ROOM = 150_000;
+/** Pages a stored run lists. The collector puts the nationwide search's many pages in `coverage` and sends only a line per source. */
+export const PAGES_KEPT = 150;

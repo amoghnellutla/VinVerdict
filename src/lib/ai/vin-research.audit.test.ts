@@ -129,6 +129,21 @@ describe("the auction's own sale price", () => {
   });
 });
 
+describe("a bid isn't a sale", () => {
+  it.each<[string, number | null]>([
+    ["High bid $5,800. Lot 68139136", null],
+    ["High bid: $5,200. Sold for $5,800", 5_800],
+    ["Final bid: $5,800. Not sold", null],
+    ["Final bid: $5,800. Sold status: reserve not met", null],
+    ["Winning bid $5,800. Status: no sale", null],
+    ["Final bid: $5,800", null], // nothing says it sold
+    ["Status: sold. Final bid: $5,800", 5_800],
+  ])("%s", async (text, price) => {
+    const { auctionPriceIn } = await import("./vin-research");
+    expect(auctionPriceIn(text)).toBe(price);
+  });
+});
+
 describe("a record found once stays found", () => {
   it("a later search that misses it never erases it; new findings are added", async () => {
     const { mergeResearch } = await import("./vin-research");

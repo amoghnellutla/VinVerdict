@@ -5,6 +5,7 @@ import { dealerSite, feeFor } from "@/lib/deal/fees";
 import { milesPerYear } from "@/lib/deal/insights";
 import type { MarketCar } from "@/lib/deal/market";
 import { priceAt } from "@/lib/deal/national";
+import { isProfileSearch } from "@/lib/profile/policy";
 import { MISS_TEXT, nearMiss, toRow, whyNot, type Miss, type SavedSearch, type SearchMarket } from "./match";
 
 /**
@@ -16,6 +17,8 @@ import { MISS_TEXT, nearMiss, toRow, whyNot, type Miss, type SavedSearch, type S
 
 /** MarketCheck calls one run can make. */
 export const dealerCalls = (s: Pick<SavedSearch, "seller">) => (s.seller === "all" ? 3 : s.seller === "dealer" ? 2 : 1);
+
+export const NO_DEALER_SEARCH = "Your PC reads the listing sites for this one: it has no dealer search of its own.";
 
 export type DealerRun = {
   rows: { url: string; source: string; car: MarketCar; price: number; vin: string | null }[];
@@ -29,6 +32,8 @@ export type DealerRun = {
 };
 
 export async function dealerRun(s: SavedSearch, claim: Claim): Promise<DealerRun> {
+  // The nationwide profile's marker names no car and must never cost a call, whoever asks.
+  if (isProfileSearch(s)) return { rows: [], found: 0, privateFound: 0, checked: 0, fit: 0, left: null, notes: [NO_DEALER_SEARCH], market: undefined };
   const r = await fetchSavedSearch(s, claim);
   const book = await dealerFees(r.cars.map((c) => c.url), 30);
   const withFees = r.cars.map((c) => {

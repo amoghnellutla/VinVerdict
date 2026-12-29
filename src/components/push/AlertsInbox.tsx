@@ -18,7 +18,7 @@ import type { DeepOption } from "@/lib/searches/car-options";
  */
 
 const noop = () => () => {};
-const TAG: Record<string, string> = { "Strong candidate": "bg-good-soft text-good", "Great deal": "bg-good-soft text-good", "Worth a closer look": "bg-warn-soft text-warn", "Skip it": "bg-bad-soft text-bad" };
+const TAG: Record<string, string> = { "Strong candidate": "bg-good-soft text-good", "Great deal": "bg-good-soft text-good", "Passed every check": "bg-good-soft text-good", Correction: "bg-bad-soft text-bad", "Worth a closer look": "bg-warn-soft text-warn", "Skip it": "bg-bad-soft text-bad" };
 
 function split(title: string): { head: string | null; rest: string } {
   const i = title.indexOf(": ");

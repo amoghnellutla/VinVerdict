@@ -67,10 +67,14 @@ export function almostReady(board: Reviewed[], now?: Date): Reviewed[] {
  * How promising an offer is to look into, by the price labels as they are (no other line is drawn): "great", or
  * "plausible" for a Good price, one whose prices fall on both sides of a line, one with nothing to compare it with yet,
  * and any car lacking only its deep check. Null once something known rules it out, or it's fairly priced or dearer.
+ * Under a buyer policy the price rating decides nothing: any car whose identity, year, body, gearbox and MPG are settled is
+ * plausible, since the check is what reads the rest.
  */
+const SPEC_GATES = ["identity", "year", "body", "transmission", "mpg"];
 export function promising(r: Reviewed, d: Decision): "great" | "plausible" | null {
   if (d.outcome !== "checking" && d.outcome !== "best") return null;
   if (r.tier === "great") return "great";
+  if (d.gates && SPEC_GATES.every((id) => d.gates!.find((g) => g.id === id)?.state === "pass")) return "plausible";
   return r.tier === "good" || !!d.price.held || d.code === "no-typical" || readyForDeep(d) || d.outcome === "best" ? "plausible" : null;
 }
 

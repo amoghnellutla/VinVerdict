@@ -4,11 +4,17 @@ import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { PushSetup } from "@/components/push/PushSetup";
 import { ShareSetup } from "@/components/share/ShareSetup";
+import { NationwideSetting } from "@/components/settings/NationwideSetting";
 import { PatientSetting } from "@/components/settings/PatientSetting";
 import { RulesSetting } from "@/components/settings/RulesSetting";
 import { SearchesFromRules } from "@/components/settings/SearchesFromRules";
 import { ZipSetting } from "@/components/settings/ZipSetting";
 import { listCars } from "@/lib/cars/store";
+import { ownerAccount } from "@/lib/plan/entitlements";
+import { isProfileSearch, NATIONWIDE_SEDAN } from "@/lib/profile/policy";
+import { policyReadings, policyRequires, scheduleWords } from "@/lib/profile/words";
+import { outboxReady } from "@/lib/push/store";
+import { listSearches } from "@/lib/searches/store";
 import { getUsage, MONTHLY_LIMIT } from "@/lib/usage";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -34,6 +40,9 @@ export default function SettingsPage() {
         <RulesSetting />
         <SearchesFromRules />
         <PatientSetting />
+        <Suspense fallback={null}>
+          <Nationwide />
+        </Suspense>
       </section>
       <section className="mt-10 border-t border-border pt-8">
         <h2 className="section-title">Setup status</h2>
@@ -42,6 +51,25 @@ export default function SettingsPage() {
         </Suspense>
       </section>
     </>
+  );
+}
+
+/** The nationwide sedan search, the owner's only: nobody else is shown it. */
+async function Nationwide() {
+  await connection();
+  if (!(await ownerAccount())) return null;
+  const all = await listSearches();
+  // Unread searches can't say whether it's on, and a switch that may lie is worse than none.
+  if (!all.ok) return all.reason === "not-set-up" ? null : <p className="mt-8 text-muted">Nationwide sedans couldn&apos;t load just now. Reload the page to try again.</p>;
+  const mine = all.value.filter(isProfileSearch).sort((a, b) => a.id - b.id);
+  const on = mine.find((s) => s.active);
+  const own = on ?? mine[0] ?? null;
+  const notes = on ? await outboxReady() : null;
+  return (
+    <NationwideSetting s={{
+      state: on ? "on" : own ? "paused" : "off", requires: policyRequires(NATIONWIDE_SEDAN),
+      readings: policyReadings(NATIONWIDE_SEDAN, own?.zip ?? null), schedule: scheduleWords(NATIONWIDE_SEDAN, new Date()), notes: notes?.ok ? true : notes?.error === "not-set-up" ? false : null,
+    }} />
   );
 }
 

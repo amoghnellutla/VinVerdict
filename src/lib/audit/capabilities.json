@@ -377,6 +377,7 @@
     "src/app/actions/push.ts:saveDeviceAction": "phone notifications",
     "src/app/actions/push.ts:testDeviceAction": "phone notifications",
     "src/app/actions/push.ts:removeDeviceAction": "phone notifications",
+    "src/app/actions/profile.ts:setProfileAction": "turning the nationwide sedan rules on or off",
     "src/app/actions/push.ts:markReadAction": "phone notifications",
     "src/app/actions/rules.ts:saveRulesAction": "saving his rules",
     "src/app/actions/rules.ts:savePatientAction": "saving what getting a car home may cost",
@@ -392,6 +393,7 @@
     "src/app/actions/searches.ts:putBackAction": "making and editing his searches",
     "src/app/actions/share.ts:shareStateAction": "sharing from the phone",
     "src/app/actions/share.ts:newShareKeyAction": "sharing from the phone",
-    "src/app/actions/share.ts:removeShareKeyAction": "sharing from the phone"
+    "src/app/actions/share.ts:removeShareKeyAction": "sharing from the phone",
+    "src/app/actions/guard.ts:goOnAction": "the owner lets a paused nationwide search go on"
   }
 }

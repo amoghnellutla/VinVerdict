@@ -8,6 +8,8 @@ import { carAgeYears } from "@/lib/car-age";
 import type { MarketCar } from "@/lib/deal/market";
 import type { HistoryFacts } from "@/lib/evidence/history-facts";
 import { checkVin } from "@/lib/vin";
+import { whyNotProfile } from "@/lib/profile/card";
+import { isProfileSearch } from "@/lib/profile/policy";
 
 export type Seller = "all" | "dealer" | "private";
 
@@ -88,8 +90,10 @@ export function matches(c: MarketCar, s: SearchInput, now = new Date()): boolean
 }
 
 /** Why a found car doesn't fit the search (the first reason), or null when it does: said when few or none fit. */
-export type Miss = "model" | "year" | "price" | "powertrain" | "plugIn" | "seller" | "title" | "accident" | "miles" | "perYear";
+export type Miss = "manual" | "body" | "model" | "year" | "price" | "powertrain" | "plugIn" | "seller" | "title" | "accident" | "miles" | "perYear";
 export const MISS_TEXT: Record<Miss, string> = {
+  manual: "a manual gearbox",
+  body: "not a sedan",
   model: "a different model",
   year: "outside your years",
   price: "over your price",
@@ -124,6 +128,8 @@ export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | n
   // A car whose ad names no make or model the reader knows is never one of the search's cars (run of Dec 16, 1:34 PM:
   // a Facebook "2014 Lincoln mkz Hybrid Sedan 4D" fit the Camry Hybrid search, its year, price and "Hybrid" read).
   if (!key(c.make) && !key(c.model)) return "model";
+  // The nationwide sedan profile's marker search names no car: its policy judges, and only by what's known to fail.
+  if (isProfileSearch(s)) return whyNotProfile(c);
   if (key(c.model) && key(c.model) !== key(s.model) && !key(c.model).startsWith(key(s.model))) return "model";
   if (c.make && key(c.make) !== key(s.make)) return "model";
   if (c.year == null || c.year < s.minYear || c.year > s.maxYear) return "year";
@@ -287,6 +293,7 @@ export function stickyAdverse(next: MarketCar, prev: MarketCar): MarketCar {
   };
   return {
     ...next,
+    ...(prev.adSays && !next.adSays ? { adSays: prev.adSays } : {}),
     ...(prev.accident === "reported" && next.accident !== "reported" ? { accident: "reported" as const } : {}),
     ...(kept ? { history: { ...kept, ...stay } } : {}),
     ...(prev.titleBranded && !next.titleBranded ? { titleBranded: true as const } : {}),

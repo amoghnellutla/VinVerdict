@@ -32,6 +32,11 @@
  * `Channel`): dealer remarks, card badges, a paste naming no VIN, a listing feed and VinVerdict's own deep check never
  * clear a car, whatever provider and date they print. Bad news counts from anywhere except a suspicious repost, whose
  * price and claims stay its own. Never "accident-free": only "no accidents reported by <source> as of <date>".
+ *
+ * With the owner's buyer policy on (lib/profile), the same service also reads the policy's gates (lib/profile/gates): one
+ * known fail leaves the car out with every reason, records that disagree need a review, anything unknown is still being
+ * checked, and only a car with every gate passed can be best. The limits of his old searches (years, price, miles, miles a
+ * year, seller) and the old price rating stop deciding; every safety rule above stays. With no policy nothing changes.
  */
 import { knownCost, offerDoubt, priceCard, ratingHeld, sideOf, type PriceCard, type Side as OfferSide } from "@/lib/deal/offers";
 import { feeIsExact } from "@/lib/deal/fees";
@@ -43,6 +48,9 @@ import { yearlyMiles } from "./match";
 import { listingCheck } from "./listing-check";
 import { badNews, fraudDoubt, isPassed, newAccountDoubt, ODOMETER_FLAG, sameSeller, saysAsMuch, VIN_MATCH_TEXT, VIN_PARTIAL_FLAG, type Reviewed, type Sighting } from "./review";
 import { listingKey } from "./run-view";
+import { DEEP_NEXT, gateRev, profileGates } from "@/lib/profile/gates";
+import { NATIONWIDE_SEDAN, policyRev, type BuyerPolicy } from "@/lib/profile/policy";
+import type { Gate, Money } from "@/lib/profile/types";
 
 /** How fresh each fact must be for a pick. Something exactly this old has expired (review these with Amogh). */
 export const POLICY = {
@@ -66,6 +74,7 @@ export type ReasonCode =
   | "accident" | "odometer" | "mileage-basis" | "title-risk" | "new-account" | "web-damage" | "taxi" | "use-conflict" | "two-sellers" | "charges-over-limit" | "deep-against"
   | "no-vin" | "vin-no-answer" | "vin-partial" | "vin-not-matched" | "listing-unchecked" | "no-miles" | "no-typical" | "conditional-price"
   | "history-stale" | "history-unread" | "history-missing" | "one-source" | "title-missing" | "fees-missing" | "price-unsettled" | "offer-stale"
+  | "policy-fail" | "policy-conflict" | "policy-pending"
   | "records-unread" | "deep-needed" | "deep-incomplete" | "deep-outdated" | "ai-pending" | "report-pending" | "deep-open"
   | "best";
 export type AccidentState = "reported" | "conflict" | "none" | "stale" | "unavailable" | "unknown";
@@ -111,6 +120,9 @@ export type Decision = {
   checks: CheckLine[];
   /** "2 checks returned, 1 concern, 1 unavailable". */
   tally: string;
+  /** The buyer policy's requirements, one answer each, and the policy they're for. Only while it's on. */
+  gates?: Gate[];
+  policyRev?: string;
 };
 
 export type DecideContext = {
@@ -123,6 +135,10 @@ export type DecideContext = {
   twins?: Reviewed[];
   /** His own reports attached to this VIN (track `reports`), already bound to the VIN. */
   reports?: { facts: HistoryFacts; at: string; label: string }[];
+  /** The owner's buyer policy (lib/profile/policy `policyFor`). A car the server stamped for it is judged by it even when this is left out. */
+  policy?: BuyerPolicy | null;
+  /** This car's money, for the policy's value gate (lib/profile/money); else what its row carries. */
+  money?: Money;
 };
 
 type Obs = { facts: HistoryFacts; where: string; at: string | null; confidence: Confidence };
@@ -420,17 +436,23 @@ export const confirmedWords = (iso: string) => {
  * and use as known without the check itself. Its answer carries it (`DeepResult.rev`), and counts only while it's the same:
  * a review written before the history was known isn't a review of this car as it's now known (2026-12-26).
  */
-export function evidenceRev(r: Reviewed, d: Pick<Decision, "accident" | "title" | "use" | "price">): string {
+export function evidenceRev(r: Reviewed, d: Pick<Decision, "accident" | "title" | "use" | "price" | "gates" | "policyRev">): string {
   const fee = r.car.feesIncluded === true ? "in" : r.car.fee?.amount != null && feeIsExact(r.car.fee) ? `${r.car.fee.amount}` : "?";
-  return [`fee ${fee}+${d.price.charges}${d.price.doubt ? " doubt" : ""}`, `history ${d.accident.state} ${d.accident.count ?? "-"}`, `title ${d.title.state}`, `use ${d.use.taxiFrom ? "taxi" : d.use.conflict ? "conflict" : "-"}`].join("|").slice(0, 120);
+  // Under a buyer policy: which one, and where each gate stood. Not the evidence's dates: a summary redated every day isn't news.
+  return [...(d.policyRev ? [`${d.policyRev} ${gateRev(d.gates ?? [])}`] : []), `fee ${fee}+${d.price.charges}${d.price.doubt ? " doubt" : ""}`, `history ${d.accident.state} ${d.accident.count ?? "-"}`, `title ${d.title.state}`, `use ${d.use.taxiFrom ? "taxi" : d.use.conflict ? "conflict" : "-"}`].join("|").slice(0, 120);
 }
 
+/** The car without the limits of the search that found it: under a buyer policy only the policy's own limits count. */
+const underPolicy = (r: Reviewed, p: BuyerPolicy): Reviewed => ({ ...r, budget: p.hardPriceCeilingUsd, maxPerYear: null, car: { ...r.car, miss: undefined } });
+
 /** The decision for one found car. */
-export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
+export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
+  const policy = ctx.policy ?? (row.buyer ? NATIONWIDE_SEDAN : null);
+  const r = policy ? underPolicy(row, policy) : row;
   // The review's own clock (deterministic: a re-render doesn't change a decision), else now.
   const now = ctx.now ?? (r.checkedAt ? new Date(r.checkedAt) : new Date());
   const vin = vinOf(r);
-  const twins = (ctx.twins ?? []).filter((t) => t !== r && vin && vinOf(t) === vin);
+  const twins = (ctx.twins ?? []).filter((t) => t !== row && vin && vinOf(t) === vin);
   // The same listing can be a row in two searches, each with its own tracker: every row's checks and reports count.
   const live = [r, ...(r.merged ?? []), ...twins.flatMap((t) => [t, ...(t.merged ?? [])])];
   // And what any other listing of this VIN ever said against it: outside his search now, in a paused search, or not seen
@@ -445,7 +467,7 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   // The offer as last read at this price, by this listing or its copy on another site.
   const confirmedAt = [r, ...(r.merged ?? [])].filter((x) => x.price === r.price).map((x) => x.lastSeen).sort((a, b) => (time(b) || 0) - (time(a) || 0))[0];
   const offerFresh = within(confirmedAt, now, POLICY.offerHours * 3_600_000);
-  const deep = deepState(ctx.deep, r.price, now, r.car.miles, ctx.deep?.rev ? evidenceRev(r, decide(r, { ...ctx, deep: undefined })) : null);
+  const deep = deepState(ctx.deep, r.price, now, r.car.miles, ctx.deep?.rev ? evidenceRev(r, decide(row, { ...ctx, deep: undefined })) : null);
   const said = summaries(r, all, ctx);
   // The free check of the listing's own words: worked out by the review, or here when this row came without one.
   const words = r.listing !== undefined ? r.listing : listingCheck(r);
@@ -476,7 +498,8 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   check("miles", "Miles", milesOk ? "ok" : "missing", milesOk ? `${miles.toLocaleString("en-US")} miles` : "Miles not stated");
   const condition = r.car.priceTerms?.condition ?? null;
   // A price that isn't settled can't be too high either: it's a question, not a reason to leave the car out.
-  const overpay = r.tier === "overpay" && !price.held;
+  // Under a buyer policy its value gate judges the price, by the cost at home.
+  const overpay = r.tier === "overpay" && !price.held && !policy;
   // His limit is before tax and with every required charge (2026-12-26: $14,200 plus an $895 dealer fee is $15,095, over a
   // $14,500 limit). A fee already in the price isn't added again, and a state's maximum isn't what this dealer charges.
   const docFee = r.car.feesIncluded ? 0 : r.car.fee?.amount ?? 0;
@@ -486,8 +509,8 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   const passes = (add: number) => add > 0 && r.budget != null && r.price <= r.budget && r.price + add > r.budget;
   const overWithCharges = passes(price.charges) || (passes(required) && !(price.unsettled && price.fitsElsewhere));
   const priceBad = overpay || price.unsettled || overWithCharges || !!price.doubt;
-  check("price", "Price", r.typical == null ? "missing" : priceBad ? "concern" : "ok",
-    overpay ? "Priced over most similar cars" : price.doubt ? price.doubt : overWithCharges ? `${money(r.price)} plus ${money(required)} in required charges` : price.unsettled ? price.note! : r.typical == null ? "No typical price to compare with" : "Priced against similar cars");
+  check("price", "Price", r.typical == null && !policy ? "missing" : priceBad ? "concern" : "ok",
+    overpay ? "Priced over most similar cars" : price.doubt ? price.doubt : overWithCharges ? `${money(r.price)} plus ${money(required)} in required charges` : price.unsettled ? price.note! : policy ? "No open question about its asking price" : r.typical == null ? "No typical price to compare with" : "Priced against similar cars");
   // Only a maximum is known, and at that maximum it would pass his limit: what the dealer really charges decides.
   const feeDecides = !exactFee && r.budget != null && r.price <= r.budget && r.price + price.charges + docFee > r.budget;
   const feeKnown = r.car.feesIncluded === true || (r.car.fee?.amount != null && !feeDecides) || r.car.seller === "private";
@@ -503,7 +526,21 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   const odo = r.flags.find((f) => /^Miles went down|^A dealer lists/.test(f.text))?.text ?? reportOdo ?? "Odometer or ownership doubt";
   check("odometer", "Odometer", odoDoubt ? "concern" : "ok", odoDoubt ? odo : "No conflicting reading seen");
 
+  // --- the buyer policy's gates ---
+  const wrongVin = (x: Reviewed) => (x.flags ?? []).find((f) => f.level === "stop" && /^The VIN .*(?:decodes to a different car|fails its check digit)/.test(f.text))?.text ?? null;
+  const decodedOther = wrongVin(r);
+  // An ad that names a branded title gets a serious warning for it, which would make it "suspicious" and unheard. The gates
+  // read only bad news from another ad, so they hear every one but an ad whose VIN is another car's.
+  const heard = policy ? all.filter((x) => x === r || !wrongVin(x)) : [];
+  const gates = policy ? profileGates(r, heard, {
+    policy, now, said, hurt: observations(r, all, ctx).obs, price, titleBranded: title.state === "branded" || heard.some((x) => x.car.titleBranded || x.car.history?.title === "branded"),
+    confirmed: { fresh: offerFresh, text: listed }, vin: { state: decodedOther ? "conflict" : realVin && vinOk ? "match" : "unknown", text: decodedOther ?? vinText },
+    feeKnown, odometer: odoDoubt ? odo : null, deepComplete: deep.state === "complete", money: ctx.money ?? r.buyer?.money,
+  }) : null;
+  const inState = (s: Gate["state"]) => (gates ?? []).filter((g) => g.state === s);
+
   // --- concerns, most serious first ---
+  concerns.push(...inState("fail").map((g) => g.text), ...inState("conflict").map((g) => g.text));
   if (hurt) concerns.push(`${accident.text}. Severity unknown`);
   if (title.state === "branded") concerns.push("Branded title reported");
   if (totalLoss) concerns.push(`${naming(totalLoss)} reports a total loss`);
@@ -511,7 +548,7 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   if (r.titleRisk) concerns.push("Priced like a car with a branded title");
   if (newAccountDoubt(r)) concerns.push("A new Facebook account selling well under typical");
   if (taxiNote) concerns.push(taxiNote);
-  if (useNote) concerns.push(useNote);
+  if (useNote && gates?.find((g) => g.id === "use")?.state !== "pass") concerns.push(useNote);
   if (overWithCharges) concerns.push(`${money(r.price)} plus ${money(required)} in required charges is ${money(r.price + required)}, over your ${money(r.budget!)} limit`);
   if (basis) concerns.push(basis.text);
   if (price.doubt) concerns.push(condition && condition !== "a printed copy of the page" ? `${price.doubt}: the cash price isn't given` : price.doubt);
@@ -523,7 +560,7 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   const flagged = checks.filter((c) => c.status === "concern").length;
   const unav = checks.filter((c) => c.status === "unavailable").length;
   const tally = [`${returned} check${returned === 1 ? "" : "s"} returned`, flagged ? `${flagged} concern${flagged === 1 ? "" : "s"}` : null, unav ? `${unav} unavailable` : null].filter(Boolean).join(", ");
-  const out = (outcome: Outcome, code: ReasonCode, reason: string, action: string): Decision => ({ outcome, code, reason, action, concerns, accident, title, use, price, deep, confirmedAt, checks, tally });
+  const out = (outcome: Outcome, code: ReasonCode, reason: string, action: string): Decision => ({ outcome, code, reason, action, concerns: policy ? [...new Set(concerns)] : concerns, accident, title, use, price, deep, confirmedAt, checks, tally, ...(policy && gates ? { gates, policyRev: policyRev(policy) } : {}) });
   const free = freeReport(r);
   const askHistory = free ? `Open the dealer's free ${free.label} and paste it here` : "Ask the seller for the full Carfax or AutoCheck, or paste the history here";
 
@@ -541,8 +578,12 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   if (words?.serious.length) return out("excluded", "stop", `The free listing check found: ${words.serious.slice(0, 2).join("; ")}`, "Skip it");
   if (r.stop || r.check?.level === "stop") return out("excluded", "stop", r.flags.find((f) => f.level === "stop")?.text ?? r.check?.text ?? "A serious warning", "Skip it");
   if (ctx.deep?.decision === "skip" || ctx.deep?.report?.call === "skip") return out("excluded", "deep-skip", `The deep check said skip${ctx.deep.reasons[0] ? `: ${ctx.deep.reasons[0]}` : ""}`, "Skip it");
+  const failed = inState("fail");
+  if (failed.length) return out("excluded", "policy-fail", failed.map((g) => g.text).join("; "), "Skip it: these are known, not missing");
   // 3. Needs review: known bad news, shown even while other checks are pending.
   const useAsk = useNote || taxiNote ? ", use timeline" : "";
+  const split = inState("conflict")[0];
+  if (split) return out("review", "policy-conflict", split.text, split.next ?? "Ask the seller which record is right");
   if (hurt) return out("review", "accident", concerns[0], `Ask for the full history, collision repairs${useAsk} and itemized cash quote`);
   // Not worth more checking at this price; a car with accidents reported says that first.
   if (overpay) return out("excluded", "overpriced", "Priced over most similar cars", "Only if the price comes down");
@@ -551,7 +592,7 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   if (newAccountDoubt(r)) return out("review", "new-account", "A new Facebook account selling well under typical", "See the car and the seller's ID matching the title before paying anything");
   if (r.research?.verdict === "damage") return out("review", "web-damage", r.research.headline, "Ask for the damage and repair records");
   if (taxiNote) return out("review", "taxi", taxiNote, "Ask for the full history: when it was a taxi, for how long, and its service records");
-  if (useNote) return out("review", "use-conflict", useNote, "Ask the seller for the full history: how the car was used, and by whom");
+  if (useNote && !policy) return out("review", "use-conflict", useNote, "Ask the seller for the full history: how the car was used, and by whom");
   if (price.twoSellers) return out("review", "two-sellers", price.note!, "Ask the seller to show the title in their name, and why the same VIN is listed elsewhere");
   if (overWithCharges) return out("review", "charges-over-limit", concerns.find((c) => c.includes("required charges"))!, "Ask for an itemized cash price without the add-ons, in writing");
   if (basis) return out("review", "mileage-basis", basis.text, "Decide which figure your limit is about: the report's rate for its owner, or the miles over the model year's age");
@@ -561,16 +602,20 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   if (!vinOk) return r.vinStatus === "no-answer" ? out("checking", "vin-no-answer", vinText, "Nothing to do: the next run asks NHTSA again") : out("checking", vinPartial ? "vin-partial" : "vin-not-matched", vinText, "Check the VIN on the car's title and dashboard, or paste it into VinVerdict");
   if (!words) return out("checking", "listing-unchecked", "The free check of its listing couldn't run", "Nothing to do: the next look runs it again");
   if (!milesOk) return out("checking", "no-miles", "Miles not stated", "Ask for a photo of the odometer");
-  if (r.typical == null || r.tier == null) return out("checking", "no-typical", "No typical price to compare with yet", "Wait for more similar cars, or run a price check");
+  if (!policy && (r.typical == null || r.tier == null)) return out("checking", "no-typical", "No typical price to compare with yet", "Wait for more similar cars, or run a price check");
   if (accident.state === "stale") return out("checking", "history-stale", accident.text, askHistory);
   if (accident.state === "unavailable") return out("checking", "history-unread", accident.text, "Open the listing's History section and paste it here, or attach the report");
   if (accident.state === "unknown") return out("checking", "history-missing", accident.text, askHistory);
-  if (!titleOk) return out("checking", "title-missing", title.text, "Run the VIN through NICB VINCheck (free) and ask for a photo of the title");
+  if (!titleOk && !policy) return out("checking", "title-missing", title.text, "Run the VIN through NICB VINCheck (free) and ask for a photo of the title");
   if (unnamed) return out("checking", "one-source", "Only your own history check says its past is clean: no Carfax or AutoCheck report is attached to back it", free ? `Open the dealer's free ${free.label} and paste it here, so its date, VIN and findings are on file` : "Paste the Carfax or AutoCheck you read here, so its date, VIN and findings are on file");
   if (price.doubt) return out("checking", "conditional-price", price.doubt, "Ask for the cash price, itemized");
   if (!feeKnown) return out("checking", "fees-missing", "Fees not stated", "Ask for an itemized cash out-the-door quote");
   if (price.unsettled) return out("checking", "price-unsettled", price.note!, "Ask which price is the cash price, and for an itemized quote");
   if (!offerFresh) return out("checking", "offer-stale", `Last confirmed ${confirmedWords(confirmedAt)}, over ${POLICY.offerHours} hours ago`, "Open the listing to confirm the car and its price, or wait for the next run");
+  // The policy's own open questions. The mechanical one waits for the deep check alone, which says so itself below.
+  const open = inState("pending");
+  const next = open.find((g) => g.id !== "mechanical" || g.next !== DEEP_NEXT);
+  if (next) return out("checking", "policy-pending", next.text, next.next ?? "Wait for the next run");
   // Last, so these codes mean everything else passes (`readyForDeep`).
   if (deep.state === "none") return out("checking", "deep-needed", deepWords(deep), "Nothing to do: it's among the first cars the next runs deep-check, as the day's free checks allow");
   if (deep.state === "partial" && deep.free === "ai") return out("checking", "ai-pending", deepWords(deep), "Nothing to do: the next run asks the free AI again, with no new price check");
@@ -579,6 +624,7 @@ export function decide(r: Reviewed, ctx: DecideContext = {}): Decision {
   if (deep.state === "outdated") return out("checking", "deep-outdated", deepWords(deep), "Wait for a new deep check before relying on it");
   if (deep.state === "open") return out("checking", "deep-open", deepWords(deep), "Open its deep check and settle this with the seller first");
   if (r.unread) return out("checking", "records-unread", "Some of your saved listings couldn't be read, so another listing of this car with bad news could be missing", "Nothing to do: the next look reads them again");
+  if (open.length) return out("checking", "policy-pending", open[0].text, open[0].next ?? "Wait for the next run");
   // 5. Best.
   return out("best", "best", [accident.text, title.text].join("; "), "Ask the dealer for an itemized out-the-door quote and an independent inspection");
 }

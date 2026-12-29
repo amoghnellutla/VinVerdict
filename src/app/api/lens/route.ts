@@ -17,7 +17,8 @@ import { listGenRows } from "@/lib/market/store";
 import { rateLimit } from "@/lib/rate-limit";
 import { maxAskingFor } from "@/lib/rules/rules";
 import { deepCheck } from "@/lib/searches/deep-check";
-import { headlineBody, withRules } from "@/lib/searches/deep-result";
+import { policyFor } from "@/lib/profile/policy";
+import { cappedUnder, headlineBody, rulesUnder, withRules } from "@/lib/searches/deep-result";
 import type { GenRow } from "@/lib/searches/generation-price";
 import { matches, plugIn, readTrack, sourceOf, toRow, TRACK_STATUS, type Track, type TrackStatus } from "@/lib/searches/match";
 import { listSearches, setFoundVin, setTrack, upsertFound } from "@/lib/searches/store";
@@ -209,14 +210,15 @@ export async function POST(request: Request) {
     const { result: d } = await deepCheck(
       { url: card.u, price: car.price, vin: car.vin, car },
       {
-        search: { maxPrice: maxAskingFor(rules.rules, car).max },
+        search: { maxPrice: searches.ok && policyFor(searches.value) ? null : maxAskingFor(rules.rules, car).max },
         zip: covering[0]?.zip ?? null,
         claim: async () => "Lens makes no metered lookup.",
         untilMs: started + 45_000,
         noPrice: "Lens runs the free checks only. For the price check and the car's listing history, open it in VinVerdict and press Check price & history.",
       },
     );
-    const shown = withRules(d, rules.rules);
+    const policy = searches.ok ? policyFor(searches.value) : null;
+    const shown = cappedUnder(policy, withRules(d, rulesUnder(policy, rules.rules)));
     return json({ ok: true, check: { ...shown, decisionText: DECISION_TEXT[shown.decision], headlineText: headlineBody(shown) } });
   }
 

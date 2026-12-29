@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { runSearchAction } from "@/app/actions/searches";
+import { isProfileSearch } from "@/lib/profile/policy";
 import { CarOptions } from "@/components/CarOptions";
 import { ExternalLink } from "@/components/ExternalLink";
 import { readBuyerZip } from "@/lib/buyer-zip";
@@ -85,7 +86,8 @@ export function SearchResults({ search, reviewed, standing, model = null, years 
       } else if (now) setStatus(null);
     });
   useEffect(() => {
-    if (ran.current || !search.active) return;
+    // The nationwide search has no dealer search to refresh: the PC reads the sites for it.
+    if (ran.current || !search.active || isProfileSearch(search)) return;
     ran.current = true;
     run(false);
   }); // runs once, on the first render

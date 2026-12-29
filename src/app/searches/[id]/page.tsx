@@ -14,11 +14,13 @@ import { parseListing } from "@/lib/listing/parse";
 import { buildVerdict } from "@/lib/verdict";
 import { reviewFound, type Reviewed, type VinInfo } from "@/lib/searches/review";
 import { vinInfo } from "@/lib/searches/vin-info";
+import { vinsWorthAsking } from "@/lib/searches/review-urls";
 import { NOT_SERIOUS } from "@/lib/searches/pick-check";
 import { standingsFor } from "@/lib/searches/standing";
 import { getSearch, listCollectorRuns, listSearches, listFound, listTraining, vinSightings } from "@/lib/searches/store";
-import { cleanLedger, ledgerOf } from "@/lib/searches/listed";
+import { cleanLedger, ledgerOf, strictLedger } from "@/lib/searches/listed";
 import { deepOption } from "@/lib/searches/car-options";
+import { stampFor } from "@/lib/profile/stamp";
 import { deepAnswers } from "../board-data";
 import { boardOrNull } from "../load";
 import { trainPriceModels } from "@/lib/searches/price-model";
@@ -32,6 +34,8 @@ import { gsaVehicleLots } from "@/lib/auctions/gsa-client";
 import { lotFits } from "@/lib/auctions/gsa";
 import type { AuctionsInfo } from "@/components/searches/Auctions";
 import { allResearch } from "@/lib/ai/research-store";
+import { isProfileSearch, NATIONWIDE_SEDAN } from "@/lib/profile/policy";
+import { policyRequires } from "@/lib/profile/words";
 import { dealerRecord, trainTitleModel } from "@/lib/searches/title-model";
 
 export const metadata: Metadata = { title: "Auto search results" };
@@ -155,24 +159,48 @@ async function yearsNhtsa(make: string, model: string, hybrid: boolean, minYear:
   return { name: model, years: plain };
 }
 
+/** The nationwide search isn't one make and model, so it has no results page of its own: its rules, and where its cars are. */
+function NationwideSearch({ active, zip }: { active: boolean; zip: string | null }) {
+  return (
+    <section className="max-w-3xl" aria-labelledby="nationwide">
+      <h2 id="nationwide" className="section-title">Nationwide sedans</h2>
+      <p className="max-w-[68ch]">
+        {active ? "This search is on. Its cars, and every other car your searches found, are checked against its rules on Auto search." : "This search is paused, so its rules decide nothing right now. Turn it on again in Settings."}
+      </p>
+      <ul className="nums mt-3 list-disc space-y-0.5 pl-5">
+        {policyRequires(NATIONWIDE_SEDAN).map((x) => <li key={x}>{x}</li>)}
+      </ul>
+      <p className="nums mt-3 text-muted">{zip ? `Costs at home are worked out for ${zip}.` : "No ZIP is saved with it, so shipping and state fees are shown as ranges."}</p>
+      <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
+        <Link href="/searches" className="link">See its cars</Link>
+        <Link href="/settings#nationwide" className="link">Change it in Settings</Link>
+      </p>
+    </section>
+  );
+}
+
 async function Results({ id }: { id: number }) {
   if (!Number.isInteger(id)) return <p>That search wasn&apos;t found. <Link href="/searches" className="link">Back to your searches</Link></p>;
   const s = await getSearch(id);
   if (!s.ok) return <p>That search wasn&apos;t found. <Link href="/searches" className="link">Back to your searches</Link></p>;
+  if (isProfileSearch(s.value)) return <NationwideSearch active={s.value.active} zip={s.value.zip} />;
   // The board's own decisions, read beside this page's: only a car they clear is praised here (lib/searches/standing).
-  const boardRead = listSearches().then((all) => boardOrNull(all.ok ? all.value : null), () => null);
+  const mine = listSearches().catch(() => null);
+  const boardRead = mine.then((all) => boardOrNull(all?.ok ? all.value : null)).catch(() => null);
   const f = await listFound(id);
   if (!f.ok) return <p className="text-bad">Couldn&apos;t load what it found just now. Reload to try again.</p>;
+  const everyModel = isProfileSearch(s.value);
   const vins = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
   const [info, seen, training, nhtsaYears, runs] = await Promise.all([
-    vinInfo(vins),
+    everyModel ? vinInfo(vinsWorthAsking(f.value, s.value, []), Infinity, undefined, true) : vinInfo(vins),
     vinSightings(vins),
-    listTraining(s.value.make, s.value.model),
-    yearsNhtsa(s.value.make, s.value.model, s.value.hybrid === true, s.value.minYear, s.value.maxYear).catch(() => ({ name: s.value.model, years: {} as Record<number, YearNhtsa> })),
+    // The nationwide search holds every model: reviewFound trains one price model for each, and no one model year record fits.
+    everyModel ? Promise.resolve({ ok: false as const }) : listTraining(s.value.make, s.value.model),
+    everyModel ? Promise.resolve({ name: s.value.model, years: {} as Record<number, YearNhtsa> }) : yearsNhtsa(s.value.make, s.value.model, s.value.hybrid === true, s.value.minYear, s.value.maxYear).catch(() => ({ name: s.value.model, years: {} as Record<number, YearNhtsa> })),
     listCollectorRuns(5),
   ]);
   // What the listings' own pages showed when the PC re-opened them (lib/searches/listed): a car taken down is no pick.
-  const listed = ledgerOf(runs.ok ? runs.value.map((x) => cleanLedger(x.report.listed)) : []);
+  const ledger = ledgerOf(runs.ok ? runs.value.map((x) => cleanLedger(x.report.listed)) : []);
   // The price model for this make and model, retrained on every listing seen so far.
   // Owners with web research on (RESEARCH_USER_IDS); everyone else is told their login's id to add.
   const user = await currentUser();
@@ -187,7 +215,11 @@ async function Results({ id }: { id: number }) {
   // A generation with few cars here is judged against its own generation in the market table.
   const genRows = await listGenRows(90);
   const gen = genRows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(genRows.value, c) : undefined;
-  const base = { vins: info, sightings: seen.ok ? seen.value : [], unread: !seen.ok, lastDealerRun: s.value.lastDealerRun, model, askModel, gen, breaks: breaksAskFor, listed };
+  const every = await mine;
+  const buyer = every?.ok ? stampFor(every.value) : undefined;
+  // As on the board: under the nationwide rules a redirect isn't a sale, and a listing taken down isn't vouched for by another's.
+  const listed = buyer ? strictLedger(ledger) : ledger;
+  const base = { ...(buyer ? { strict: true } : {}), vins: info, sightings: seen.ok ? seen.value : [], unread: !seen.ok, lastDealerRun: s.value.lastDealerRun, model, askModel, gen, breaks: breaksAskFor, listed, buyer };
   let reviewed = reviewFound(f.value, s.value, base);
   // Owners only (RESEARCH_USER_IDS): each car's web research, and a few new searches for the best candidates. A record
   // found online then counts in the review (a serious warning keeps the car out of every pick).
@@ -216,8 +248,8 @@ async function Results({ id }: { id: number }) {
     else if (r.car.carfaxUrl) r.dealerReport = { url: r.car.carfaxUrl, label: "Carfax" };
   }
   await autoCheck(reviewed, info, s.value.make, nhtsaYears);
-  const auctions = await auctionsFor(s.value);
-  const years = yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
+  const auctions = everyModel ? null : await auctionsFor(s.value);
+  const years = everyModel ? [] : yearRows(Math.max(s.value.minYear, s.value.maxYear - 7), s.value.maxYear, reviewed, nhtsaYears.years);
   // Remounted when the search is changed (its last run cleared), so it searches again by itself.
   // The deep checks only add a link to a car: a read that fails never takes the results down.
   const deep = await deepAnswers().catch(() => new Map());

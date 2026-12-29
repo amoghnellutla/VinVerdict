@@ -4,6 +4,8 @@
  * (lib/searches/eligibility `decide`, read by app/searches/load.ts). A page that has read more than the board (a
  * dealer's page, a new web search) runs the same `decide` on its own rows, which can only hold a car back. Pure.
  */
+import { held, withPolicy } from "@/lib/profile/decide";
+import type { BuyerPolicy } from "@/lib/profile/policy";
 import { decideAll, type BoardContext, type DeepOf, type Grouped } from "./best";
 import type { BoardItem, BoardView } from "./board-view";
 import { listingKeys } from "./deep-lookup";
@@ -25,7 +27,7 @@ export type Standing = {
   next: string | null;
 };
 
-export type Board = { items: BoardItem[]; deepOf: DeepOf; now: Date; rules: BoardContext["rules"]; view: BoardView };
+export type Board = { items: BoardItem[]; deepOf: DeepOf; now: Date; rules: BoardContext["rules"]; view: BoardView; policy?: BuyerPolicy | null };
 
 const STATUS: Record<Outcome, string> = { best: "On Best so far", review: "Needs review", checking: "Waiting on a check", excluded: "Excluded", unavailable: "May be gone" };
 /** The board's order for one car's several rows (lib/searches/best `boardGroups`). */
@@ -59,12 +61,19 @@ export function standingsFor(o: { board: Board | null; search: { id: number; nam
   }
   // This search's own decision first (his limits differ by search), else as the board picks one of a car's rows.
   const pick = (xs: Grouped[]) => xs.find((x) => x.search.id === search.id) ?? [...xs].sort((a, b) => RANK[a.decision.outcome] - RANK[b.decision.outcome])[0];
+  // Under the buyer policy a car's cost at home is worked out against every search's cars, on the board alone: this page's row
+  // of the same listing at the same price is judged with that figure, not held back for lacking one.
+  const costs = new Map(every.flatMap((x) => (x.r.buyer?.money ? [[`${listingKey(x.r.url)} ${x.r.price}`, x.r.buyer] as const] : [])));
+  const priced = rows.map((r) => {
+    const its = r.buyer && !r.buyer.money ? costs.get(`${listingKey(r.url)} ${r.price}`) : undefined;
+    return its ? { ...r, buyer: { ...r.buyer!, money: its.money, yearly: its.yearly } } : r;
+  });
   // The same decision on this page's own rows, beside the board's (so the car's other listings still count).
-  const here = decideAll([...board.items, { search: { id: -1, name: search.name }, reviewed: rows }], board.deepOf, { now: board.now, rules: board.rules }).slice(-rows.length || Infinity);
+  const here = decideAll([...board.items, { search: { id: -1, name: search.name }, reviewed: priced }], board.deepOf, withPolicy(board.policy, { now: board.now, rules: board.rules })).slice(-rows.length || Infinity);
   return Object.fromEntries(
     rows.map((r, i) => {
       const x = pick(byId.get(r.id) ?? listingKeys(r).flatMap((k) => byKey.get(k) ?? []));
-      const mine = here[i].decision;
+      const mine = held(board.policy, here[i].decision);
       if (!x) return [r.id, mine.outcome === "best" ? none : from(mine)];
       return [r.id, SEVERITY[mine.outcome] > SEVERITY[x.decision.outcome] ? from(mine) : standingOf(x, board.view)];
     }),

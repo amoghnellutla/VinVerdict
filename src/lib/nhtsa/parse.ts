@@ -30,6 +30,8 @@ export type DecodedVin = {
   model: string | null;
   trim: string | null;
   body: string | null;
+  /** Doors as vPIC counts them: 5 is a hatchback or wagon, whatever its body class says (it files the Corolla Matrix as a sedan). */
+  doors?: number | null;
   driveType: string | null;
   transmission: string | null;
   transmissionKind: TransmissionKind;
@@ -71,6 +73,7 @@ export function parseVinDecode(vin: string, body: unknown): DecodedVin {
     model: blank(r.Model),
     trim: blank(r.Trim) ?? blank(r.Series),
     body: blank(r.BodyClass),
+    ...(positive(r.Doors) ? { doors: positive(r.Doors) } : {}),
     driveType: blank(r.DriveType),
     transmission,
     transmissionKind: classifyTransmission(transmission),

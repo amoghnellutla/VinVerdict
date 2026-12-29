@@ -6,17 +6,23 @@ import { allResearch, getResearch } from "@/lib/ai/research-store";
 import { researcher } from "@/lib/ai/researchers";
 import { breaksAskFor } from "@/lib/breaks/data";
 import { listGenRows } from "@/lib/market/store";
-import { cleanDeepList, withRules, type DeepShown } from "@/lib/searches/deep-result";
+import { doubtedIn } from "@/lib/profile/audit-report";
+import { setAside } from "@/lib/profile/drift";
+import { stampFor } from "@/lib/profile/stamp";
+import { withWorth } from "@/lib/profile/worth";
+import { cleanDeepList, rulesUnder, withRules, type DeepShown } from "@/lib/searches/deep-result";
 import { deepByListing } from "@/lib/searches/car-options";
 import { newestAnswers } from "@/lib/searches/deep-lookup";
 import { generationPrice } from "@/lib/searches/generation-price";
-import { cleanLedger, ledgerOf } from "@/lib/searches/listed";
+import { homeZip, isProfileSearch, policyFor } from "@/lib/profile/policy";
+import { cleanLedger, ledgerOf, strictLedger } from "@/lib/searches/listed";
 import { matches, type SavedSearch } from "@/lib/searches/match";
 import { trainPriceModels } from "@/lib/searches/price-model";
 import { sightingsOf } from "@/lib/searches/review";
 import { reviewWithPages } from "@/lib/searches/review-pages";
+import { vinsWorthAsking } from "@/lib/searches/review-urls";
 import { listingKey } from "@/lib/searches/run-view";
-import { listCollectorRuns, listFound, listTraining, vinSightings } from "@/lib/searches/store";
+import { listCollectorRuns, listFound, listSearches, listTraining, vinSightings } from "@/lib/searches/store";
 import { vinInfo } from "@/lib/searches/vin-info";
 
 /**
@@ -37,12 +43,19 @@ import { vinInfo } from "@/lib/searches/vin-info";
 export const genRowsOnce = cache(() => listGenRows(90));
 
 export const reviewActive = cache(async (searches: SavedSearch[]) => {
-  const active = searches.filter((s) => s.active).slice(0, 5);
+  // With the nationwide profile on every search is read: one left out would keep every car from being a pick (`missed`).
+  const policy = policyFor(searches);
+  const active = searches.filter((s) => s.active).slice(0, policy ? undefined : 5);
   if (!active.length) return [];
+  const buyer = stampFor(searches);
   // What paused searches found (the searches before My rules) counts too when the car fits an active search: the best
   // so far comes from every run since the first (Amogh 2026-12-11).
-  const resting = searches.filter((s) => !s.active).slice(0, 10);
-  const [rows, owns, paused] = await Promise.all([genRowsOnce(), Promise.all(active.map((s) => listFound(s.id))), Promise.all(resting.map((s) => listFound(s.id)))]);
+  const resting = searches.filter((s) => !s.active).slice(0, policy ? undefined : 10);
+  const runs = policy ? await runsOnce() : null;
+  // What a broken reader said lately isn't trusted, its bad news still counts (lib/profile/drift).
+  const doubted = runs?.ok ? doubtedIn(runs.value.map((x) => x.report)) : [];
+  const found = async (id: number) => { const f = await listFound(id); return f.ok && doubted.length ? { ...f, value: f.value.map((r) => setAside(r, doubted)) } : f; };
+  const [rows, owns, paused] = await Promise.all([genRowsOnce(), Promise.all(active.map((s) => found(s.id))), Promise.all(resting.map((s) => found(s.id)))]);
   const pausedFound = paused.flatMap((f) => (f.ok ? f.value : []));
   // A search that couldn't be read may hold another listing of a car here, with bad news: no car is a pick until it is
   // (lib/searches/eligibility `records-unread`). The same when there are more searches than are read here.
@@ -54,13 +67,14 @@ export const reviewActive = cache(async (searches: SavedSearch[]) => {
   const can = !!(await researcher());
   const known = can ? await allResearch() : null;
   // What the listings' own pages showed when the PC re-opened them: a car taken down leaves every pick.
-  const listed = await ledgerOnce();
+  const listed = policy ? strictLedger(await ledgerOnce()) : await ledgerOnce();
   const branded = new Set((known ?? []).filter((x) => x.verdict !== "none").map((x) => x.vin));
-  return (
+  const items = (
     await Promise.all(
       active.map(async (s, k) => {
         const own = owns[k];
-        const training = await listTraining(s.make, s.model);
+        // The marker search holds every model: reviewFound trains one price model for each.
+        const training = isProfileSearch(s) ? { ok: false as const } : await listTraining(s.make, s.model);
         if (!own.ok) return null;
         const have = new Set(own.value.map((x) => listingKey(x.url)));
         const f = { ok: true as const, value: [...own.value, ...pausedFound.filter((x) => !have.has(listingKey(x.url)) && matches({ ...x.car, price: x.price, url: x.url }, s))] };
@@ -69,25 +83,35 @@ export const reviewActive = cache(async (searches: SavedSearch[]) => {
         const vinList = [...new Set(f.value.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v))];
         // Every VIN, not the first 60: a match to NHTSA's record is one of the checks a pick needs (lib/searches/eligibility).
         // Free (50 a request, cached for weeks); one that times out leaves its car Checking, never a pick.
-        const [vins, seen] = await Promise.all([vinInfo(vinList, 500), vinSightings(vinList)]);
+        const [vins, seen] = await Promise.all([policy ? vinInfo(vinsWorthAsking(f.value, s, mine, buyer), Infinity, undefined, true) : vinInfo(vinList, 500), vinSightings(vinList)]);
         const models = training.ok ? trainPriceModels(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin)))) : null;
         // 500 VINs at a time, all that one read takes; a part that fails leaves what's known of these VINs unread.
         const parts = can ? await Promise.all(Array.from({ length: Math.ceil(vinList.length / 500) }, (_, i) => getResearch(vinList.slice(i * 500, i * 500 + 500)))) : [];
         const stored = can ? new Map(parts.flatMap((p) => [...(p ?? [])])) : null;
         // The rows just read, then every other listing of these VINs, whenever it was seen: bad news outlives its listing.
         const sightings = [...mine, ...(seen.ok ? seen.value.filter((x) => !read.has(listingKey(x.url)) || x.news || x.track) : [])];
-        const base = { vins, unread: missed || !seen.ok || parts.some((p) => !p), sightings, lastDealerRun: s.lastDealerRun, ...models, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor, listed };
+        const base = { vins, unread: missed || !seen.ok || parts.some((p) => !p), sightings, lastDealerRun: s.lastDealerRun, ...models, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor, listed, ...(policy ? { strict: true } : {}), buyer };
         // With what the dealers' own pages say, as the collector's deep checks read them (lib/searches/review-pages).
         const reviewed = await reviewWithPages(f.value, s, base);
         return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip };
       }),
     )
   ).filter((x): x is NonNullable<typeof x> => !!x);
+  if (!policy) return items;
+  // What each car costs at home, against every search's cars together (lib/profile/worth).
+  const priced = await withWorth(items.flatMap((i) => i.reviewed), { zip: homeZip(searches), prefs: (await rulesOnce())?.patient });
+  let at = 0;
+  return items.map((i) => ({ ...i, reviewed: priced.slice(at, (at += i.reviewed.length)) }));
 });
 
 /** The collector's last 5 run reports, and his saved rules, read once a request. */
 export const runsOnce = cache(() => listCollectorRuns(6));
 export const rulesOnce = cache(() => myRulesAction());
+/** His buyer policy, or null while it's off (lib/profile/policy). */
+export const policyOnce = cache(async () => {
+  const s = await listSearches();
+  return s.ok ? policyFor(s.value) : null;
+});
 /** The collector's ledger of re-opened listing pages, from its stored run reports (each listing's newest check). */
 export const ledgerOnce = cache(async () => {
   const r = await runsOnce();
@@ -99,9 +123,9 @@ export const ledgerOnce = cache(async () => {
  * stored runs (the collector re-sends each for a week), with his saved rules applied again: they always win.
  */
 export const deepAnswers = cache(async () => {
-  const [r, mine] = await Promise.all([runsOnce(), rulesOnce()]);
+  const [r, mine, policy] = await Promise.all([runsOnce(), rulesOnce(), policyOnce()]);
   // His rules couldn't be read: no answer counts (a deep check judged without them could back a car they rule out).
-  return newestAnswers(r.ok && mine ? r.value.flatMap((run) => cleanDeepList(run.report.deep)).map((d) => withRules(d, mine?.rules ?? null)) : []);
+  return newestAnswers(r.ok && mine ? r.value.flatMap((run) => cleanDeepList(run.report.deep)).map((d) => withRules(d, rulesUnder(policy, mine?.rules ?? null))) : []);
 });
 
 /** The deep checks as links, by listing, VIN and the VIN's other found listings, for cars known only by an address. A failed read adds none. */

@@ -252,6 +252,15 @@ export function withRules(d: DeepResult, rules: BuyerRules | null): DeepShown {
   return { ...d, fitNow: fit, corrected: null };
 }
 
+/**
+ * The rules a deep check is judged by: under the buyer policy none of the older saved ones (their price, years and models
+ * aren't his requirements any more; the policy's own gates judge the car in lib/searches/eligibility `decide`).
+ */
+export const rulesUnder = (policy: unknown, rules: BuyerRules | null): BuyerRules | null => (policy ? null : rules);
+/** An answer shown without the shared decision on its car (a listing he shared, Lens): under the buyer policy never "strong". */
+export const cappedUnder = <T extends DeepResult>(policy: unknown, d: T): T =>
+  policy && d.decision === "strong" ? { ...d, decision: "closer-look", headline: "Nothing bad found so far, but it hasn't passed your nationwide sedan checks." } : d;
+
 /** The headline without the decision's own words in front ("Worth a closer look: 1 thing…" under "Worth a closer look"). */
 export function headlineBody(d: Pick<DeepResult, "headline">): string {
   const t = d.headline.replace(/^(skip it|worth a closer look|a strong candidate|strong candidate)\s*[:.–—-]\s*/i, "").trim();

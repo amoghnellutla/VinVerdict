@@ -178,8 +178,25 @@ function sentToInventory(url: string, final: string, vin: string | null, text: s
   return !text.toUpperCase().includes(v) && !final.toUpperCase().includes(v);
 }
 
-/** What one listing page shows: listed (the car is there), gone (with the signal), or couldn't check (with why). */
-export function classifyListingPage(e: PageEvidence): PageCheck {
+/** The one signal that's a guess, not the listing's own word: its address now opens the dealer's inventory search. */
+const INFERRED = "sent to its inventory search, the car isn't there";
+const REDIRECTED = "sent to its inventory search: that doesn't say it sold";
+/**
+ * What a gone mark rests on. "sold": the listing's own page says so. "removed": the address is gone (a 404, the site's
+ * "no longer available"), which isn't proof of a sale. "inferred": only a redirect, which is no evidence at all.
+ */
+export const goneKind = (signal: string): "sold" | "removed" | "inferred" => (signal.includes(INFERRED) ? "inferred" : /\bsold\b/i.test(signal) ? "sold" : "removed");
+/** The ledger for the nationwide profile: a listing marked gone only because of a redirect is "couldn't check" again, so it's opened again by itself. */
+export const strictLedger = (l: Ledger): Ledger => new Map([...l].map(([k, e]) => {
+  if (e.state !== "gone" || goneKind(e.signal ?? "") !== "inferred") return [k, e] as const;
+  return [k, { key: e.key, url: e.url, state: "unknown" as const, at: e.at, why: REDIRECTED, misses: 1, ...(e.listedAt ? { listedAt: e.listedAt } : {}) }] as const;
+}));
+
+/**
+ * What one listing page shows: listed (the car is there), gone (with the signal), or couldn't check (with why).
+ * `strict` (the nationwide profile): a redirect away from the listing is never "gone", only "couldn't check".
+ */
+export function classifyListingPage(e: PageEvidence, o: { strict?: boolean } = {}): PageCheck {
   const site = siteOf(e.url);
   if (e.error) return { state: "unknown", why: clean(e.error, 80) || "the page didn't load" };
   const title = clean(e.title, 300);
@@ -210,7 +227,7 @@ export function classifyListingPage(e: PageEvidence): PageCheck {
     for (const [re, said] of EXACT_GONE) if (re.test(head)) return { state: "gone", signal: `${site.name}: ${said}` };
     if (sold) return { state: "gone", signal: `${site.name}: ${sold}` };
     const vin = e.expect?.vin ? String(e.expect.vin) : null;
-    if (sentToInventory(e.url, final, vin, `${title}\n${h1}\n${main}`)) return { state: "gone", signal: `${site.name}: sent to its inventory search, the car isn't there` };
+    if (sentToInventory(e.url, final, vin, `${title}\n${h1}\n${main}`)) return o.strict ? { state: "unknown", why: REDIRECTED } : { state: "gone", signal: `${site.name}: ${INFERRED}` };
   }
 
   // Nothing read.

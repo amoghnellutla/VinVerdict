@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { zipPoint } from "@/lib/geo/distance";
 import { cardAside, collectSource, COLLECT_MAX } from "@/lib/deal/collect";
 import { breaksAskFor } from "@/lib/breaks/data";
-import { carsOf, sentCards } from "@/lib/deal/cards";
+import { carOfCard, carsOf, sentCards } from "@/lib/deal/cards";
+import { namedCar, whyNotProfile } from "@/lib/profile/card";
+import { askKey, keepSome, middleAsks, roomFor } from "@/lib/profile/intake";
+import { isProfileSearch, policyFor } from "@/lib/profile/policy";
+import { profilePlan } from "@/lib/profile/queries";
+import { claimSlot, cleanMark, cleanToken, finishSlot, listSlots, notSetUp, PROFILE, renewSlot } from "@/lib/profile/slots";
 import { carName } from "@/lib/deal/market";
 import { rateLimit } from "@/lib/rate-limit";
 import { keepPageReads, matches, MISS_TEXT, nearMiss, sourceOf, toRow, whyNot, type SavedSearch } from "@/lib/searches/match";
@@ -11,7 +16,7 @@ import { baitFloor, leadsOf, newGoodDeals, openOrder, reviewFound, sightingsOf, 
 import { collectorFound } from "@/lib/searches/read-all";
 import { deepAlternatives, deepCopies } from "@/lib/searches/deep-alt";
 import { trainPriceModels } from "@/lib/searches/price-model";
-import { collectorHash, foundFrom, fromRow, type FoundRow } from "@/lib/searches/store";
+import { collectorHash, foundFrom, fromRow, type FoundListing, type FoundRow } from "@/lib/searches/store";
 import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
 import { reviewable, reviewLater } from "@/lib/searches/deep-ai";
 import { deepCheck } from "@/lib/searches/deep-check";
@@ -22,21 +27,32 @@ import { reportNote } from "@/lib/buyer-report/note";
 import { deepState } from "@/lib/searches/deep-complete";
 import { deepLookup } from "@/lib/searches/deep-lookup";
 import { almostReady, canOpen, deepTurns, promising, siteName } from "@/lib/searches/deep-plan";
-import { cleanDeep, cleanDeepList, DEEP_SENT, deepSummary, headlineBody, withRules, type DeepResult } from "@/lib/searches/deep-result";
+import { cleanDeep, cleanDeepList, DEEP_SENT, deepSummary, cappedUnder, headlineBody, rulesUnder, withRules, type DeepResult } from "@/lib/searches/deep-result";
 import { fastNotes, messagesFor, phoneNotes } from "@/lib/searches/phone";
 import { fastPlan, isClListing } from "@/lib/searches/fast-lane";
 import { pushItems, pushNotes, pushRun, rpcOf } from "@/lib/push/run";
 import { DEFAULT_TZ, notedPrices, reportsDeep, sortDue, type DueRow } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
-import { rulesFrom } from "@/lib/searches/collector-rules";
+import { pushProfile, standingsOf, toldNotes, withdrawNotes } from "@/lib/profile/alert-run";
+import { noteKind } from "@/lib/profile/alerts";
+import { decideFor, held as heldBack, withPolicy } from "@/lib/profile/decide";
+import { patientFrom, rulesFrom } from "@/lib/searches/collector-rules";
+import { cleanQuarantine, withNight } from "@/lib/profile/audit-report";
+import { auditOp } from "@/lib/profile/audit-run";
+import { setAside } from "@/lib/profile/drift";
+import { okFrom, pauseFor, pauseWords, quiet } from "@/lib/profile/guard";
+import { pauseNow } from "@/lib/profile/guard-store";
 import type { BuyerRules } from "@/lib/rules/rules";
 import { benchmark } from "@/lib/patient/benchmark";
+import type { PatientPrefs } from "@/lib/patient/prefs";
 import { addDay, fitDays, type Choice } from "@/lib/patient/history";
 import { kindOf, pilotSays } from "@/lib/patient/policy";
 import { decide, twinsByVin } from "@/lib/searches/eligibility";
+import { decideAll } from "@/lib/searches/best";
+import { stampFor } from "@/lib/profile/stamp";
 import { backing, deepCandidates, listingKey, notBacked, runView, withdrawn, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
-import { classifyListingPage, cleanEvidence, cleanLedger, ledgerOf, listedKey, nextEntry } from "@/lib/searches/listed";
+import { classifyListingPage, cleanEvidence, cleanLedger, ledgerOf, listedKey, nextEntry, strictLedger, type Ledger } from "@/lib/searches/listed";
 import { historyReads, recheckPlan } from "@/lib/searches/listed-plan";
 import { cleanWork, reconcile, unaccounted, workCounts, type WorkInput } from "@/lib/searches/work";
 import { cleanDigest, digestCheck } from "@/lib/searches/digest-check";
@@ -83,12 +99,16 @@ export const maxDuration = 60;
 const MAX_BODY = 4_400_000;
 const KEY = /^vvc_[0-9a-f]{48}$/;
 
+/** A slot's work came from a claim that isn't the newest any more: nothing was saved. */
+const STALE = "Another machine has taken this slot over, so nothing was saved.";
+
 const bad = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
 
 export async function POST(request: Request) {
+  const began = Date.now();
   const raw = await request.text();
   if (raw.length > MAX_BODY) return bad("Too large.", 413);
-  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown; today_paid?: unknown; full?: unknown; before?: unknown; page?: unknown; model?: unknown; listed?: unknown; checks?: unknown; max?: unknown; deep?: unknown; tried?: unknown; resume?: unknown; walled?: unknown; only?: unknown; work?: unknown; starting?: unknown; verify?: unknown };
+  let body: { key?: unknown; op?: unknown; search?: unknown; items?: unknown; since?: unknown; report?: unknown; fits?: unknown; done?: unknown; today?: unknown; today_paid?: unknown; full?: unknown; before?: unknown; page?: unknown; model?: unknown; listed?: unknown; checks?: unknown; max?: unknown; deep?: unknown; tried?: unknown; resume?: unknown; walled?: unknown; only?: unknown; work?: unknown; starting?: unknown; quarantine?: unknown; guard?: unknown; lifted?: unknown; verify?: unknown; profile?: unknown; do?: unknown; worker?: unknown; token?: unknown; watermark?: unknown; room?: unknown; now?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -102,14 +122,27 @@ export async function POST(request: Request) {
   const { data, error } = await db.rpc("collector_searches", { p_key_hash: hash });
   if (error) return bad("The searches couldn't be read (has the migration been run?).", 503);
   const searches = ((data ?? []) as Parameters<typeof fromRow>[0][]).map(fromRow);
+  // His nationwide sedan rules, while their search is on: then only they decide what reaches his phone (lib/profile/alerts).
+  const policy = policyFor(searches);
   const claim = collectorClaim(async (p, n) => !(await db.rpc("collector_add_usage", { p_key_hash: hash, p_provider: p, p_calls: n })).error);
   if (body.op === "searches") {
     // An unknown key reads as no searches (it can't tell a wrong key from an empty list): say so plainly.
-    if (!searches.length) return NextResponse.json({ searches: [], note: "No active searches for this key (or the key was replaced)." });
+    // The nationwide profile's marker search names no car: only a collector that says it understands it gets it (an older
+    // one would search the sites for a car called "Any Nationwide sedan").
+    const given = body.profile === 1 ? searches : searches.filter((s) => !isProfileSearch(s));
+    if (!given.length) return NextResponse.json({ searches: [], note: "No active searches for this key (or the key was replaced)." });
     // Each search's believable-price floor: the collector starts its cheapest-first searches there, not at $1,000.
-    return NextResponse.json({ searches: searches.map((s) => ({ ...s, floor: baitFloor(s) })) });
+    const marker = given.find(isProfileSearch);
+    if (!marker) return NextResponse.json({ searches: given.map((s) => ({ ...s, floor: baitFloor(s) })) });
+    // With it, what to search for, how many new cars may be added, and each model's middle asking price (which listings to open first).
+    const f = await collectorFound<FoundRow>(db, hash, marker.id);
+    const rows = f.rows?.map(foundFrom) ?? null;
+    const profile = { ...profilePlan(), stored: rows?.length ?? null, room: roomFor(rows?.length ?? 0, f.cut), asks: middleAsks(rows ?? []) };
+    return NextResponse.json({ searches: given.map((s) => (isProfileSearch(s) ? { ...s, floor: null, profile } : { ...s, floor: baitFloor(s) })) });
   }
   if (!searches.length) return bad("Unknown key, or no active searches.", 401);
+  // While the nationwide policy is on, every review here carries what its gates need (lib/profile/stamp).
+  const buyer = stampFor(searches);
 
   if (body.op === "script") return NextResponse.json({ script: collectSource(new URL(request.url).origin) });
 
@@ -123,7 +156,9 @@ export async function POST(request: Request) {
 
   // The collector's ledger of listing pages it re-opened (lib/searches/listed), sent with each request: a car whose
   // listing's own page showed it's gone is never a deal, an alert or a deep-check candidate.
-  let ledger = ledgerOf([cleanLedger(body.listed, 600)]);
+  // With the nationwide profile on, a listing whose address only redirected is "couldn't check", never gone.
+  const judged = (l: Ledger) => (policy ? strictLedger(l) : l);
+  let ledger = judged(ledgerOf([cleanLedger(body.listed, policy ? 2_000 : 600)]));
 
   // The last week's deep-check answers, which a recommendation needs (lib/searches/eligibility). A collector from before
   // 2026-12-25 sends them only with its run report: `deepKnown` is false when nobody said.
@@ -132,23 +167,35 @@ export async function POST(request: Request) {
   // They count with his saved rules applied, as on the page (lib/searches/collector-rules). Rules that couldn't be read:
   // no answer counts, so nothing is recommended, and a note that recommends waits.
   let rules: BuyerRules | null = null;
+  let patient: PatientPrefs | null = null;
+  // The nationwide profile's pause (lib/profile/guard), sent by the PC and kept in the run reports. Without the profile there's none.
+  let pause = policy ? await pauseNow(db, hash, body.guard, body.lifted) : null;
+  let ownerOk: ReturnType<typeof okFrom> = null;
   const readRules = async () => {
-    rules = rulesFrom(await db.rpc("collector_rules", { p_key_hash: hash }));
+    const got = await db.rpc("collector_rules", { p_key_hash: hash });
+    rules = rulesFrom(got);
+    patient = patientFrom(got);
+    // His "go on" is kept beside his rules. If it can't be read, the pause stays.
+    ownerOk = okFrom((got.data as { rules?: unknown } | null)?.rules);
+    if (pause) pause = pauseFor(pause, null, ownerOk);
   };
-  if (answers.length || body.op === "run" || body.op === "work") await readRules();
-  const deepOf = () => deepLookup(rules ? answers.map((d) => withRules(d, rules)) : []);
+  if (answers.length || pause || body.op === "audit" || (policy && (body.op === "flush" || body.op === "deep")) || body.op === "run" || body.op === "work") await readRules();
+  const deepOf = () => deepLookup(rules ? answers.map((d) => withRules(d, rulesUnder(policy, rules))) : []);
   /** The deep checks were sent and his rules read: only then can a note be judged against them. */
   const canBack = () => deepKnown && (!answers.length || !!rules);
 
   /** A search's stored rows, to the end or said to be `cut` (lib/searches/read-all); null when they couldn't be read. */
+  const owners = new Set<string>();
   const foundOf = async (s: SavedSearch) => {
-    const f = await collectorFound<FoundRow>(db, hash, s.id);
+    const f = await collectorFound<FoundRow & { user_id?: string }>(db, hash, s.id);
+    for (const r of f.rows ?? []) if (r.user_id) owners.add(r.user_id);
     return { rows: f.rows?.map(foundFrom) ?? null, cut: f.cut };
   };
   // What's new and priced well in a search since the collector's run started: `leads`, the cars it opens first, and
   // `deals`, the ones the board would name (lib/searches/eligibility). A new car has no deep check yet, so mid-run
   // that's nearly always none: the run's own review (op "run") says which are.
   const since = typeof body.since === "string" && !Number.isNaN(Date.parse(body.since)) ? body.since : new Date(Date.now() - 3_600_000).toISOString();
+  const strict = policy ? { strict: true } : {};
   const dealsFor = async (s: SavedSearch) => {
     const { rows, cut } = await foundOf(s);
     if (!rows) return { leads: [], deals: [] };
@@ -156,15 +203,15 @@ export async function POST(request: Request) {
     // The search's own listings are the sightings here (the same VIN on two sites), so a car whose miles went down
     // between sites never makes a phone alert.
     const sightings = sightingsOf(rows);
-    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut });
-    const both = (r: typeof first) => ({ leads: leadsOf(r, since), deals: newGoodDeals(r, since, deepOf()) });
+    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut, ...strict, buyer });
+    const both = (r: typeof first) => ({ leads: leadsOf(r, since), deals: policy ? [] : newGoodDeals(r, since, deepOf()) });
     // A deal needs NHTSA to confirm the VIN is the car in the ad: decode the new well-priced cars' VINs (free, cached,
     // within the page budget) and review again with them.
     const t = Date.parse(since);
     const toDecode = [...new Set(first.filter((r) => r.tier === "great" && r.vin && Date.parse(r.firstSeen) >= t).map((r) => r.vin!))].slice(0, 10);
     if (!toDecode.length) return both(first);
     const vins = await vinInfo(toDecode, 10);
-    return both(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut }));
+    return both(reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut, ...strict, buyer }));
   };
 
   // Price drops since the run started on the cars the owner is working on (the tracker), for the PC's notice.
@@ -172,13 +219,14 @@ export async function POST(request: Request) {
     const { rows } = await foundOf(s);
     if (!rows) return [];
     if (!rows.some((x) => x.track?.status)) return [];
-    return trackedDrops(reviewFound(rows, s, { vins: {}, sightings: [], lastDealerRun: s.lastDealerRun, listed: ledger }), since);
+    return trackedDrops(reviewFound(rows, s, { vins: {}, sightings: [], lastDealerRun: s.lastDealerRun, listed: ledger, ...strict, buyer }), since);
   };
 
   if (body.op === "dealers") {
     const out: { search: number; name: string; ran: boolean; note: string; leads?: Awaited<ReturnType<typeof dealsFor>>["leads"]; deals: Awaited<ReturnType<typeof dealsFor>>["deals"]; drops?: Awaited<ReturnType<typeof dropsFor>>; checked?: number; kept?: { url: string; label: string }[] }[] = [];
     // One search per request when it names one (each takes 10-20 seconds).
-    for (const s of typeof body.search === "number" ? searches.filter((x) => x.id === body.search) : searches) {
+    // Never the profile's marker search: it names no car, and a dealer search costs quota.
+    for (const s of (typeof body.search === "number" ? searches.filter((x) => x.id === body.search) : searches).filter((x) => !isProfileSearch(x))) {
       const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
       if (Date.now() - last < EVERY_HOURS * 3_600_000) {
         out.push({ search: s.id, name: s.name, ran: false, note: "searched in the last 20 hours", deals: [] });
@@ -217,20 +265,51 @@ export async function POST(request: Request) {
 
   // Every listing a run matched, checked like on the Auto search page (its VINs decoded by NHTSA, free and cached,
   // within `vinMs`), for lib/searches/run-view.
+  // For reviews only, never for what's saved: what a broken reader said lately isn't trusted (lib/profile/drift). `read`: the rows as they are.
+  const doubted = policy ? cleanQuarantine(body.quarantine) : [];
+  const read: FoundListing[] = [];
   const allRows = () => Promise.all(
-    searches.map(async (s) => ({ s, ...(await foundOf(s)) })),
+    searches.map(async (s) => {
+      const f = await foundOf(s);
+      if (!doubted.length) return { s, ...f };
+      read.push(...(f.rows ?? []));
+      return { s, ...f, rows: f.rows?.map((r) => setAside(r, doubted)) ?? null };
+    }),
   );
+  // The nationwide profile: his other listings of these cars (a paused search, an old one), for their bad news, as the board
+  // reads them. While they can't be read, or there are more than one answer holds, a note waits (`standNow`).
+  let twins: ReturnType<typeof foundFrom>[] | null = null;
+  const readTwins = async () => {
+    if (!policy || twins) return twins ?? [];
+    const got = await db.rpc("collector_found_twins", { p_key_hash: hash });
+    twins = got.error || !Array.isArray(got.data) || got.data.length >= 1_000 ? null : (got.data as FoundRow[]).map(foundFrom);
+    return twins ?? [];
+  };
   const reviewRun = async (fits: RunFit[], vinMs: number, strict = false) => {
-    const all = await allRows();
+    const [all, other] = await Promise.all([allRows(), readTwins()]);
     // A recheck before sending can't judge a car from a search it couldn't read: it fails, and the note waits.
     if (strict && all.some((x) => !x.rows)) throw new Error("couldn't read every search");
     // The same review the inbox uses to check a note again when it's opened (lib/push/recheck).
-    return reviewForUrls(all, fits.map((x) => x.url), vinMs, ledger);
+    return reviewForUrls(all, fits.map((x) => x.url), vinMs, ledger, undefined, patient, other);
   };
 
   // Queued phone notes checked again when they're due (lib/searches/run-view `withdrawn`): a car that has since been
   // passed, found branded or in an accident, priced past the limits or gone is never sent as good news.
+  /** Every offer as the nationwide board has it now; null when the deep checks, his rules or his own costs couldn't be read. Paused: no good news, corrections go on. */
+  const standNow = (reviewed: Reviewed[]) => (policy && rules && patient && twins && canBack() ? quiet(pause, standingsOf({ policy, searches, reviewed, deepOf: deepOf(), rules: { noAccidents: rules.noAccidents, cleanTitle: rules.cleanTitle }, now: new Date() })) : null);
   const withdrawStale = async (due: DueRow[]) => {
+    if (policy || due.some((d) => noteKind(d.title))) {
+      const own = due.filter((d) => d.kind !== "shared" && noteKind(d.title));
+      // Notes of the rules that aren't the ones in force now are closed, and kept in his inbox.
+      const others = policy ? due.filter((d) => d.kind !== "shared" && !own.includes(d)).map((d) => d.id) : own.map((d) => d.id);
+      const x = policy && own.length ? withdrawNotes(rpcOf(db), hash, own, standNow(await reviewRun(own.flatMap((d) => (d.url ? [{ url: d.url, label: "", where: "", search: "" }] : [])), 5_000, true)), new Date()) : null;
+      if (policy) return { close: [...others, ...(x?.close ?? [])], hold: x?.hold ?? [], ...(x ? { claim: x.claim } : {}) };
+      const rest = await withdrawOld(due.filter((d) => !own.includes(d)));
+      return { close: [...others, ...rest.close], hold: rest.hold };
+    }
+    return withdrawOld(due);
+  };
+  const withdrawOld = async (due: DueRow[]) => {
     const urls = [...new Set(due.filter((d) => d.kind !== "shared" && d.url).map((d) => d.url!))].slice(0, 60);
     if (!urls.length) return { close: [], hold: [] };
     const reviewed = await reviewRun(urls.map((url) => ({ url, label: "", where: "", search: "" })), 5_000, true);
@@ -250,7 +329,7 @@ export async function POST(request: Request) {
     const items = cleanDigest(body.items);
     if (!items) return bad("The waiting notes weren't understood.");
     const reviewed = items.length ? await reviewRun(items.map(({ url }) => ({ url, label: "", where: "", search: "" })), 8_000, true).catch(() => null) : [];
-    return NextResponse.json({ digest: digestCheck(items, reviewed, canBack() ? deepOf() : null) });
+    return NextResponse.json({ digest: digestCheck(items, reviewed, canBack() && !pause ? deepOf() : null, policy) });
   }
 
   // What the deep check and the work ledger both start from: every car his searches hold, reviewed (NHTSA asked about the
@@ -271,14 +350,15 @@ export async function POST(request: Request) {
         return typeof d?.key === "string" && typeof d.price === "number" && Number.isFinite(d.price) ? [[d.key.slice(0, 300), d.price] as const] : [];
       }),
     );
-    const all = await allRows();
-    const first = await reviewForUrls(all, [], 0, ledger);
+    const [all, other] = await Promise.all([allRows(), readTwins()]);
+    const first = await reviewForUrls(all, [], 0, ledger, undefined, patient, other);
     const twins = twinsByVin([{ reviewed: first }]);
     const now = new Date();
     const graded = first.map((r) => ({ r, grade: promising(r, decide(r, { now, twins: twins.get((r.vin ?? r.car.vin ?? "").toUpperCase()) })) }));
     const ask = [...graded.filter((x) => x.grade === "great").map((x) => x.r), ...almostReady(first), ...graded.filter((x) => x.grade === "plausible").map((x) => x.r)];
-    const maybe = [...new Set(ask.map((r) => r.url))].slice(0, PLAN_VINS);
-    const reviewed = await reviewForUrls(all, [...fits.map((f) => f.url), ...maybe], vinMs, ledger, 60 + maybe.length);
+    // With the profile on every one of them is asked about: the 151st would otherwise wait for ever.
+    const maybe = [...new Set(ask.map((r) => r.url))].slice(0, policy ? undefined : PLAN_VINS);
+    const reviewed = await reviewForUrls(all, [...fits.map((f) => f.url), ...maybe], vinMs, ledger, 60 + maybe.length, patient, other);
     const view = runView(fits, reviewed, undefined, deepOf());
     const tried = strings(body.tried, 500);
     const walled = strings(body.walled, 40);
@@ -326,7 +406,7 @@ export async function POST(request: Request) {
     const copies = deepCopies(view, next, reviewed);
     const zip = s.zip ?? searches.find((x) => x.zip)?.zip ?? null;
     const { result, report, retry } = await deepCheck(next, {
-      search: s, zip, claim, untilMs: started + 54_000, page, alternatives, copies, noPrice, rev: turn.rev,
+      search: policy ? { maxPrice: policy.hardPriceCeilingUsd } : s, ...(policy ? { buyer: true } : {}), zip, claim, untilMs: started + 54_000, page, alternatives, copies, noPrice, rev: turn.rev,
     });
     const origin = new URL(request.url).origin;
     const url = `${origin}/reports#${reportAnchor(report.key)}`;
@@ -373,6 +453,18 @@ export async function POST(request: Request) {
     });
   }
 
+  // The nationwide profile's nightly audit (lib/profile/audit-run): the PC asks once a day and carries what's left from one
+  // request to the next. It reads the free sources only, sends nothing and changes no car.
+  if (body.op === "audit") {
+    if (!policy) return NextResponse.json({ off: true });
+    const plan = await planNow([], 12_000);
+    if (plan.unread || !rules) return bad("Some of your saved listings or your rules couldn't be read, so nothing was audited.", 503);
+    const now = new Date();
+    const items = searches.map((s) => ({ search: { id: s.id, name: s.name }, reviewed: plan.reviewed.filter((r) => r.searchId === s.id) }));
+    const decided = decideAll(items, deepOf(), withPolicy(policy, { now, rules: { noAccidents: (rules as BuyerRules).noAccidents, cleanTitle: (rules as BuyerRules).cleanTitle } })).map((x) => ({ ...x, decision: heldBack(policy, x.decision) }));
+    return NextResponse.json(await auditOp({ db, hash, body: body as Record<string, unknown>, policy, searches, decided, ledger, work: Array.isArray(body.work) ? cleanWork(body.work) : null, owners: owners.size, rows: doubted.length ? read : null, cut: plan.cut.size, ok: ownerOk, started: began, now }));
+  }
+
   // The AI review a deep check still lacks, from the facts the PC kept: nothing is looked up again, so no paid call and
   // no new price check; no note is sent. The answer keeps the day it was made. What the PC sends is cleaned as in a run
   // report, and no more is trusted than there (the private collector key).
@@ -391,17 +483,24 @@ export async function POST(request: Request) {
   if (body.op === "run") {
     const run = cleanRun(body.report);
     if (!run) return bad("The run report wasn't understood.");
-    const { error: e } = await db.rpc("collector_add_run", { p_key_hash: hash, p_report: run });
+    // With the nationwide profile, the night's audit and the pause are kept with the run (lib/profile/audit-report).
+    const stored = policy ? withNight(run, body.report) : run;
+    // Working on a slot: saved only while its claim is the newest (20261228_slots.sql), in one step with that check.
+    const token = cleanToken(body.token);
+    const { data: fresh, error: e } = token ? await db.rpc("profile_add_run", { p_key_hash: hash, p_profile: PROFILE, p_token: token, p_report: stored }) : await db.rpc("collector_add_run", { p_key_hash: hash, p_report: stored });
+    if (token && !e && fresh !== true) return NextResponse.json({ error: STALE, stale: true }, { status: 409 });
     if (e) return bad("The run report couldn't be saved (has supabase/migrations/20261209_collector_runs.sql been run?).", 503);
     // The run's own ledger (its report carries the collector's whole one) with the request's.
-    ledger = ledgerOf([run.listed ?? [], [...ledger.values()]]);
+    ledger = judged(ledgerOf([run.listed ?? [], [...ledger.values()]]));
     // The phone note: the deep checks' answers first, then the new cars worth a look (every listing the run matched,
     // checked like on the Auto search page; no one is waiting, so up to 20 seconds for NHTSA), sorted by run-view.
     // With them, the cars deep-checked this week: one of an earlier run can become a pick in this one.
-    const reviewed = await reviewRun([...run.fits, ...(run.deep ?? []).map((d) => ({ url: d.url, label: "", where: "", search: "" }))], 20_000);
+    // And the nationwide cars he was told about: one with bad news since gets its correction.
+    const toldSoFar = policy ? await toldNotes(rpcOf(db), hash) : null;
+    const reviewed = await reviewRun([...run.fits, ...[...(run.deep ?? []), ...(toldSoFar ?? []).slice(0, 60)].flatMap((d) => (d.url ? [{ url: d.url, label: "", where: "", search: "" }] : []))], 20_000);
     answers = run.deep ?? [];
     deepKnown = true;
-    const view = runView(run.fits, reviewed, undefined, deepOf());
+    const view = runView(run.fits, reviewed, undefined, deepOf(), policy);
     // A deep check's answer on a car since taken down is no news either.
     const goneKeys = new Set([
       ...reviewed.filter((r) => r.gone).flatMap((r) => [r.url, ...r.alsoOn.map((a) => a.url)].map(listingKey)),
@@ -410,7 +509,7 @@ export async function POST(request: Request) {
     const runDeep = (run.deep ?? []).filter((d) => !goneKeys.has(listingKey(d.url)));
     const checked = new Set(runDeep.map((d) => d.key));
     // What the board wouldn't recommend now (lib/searches/eligibility): said nowhere as a good deal either.
-    const held = notBacked(run.fits.map((f) => f.url), reviewed, deepOf());
+    const held = notBacked(run.fits.map((f) => f.url), reviewed, deepOf(), false, policy);
     const worth = worthSummary({ ...view, worth: view.worth.filter((c) => !checked.has(listingKey(c.r!.url))) }, since);
     // Answers from earlier runs ride along so the page keeps them; only the ones made during this run are news.
     const deep = deepSummary(runDeep.filter((d) => Date.parse(d.at) >= Date.parse(since)));
@@ -431,7 +530,7 @@ export async function POST(request: Request) {
     const deepNow = deepOf();
     const inbox = new Set(cleanDeepList((body.report as { deep?: unknown }).deep, DEEP_SENT).filter((d) => d.report?.saved && Date.parse(d.at) >= Date.parse(since)).map((d) => `${d.key} ${d.at}`));
     const noted = (r: Reviewed) => { const d = deepNow(r); return !!d && inbox.has(`${d.key} ${d.at}`); };
-    const best = reviewed.filter((r) => decide(r, { twins: twins.get((r.vin ?? r.car.vin ?? "").toUpperCase()), deep: deepNow(r) }).outcome === "best");
+    const best = reviewed.filter((r) => decideFor(policy, r, { twins: twins.get((r.vin ?? r.car.vin ?? "").toUpperCase()), deep: deepNow(r) }).outcome === "best");
     const picks = kept.length ? best : [];
     // What he could really have bought today (lib/patient/history), for "how often does one this good come up". The PC
     // keeps it. The pilot's own opinion is written down here and said nowhere.
@@ -445,6 +544,12 @@ export async function POST(request: Request) {
     const choices = fitDays(addDay(run.choices ?? [], new Date(), { pages: searchedPages.length, refused: searchedPages.filter((p) => p.error).length, offers, missed: lost }));
     const late = picks.filter((r) => !told.has(slot(r.searchId, r.url)) && !(Date.parse(r.firstSeen) >= Date.parse(since) && view.worth.some((c) => c.r!.url === r.url)) && !noted(r))
       .filter((r, k, all) => all.findIndex((x) => listingKey(x.url) === listingKey(r.url)) === k);
+    if (policy) {
+      // The nationwide rules' own notes, and none of the old ones on any channel: what's `phone` or `deals` here goes to the
+      // PC's ntfy and its own notices, which can't be corrected.
+      const pushed = await pushProfile(rpcOf(db), hash, standNow(reviewed), toldSoFar, withdrawStale);
+      return NextResponse.json({ ...(kept.length ? { work: kept } : {}), choices, saved: true, summary: null, phone: { urgent: [], digest: [] }, notDeals, deals: [], ...(pause ? { paused: pauseWords(pause) } : {}), pushed, reports: (run.reports ?? []).map((r) => ({ key: r.key, at: r.at, by: r.by })) });
+    }
     const phone = phoneNotes(runDeep, view, since, rules, late);
     // To the installed VinVerdict app on his phone (Web Push), when he has turned it on: the notes go in his inbox, due
     // now or at 7 AM / 12 PM (lib/push/policy), and what's due is sent. Then the collector sends no ntfy note.
@@ -456,18 +561,37 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...(kept.length ? { work } : {}), choices, saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, phone, notDeals, deals: newGoodDeals(reviewed, since, deepOf()).slice(0, 20), pushed, reports: (run.reports ?? []).map((r) => ({ key: r.key, at: r.at, by: r.by })) });
   }
 
+  // What a cloud machine did for a slot without a browser: kept as a work run for its coverage and the listings it looked at
+  // again. It carries no deep checks and sends no note: withdrawing or sending one takes everything the PC knows.
+  if (body.op === "cloud_report") {
+    const token = cleanToken(body.token);
+    const r = (body.report ?? {}) as { pages?: unknown; listed?: unknown; coverage?: unknown };
+    const run = policy && token ? cleanRun({ pages: r.pages, listed: r.listed, coverage: r.coverage, fits: [], deals: 0, kind: "work" }) : null;
+    if (!run || run.coverage?.by !== "cloud") return bad("The cloud report wasn't understood.");
+    const { data: fresh, error: e } = await db.rpc("profile_add_run", { p_key_hash: hash, p_profile: PROFILE, p_token: token, p_report: run });
+    if (e) return bad("The cloud report couldn't be saved.", 503);
+    return fresh === true ? NextResponse.json({ saved: true }) : NextResponse.json({ error: STALE, stale: true }, { status: 409 });
+  }
+
   // Still listed? (lib/searches/listed-plan): which listings the PC re-opens this run, the current Best so far cars',
   // never-checked and oldest-confirmed first (at most 12). Reviewed without the ledger, so a car already taken off still
   // gets its other listings checked. NHTSA's free decode within 8 seconds.
   if (body.op === "listed_plan") {
     const max = typeof body.max === "number" && Number.isInteger(body.max) ? Math.min(12, Math.max(0, body.max)) : 6;
+    // With the profile on, the searches hold thousands of cars: NHTSA is asked about the promising ones, as for the deep checks.
+    if (policy) {
+      const all = await allRows();
+      const first = await reviewForUrls(all, [], 0);
+      const reviewed = await reviewForUrls(all, first.filter((r) => !r.stop && (r.tier === "great" || r.tier === "good")).map((r) => r.url), 8_000);
+      return NextResponse.json({ items: recheckPlan(searches.map((s) => ({ search: { id: s.id, name: s.name }, reviewed: reviewed.filter((r) => r.searchId === s.id) })), ledger, max) });
+    }
     const items = await Promise.all(
       searches.map(async (s) => {
         const rows = (await foundOf(s)).rows ?? [];
         const models = trainPriceModels(rows);
         const sightings = sightingsOf(rows);
         const vins = await vinInfo(rows.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 200, 8_000);
-        return { search: { id: s.id, name: s.name }, reviewed: reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, ...models }) };
+        return { search: { id: s.id, name: s.name }, reviewed: reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, ...models, buyer }) };
       }),
     );
     return NextResponse.json({ items: recheckPlan(items, ledger, max) });
@@ -481,7 +605,7 @@ export async function POST(request: Request) {
     const entries = (Array.isArray(body.checks) ? body.checks.slice(0, 12) : []).flatMap((x) => {
       const e = cleanEvidence(x);
       if (!e) return [];
-      return [nextEntry(ledger.get(listedKey(e.url)), e.url, classifyListingPage(e), now)];
+      return [nextEntry(ledger.get(listedKey(e.url)), e.url, classifyListingPage(e, { strict: !!policy }), now)];
     });
     return NextResponse.json({ entries });
   }
@@ -636,10 +760,10 @@ export async function POST(request: Request) {
     const zip = s?.zip ?? searches.find((x) => x.zip)?.zip ?? null;
     const budget = await deepBudget(0);
     const noPrice = budget.left < 1 ? `The price check wasn't run: ${budget.why ?? "this month's free price checks are used."} Open it in VinVerdict to run it yourself.` : undefined;
-    const { result: made, report } = await deepCheck({ url: where, price: c.price, vin: c.vin ?? null, car: c }, { search: { maxPrice: s?.maxPrice ?? null }, zip, claim, untilMs: started + 46_000, noPrice });
+    const { result: made, report } = await deepCheck({ url: where, price: c.price, vin: c.vin ?? null, car: c }, { search: { maxPrice: policy ? policy.hardPriceCeilingUsd : s?.maxPrice ?? null }, ...(policy ? { buyer: true } : {}), zip, claim, untilMs: started + 46_000, noPrice });
     if (!rules) await readRules();
     // The board's bar for good words holds here too: a shared ad often shows no VIN and no history (release check, 2026-12-27).
-    const judged = withRules(made, rules);
+    const judged = cappedUnder(policy, withRules(made, rulesUnder(policy, rules)));
     const sure = report.call === "buy" && deepState({ ...judged, report: { call: report.call, saved: true } }, c.price, now, c.miles).state === "complete";
     const d = judged.decision === "strong" && !sure ? { ...judged, decision: "closer-look" as const, headline: "Nothing bad found so far, but its checks aren't finished." } : judged;
     const m = d.money;
@@ -655,9 +779,81 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, say: `${title}, ${usd(d.price)}. ${where2}`, decision: d.decision, priced: d.priced, pushed });
   }
 
+  // One slot, one coordinator (lib/profile/slots). `do`: "claim", "renew", "finish" or "list".
+  if (body.op === "slot") {
+    if (!policy) return NextResponse.json({ ok: false, why: "off", note: "The nationwide search is off." });
+    const worker = body.worker === "cloud" ? "cloud" : body.worker === "pc" ? "pc" : null;
+    const token = cleanToken(body.token);
+    if (body.do === "claim" && worker) return NextResponse.json(await claimSlot(db, hash, worker, token));
+    if (body.do === "renew" && token) return NextResponse.json({ ok: await renewSlot(db, hash, token, body.watermark === undefined ? null : cleanMark(body.watermark)) });
+    if (body.do === "finish" && token) return NextResponse.json({ ok: await finishSlot(db, hash, token, body.done === true, cleanMark(body.watermark)) });
+    if (body.do === "list") return NextResponse.json(await listSlots(db, hash));
+    return bad("The slot request wasn't understood.");
+  }
+
+  // A page read for the nationwide profile: judged by the policy at the card, a few new cars kept (lib/profile/intake),
+  // and everything else counted. Nothing metered.
+  const saveProfile = async (s: SavedSearch, raw: unknown) => {
+    const items = Array.isArray(raw) ? raw.slice(0, COLLECT_MAX + 20) : [];
+    const cards = sentCards(items);
+    const left: { url: string; why: string }[] = [];
+    const read = cards.flatMap((x) => {
+      const why = cardAside(x);
+      if (why) left.push({ url: x.u, why });
+      const c = why ? null : carOfCard(x);
+      return c?.url ? [{ car: namedCar(c, x.t), title: x.t }] : [];
+    });
+    await toMarket(read.map((x) => x.car));
+    const urls = [...new Set(read.map((x) => x.car.url!))];
+    // What's saved for these links. Without its own function (20261228_slots.sql), the search's whole list, which stops at
+    // 500 until 20261226_collector_reads.sql is run: then a listing the PC opened before and that isn't in it is left as it is.
+    const one = urls.length ? await db.rpc("collector_found_urls", { p_key_hash: hash, p_search: s.id, p_urls: urls }) : { data: [], error: null };
+    if (one.error && !notSetUp(one.error)) return null;
+    const all = one.error ? await foundOf(s) : { rows: ((one.data ?? []) as FoundRow[]).map(foundFrom), cut: false };
+    if (!all.rows) return null;
+    const had = new Set(all.rows.map((r) => r.url));
+    const opened = new Set(items.flatMap((x) => { const it = (x ?? {}) as { u?: unknown; o?: unknown }; try { return it.o === 1 ? [new URL(String(it.u)).toString()] : []; } catch { return []; } }));
+    const cars = keepPageReads(read.map((x) => ({ url: x.car.url!, car: x.car, vin: x.car.vin })), all.rows).map((r) => r.car);
+    let held = 0;
+    const out: Record<string, number> = {};
+    const rows = cars.flatMap((c, k) => {
+      const why = whyNotProfile(c, read[k].title);
+      if (why) out[why] = (out[why] ?? 0) + 1;
+      // A page or a card that rules its car out corrects the listing saved before it. A new card that does is only counted,
+      // unless it names a VIN: a branded title or a manual gearbox is then known about that car on every site.
+      const correct = !!c.adText || had.has(c.url!) || (!!c.vin && (why === "title" || why === "manual"));
+      if (why && correct) left.push({ url: c.url!, why: MISS_TEXT[why] });
+      if (why && !correct) return [];
+      if (all.cut && !c.adText && opened.has(c.url!) && !had.has(c.url!)) { held++; return []; }
+      const row = toRow(why === "manual" || why === "body" ? { ...c, adSays: why } : c, sourceOf(c.url!));
+      return row ? [{ ...row, why }] : [];
+    });
+    const isNew = (r: (typeof rows)[number]) => !had.has(r.url) && !r.car.adText;
+    const room = typeof body.room === "number" && Number.isInteger(body.room) && body.room >= 0 ? Math.min(100, body.room) : 40;
+    const { kept, over } = keepSome(rows.filter(isNew), room);
+    const save = [...rows.filter((r) => !isNew(r)), ...kept];
+    const p_rows = save.map(({ why: _why, ...r }) => { void _why; return r; });
+    const token = cleanToken(body.token);
+    const added = token
+      ? await db.rpc("profile_add", { p_key_hash: hash, p_profile: PROFILE, p_token: token, p_search: s.id, p_rows })
+      : await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows, p_run: "collector" });
+    if (added.data === -2) return "stale" as const;
+    if (added.error || typeof added.data !== "number" || added.data < 0) return null;
+    return { read: items.length, fits: save.filter((r) => !r.why), added: added.data, left: left.slice(0, 20), over: over.length, held, out };
+  };
+
   if (body.op === "add") {
     const s = searches.find((x) => x.id === body.search);
     if (!s) return bad("That search isn't one of this key's active searches.", 404);
+    if (isProfileSearch(s)) {
+      const got = await saveProfile(s, body.items);
+      if (got === "stale") return NextResponse.json({ error: STALE, stale: true }, { status: 409 });
+      if (!got) return bad("Couldn't save the listings.", 503);
+      // Which to open first is the PC's to work out over the whole run: each car's model and year (`k`, for the middle asking
+      // price it was given) and price. No mid-run good deals: the run's own review says what they are.
+      const opens = got.fits.filter((r) => !r.car.adText).map((r) => ({ u: r.url, score: 0.9, price: r.price, k: askKey(r.car) }));
+      return NextResponse.json({ read: got.read, matched: got.fits.length, added: got.added, kept: got.fits.map((r) => r.url), left: got.left, open: opens.map((x) => x.u), opens, leads: [], deals: [], drops: [], over: got.over, held: got.held, out: got.out });
+    }
     const saved = await saveCards(s, body.items, "collector");
     if (!saved) return bad("Couldn't save the listings.", 503);
     // Which cards the collector opens for their miles, VIN and words: those that fit, not bait, cheapest against the
@@ -667,7 +863,7 @@ export async function POST(request: Request) {
   }
 
   // The Craigslist fast lane (lib/searches/fast-lane): which pages the PC agent reads, every few minutes.
-  if (body.op === "fast_plan") return NextResponse.json(fastPlan(searches));
+  if (body.op === "fast_plan") return NextResponse.json(fastPlan(searches.filter((s) => !isProfileSearch(s))));
 
   // Listings the fast lane just found (opened, minutes after they were posted): saved like a run's, reviewed with the
   // whole search, and a verified Great deal goes to the phone now as "Just listed" (lib/searches/phone fastNotes).
@@ -693,13 +889,14 @@ export async function POST(request: Request) {
     const rows = all ?? [];
     const models = trainPriceModels(rows);
     const sightings = sightingsOf(rows);
-    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut });
+    const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut, ...strict, buyer });
     // "Just listed" needs NHTSA to confirm the VIN is the car in the ad, as any phone alert does (free, cached).
     const toDecode = [...new Set(first.filter((r) => urls.has(r.url) && r.tier === "great" && r.vin).map((r) => r.vin!))].slice(0, 10);
-    const reviewed = toDecode.length ? reviewFound(rows, s, { vins: await vinInfo(toDecode, 10), sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut }) : first;
+    const reviewed = toDecode.length ? reviewFound(rows, s, { vins: await vinInfo(toDecode, 10), sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut, ...strict, buyer }) : first;
     // What it would send (said even when the phone isn't set up yet), then the notes in his own time zone.
-    const plain = fastNotes(reviewed, urls, posted, DEFAULT_TZ, deepOf());
-    const pushed = await pushNotes(db, hash, (tz) => {
+    const plain = policy ? { urgent: [], digest: [] } : fastNotes(reviewed, urls, posted, DEFAULT_TZ, deepOf());
+    // Under the nationwide rules a car minutes old waits for the search's own review of the whole country.
+    const pushed = policy ? null : await pushNotes(db, hash, (tz) => {
       const notes = fastNotes(reviewed, urls, posted, tz, deepOf());
       return { notes, messages: messagesFor([...notes.urgent.map((n) => n.url), ...notes.digest.map((d) => d.url)], reviewed), kind: "fresh" };
     }, withdrawStale);

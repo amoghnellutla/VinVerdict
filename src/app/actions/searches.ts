@@ -4,8 +4,10 @@ import { revalidatePath } from "next/cache";
 import { ownerAccount } from "@/lib/plan/entitlements";
 import { rateLimit } from "@/lib/rate-limit";
 import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
+import { isProfileSearch } from "@/lib/profile/policy";
 import { readSearchForm, readTrack, type Track } from "@/lib/searches/match";
 import { baseModel, judgeOneCar, type ModelVerdict } from "@/lib/searches/price-model";
+import { policyFor } from "@/lib/profile/policy";
 import { addReport, createSearch, deleteSearch, dropReport, editSearch, foundVin, getSearch, keepListed, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
 import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
 import { searchesFromRules } from "@/lib/searches/from-rules";
@@ -17,6 +19,7 @@ import { claimUsage, dealerBlock } from "@/lib/usage";
 
 export type SearchFormState = { status: "idle" } | { status: "error"; message: string } | { status: "done"; id: number };
 
+const NATIONWIDE = "Nationwide sedans is turned on and off in Settings, under My rules. Its rules aren't edited here.";
 const notSetUp = "Saved searches need their tables: run supabase/migrations/20261206_saved_searches.sql in Supabase once (steps in Settings).";
 
 /** New saved search (owner only). */
@@ -27,6 +30,7 @@ export async function createSearchAction(_prev: SearchFormState, form: FormData)
     return typeof v === "string" ? v : null;
   });
   if (!read.ok) return { status: "error", message: read.error };
+  if (isProfileSearch(read.value)) return { status: "error", message: NATIONWIDE };
   const r = await createSearch(read.value);
   if (!r.ok) return { status: "error", message: r.reason === "not-set-up" ? notSetUp : "Couldn't save the search just now. Try again." };
   revalidatePath("/searches");
@@ -43,6 +47,9 @@ export async function editSearchAction(_prev: SearchFormState, form: FormData): 
     return typeof v === "string" ? v : null;
   });
   if (!read.ok) return { status: "error", message: read.error };
+  // Neither into the nationwide search nor out of it: an edit would turn its whole policy on or off by a side door.
+  const was = isProfileSearch(read.value) ? null : await getSearch(id);
+  if (!was || (was.ok && isProfileSearch(was.value))) return { status: "error", message: NATIONWIDE };
   const r = await editSearch(id, read.value);
   if (!r.ok) return { status: "error", message: r.reason === "not-set-up" ? notSetUp : "Couldn't save the changes just now. Try again." };
   revalidatePath(`/searches/${id}`);
@@ -85,6 +92,8 @@ export async function runSearchAction(id: number, now = false): Promise<RunState
   const got = await getSearch(id);
   if (!got.ok) return { status: "error", message: got.reason === "not-set-up" ? notSetUp : "That search wasn't found." };
   const s = got.value;
+  // It isn't one make and model to ask a paid feed for: the PC's nationwide runs find its cars.
+  if (isProfileSearch(s)) return { status: "error", message: NATIONWIDE };
   const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
   if (!now && Date.now() - last < EVERY_HOURS * 3_600_000) return { status: "skipped", next: new Date(last + EVERY_HOURS * 3_600_000).toISOString() };
 
@@ -165,7 +174,9 @@ export async function attachReportAction(id: number, raw: unknown, noVinOk: unkn
   if (raw.length > 30_000) return { ok: false, message: "That's longer than a history report (30,000 characters at most)." };
   const own = await foundVin(id);
   if (!own.ok) return { ok: false, message: own.reason === "not-found" ? "That car wasn't found (reload the page)." : "Couldn't save just now. Try again." };
-  const read = readPaste(raw, { ownVin: own.value, from, noVinOk: noVinOk === true });
+  // Under the buyer policy the report's own rows are kept too: owners, uses, auctions, service, a battery test.
+  const mine = await listSearches();
+  const read = readPaste(raw, { ownVin: own.value, from, noVinOk: noVinOk === true, ...(mine.ok && policyFor(mine.value) ? { detail: true } : {}) });
   if (!read.ok) return read;
   const r = await addReport(id, read.report);
   if (!r.ok) return { ok: false, message: r.reason === "not-found" ? "That car wasn't found (reload the page)." : "Couldn't save just now. Try again." };

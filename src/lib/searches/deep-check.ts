@@ -23,6 +23,7 @@ import { checkText } from "./check-text";
 import { aiFacts, aiVerdict } from "./deep-ai";
 import { deepDone } from "./deep-done";
 import { openQuestions } from "./deep-open";
+import { decodedName } from "@/lib/profile/spec";
 import { deepFrom, type DeepResult } from "./deep-result";
 import { plugIn, type SavedSearch } from "./match";
 import type { Reviewed } from "./review";
@@ -102,6 +103,8 @@ export async function deepCheck(
     now?: Date;
     /** Why the paid price check isn't run this time (a listing he shared when the day's deep-check share is used). */
     noPrice?: string;
+    /** His buyer policy is on: NHTSA's "Toyota Scion iA" is read as the Scion the ad names (lib/profile/spec `decodedName`). */
+    buyer?: boolean;
     /** The evidence known when it's made (lib/searches/eligibility `evidenceRev`). */
     rev?: string;
     /** The listing's page, when the collector read it. */
@@ -201,7 +204,7 @@ export async function deepCheck(
     vin, price: r.price, miles: c.miles ?? null, ad: { year: c.year, make: c.make, model: c.model },
     priced: !!done?.sources && !!ans,
     page: pageText && !o.page?.error ? identity : null, whole, pageCheck,
-    decoded: a.decoded, decodedVin: a.listing.vin ?? null, vinOk: a.vinCheck?.ok === true,
+    decoded: o.buyer && a.decoded ? { ...a.decoded, ...decodedName(a.decoded) } : a.decoded, decodedVin: a.listing.vin ?? null, vinOk: a.vinCheck?.ok === true,
     milesAgree: o.copies ? report.evidence?.milesAgree : undefined,
     photosRead: photos?.reads.length ?? 0, photosOnPage: o.page?.photosFound ?? null, ai: verdict.by === "ai",
   });
