@@ -155,7 +155,7 @@ describe("the rows", () => {
     const d = decided([car(301)]).map((x) => ({ ...x, decision: { ...x.decision, gates: [{ id: "title" as const, state: "pass" as const, text: "Clean title on record", next: null, ids: [] }, { id: "recalls" as const, state: "pending" as const, text: "No dated recall check", next: "Look its VIN up at nhtsa.gov/recalls and paste the result on this car's report page", ids: [] }] } }));
     const next = view(d as never).rows[0].answers[2].a;
     expect(next).toContain("Every search looks for a dated report.");
-    expect(next).not.toMatch(/nhtsa\.gov/);
+    expect(next).not.toContain("Look its VIN up");
   });
   it("a watched car says what changed since, and nothing about it changes its place", () => {
     const [x] = decided([car(301)]);

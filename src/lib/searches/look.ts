@@ -159,7 +159,7 @@ export function lookView(i: LookInput): LookView {
   const cars = byCar(i.decided, i.now);
   const counts: Record<Section, number> = { best: 0, look: 0, waiting: 0, investigating: 0, excluded: 0 };
   const why = new Map<string, LookView["blockers"][number]>();
-  const left: Record<string, string> = {};
+  const left = new Map<string, string>();
   let saidClean = 0;
   for (const c of cars) {
     const { x, p } = c[0];
@@ -169,7 +169,7 @@ export function lookView(i: LookInput): LookView {
     const b = blockerOf(c[0]);
     why.set(b.text, { ...b, n: (why.get(b.text)?.n ?? 0) + 1 });
     // Said when a car leaves while he reads it: kept for the ones that could have been on the page.
-    if (p.titled || x.deep) left[keyOf(x.r)] = p.needs[0]?.text ?? x.decision.reason;
+    if (p.titled || x.deep) left.set(keyOf(x.r), p.needs[0]?.text ?? x.decision.reason);
   }
   const shown = cars.filter((c) => ["look", "waiting"].includes(c[0].p.section) || (c[0].p.titled && c[0].p.section === "investigating"));
   // A dated history without accidents comes before one nobody has read; then his policy's order, or price and use.
@@ -193,7 +193,7 @@ export function lookView(i: LookInput): LookView {
   const all = [...rows.filter((r) => r.section === "look"), ...waiting, ...rows.filter((r) => r.section === "investigating")];
   return {
     rows: all.map((r, k) => ({ ...r, sort: { ...r.sort, rank: k } })), counts,
-    blockers: [...why.values()].sort((a, b) => b.n - a.n || (a.text < b.text ? -1 : 1)), left, saidClean, next: i.next ?? null, builtAt: i.now.toISOString(),
+    blockers: [...why.values()].sort((a, b) => b.n - a.n || (a.text < b.text ? -1 : 1)), left: Object.fromEntries(left), saidClean, next: i.next ?? null, builtAt: i.now.toISOString(),
   };
 }
 
