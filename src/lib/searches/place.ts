@@ -182,7 +182,8 @@ function open({ r, decision: d, deep }: Car, now: Date): Need[] {
   if (damage && d.accident.state === "none") out.push({ code: "accidents-open", text: damage.text, next: damage.next ?? NEXT_RUN });
   for (const g of d.gates ?? []) if ((g.state === "pending" || (g.state === "fail" && g.id === "value")) && !SPEC.has(g.id) && !["offer", "title", "accidents"].includes(g.id)) out.push({ code: "policy-open", text: g.text, next: g.next ?? NEXT_RUN });
   const s = deepState(deep, r.price, now, r.car.miles, null);
-  if (s.state === "open") out.push(...s.open.map((text): Need => ({ code: "deep-open", text, next: "Settle it with the seller" })));
+  // "Asking $13,295" alone only repeats the price: what's open about it is that its price check hasn't run, said below.
+  if (s.state === "open") out.push(...s.open.filter((t) => !/^Asking \$[\d,]+(?: \+ \$[\d,]+ dealer fee)?$/.test(t)).map((text): Need => ({ code: "deep-open", text, next: "Settle it with the seller" })));
   if (s.state === "partial") out.push(...s.missing.filter((m) => m !== "its price check").map((m): Need => ({ code: "deep-open", text: `Its deep check still needs ${m}`, next: DEEP_RUN })));
   // Last: it waits until everything else is known (./deep-plan), which is the order of things and not a gap in this car.
   if (deep?.done?.priced === false) out.push({ code: "deep-open", text: "Its full price check hasn't run", next: "That runs once its accident history is known" });

@@ -2049,5 +2049,12 @@
     "from": "|Look|Get|Have)\\b/",
     "to": ")\\b/",
     "about": "\"What happens next\" gives him a chore as if VinVerdict did it."
+  },
+  {
+    "name": "look-bare-price-as-a-reason",
+    "file": "src/lib/searches/place.ts",
+    "from": "!/^Asking \\$[\\d,]+(?: \\+ \\$[\\d,]+ dealer fee)?$/.test(t)",
+    "to": "!!t",
+    "about": "The row's most important open question is just the price again."
   }
 ]

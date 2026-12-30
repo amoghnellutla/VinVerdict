@@ -151,6 +151,12 @@ describe("the rows", () => {
     expect(v.left[synthVin(304)]).toMatch(/accident/i);
     expect(v.left[synthVin(301)]).toBeUndefined();
   });
+  it("the price alone is never given as what's open about a car", () => {
+    const row = view(decided([car(301, { history: { ...titled, accidents: 0 } as never })], checked({ open: ["Asking $15,000", "Asking $15,000 + $499 dealer fee"], priced: false, done: { ...deepOk(decided([car(301)])[0].r, NOW).done!, priced: false } }))).rows[0];
+    expect(row.section).toBe("look");
+    expect(row.words.at(-1)!.text).toBe("Its full price check hasn't run");
+    expect(JSON.stringify(row.answers)).not.toContain("Asking $15,000");
+  });
   it("what happens next is what VinVerdict does by itself, not a chore: his steps come only when nothing else is left", () => {
     const d = decided([car(301)]).map((x) => ({ ...x, decision: { ...x.decision, gates: [{ id: "title" as const, state: "pass" as const, text: "Clean title on record", next: null, ids: [] }, { id: "recalls" as const, state: "pending" as const, text: "No dated recall check", next: "Look its VIN up at nhtsa.gov/recalls and paste the result on this car's report page", ids: [] }] } }));
     const next = view(d as never).rows[0].answers[2].a;
