@@ -315,7 +315,7 @@ export function profileGates(r: Reviewed, all: Reviewed[], ctx: GateContext): Ga
   };
 
   const recalls = (): Gate => {
-    const lookup = "Look its VIN up at nhtsa.gov/recalls and paste the result here";
+    const lookup = "Look its VIN up at nhtsa.gov/recalls and paste the result on this car's report page";
     const seen = said.filter((o) => o.facts.detail?.openRecalls != null);
     const ids = seen.map((o) => idOf("recalls", o));
     const open = seen.find((o) => o.facts.detail!.openRecalls! > 0);

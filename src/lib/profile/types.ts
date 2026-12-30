@@ -66,7 +66,7 @@ export type Money = {
   safety?: string | null;
   fiveYear: FiveYear | null;
   /** Like-for-like cars, each VIN once, without this car. `strong` needs 5 or more and a delivered cost under the lower quartile, and nothing known that explains it (./comps). */
-  comps: { n: number; q1: number | null; median: number | null; range: [number, number] | null; asOf: string | null; basis: "asks"; strong: boolean; text: string; /** A claimed saving only: what more it may cost before it's gone. */ room?: number | null };
+  comps: { n: number; q1: number | null; median: number | null; q3?: number | null; range: [number, number] | null; asOf: string | null; basis: "asks"; strong: boolean; text: string; /** A claimed saving only: what more it may cost before it's gone. */ room?: number | null };
 };
 
 /** One source's real state. "Listed here" isn't "read": `lastSuccess` is the only proof it runs. */

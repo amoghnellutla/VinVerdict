@@ -26,6 +26,8 @@ import { cleanReport } from "@/lib/buyer-report/clean";
 import { reportNote } from "@/lib/buyer-report/note";
 import { deepState } from "@/lib/searches/deep-complete";
 import { deepLookup } from "@/lib/searches/deep-lookup";
+import { pageAsk } from "@/lib/searches/page-ask";
+import { titledLead } from "@/lib/searches/place";
 import { almostReady, canOpen, deepTurns, promising, siteName } from "@/lib/searches/deep-plan";
 import { cleanDeep, cleanDeepList, DEEP_SENT, deepSummary, cappedUnder, headlineBody, rulesUnder, withRules, type DeepResult } from "@/lib/searches/deep-result";
 import { fastNotes, messagesFor, phoneNotes } from "@/lib/searches/phone";
@@ -354,8 +356,11 @@ export async function POST(request: Request) {
     const first = await reviewForUrls(all, [], 0, ledger, undefined, patient, other);
     const twins = twinsByVin([{ reviewed: first }]);
     const now = new Date();
-    const graded = first.map((r) => ({ r, grade: promising(r, decide(r, { now, twins: twins.get((r.vin ?? r.car.vin ?? "").toUpperCase()) })) }));
-    const ask = [...graded.filter((x) => x.grade === "great").map((x) => x.r), ...almostReady(first), ...graded.filter((x) => x.grade === "plausible").map((x) => x.r)];
+    const graded = first.map((r) => {
+      const d = decide(r, { now, twins: twins.get((r.vin ?? r.car.vin ?? "").toUpperCase()) });
+      return { r, grade: promising(r, d), titled: titledLead(d) };
+    });
+    const ask = [...graded.filter((x) => x.titled).map((x) => x.r), ...graded.filter((x) => x.grade === "great").map((x) => x.r), ...almostReady(first), ...graded.filter((x) => x.grade === "plausible").map((x) => x.r)];
     // With the profile on every one of them is asked about: the 151st would otherwise wait for ever.
     const maybe = [...new Set(ask.map((r) => r.url))].slice(0, policy ? undefined : PLAN_VINS);
     const reviewed = await reviewForUrls(all, [...fits.map((f) => f.url), ...maybe], vinMs, ledger, 60 + maybe.length, patient, other);
@@ -410,14 +415,15 @@ export async function POST(request: Request) {
     });
     const origin = new URL(request.url).origin;
     const url = `${origin}/reports#${reportAnchor(report.key)}`;
-    answers = [{ ...result, report: { call: report.call, url } }, ...answers];
+    const because = report.because ? { because: report.because } : {};
+    answers = [{ ...result, report: { call: report.call, ...because, url } }, ...answers];
     if (!rules) await readRules();
     // Checked again when it's due, like every car note (a Pass, a record, a price rise since: withdrawn).
     const saved = await pushItems(db, hash, (tz) => [reportNote(report, url, new Date(), tz)], withdrawStale);
     // Kept in his inbox, where the Deep checks page reads it; else the next run report brings it (collector-run).
     const kept = (saved?.added ?? 0) > 0;
     return NextResponse.json({
-      result: { ...result, report: { call: report.call, url, ...(kept ? { saved: true } : {}) } },
+      result: { ...result, report: { call: report.call, ...because, url, ...(kept ? { saved: true } : {}) } },
       report: { call: report.call, callText: CALL_TEXT[report.call], url, saved: !!saved, full: fitReport(report) },
       left: free ? 0 : budget.left - 1, more, note: budget.note, ...(free ? { free: true } : {}),
       // The free AI was busy: the PC keeps the facts and asks for its review alone next time (op "deep_ai").
@@ -582,7 +588,7 @@ export async function POST(request: Request) {
     if (policy) {
       const all = await allRows();
       const first = await reviewForUrls(all, [], 0);
-      const reviewed = await reviewForUrls(all, first.filter((r) => !r.stop && (r.tier === "great" || r.tier === "good")).map((r) => r.url), 8_000);
+      const reviewed = await reviewForUrls(all, first.filter((r) => !r.stop && (r.tier === "great" || r.tier === "good" || titledLead(decide(r)))).map((r) => r.url), 8_000);
       return NextResponse.json({ items: recheckPlan(searches.map((s) => ({ search: { id: s.id, name: s.name }, reviewed: reviewed.filter((r) => r.searchId === s.id) })), ledger, max) });
     }
     const items = await Promise.all(
@@ -605,7 +611,7 @@ export async function POST(request: Request) {
     const entries = (Array.isArray(body.checks) ? body.checks.slice(0, 12) : []).flatMap((x) => {
       const e = cleanEvidence(x);
       if (!e) return [];
-      return [nextEntry(ledger.get(listedKey(e.url)), e.url, classifyListingPage(e, { strict: !!policy }), now)];
+      return [nextEntry(ledger.get(listedKey(e.url)), e.url, classifyListingPage(e, { strict: !!policy }), now, pageAsk(e))];
     });
     return NextResponse.json({ entries });
   }

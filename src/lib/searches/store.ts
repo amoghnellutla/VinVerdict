@@ -8,7 +8,7 @@ import type { CollectorRun } from "./collector-run";
 import { cleanHistoryFacts } from "@/lib/evidence/history-facts";
 import { keepPageReads } from "./match";
 import { PAGE, readAll, readFirst } from "./read-all";
-import { badNews, type Sighting } from "./review";
+import { badNews, pastOf, type Sighting } from "./review";
 import type { KnownRow } from "./known";
 import type { FoundSimilar } from "./similar";
 import { onSite } from "@/lib/host";
@@ -192,6 +192,7 @@ export async function vinSightings(vins: string[]): Promise<Result<Sighting[]>> 
         vin: s.vin, url: s.url, price: s.price, source: s.source, firstSeen: s.firstSeen, lastSeen: s.lastSeen,
         miles: typeof s.miles === "number" && Number.isFinite(s.miles) ? s.miles : null,
         news: badNews({ history: cleanHistoryFacts(s.history), accident: words && s.accident === "reported" ? "reported" : null, titleBranded: words && s.titleBranded === true }),
+        past: pastOf({ history: cleanHistoryFacts(s.history) }),
         track: s.track ? { history: s.track.history ?? null, nicb: s.track.nicb ?? null, status: s.track.status ?? null, ...(s.track.reports?.length ? { reports: s.track.reports } : {}) } : null,
       };
     }),
@@ -265,18 +266,35 @@ export async function setFoundVin(ids: number[], vin: string): Promise<Result<tr
 export async function setTrack(id: number, track: Track): Promise<Result<true>> {
   const db = await createSupabase();
   // "Put it back" (`kept`, below) and his attached reports aren't the tracker's fields: a tracker save without them keeps them.
-  if (track.kept === undefined || track.reports === undefined || track.history) {
+  if (track.kept === undefined || track.reports === undefined || track.watch === undefined || track.history) {
     const was = await db.from("found_listings").select("track").eq("id", id).maybeSingle();
     if (was.error) return fail(was.error);
     const old = (was.data as { track?: Track | null } | null)?.track;
     if (track.kept === undefined && old?.kept) track = { ...track, kept: old.kept };
     if (track.reports === undefined && old?.reports?.length) track = { ...track, reports: old.reports };
+    if (track.watch === undefined && old?.watch) track = { ...track, watch: old.watch };
     // His history mark keeps the day he made it: editing the note doesn't make it a fresh check.
     if (track.history) track = { ...track, historyAt: old?.history === track.history ? old.historyAt ?? old.at : track.at };
   }
   const { data, error } = await db.from("found_listings").update({ track }).eq("id", id).select("id");
   if (error) return fail(error);
   return (data as unknown[]).length ? { ok: true, value: true } : { ok: false, reason: "not-found" };
+}
+
+/** "Watch price" (./look): on keeps the day and the asking price it had then, read from the row; off forgets them. The rest of the tracker stays. */
+export async function setWatch(id: number, on: boolean): Promise<Result<Track["watch"]>> {
+  const db = await createSupabase();
+  const was = await db.from("found_listings").select("price, track").eq("id", id).maybeSingle();
+  if (was.error) return fail(was.error);
+  const row = was.data as { price: number; track: Track | null } | null;
+  if (!row) return { ok: false, reason: "not-found" };
+  const at = new Date().toISOString();
+  // Asked twice, it keeps the first day: a second tap isn't a new start.
+  const watch = on ? row.track?.watch ?? { at, price: row.price } : null;
+  const base: Track = row.track ?? { status: null, quote: null, note: "", at, history: null, nicb: null };
+  const { data, error } = await db.from("found_listings").update({ track: { ...base, watch } }).eq("id", id).select("id");
+  if (error) return fail(error);
+  return (data as unknown[]).length ? { ok: true, value: watch } : { ok: false, reason: "not-found" };
 }
 
 /** One found car's VIN (the row's, else its listing's), for binding a pasted report to it. */

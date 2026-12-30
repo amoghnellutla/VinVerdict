@@ -87,6 +87,9 @@ function datesOf(s: string): { from: string | null; to: string | null } | null {
   return /\b(?:from|effective|starting|starts|begins)\b/i.test(s) && !/\b(?:through|thru|until|till|expir\w+|ends?|to)\b/i.test(s) ? { from: days[0], to: null } : { from: null, to: days[0] };
 }
 
+/** The price itself said to be on credit: "$15,900 with $2,000 down", "$15,900 with approved credit". A monthly payment on those words isn't the price. */
+const PRICE_ON_CREDIT = /\$\s?\d{1,3},\d{3}\*?,? (?:with|w\/) (?:an? )?(?:approved credit|\$\s?[\d,]+ (?:cash )?down)\b/i;
+
 export function readPriceTerms(text: string): PriceTerms | null {
   const charges: { label: string; amount: number }[] = [];
   let condition: PriceTerms["condition"];
@@ -96,7 +99,7 @@ export function readPriceTerms(text: string): PriceTerms | null {
   const promo = promoOf(text);
   for (const s of text.split(/(?<=[.!?])\s+|\n+/)) {
     const some = SOME.test(s);
-    if (!condition && !some && !NOT_NEEDED.test(s)) condition = FINANCE.test(s) ? "dealer financing" : TRADE.test(s) ? "a trade-in" : undefined;
+    if (!condition && !some && !NOT_NEEDED.test(s)) condition = FINANCE.test(s) || PRICE_ON_CREDIT.test(s) ? "dealer financing" : TRADE.test(s) ? "a trade-in" : undefined;
     if (!maybe && some && !NOT_NEEDED.test(s) && ABOUT_PRICE.test(s)) maybe = MAYBE_FINANCE.test(s) ? "dealer financing" : MAYBE_TRADE.test(s) ? "a trade-in" : undefined;
     printed ||= PRINT.test(s);
     const d = datesOf(s);

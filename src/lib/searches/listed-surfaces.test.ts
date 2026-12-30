@@ -158,7 +158,8 @@ describe("the collector's recheck list and run report", () => {
     const urls = plan.map((p) => p.url);
     expect(urls).not.toContain(fbUrl(1));
     expect(urls.indexOf(fbUrl(3))).toBeLessThan(urls.indexOf(fbUrl(2)));
-    expect(urls.slice(-1)).toEqual([fbUrl(2)]);
+    // After every pick: cars whose title is on record have their price read again (9010 to 9012).
+    expect(urls.slice(-4)).toEqual([2, 10, 11, 12].map(fbUrl));
     expect(plan[0].expect).toMatchObject({ year: 2016, model: "Camry" });
     expect(recheckPlan(items(before()), ledger, 2)).toHaveLength(2);
   });

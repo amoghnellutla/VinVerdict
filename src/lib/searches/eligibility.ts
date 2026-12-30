@@ -123,6 +123,8 @@ export type Decision = {
   /** The buyer policy's requirements, one answer each, and the policy they're for. Only while it's on. */
   gates?: Gate[];
   policyRev?: string;
+  /** What it would be without this reason, for one the searches haven't seen lately or that only asks too much: both are said first and hide the rest (./place). */
+  behind?: { outcome: Outcome; code: ReasonCode; reason: string; action: string };
 };
 
 export type DecideContext = {
@@ -137,6 +139,8 @@ export type DecideContext = {
   reports?: { facts: HistoryFacts; at: string; label: string }[];
   /** The owner's buyer policy (lib/profile/policy `policyFor`). A car the server stamped for it is judged by it even when this is left out. */
   policy?: BuyerPolicy | null;
+  /** Judge everything but what it asks: for `Decision.behind`, never for a pick. */
+  anyPrice?: boolean;
   /** This car's money, for the policy's value gate (lib/profile/money); else what its row carries. */
   money?: Money;
 };
@@ -499,7 +503,7 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   const condition = r.car.priceTerms?.condition ?? null;
   // A price that isn't settled can't be too high either: it's a question, not a reason to leave the car out.
   // Under a buyer policy its value gate judges the price, by the cost at home.
-  const overpay = r.tier === "overpay" && !price.held && !policy;
+  const overpay = r.tier === "overpay" && !price.held && !policy && !ctx.anyPrice;
   // His limit is before tax and with every required charge (2026-12-26: $14,200 plus an $895 dealer fee is $15,095, over a
   // $14,500 limit). A fee already in the price isn't added again, and a state's maximum isn't what this dealer charges.
   const docFee = r.car.feesIncluded ? 0 : r.car.fee?.amount ?? 0;
@@ -566,7 +570,11 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
 
   // 1. Unavailable.
   if (r.gone) return out("unavailable", "gone", "Its listing was taken down", "Nothing to do unless it's relisted");
-  if (r.maybeSold) return out("unavailable", "not-confirmed", `Not confirmed since ${confirmedWords(confirmedAt)}: that doesn't mean it sold`, "Open the listing to see if it's still there");
+  if (r.maybeSold) {
+    const seen = decide({ ...row, maybeSold: false }, { ...ctx, now, twins });
+    const { outcome, code, reason, action } = seen.behind ?? seen;
+    return { ...out("unavailable", "not-confirmed", `Not confirmed since ${confirmedWords(confirmedAt)}: that doesn't mean it sold`, "Open the listing to see if it's still there"), behind: { outcome, code, reason, action } };
+  }
   // 2. Excluded.
   // Over his miles a year by model year only, with a report's own figure under it: his to decide (below), not left out.
   if (basis?.state === "over") return out("excluded", "outside-search", `Over your miles a year either way: ${basis.text}`, "Nothing to do");
@@ -578,7 +586,13 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   if (words?.serious.length) return out("excluded", "stop", `The free listing check found: ${words.serious.slice(0, 2).join("; ")}`, "Skip it");
   if (r.stop || r.check?.level === "stop") return out("excluded", "stop", r.flags.find((f) => f.level === "stop")?.text ?? r.check?.text ?? "A serious warning", "Skip it");
   if (ctx.deep?.decision === "skip" || ctx.deep?.report?.call === "skip") return out("excluded", "deep-skip", `The deep check said skip${ctx.deep.reasons[0] ? `: ${ctx.deep.reasons[0]}` : ""}`, "Skip it");
-  const failed = inState("fail");
+  const failed = inState("fail").filter((g) => !ctx.anyPrice || g.id !== "value");
+  /** Its price is the only thing known against it: what else there is to say is kept with it. */
+  const behindPrice = () => {
+    const { outcome, code, reason, action } = decide(row, { ...ctx, now, twins, anyPrice: true });
+    return { behind: { outcome, code, reason, action } };
+  };
+  if (failed.length && failed.every((g) => g.id === "value")) return { ...out("excluded", "policy-fail", failed.map((g) => g.text).join("; "), "Skip it: these are known, not missing"), ...behindPrice() };
   if (failed.length) return out("excluded", "policy-fail", failed.map((g) => g.text).join("; "), "Skip it: these are known, not missing");
   // 3. Needs review: known bad news, shown even while other checks are pending.
   const useAsk = useNote || taxiNote ? ", use timeline" : "";
@@ -586,7 +600,7 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   if (split) return out("review", "policy-conflict", split.text, split.next ?? "Ask the seller which record is right");
   if (hurt) return out("review", "accident", concerns[0], `Ask for the full history, collision repairs${useAsk} and itemized cash quote`);
   // Not worth more checking at this price; a car with accidents reported says that first.
-  if (overpay) return out("excluded", "overpriced", "Priced over most similar cars", "Only if the price comes down");
+  if (overpay) return { ...out("excluded", "overpriced", "Priced over most similar cars", "Only if the price comes down"), ...behindPrice() };
   if (odoDoubt) return out("review", "odometer", odo, "Ask for the title, an odometer photo and the service records before going");
   if (r.titleRisk) return out("review", "title-risk", "Priced like a car with a branded title", "Check the title first: NICB VINCheck (free) and a photo of the title");
   if (newAccountDoubt(r)) return out("review", "new-account", "A new Facebook account selling well under typical", "See the car and the seller's ID matching the title before paying anything");

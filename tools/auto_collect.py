@@ -2797,13 +2797,14 @@ def listed_prune(state: dict, now: float | None = None) -> None:
 
 
 def listed_out(state: dict, gone_only: bool = False, n: int = 150) -> list[dict]:
-    """The ledger as sent: gone listings first, then the newest checks, at most n."""
+    """The ledger as sent: gone listings first, then the newest checks, about n."""
     rows = [v for v in (state.get("listed") or {}).values() if isinstance(v, dict) and isinstance(v.get("url"), str)]
     if gone_only:
         rows = [v for v in rows if v.get("state") == "gone"]
     rows.sort(key=lambda v: -(iso_seconds(v.get("at")) or 0))
-    rows.sort(key=lambda v: v.get("state") != "gone")
-    return rows[:n]
+    gone = [v for v in rows if v.get("state") == "gone"][:n]
+    # The gone ones never push out every page still up: what those showed (a price, when) keeps a car on the board.
+    return gone + [v for v in rows if v.get("state") != "gone"][:max(n - len(gone), 50)]
 
 
 def recheck_plan(cfg: dict, state: dict, walled: set[str], n: int) -> list[dict]:

@@ -18,6 +18,7 @@ import { carName } from "@/lib/deal/market";
 import { answersFor, listingKeys, vinOfCar, type DeepOf } from "./deep-lookup";
 import { deepState } from "./deep-complete";
 import { canOpen, openable, promising, sharedWith, type Turn } from "./deep-plan";
+import { awaitsLook } from "./place";
 import type { DeepResult } from "./deep-result";
 import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision, type Outcome } from "./eligibility";
 import { listedKey, restEnds, type Ledger } from "./listed";
@@ -135,7 +136,7 @@ function lacking(d: Decision, r: Reviewed, historyOpen: boolean, historyFrom: nu
     case "fees-missing": return blocked(d.reason, `${again}: a listing or dealer page that states its fees settles it`);
     case "price-unsettled": case "conditional-price": return blocked(d.reason, `${again}, whenever one of its prices changes`);
     case "policy-pending": return blocked(d.reason, `${again}. ${d.action}`);
-    case "offer-stale": return queued(d.reason, "The next run that reads its listing confirms it");
+    case "offer-stale": case "not-confirmed": return queued(d.reason, "The next run that reads its listing confirms it");
     case "records-unread": return blocked(d.reason, "The next request that reads every saved listing");
     case "deep-open": return blocked(d.reason, "Settled with the seller, or by a new check when it's a week old or its price changes");
     case "ai-pending": return queued(d.reason, "Every run asks the free AI again, with no new price check");
@@ -181,7 +182,9 @@ function offers(i: WorkInput, now: Date) {
     const d = decide(r, { now, twins: twins.get(vinOfCar(r)), deep: i.deepOf(r) });
     // A Great price that's already known to be bad news gets its outcome too, so it's never a car nobody can explain.
     const adverse = r.tier === "great" && (d.outcome === "review" || (d.outcome === "excluded" && d.code !== "outside-search" && d.code !== "passed"));
-    return { r, d, grade: promising(r, d) ?? (adverse ? ("great" as const) : null) };
+    // Its title is on record and it waits for its deep check, whatever its price ("Have a look"): its place in line is kept too.
+    const titled = awaitsLook(r, d, now, i.deepOf(r), twins.get(vinOfCar(r)));
+    return { r, d, titled, grade: promising(r, d) ?? (adverse ? ("great" as const) : titled ? ("plausible" as const) : null) };
   });
 }
 
@@ -206,7 +209,7 @@ export function reconcile(i: WorkInput): { items: WorkItem[]; missing: string[] 
   const out: WorkItem[] = [];
   const missing: string[] = [];
   const used = new Set<string>();
-  for (const { r, d, grade } of all) {
+  for (const { r, d, titled, grade } of all) {
     const key = listingKey(r.url);
     const slot = `${r.searchId}|${key}`;
     const prev = open.get(slot);
@@ -232,7 +235,7 @@ export function reconcile(i: WorkInput): { items: WorkItem[]; missing: string[] 
     // `own`: the checks that count for this offer, as the plan counts them.
     const own = answersOf(r).filter((a) => a.key === key || a.done?.pageRead === true || ["complete", "against", "open"].includes(deepState(a, r.price, now, r.car.miles, evidenceRev(r, d)).state));
     const running = same?.state === "running" && !i.starting && !!same.lease && Date.parse(same.lease) > now.getTime();
-    const say: (Say & { outcome?: Outcome }) | null = !grade || d.outcome !== "checking"
+    const say: (Say & { outcome?: Outcome }) | null = !grade || (d.outcome !== "checking" && !titled)
       ? { state: "done", outcome: d.outcome, why: d.reason, next: d.outcome === "best" ? "Judged again on every look; its check is good for 7 days at this price" : "Judged again if its evidence changes" }
       : running ? { state: "running", why: same!.why, next: same!.next } : stateOf(r, d, i, { turn, read, own, now });
     if (!say) missing.push(id);

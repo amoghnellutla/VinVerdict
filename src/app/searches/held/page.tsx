@@ -4,13 +4,15 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { HeldBoard } from "@/components/searches/HeldBoard";
+import { ScrollToHash } from "@/components/ScrollToHash";
+import { ProfileGroups } from "@/components/searches/ProfileBoard";
 import { RunFound } from "@/components/searches/RunFound";
 import { listInbox } from "@/lib/push/store";
 import { placeAndCost } from "@/lib/searches/board-view";
 import { oneLimitPreview, type SavedSearch } from "@/lib/searches/match";
 import { sellerMessage } from "@/lib/searches/review";
 import { listSearches } from "@/lib/searches/store";
-import { loadBoard, loadLastRun } from "../load";
+import { loadBoard, loadLastRun, loadProfile, LOOK_ON } from "../load";
 import { heldLists } from "./lists";
 
 export const metadata: Metadata = { title: "Why cars were held" };
@@ -46,7 +48,16 @@ async function Held() {
 
 async function HeldCars({ searches }: { searches: SavedSearch[] }) {
   const [board, inbox] = await Promise.all([loadBoard(searches), listInbox()]);
-  return <HeldBoard view={board.view} lists={heldLists({ ...board, notes: inbox.ok ? inbox.value : [] })} />;
+  const profile = LOOK_ON ? await loadProfile(searches, undefined, board) : null;
+  const held = <HeldBoard view={board.view} lists={heldLists({ ...board, notes: inbox.ok ? inbox.value : [] })} anchors={!profile} />;
+  return (
+    <div className="space-y-10">
+      {LOOK_ON && <p className="max-w-[70ch] text-sm text-muted">A car that only asks too much is counted as excluded here. If it&apos;s worth waiting for, Auto search lists it under &ldquo;Waiting for a better price&rdquo;.</p>}
+      {profile && <ProfileGroups groups={profile.board.groups} />}
+      {held}
+      <ScrollToHash />
+    </div>
+  );
 }
 
 /** The cars of the collector's last run that aren't picks, each with why. */

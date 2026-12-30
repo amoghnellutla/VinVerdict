@@ -849,7 +849,7 @@ function titleSaid(text: string): TitleStatus {
   // Sellers' shorthand "R title", "r-title", "R/title" (Dec 15: a 2023 Accord Hybrid on Facebook said only "38k miles
   // r-title"). Not "s title": "the car's title" would read as salvage.
   if (hasUnnegated(text, /\b(rebuilt|rebuild|reconstructed|restored) title\b|\brebuilt\b(?! (?:engine|transmission|motor|trans)\b(?!:))|(?<![\w'\u2019])r[- /]title\b/)) return "rebuilt";
-  if (hasUnnegated(text, /\bflood(ed)?\b|water damage/)) return "flood";
+  if (hasUnnegated(text.replace(/\bfree (?:from|of) (?:any )?(?:water|flood)(?: or (?:water|flood))? damage\b/g, " "), /\bflood(ed)?\b|water damage/)) return "flood";
   // The lemon-law brand, not "lemon yellow paint" or a "lemon tree air freshener".
   if (hasUnnegated(text, /\blemon[- ](law|title|buy ?back|brand)|\b(is|was|a|declared|deemed) (a )?lemon\b(?! (yellow|green|tree|scent|fresh|colou?r|paint))|\bmanufacturer buy ?back\b/)) return "lemon";
   // Craigslist's "title status: parts only" is a junk-type brand: the car can't be registered for the road.
@@ -879,11 +879,14 @@ const SAID_ACCIDENT = /\baccidents?\b|\bcollision\b|fender[- ]bender|\b(?:frame|
 // title history" (Cars.com), "accident history", "accident records". ("The police accident report" still counts.)
 const ACCIDENT_AS_REPORT_TOPIC = /\b(?:ownership,? )?accidents?,? (?:(?:and |& )?(?:title|ownership|service|damage) )?(?:history|records?|checks?)\b/g;
 
+/** What a cover pays for, and a whole list denied at once ("never had any accident or body damage"): neither says this car had one. */
+const NOT_THIS_CARS = /\b(?:covers?|protects? (?:against|from)) (?:\w+ ){0,2}(?:collision|body|hail|front[- ]end|rear[- ]end) damage\b|\bnever had (?:an?y? )?accidents? (?:or|nor) (?:\w+ )?damage\b/g;
+
 /** One accident of this car's, in the seller's words: "minor accident in 2022, rear bumper replaced", "was in a small accident". */
 const OWN_ACCIDENT = /\b(?:minor|small|light|slight|prior|previous|one|1) (?:front[- ]end |rear[- ]end |parking lot )?(?:accident|collision|fender[- ]bender)\b[^.!?]{0,60}\b(?:repaired|replaced|fixed|repainted)\b|\b(?:car|it|vehicle) (?:was|has been) (?:in|involved in) (?:a|an|one) (?:minor |small |light )?(?:accident|collision|fender[- ]bender)\b/;
 
 function findAccident(text: string): AccidentStatus {
-  const t = text.replace(SAFETY_FEATURE, " ").replace(ACCIDENT_AS_REPORT_TOPIC, " ");
+  const t = text.replace(SAFETY_FEATURE, " ").replace(ACCIDENT_AS_REPORT_TOPIC, " ").replace(NOT_THIS_CARS, " ");
   // "0 accidents reported" (CarGurus) contains "accidents reported": "none" phrases come out first.
   if (hasUnnegated(t.replace(new RegExp(HISTORY_NONE.source, "g"), " "), HISTORY_ACCIDENT)) return "reported";
   // A history box that says none, and the seller naming one accident and what was fixed: the two disagree, and the bad

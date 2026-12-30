@@ -11,12 +11,15 @@ import { collectorKeyInfo, listSearches } from "@/lib/searches/store";
 import { GENERATIONS } from "@/lib/cars/generations";
 import { agoWords } from "@/lib/searches/until";
 import { generationPrices } from "@/lib/searches/generation-price";
+import { watchAction } from "@/app/actions/searches";
 import { BestBoard } from "@/components/searches/BestBoard";
+import { LookBoard } from "@/components/searches/LookBoard";
 import { ProfileBoard } from "@/components/searches/ProfileBoard";
 import { LastRunCard } from "@/components/searches/LastRunCard";
 import { YourPc } from "@/components/agent/YourPc";
+import { emptyBest } from "@/lib/searches/look";
 import { genRowsOnce } from "./board-data";
-import { loadBoard, loadLastRun, loadProfile } from "./load";
+import { loadBoard, loadLastRun, loadProfile, LOOK_ON, lookOf } from "./load";
 
 export const metadata: Metadata = { title: "Auto search" };
 
@@ -25,7 +28,7 @@ export default function SearchesPage() {
     <>
       <OwnerHub
         active="/searches"
-        description="Say what you're shopping for. Every day VinVerdict searches the whole US (dealers and private sellers) and your PC adds Facebook Marketplace and Craigslist; every car found is checked (VIN, scam signs, price) and ranked out the door."
+        description="VinVerdict searches the US every day and checks every car it finds."
       />
       <Suspense fallback={<p className="text-muted">Loading your searches…</p>}>
         <Searches />
@@ -109,10 +112,12 @@ function SetupSteps() {
 
 async function BestSoFar({ searches }: { searches: SavedSearch[] }) {
   if (!searches.some((s) => s.active)) return null;
-  const profile = await loadProfile(searches);
-  if (profile) return <ProfileBoard b={profile.board} />;
-  const { view } = await loadBoard(searches);
-  return <BestBoard view={view} />;
+  const board = await loadBoard(searches);
+  const profile = await loadProfile(searches, undefined, board);
+  const look = LOOK_ON ? lookOf(board, profile?.board.scan.next ?? null) : null;
+  const under = look && <LookBoard view={look} onWatch={watchAction} />;
+  if (profile) return <ProfileBoard b={profile.board} look={look ? { board: under, none: emptyBest(look) } : undefined} />;
+  return <div className="space-y-6"><BestBoard view={board.view} none={look && emptyBest(look)} />{under}</div>;
 }
 
 /**

@@ -391,6 +391,7 @@
     "src/app/actions/searches.ts:trackAction": "making and editing his searches",
     "src/app/actions/searches.ts:dropReportAction": "making and editing his searches",
     "src/app/actions/searches.ts:putBackAction": "making and editing his searches",
+    "src/app/actions/searches.ts:watchAction": "making and editing his searches",
     "src/app/actions/share.ts:shareStateAction": "sharing from the phone",
     "src/app/actions/share.ts:newShareKeyAction": "sharing from the phone",
     "src/app/actions/share.ts:removeShareKeyAction": "sharing from the phone",

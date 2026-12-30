@@ -14,7 +14,7 @@ import { adFault } from "./gates";
 
 /** Gas prices are only for the five years after: a page never waits long for them, last year's average stands in and is said. */
 const FUEL_WAIT_MS = 1_500;
-const gasNow = () => Promise.race([getFuelPrices().then((p) => p?.regular ?? null).catch(() => null), new Promise<null>((done) => setTimeout(() => done(null), FUEL_WAIT_MS).unref?.())]);
+export const gasNow = () => Promise.race([getFuelPrices().then((p) => p?.regular ?? null).catch(() => null), new Promise<null>((done) => setTimeout(() => done(null), FUEL_WAIT_MS).unref?.())]);
 
 /**
  * What's known to be wrong with the car, for its cost: a repair its own ad names has no price yet, so its cost has no top
