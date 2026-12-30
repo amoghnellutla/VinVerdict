@@ -28,6 +28,17 @@ export function decodedName(d: Pick<DecodedVin, "make" | "model"> | null | undef
   return m && /^toyota$/i.test(d?.make ?? "") ? { make: "Scion", model: m[1] } : { make: d?.make ?? null, model: d?.model ?? null };
 }
 
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(plugin)?hybrid$/, "");
+/** A BMW the ad names by its family and NHTSA by its badge ("3 Series", "328d"), or the other way round. */
+export function sameFamily(ad: string, nhtsa: string, make: string | null | undefined): boolean {
+  const [a, b] = [plain(ad), plain(nhtsa)];
+  const family = (x: string) => (/^bmw$/i.test(make ?? "") ? /^(\d)(?:series|\d\d(?!\d))/.exec(x)?.[1] ?? null : null);
+  return (a.endsWith("series") || b.endsWith("series")) && family(a) !== null && family(a) === family(b);
+}
+/** Whether an ad's model and NHTSA's are one car's: either name starts with the other ("Camry", "Camry Hybrid"), or one family. */
+export const sameModel = (ad: string, nhtsa: string, make: string | null | undefined): boolean =>
+  plain(ad).startsWith(plain(nhtsa)) || plain(nhtsa).startsWith(plain(ad)) || sameFamily(ad, nhtsa, make);
+
 /**
  * What the server adds to a found car while the owner's policy is on (./stamp.ts). A row that has it is always judged by
  * the policy (lib/searches/eligibility `decide`), so a page that forgets to pass the policy can't fall back to older rules.

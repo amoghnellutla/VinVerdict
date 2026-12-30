@@ -29,6 +29,8 @@ CUT_ANY = 395
 SPLIT_MOST = 4
 BACKOFF = (6, 12, 24, 48)
 LINE_DAYS = 10
+# Listing pages opened on one site in a run (the same as VinVerdict's own re-checks: lib/searches/listed-plan).
+SITE_PAGES = 4
 LINE_MOST = 3000
 
 
@@ -182,7 +184,7 @@ class Turns:
         self.asks = profile.get("asks") if isinstance(profile.get("asks"), dict) else {}
         # The first new-car room is a guess for a server that didn't say.
         self.room = profile["room"] if _num(profile.get("room")) is not None else 100
-        self.cars = {"read": 0, "saved": 0, "noRoom": 0, "ruledOut": 0, "cut": 0}
+        self.cars = {"read": 0, "saved": 0, "noRoom": 0, "ruledOut": 0, "cut": 0, "unread": 0}
         keys = {j["key"] for j in self.all}
         self.m["done"] = {k: t for k, t in self.m["done"].items() if k in keys and isinstance(t, (int, float))}
         self.m["round"] = self.m["round"] if isinstance(self.m.get("round"), (int, float)) else now
@@ -279,7 +281,7 @@ class Turns:
         src.pop("nextRetry", None)
         added = _num(got.get("added")) or 0
         self.room = max(0, self.room - added)
-        for a, b in (("read", cards), ("saved", added), ("noRoom", _num(got.get("over")) or 0), ("ruledOut", sum(v for v in (got.get("out") or {}).values() if _num(v)))):
+        for a, b in (("read", cards), ("saved", added), ("noRoom", _num(got.get("over")) or 0), ("unread", _num(got.get("unread")) or 0), ("ruledOut", sum(v for v in (got.get("out") or {}).values() if _num(v)))):
             self.cars[a] += b
         self.m["yield"][k] = round(0.5 * float(self.m["yield"].get(k, 0)) + 0.5 * self.offer(job, got.get("opens") or [], now), 3)
         if cards >= CUT_AT.get(job["site"], CUT_ANY):
@@ -329,13 +331,17 @@ class Turns:
             good += share <= 0.8
             # Under half is nearly always a down payment shown as the price: last, not left out.
             score = 1.5 if share < 0.5 else round(share, 3)
-            # The big sites' cards already say what a page would; these three don't.
-            if job["kind"] in ("cl", "fb") and o["u"] not in line:
+            # Craigslist's and Facebook's cards leave out most of what their pages say. The big sites' cards say it, except
+            # the VIN on nearly all of them (stored cards of Dec 25: 402 of 418), and a car with no VIN can't be checked.
+            if (job["kind"] in ("cl", "fb") or o.get("n") == 1) and o["u"] not in line:
                 line[o["u"]] = {"s": score, "at": now}
         return good
 
-    def to_open(self, now: float, n: int, opened: set, key_of, skip=lambda u: False) -> list[str]:
-        """The listings to open: two in three the best priced, the rest the ones that waited longest."""
+    def to_open(self, now: float, n: int, opened: set, key_of, skip=lambda u: False, site_of=None) -> list[str]:
+        """The listings to open: two in three the best priced, the rest the ones that waited longest. With `site_of`, a
+        site gets SITE_PAGES of them; only Craigslist and Facebook get more, when places are left. A Facebook page seldom
+        gives a VIN (24 of 193 opened by Dec 25) and is often the cheapest, so by price alone it would take every place, and
+        a burst of pages is what a big site's bot check answers."""
         line = self.m["line"]
         for u in [u for u, x in line.items() if key_of(u) in opened]:
             del line[u]
@@ -347,15 +353,30 @@ class Turns:
         for u in drop:
             del line[u]
         # One on a site that refused this run keeps its place.
-        best = [u for u in best if u in line and not skip(u)]
-        first = best[:n - n // 3]
-        late = sorted((u for u in best if u not in first), key=lambda u: (line[u]["at"], u))
-        return first + late[:n - len(first)]
+        best = [u for u in best if u in line and not skip(u) and not (site_of and self.resting("page:" + site_of(u), now))]
+        late = sorted(best, key=lambda u: (line[u]["at"], u))
+        out: list[str] = []
+        used: dict[str, int] = {}
+        for rows, upto, spare in ((best, n - n // 3, False), (late, n, False), (best, n, True)):
+            for u in rows:
+                site = site_of(u) if site_of else ""
+                if len(out) >= upto:
+                    break
+                if u not in out and (not site_of or used.get(site, 0) < SITE_PAGES or (spare and site in ("craigslist", "facebook"))):
+                    out.append(u)
+                    used[site] = used.get(site, 0) + 1
+        return out
 
-    def put_back(self, url: str, now: float) -> None:
-        """Its page asked for a bot check: it goes to the back of the line, so it can't take a place every run."""
+    def put_back(self, url: str, now: float, site: str | None = None) -> None:
+        """Its page asked for a bot check: it goes to the back of the line, so it can't take a place every run, and the
+        site's listing pages are left alone, longer after each refusal (its searches have their own count)."""
+        if site:
+            self.rest("page:" + site, now)
         if url in self.m["line"]:
             self.m["line"][url] = {"s": 1.5, "at": now}
+
+    def page_read(self, site: str) -> None:
+        self.m["sources"].pop("page:" + site, None)
 
     def was_opened(self, url: str) -> None:
         self.m["line"].pop(url, None)
@@ -408,6 +429,8 @@ class Turns:
         if j["failed"] or j["refused"] or j["left"]:
             parts.append(", ".join(f"{j[k]} {w}" for k, w in (("failed", "showed nothing"), ("refused", "refused"), ("left", "left for the next run")) if j[k]))
         parts.append(f"{c['read']} cars read, {c['saved']} new saved" + (f", {c['noRoom']} not saved for lack of room" if c["noRoom"] else "") + (f", {c['ruledOut']} ruled out by their own ad" if c["ruledOut"] else ""))
+        if c["unread"]:
+            parts.append(f"{c['unread']} cards couldn't be read as a car")
         if c["cut"]:
             parts.append(f"{c['cut']} list{'s' if c['cut'] != 1 else ''} longer than the site shows: split by year next time where possible")
         parts.append(f"this round: {r['read']} of {r['total']} searches read" + (f", the last ones around {r['next'][:16].replace('T', ' ')} UTC" if r["next"] else ""))

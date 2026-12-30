@@ -26,7 +26,14 @@ describe("the check's listing text carries what the site states (live audit 2026
   });
   it("the seller's own words come first and aren't repeated", () => {
     const t = checkText(r(car({ cleanTitle: true, accident: "none", adText: "2013 Camry Hybrid, clean title, no accidents" })));
-    expect(t).toBe("2013 Camry Hybrid, clean title, no accidents");
-    expect(checkText(r(car({ cleanTitle: true, adText: "2013 Camry Hybrid XLE" })))).toBe("2013 Camry Hybrid XLE\nClean title");
+    expect(t).toBe("2013 Camry Hybrid, clean title, no accidents\nVIN 4T1BD1FK0DU091227");
+    expect(checkText(r(car({ vin: null, cleanTitle: true, adText: "2013 Camry Hybrid XLE" })))).toBe("2013 Camry Hybrid XLE\nClean title");
+  });
+  it("a VIN saved with the listing is checked, though neither its card nor its words name one", () => {
+    const known = { ...r(car({ vin: null })), vin: "4T1BD1FK0DU091227" };
+    expect(parseListing(checkText(known)).vin).toBe("4T1BD1FK0DU091227");
+    expect(parseListing(checkText({ ...known, car: car({ vin: null, adText: "2013 Toyota Camry Hybrid LE\n$7,500\n132,023 miles" }) })).vin).toBe("4T1BD1FK0DU091227");
+    // The ad's own VIN, even a mistyped one, is never joined by another.
+    expect(checkText({ ...known, car: car({ vin: null, adText: "2013 Camry Hybrid VIN 4T1BD1FK9DU091227" }) })).not.toContain("4T1BD1FK0DU091227");
   });
 });

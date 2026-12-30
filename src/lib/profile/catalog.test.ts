@@ -151,6 +151,15 @@ describe.skipIf(EPA_COUNT === 0)("EPA's published numbers", () => {
     const v = variantsFor({ year, make, model, decoded: null }).variants.find((x) => x.id === id);
     expect(v).toMatchObject({ mpg, gearbox, displacementL: displ });
   });
+  it.each<[string, string, string, number, number]>([["BMW", "330i", "Sport", 28, 30], ["AUDI", "A4", "Premium", 0, 30], ["MERCEDES-BENZ", "C-Class", "C300", 27, 30]])("a %s %s (%s) with no drive in its decode may be the all-wheel one, whose rating is lower", (make, model, trim, low, high) => {
+    const year = make === "MERCEDES-BENZ" ? 2024 : 2020;
+    const decoded = { vin: "TEST", year, make, model, trim, body: "Sedan/Saloon", doors: 4, driveType: null, fuel: "Gasoline", electrification: make === "MERCEDES-BENZ" ? "Mild HEV (Hybrid Electric Vehicle)" : null, displacementL: 2, cylinders: 4, transmission: null, transmissionKind: null } as unknown as DecodedVin;
+    const of = (d: Partial<DecodedVin>) => specFor({ year, make, model, decoded: { ...decoded, ...d } }, 30).mpg!;
+    expect(of({}).low).toBeLessThan(30);
+    if (low) expect(of({})).toMatchObject({ low, high });
+    expect(of({ driveType: "4x2" })).toMatchObject({ low: high, high });
+    expect(of({ driveType: "AWD/All-Wheel Drive" }).high).toBeLessThan(30);
+  });
   it("NHTSA's code for a 2025 Camry (\"80 Series\") isn't a trim: its front-drive hybrids stay possible, the all-wheel ones don't", () => {
     const decoded = { vin: "TEST", year: 2025, make: "TOYOTA", model: "Camry", trim: "80 Series", body: "Sedan/Saloon", doors: 4, driveType: "4x2", transmission: "Continuously Variable Transmission (CVT)", transmissionKind: "automatic", fuel: "Gasoline", displacementL: 2.5, cylinders: 4, electrification: "Strong HEV (Hybrid Electric Vehicle)", errorCode: "0", errorText: "", clean: true } as unknown as DecodedVin;
     const { variants, ruledOut } = variantsFor({ year: 2025, make: "Toyota", model: "Camry", trim: null, hybrid: true, decoded });

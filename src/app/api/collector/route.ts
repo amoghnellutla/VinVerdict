@@ -803,6 +803,8 @@ export async function POST(request: Request) {
       const c = why ? null : carOfCard(x);
       return c?.url ? [{ car: namedCar(c, x.t), title: x.t }] : [];
     });
+    // Cards that name no price or year (or aren't cards): said, never dropped in silence. A site whose cards all land here has changed.
+    let unread = items.length - read.length - left.length;
     await toMarket(read.map((x) => x.car));
     const urls = [...new Set(read.map((x) => x.car.url!))];
     // What's saved for these links. Without its own function (20261228_slots.sql), the search's whole list, which stops at
@@ -826,6 +828,7 @@ export async function POST(request: Request) {
       if (why && !correct) return [];
       if (all.cut && !c.adText && opened.has(c.url!) && !had.has(c.url!)) { held++; return []; }
       const row = toRow(why === "manual" || why === "body" ? { ...c, adSays: why } : c, sourceOf(c.url!));
+      if (!row) unread++;
       return row ? [{ ...row, why }] : [];
     });
     const isNew = (r: (typeof rows)[number]) => !had.has(r.url) && !r.car.adText;
@@ -839,7 +842,7 @@ export async function POST(request: Request) {
       : await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows, p_run: "collector" });
     if (added.data === -2) return "stale" as const;
     if (added.error || typeof added.data !== "number" || added.data < 0) return null;
-    return { read: items.length, fits: save.filter((r) => !r.why), added: added.data, left: left.slice(0, 20), over: over.length, held, out };
+    return { read: items.length, fits: save.filter((r) => !r.why), added: added.data, left: left.slice(0, 20), over: over.length, held, out, unread };
   };
 
   if (body.op === "add") {
@@ -850,9 +853,10 @@ export async function POST(request: Request) {
       if (got === "stale") return NextResponse.json({ error: STALE, stale: true }, { status: 409 });
       if (!got) return bad("Couldn't save the listings.", 503);
       // Which to open first is the PC's to work out over the whole run: each car's model and year (`k`, for the middle asking
-      // price it was given) and price. No mid-run good deals: the run's own review says what they are.
-      const opens = got.fits.filter((r) => !r.car.adText).map((r) => ({ u: r.url, score: 0.9, price: r.price, k: askKey(r.car) }));
-      return NextResponse.json({ read: got.read, matched: got.fits.length, added: got.added, kept: got.fits.map((r) => r.url), left: got.left, open: opens.map((x) => x.u), opens, leads: [], deals: [], drops: [], over: got.over, held: got.held, out: got.out });
+      // price it was given) and price. No mid-run good deals: the run's own review says what they are. `n`: no VIN on its card,
+      // so only its own page can say which car it is: nothing about it can be verified, on any site, until that's read.
+      const opens = got.fits.filter((r) => !r.car.adText).map((r) => ({ u: r.url, score: 0.9, price: r.price, k: askKey(r.car), ...(r.vin ? {} : { n: 1 }) }));
+      return NextResponse.json({ read: got.read, matched: got.fits.length, added: got.added, kept: got.fits.map((r) => r.url), left: got.left, open: opens.map((x) => x.u), opens, leads: [], deals: [], drops: [], over: got.over, held: got.held, out: got.out, unread: got.unread });
     }
     const saved = await saveCards(s, body.items, "collector");
     if (!saved) return bad("Couldn't save the listings.", 503);

@@ -598,7 +598,7 @@ const NOT_ASKING_BEFORE = /(?:\b(?:msrp|retail|original|list|market (?:value|pri
 const NOT_ASKING_AFTER = new RegExp(
   // A fee name with no amount of its own after it names this amount ("$969 Delivery Fee"); "$21,995 Dealer Prep Fee $699" doesn't.
   String.raw`^\s*\*?\s*(?:(?:${DEALER_FEE_WORDS}|${STATE_FEE_WORDS})(?: [a-z-]+)? fees?\b(?![^$\d]{0,12}\$?\s?\d)|` +
-    /(?:\/|per\b|a month|monthly|down|deposit|fee(?!s not (?:disclosed|included|specified)\b)|doc|processing|below|under|above|over|off|less|(?:price )?drop(?:ped)?\b(?![^$\d]{0,20}\$\s?\d)|savings|in savings|to the bank|in (?:repairs|work|upgrades|mods|parts)|refundable|amount financed|financed|total of|invested|market value|value\b|trade|est(?:imated)?\.? (?:value|payment))/.source +
+    /(?:\/|per\b|a month|monthly|down|deposit|fee(?!s not (?:disclosed|included|specified)\b)|doc|processing|below|under|above|over|off|less|(?:price )?drop(?:ped)?\b(?!s? (?:notifications?|alerts?)\b)(?![^$\d]{0,20}\$\s?\d)|savings|in savings|to the bank|in (?:repairs|work|upgrades|mods|parts)|refundable|amount financed|financed|total of|invested|market value|value\b|trade|est(?:imated)?\.? (?:value|payment))/.source +
     ")",
 );
 
@@ -629,6 +629,9 @@ function readPrice(text: string, docFee: number | null, checkText: string, mixed
   const top = all[0].n;
   return reconcilePrice(top, priceCandidates(checkText), text, docFee, mixed);
 }
+
+/** An amount the ad marks as another country's money ("CAD $13,000", "C$13,000", "$13,000 Canadian", "$214,000 MXN"): never a US price. "$13,000 / Canadian car" is about the car, and "Riverside, CA$9,500" is California. */
+const FOREIGN_MONEY = /(?:\b(?:cad|cdn|mxn|aud|nzd)\s?\$?|(?:(?<!,\s?)\bca|\b(?:c|mx|au|nz))\$)\s?\d[\d,]*(?:\.\d\d)?|\$\s?\d[\d,]*(?:\.\d\d)?\s?(?:cad|cdn|mxn|aud|nzd|canadian(?! (?:cars?|vehicles?|trucks?|suvs?|sedans?|import(?:s|ed)?|specs?|models?|versions?|titles?|titled|built|made|owned|market|history|registration)\b)|pesos?)\b/gi;
 
 /** Amounts that could be the asking price, in order of trust: labelled, then a bare number with a price word, then any dollar amount. */
 function priceCandidates(text: string): { n: number; labelled: boolean }[] {
@@ -759,13 +762,13 @@ function readMiles(page: string): { miles: number | null; unsure?: number[] } {
     // "This LOW MILEAGE 2013 Toyota Camry...": a model year after the word, not 2,013 miles (a dealer's card, Dec 11:
     // it made the real "90,672 mi." unsure).
     if (!m[2] && /^(?:19[89]\d|20[0-4]\d)$/.test(m[1]) && /^\s*(?!mi\b|miles\b)[a-z]/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue;
-    // "...with similar mileage" and, on the next line, "3-Year Reliability Forecast": a span of time, not 3 miles.
-    if (/^[\s-]*(?:years?|yrs?|months?|mos?|days?)\b/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10))) continue;
+    // "...with similar mileage" and, on the next line, "3-Year Reliability Forecast": a span of time, not 3 miles. "98,000 miles: 1 owner" isn't 1 mile either.
+    if (/^[\s-]*(?:years?|yrs?|months?|mos?|days?|(?:previous |prior )?owners?|accidents?|keys?)\b/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 20))) continue;
     const n = parseNumber(m[1], m[2]);
     if (ok(n) && n > 0) seen.push(n);
   }
   // 2) "183,086 mi", "150k miles", "4,100 original miles", "42k on it" - ones that aren't service history.
-  const free = new RegExp(String.raw`(?<![\d,.$])${num}\s*(?:(?:original|actual|true|highway|hwy|total)\s+)?(?:miles\b|mi\b|mileage\b(?!:?\s*\d)|on (?:it|the clock|the odometer)\b)`, "g");
+  const free = new RegExp(String.raw`(?<![\d,.$])${num}\s*(?:(?:original|actual|true|highway|hwy|total)\s+)?(?:miles\b(?!\s*:\s*(?:\d{1,3},\d{3}|\d{5,6}|\d{2,3}(?:\.\d)?\s*k)\b)|mi\b|mileage\b(?!:?\s*\d)|on (?:it|the clock|the odometer)\b)`, "g");
   for (const m of text.matchAll(free)) {
     // Only the words on the reading's own line count before it (when the text keeps its lines).
     const before = text.slice(Math.max(0, m.index - 25), m.index).split("\n").pop()!;
@@ -800,7 +803,7 @@ function odometerKmOf(text: string): number | null {
 
 function findShortMiles(text: string): number | null {
   // 3) Short texts: a bare "165k" that isn't money ("$9k", "9k cash/obo/firm/down") or service history.
-  for (const m of text.matchAll(/(?<![\d,.$])(\d{2,3}(?:\.\d)?)\s*k\b(?!\s*(?:cash|obo|firm|down|or best|negotiable|\$))/g)) {
+  for (const m of text.matchAll(/(?<![\d,.$])(\d{2,3}(?:\.\d)?)\s*k\b(?!\s*(?:cash|obo|firm|down|or best|negotiable|\$|kms?\b|kilomet))/g)) {
     const before = text.slice(Math.max(0, m.index - 25), m.index);
     if (/\b(?:asking|price|for|at|every|by|after|before)\s*$|\$\s*$/.test(before)) continue;
     const n = parseNumber(m[1], "k");
@@ -1336,7 +1339,7 @@ export function parseListing(input: string): ParsedListing {
   // The whole page, not only this car's part: a term "every advertised price" has is often printed under the other cars.
   const feeSaid = findDocFee(text, raw.replace(URL_RE, " "), place?.slice(-2) ?? null);
   const docFeeSaid = feeSaid.fee;
-  const priced = readPrice(text, docFeeSaid, normalizeText(withoutPriceLists(carRaw).replace(URL_RE, " ")), mixed);
+  const priced = readPrice(text.replace(FOREIGN_MONEY, " "), docFeeSaid, normalizeText(withoutPriceLists(carRaw).replace(URL_RE, " ")).replace(FOREIGN_MONEY, " "), mixed);
   // A cash price and a lower price that needs the dealer's financing are two labelled choices, not two unexplained
   // prices: the cash price is the price, the other is kept with its condition (never as the cash price).
   const options = priceOptionsOf(text);

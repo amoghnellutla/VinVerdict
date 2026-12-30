@@ -30,10 +30,10 @@ export type PriceTerms = {
 };
 
 const MONEY = /\$\s?(\d{1,3}(?:,\d{3})+|\d{2,5})(?:\.\d\d)?\b/g;
-const CHARGE = /\b(?:fee|fees|charge|package|pkg|prep|reconditioning|recon|etch(?:ing)?|add-?on|protection|filing|processing|documentation|doc|nitrogen|tint|lojack|gps|anti-?theft)\b/i;
+const CHARGE = /\b(?:fee|fees|charge|package|pkg|prep|reconditioning|recon|etch(?:ing)?|add-?on|protection|filing|processing|documentation|doc|nitrogen|tint|lojack|gps|anti-?theft|accessor(?:y|ies))\b/i;
 const REQUIRED = /\b(?:mandatory|required|non-?negotiable|not optional|must (?:be )?(?:pay|paid|purchase|purchased|add|added)|on (?:every|all) (?:vehicles?|cars?|sales?)|will be added|is added|added to (?:the |every |all |our )?(?:advertised |sale |listed )?(?:price|sale|vehicle)s?)\b/i;
 const OUTSIDE = /\b(?:not included|does(?:n'?t| not) include|excludes?|excluding|plus|in addition|on top|extra|will be added|is added|added to|before)\b/i;
-const INSIDE = /\b(?:included in (?:the |our )?(?:advertised |sale |listed )?price|price includes|already included|fees?(?:\/add-ons)? included)\b/i;
+const INSIDE = /\b(?:(?<!\b(?:not|never|\w+n['’]t)\s+(?:be\s+)?)included in (?:the |our )?(?:advertised |sale |listed )?price|price includes|already included|fees?(?:\/add-ons)? included)\b/i;
 const OPTIONAL = /\b(?:optional|if desired|available for|waived|no (?:mandatory|required|additional|hidden|doc(?:umentation)?|dealer)|not (?:mandatory|required))\b/i;
 const FINANCE = /\b(?:price|discount|offer|savings|rebate|special)\b[^.!?\n]{0,90}\b(?:requires?|must|only (?:with|if|when)|contingent|when you|with (?:qualif\w+ |approved )?(?:dealer )?financ|if you|when financ|subject to)\b[^.!?\n]{0,60}\bfinanc|\bmust finance\b|\bfinance price\b|\b(?:discount|savings|rebate|bonus) (?:for|with) financing\b/i;
 const TRADE = /\b(?:price|discount|offer|savings|special)\b[^.!?\n]{0,90}\b(?:requires?|must|only (?:with|if|when)|contingent|with (?:a |your )?(?:qualif\w+ |eligible )?trade|when you)\b[^.!?\n]{0,60}\btrade|\bmust (?:have a )?trade\b|\btrade-?in (?:is )?(?:required|assistance included)\b/i;
@@ -50,6 +50,13 @@ const ABOUT_PRICE = /\b(?:vehicles?|cars?|models?|units?|price|discount|offer|sp
 const FROM_LABEL = String.raw`(?:retail|msrp|list|regular|original|was|market)(?: (?:price|value))?`;
 const OFF_LABEL = String.raw`(?:(?:internet|dealer|online|web|cash|special|promo\w*|manager['’]?s)\s+)*(?:discount|savings|rebate|promotion|special|off|you save)`;
 const amountsAfter = (label: string, text: string) => [...text.matchAll(new RegExp(String.raw`\b(${label})\b\s*:?\s*[-–−]?\s*\$\s?(\d{1,3}(?:,\d{3})+|\d{2,6})(?!\d|,\d)`, "gi"))].map((m) => ({ n: Number(m[2].replace(/,/g, "")), label: m[1].toLowerCase() }));
+
+const PACKAGE = String.raw`\b(?:package|pkg|protection|etch(?:ing)?|nitrogen|tint|lojack|anti-?theft|add-?ons?|accessor(?:y|ies))\b`;
+/** Both in one clause: "premium package, all required service done" requires no package. */
+const DEMANDED = new RegExp(`${PACKAGE}[^,;]{0,60}(?:${REQUIRED.source})|(?:${REQUIRED.source})[^,;]{0,60}${PACKAGE}`, "i");
+/** The sentence that requires a dealer's package without giving its price ("a mandatory protection package is added"); null when none does. */
+export const unpricedExtra = (text: string | null | undefined): string | null =>
+  (text ?? "").split(/(?<=[.!?])\s+|\n+/).find((s) => DEMANDED.test(s) && !/\$\s?\d/.test(s) && !INSIDE.test(s) && !OPTIONAL.test(s.replace(/\bnot optional\b/gi, "mandatory")) && !SOME.test(s))?.trim() ?? null;
 
 /** The discount the page's own three numbers agree on ("Retail $13,966, Internet Discount -$2,000, Internet Price $11,966"). */
 function promoOf(text: string): PriceTerms["promo"] {

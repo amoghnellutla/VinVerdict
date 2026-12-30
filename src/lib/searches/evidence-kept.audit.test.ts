@@ -8,7 +8,8 @@ import { vinCheckDigit } from "@/lib/vin";
 import { decide, twinsByVin } from "./eligibility";
 import { deepOk } from "./fixtures/deep-ok";
 import { collectorFound, readAll } from "./read-all";
-import { reviewFound, sightingsOf, type Reviewed, type Sighting } from "./review";
+import { profileSearchInput } from "@/lib/profile/policy";
+import { reviewFound, sightingsOf, VIN_MATCH_TEXT, type Reviewed, type Sighting } from "./review";
 import { reviewForUrls } from "./review-urls";
 import { backing } from "./run-view";
 import type { FoundListing, FoundRow } from "./store";
@@ -185,6 +186,12 @@ describe("a list that wasn't read to its end is never taken for all of it", () =
     const deepOf = (r: Reviewed) => deepOk(r, NOW);
     expect(backing([lot[0].url], await at({ rows: [] }), deepOf).size).toBe(0);
     for (const x of [{ rows: null }, { rows: [], cut: true }]) expect(backing([lot[0].url], await at(x), deepOf).get(lot[0].url)).toMatchObject({ wait: true });
+  });
+  it("nationwide, a car the run didn't name is judged on the same VIN record as on the board; the old searches ask as before", async () => {
+    const marker = { ...SEARCH, ...profileSearchInput("08540"), id: 9, active: true } as SavedSearch;
+    const says = async (s: SavedSearch) => (await reviewForUrls([{ s, rows: lot }], [], 1_000)).some((r) => r.flags.some((f) => f.text === VIN_MATCH_TEXT));
+    expect(await says(marker)).toBe(true);
+    expect(await says(SEARCH)).toBe(false);
   });
   it("the collector's 500 cheapest: read on when the function for it is there, else said to be cut", async () => {
     const all = Array.from({ length: 1_300 }, (_, k) => ({ id: k + 1 }));

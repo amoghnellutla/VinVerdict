@@ -188,6 +188,11 @@ export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "
   if (!car?.adText) return car;
   if (/craigslist\.org/.test(url) && car.seller === "private" && /^for sale by dealer\b/im.test(car.adText)) return { ...car, seller: "dealer" };
   let out = feeWordsFixed(car);
+  // Saved before the reader knew its make (Dec 25: four Lincoln MKZ Hybrids): with no name at all it was never shown.
+  if (!car.make && !car.model) {
+    const l = parseListing(car.adText.split(FB_NOT_THIS_CAR)[0]);
+    if (l.make && l.model && l.year === car.year) out = { ...out, make: l.make, model: l.model };
+  }
   if (/facebook\.com/.test(url)) {
     const own = car.adText.split(FB_NOT_THIS_CAR)[0];
     if (own !== car.adText) {
@@ -248,10 +253,11 @@ export function dealerSignsOf(text: string): string | null {
   return signs.length ? (signs.length > 1 ? `${signs.slice(0, -1).join(", ")} and ${signs.at(-1)}` : signs[0]) : null;
 }
 
-/** The VIN an Autolist link names ("autolist.com/listings/<VIN>", the bookmark's form of its cards' links): every
- * Autolist card links to its car by VIN. Only a VIN whose check digit is right. Null for any other site. */
+/** The VIN a listing's own address names: every Autolist card ("autolist.com/listings/<VIN>", the bookmark's form of its
+ * links) and every TrueCar one ("truecar.com/used-cars-for-sale/listing/<VIN>/2014-honda-accord/") links to its car by VIN.
+ * Only a VIN whose check digit is right. Null for any other site. */
 export function linkVin(url: string): string | null {
-  const m = /^https:\/\/(?:www\.)?autolist\.com\/listings\/([A-HJ-NPR-Z0-9]{17})\/?$/i.exec(url);
+  const m = /^https:\/\/(?:www\.)?(?:autolist\.com\/listings|truecar\.com\/used-cars-for-sale\/listing)\/([A-HJ-NPR-Z0-9]{17})(?:[/?#]|$)/i.exec(url);
   const c = m ? checkVin(m[1]) : null;
   return c?.ok ? c.vin : null;
 }
@@ -267,6 +273,26 @@ export function cardAside(card: { u: string; t: string }): string | null {
   const want = addressVin(card.u);
   const own = want ? pageCar({ text: card.t }).vins : [];
   return own.length && !own.includes(want!) ? `its page is about another car (VIN ${own[0]})` : null;
+}
+
+/**
+ * A price box whose lines add up to its printed total exactly ("Listing Price $14,876 / Documentation Charge + $85 /
+ * Electronic Filing Fee + $37 / Total Price $14,998"): what he'd pay the dealer is the total, and its fees are in it. Read
+ * as the first line with "Dealer fees ($122) included", the car looked $122 cheaper than it is. Nothing is taken
+ * off for a line that names a tag or title: dealers' own filing charges do too ("Private Tag - Electronic Filing"). A box
+ * with tax, a discount or an optional item is left to the other readers. `first`: the price its lines start from; `fee`:
+ * one of them is the dealer's own fee.
+ */
+export function boxTotal(text: string): { price: number; first: number; lines: number[]; fee: boolean } | null {
+  const flat = text.toLowerCase().replace(/\s+/g, " ");
+  const num = (x: string) => Number(x.replace(/,/g, ""));
+  for (const m of flat.matchAll(/\bprice:? \$(\d{1,3}(?:,\d{3})+) ((?:[a-z][a-z &/().-]{2,60}?:? ?\+? ?\$\d{1,3}(?:,\d{3})* ){1,8})total(?: price)?:? \$(\d{1,3}(?:,\d{3})+)(?![\d,])/g)) {
+    const items = [...m[2].matchAll(/([a-z][a-z &/().-]{2,60}?):? ?\+? ?\$(\d{1,3}(?:,\d{3})*) /g)].map((x) => ({ name: x[1], n: num(x[2]) }));
+    const total = num(m[3]);
+    if (!items.length || items.some((x) => /\b(?:tax(?:es)?|optional|discount|rebate|savings?|trade|down|msrp|month)\b/.test(x.name)) || num(m[1]) + items.reduce((n, x) => n + x.n, 0) !== total) continue;
+    return { price: total, first: num(m[1]), lines: items.map((x) => x.n), fee: items.some((x) => /\b(?:doc\w*|processing|admin\w*|pre-?delivery)\b|\bdealer(?:ship)? (?:fee|charge)s?\b/.test(x.name)) };
+  }
+  return null;
 }
 
 /** One collected card as a market car: year, make, model, price and miles read from its text. */
@@ -302,7 +328,9 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
   // Autotrader's cards print the price without "$" ("Great Price / 21,591"): on a card, a line that is only a
   // comma number (not miles) is its price.
   if (!l.price) {
-    const bare = text.split("\n").map((x) => x.trim()).find((x) => /^\d{1,3},\d{3}$/.test(x));
+    // Never the odometer: a dealer's own page puts "209,489" on its own line under "MILES:" (Dec 30, a $5,796 car).
+    const own = text.split("\n").map((x) => x.trim()).filter(Boolean);
+    const bare = own.find((x, k) => /^\d{1,3},\d{3}$/.test(x) && !/\b(?:miles|mileage|odometer)\b/i.test(own[k - 1] ?? "") && !/^(?:mi|miles)\b/i.test(own[k + 1] ?? ""));
     const n = bare ? Number(bare.replace(",", "")) : 0;
     if (n >= 1_000 && n <= 250_000 && n !== l.miles) l.price = n;
   }
@@ -333,6 +361,11 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
     const field = at > 0 ? lines.slice(Math.max(0, at - 2), at).map((x) => MONEY_LINE.exec(x)?.[1]).find((x) => x != null) : undefined;
     if (field) l.price = Number(field.replace(/,/g, ""));
   }
+  // Only a box that starts from (or ends at) the asking price read above: a private seller's "Purchase price $6,000, new
+  // engine $2,500, total $8,500" under a $7,500 ad adds up too.
+  const found = conditional == null && !about.mixed ? boxTotal(about.raw) : null;
+  const box = found && (!l.price || l.price === found.first || l.price === found.price) ? found : null;
+  if (box) l.price = box.price;
   // "$1", "$299": a placeholder or a payment, not a car's price.
   if (l.price != null && l.price < 500) return null;
   if (!l.price || !l.year) return null;
@@ -381,10 +414,16 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
   const fromPage = blockFacts || several ? null : pageHistory(thisCarPart(text).raw, card.t);
   const hist = blockFacts ?? (fromPage ? { ...fromPage, channel: "listing-text" as const, vin: ownVin, seenAt } : null);
   // An opened page's own words about the dealer's fee: its amount for the state the car is sold in, or why it isn't settled.
-  const feeRead = !privateSite && !about.mixed ? readFee(text) : null;
+  const feeWords = !privateSite && !about.mixed ? readFee(text) : null;
+  // A box with the dealer's fee in it settles it. One without ("Electronic Filing Fee + $37") doesn't when the page says the
+  // fee is on top ("Price does not include $899 dealer documentation fee").
+  const boxed = !!box && (box.fee || !feeWords || ["none", "zero", "included", "financing"].includes(feeWords.kind) || (feeWords.kind === "amount" && box.lines.includes(Math.floor(feeWords.amount ?? 0))));
+  const feeRead = boxed ? null : feeWords;
   const feeSaid = feeRead ? feeOnPage(settledFee(feeRead), [], { price: l.price, state: place?.state ?? null }) : null;
   const feeOpen = feeRead ? feeOpenWords(feeRead, place?.state ?? null) : null;
-  const termsRead = readPriceTerms(about.raw);
+  // The box's own lines are in its total: read again as required charges they'd be added twice.
+  const inBox = (x: string) => !!box?.lines.some((n) => x.includes("$" + n.toLocaleString("en-US")));
+  const termsRead = readPriceTerms(box ? about.raw.split("\n").filter((x) => !inBox(x)).join("\n") : about.raw);
   const said = conditional != null && !termsRead?.condition && !termsRead?.charges?.length && !termsRead?.maybe ? { ...termsRead, maybe: "dealer financing" as const } : termsRead;
   const terms: PriceTerms | null = said || feeOpen || (feeRead?.kind === "by-state") ? { ...said, ...(feeRead?.kind === "by-state" ? { feeByState: feeRead.byState } : {}), ...(feeOpen ? { feeOpen } : {}) } : null;
   const histBad = !!hist && ((hist.accidents != null && hist.accidents > 0) || hist.accidents === null || !!hist.damageReported);
@@ -403,7 +442,7 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
     })(),
     price: l.price,
     miles: tooFewMiles(l.miles, l.year, now) ? null : l.miles,
-    feesIncluded: saysIncluded(about, l.price) ? true : null,
+    feesIncluded: boxed || saysIncluded(about, l.price) ? true : null,
     color: l.exteriorColor,
     // Autolist's card cuts the dealer's name short ("Bud Clary Toyota of Yaki..."), and its address names Autolist, not
     // the dealer: no name, so the car still joins its own listing on another site (review's sameSeller).
@@ -420,6 +459,7 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
     accident: histBad ? "reported" : l.accident === "reported" ? "reported" : l.accident === "none" ? "none" : null,
     ...(hist ? { history: hist } : {}),
     ...(terms ? { priceTerms: terms } : {}),
+    ...(box ? { boxAdds: box.price - box.first } : {}),
     ...(feeSaid && "amount" in feeSaid && !saysIncluded(about, l.price) ? { fee: { amount: feeSaid.amount, source: "ad" as const } } : {}),
     daysListed: null,
     // Craigslist says who posts on the post itself ("for sale by dealer >"): many of its cars are dealers' (Dec 11: all

@@ -96,6 +96,21 @@ function reversal(key: RankKey | null, a: RankInput, b: RankInput): string {
   }
 }
 
+/**
+ * The car with the lowest five-year cost its evidence supports, when it isn't `win`, and how sure that is. Said beside the
+ * winner, never instead of it. Supported: its top is known. The least it could be at its most, then at its least, then by id.
+ */
+export function cheapestToOwn<T extends Pick<RankInput, "id" | "name" | "fiveYear">>(win: T, cars: T[]): { car: T; text: string } | null {
+  const least = cars.filter((c) => c.fiveYear?.high != null).sort((x, y) => x.fiveYear!.high! - y.fiveYear!.high! || x.fiveYear!.low - y.fiveYear!.low || (x.id < y.id ? -1 : 1))[0];
+  if (!least || least === win) return null;
+  return {
+    car: least,
+    text: win.fiveYear?.high == null ? `${least.name} has the lowest five-year cost that's worked out, ${span(least.fiveYear!)} before insurance; ${win.name}'s has no top yet.`
+      : least.fiveYear!.high! < win.fiveYear.low ? `${least.name} costs less over five years: ${span(least.fiveYear!)} against ${span(win.fiveYear)}, before insurance.`
+        : `${least.name} may cost less over five years, but the two overlap: ${span(least.fiveYear!)} against ${span(win.fiveYear)}, before insurance.`,
+  };
+}
+
 /** `cars`: only the ones the decision calls best. */
 export function rankCars<T extends RankInput>(cars: T[], policy: Pick<BuyerPolicy, "ranking">): Ranking<T> {
   const placed = place(cars, policy.ranking);
@@ -105,15 +120,7 @@ export function rankCars<T extends RankInput>(cars: T[], policy: Pick<BuyerPolic
   const at = a.path.findIndex((k, n) => k !== b.path[n]);
   const decidedBy = at < 0 ? null : policy.ranking[at];
   const win = order[0];
-  // Supported: its top is known. The least it could be at its most, then at its least, then by id.
-  const costed = order.filter((c) => c.fiveYear?.high != null).sort((x, y) => x.fiveYear!.high! - y.fiveYear!.high! || x.fiveYear!.low - y.fiveYear!.low || (x.id < y.id ? -1 : 1));
-  const least = costed[0];
-  const cheapest = least && least !== win ? {
-    car: least,
-    text: win.fiveYear?.high == null ? `${least.name} has the lowest five-year cost that's worked out, ${span(least.fiveYear!)} before insurance; ${win.name}'s has no top yet.`
-      : least.fiveYear!.high! < win.fiveYear.low ? `${least.name} costs less over five years: ${span(least.fiveYear!)} against ${span(win.fiveYear)}, before insurance.`
-        : `${least.name} may cost less over five years, but the two overlap: ${span(least.fiveYear!)} against ${span(win.fiveYear)}, before insurance.`,
-  } : null;
+  const cheapest = cheapestToOwn(win, order);
   return { order, decidedBy, cheapest, reverse: [reversal(decidedBy, win, order[1]), ...(cheapest && cheapest.car !== order[1] ? [`Ranking by five-year cost first would favor ${cheapest.car.name}.`] : [])] };
 }
 

@@ -15,16 +15,24 @@ function stated(c: Reviewed["car"], words: string): string[] {
   ].filter(Boolean);
 }
 
-/** The listing's facts as a paste for VinVerdict's own check (its words when they were read, else its card facts). */
-export function checkText(r: Pick<Reviewed, "car" | "price" | "url">): string {
+/** Any 17-character code, right or wrong: the ad's own is what gets checked, never another beside it. */
+const NAMES_VIN = /\b(?=[A-Z0-9]*\d)[A-HJ-NPR-Z0-9]{17}\b/i;
+
+/**
+ * The listing's facts as a paste for VinVerdict's own check (its words when they were read, else its card facts). The VIN
+ * saved with it goes in when its words name none: read once from another copy of the ad, it was left out, and the check
+ * said "No VIN: ask the seller" and looked nothing up (Dec 29's deep check of a 2013 Camry Hybrid).
+ */
+export function checkText(r: Pick<Reviewed, "car" | "price" | "url"> & { vin?: string | null }): string {
   const c = r.car;
-  if (c.adText) return [c.adText, ...stated(c, c.adText)].join("\n");
+  const vin = r.vin ?? c.vin;
+  if (c.adText) return [c.adText, vin && !NAMES_VIN.test(c.adText) ? `VIN ${vin}` : "", ...stated(c, c.adText)].filter(Boolean).join("\n");
   return [
     carName(c),
     `$${r.price.toLocaleString("en-US")}`,
     c.fee?.amount != null && c.fee.amount > 0 && feeIsExact(c.fee) ? `Documentation fee $${c.fee.amount.toLocaleString("en-US")}` : "",
     c.miles != null ? `${c.miles.toLocaleString("en-US")} miles` : "",
-    c.vin ? `VIN ${c.vin}` : "",
+    vin ? `VIN ${vin}` : "",
     c.seller === "private" ? "Private seller" : c.dealer ? `Dealer: ${c.dealer}` : "",
     [c.city, c.state].filter(Boolean).join(", "),
     ...stated(c, ""),

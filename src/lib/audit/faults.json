@@ -1129,7 +1129,7 @@
   {
     "name": "price-flap-is-news",
     "file": "src/lib/profile/alerts.ts",
-    "from": "const low = least - s.price >= 100 ? s.price : Math.min(least, before.length ? Infinity : s.price);",
+    "from": "const low = least - s.price >= 100 && !feeMoved(s.x.r.car, least, s.price) ? s.price : Math.min(least, before.length ? Infinity : s.price);",
     "to": "const low = s.price;",
     "about": "a price that goes up and comes back is told again"
   },
@@ -1164,7 +1164,7 @@
   {
     "name": "no-correction",
     "file": "src/lib/profile/alerts.ts",
-    "from": "if (!s || s.flag !== \"bad\") continue;",
+    "from": "if (s.flag !== \"bad\") continue;",
     "to": "continue;",
     "about": "a late accident report never takes back the note he got"
   },
@@ -1332,8 +1332,8 @@
   {
     "name": "comps-one-lot-is-the-market",
     "file": "src/lib/profile/comps.ts",
-    "from": "under > 0 && !oneSeller;",
-    "to": "under > 0;",
+    "from": "under > 0 && !oneSeller && !other;",
+    "to": "under > 0 && !other;",
     "about": "one dealer's own cars make the market price"
   },
   {
@@ -1489,5 +1489,243 @@
     "from": "Math.min(rows.length, PART_ROWS)",
     "to": "rows.length",
     "about": "five oil changes count as a full history report"
+  },
+  {
+    "name": "n2-bmw-badge-is-another-car",
+    "file": "src/lib/profile/spec.ts",
+    "from": "family(a) !== null && family(a) === family(b)",
+    "to": "false",
+    "about": "a BMW 3 Series ad is called another car because NHTSA says 328d"
+  },
+  {
+    "name": "n2-any-bmw-is-the-same",
+    "file": "src/lib/profile/spec.ts",
+    "from": "family(a) !== null && family(a) === family(b)",
+    "to": "family(a) !== null",
+    "about": "a 5 Series VIN in a 3 Series ad passes"
+  },
+  {
+    "name": "n2-checker-forgets-bmw",
+    "file": "src/lib/scam/rules.ts",
+    "from": "&& !sameFamily(l.model, decoded.model, l.make)",
+    "to": "",
+    "about": "the free listing check still calls the BMW another car"
+  },
+  {
+    "name": "n2-mercedes-by-class",
+    "file": "src/lib/profile/catalog.ts",
+    "from": "const model = badge ?? family;",
+    "to": "const model = family;",
+    "about": "a Mercedes never gets its EPA rating"
+  },
+  {
+    "name": "n2-two-states-joined",
+    "file": "src/lib/searches/review.ts",
+    "from": "(!apart && Math.abs(a.price - b.price) <= 300)",
+    "to": "Math.abs(a.price - b.price) <= 300",
+    "about": "two sellers' round-mile ads in two states are one offer"
+  },
+  {
+    "name": "n2-nameless-row-stays-lost",
+    "file": "src/lib/deal/collect.ts",
+    "from": "l.make && l.model && l.year === car.year",
+    "to": "false",
+    "about": "a saved listing with no make is never shown"
+  },
+  {
+    "name": "n2-unread-cards-in-silence",
+    "file": "src/app/api/collector/route.ts",
+    "from": "let unread = items.length - read.length - left.length;",
+    "to": "let unread = 0;",
+    "about": "cards nobody could read aren't counted"
+  },
+  {
+    "name": "n2-lost-listing-not-named",
+    "file": "src/lib/audit/funnel.ts",
+    "from": "by.get(e.id) ?? { ...e, blocks: [{ step: \"found\", stop: \"error\", code: \"vanished\" }] }",
+    "to": "by.get(e.id) ?? { ...e, blocks: [] }",
+    "about": "a listing the review loses counts as passed"
+  },
+  {
+    "name": "no-vin-not-opened",
+    "file": "src/app/api/collector/route.ts",
+    "from": "...(r.vin ? {} : { n: 1 })",
+    "to": "",
+    "about": "The PC isn't told which cards name no VIN, so their pages are never opened"
+  },
+  {
+    "name": "truecar-address-vin-ignored",
+    "file": "src/lib/deal/collect.ts",
+    "from": "(?:autolist\\.com\\/listings|truecar\\.com\\/used-cars-for-sale\\/listing)",
+    "to": "(?:autolist\\.com\\/listings)",
+    "about": "TrueCar's address names its car's VIN and it's thrown away"
+  },
+  {
+    "name": "dealer-pages-first-80-only",
+    "file": "src/lib/searches/dealer-pages.ts",
+    "from": "export const DEALER_PAGES = 240;",
+    "to": "export const DEALER_PAGES = 80;",
+    "about": "The same first 80 dealer pages are read forever"
+  },
+  {
+    "name": "notes-first-400-only",
+    "file": "src/lib/searches/review-urls.ts",
+    "from": "strict && vinMs > 0 ? [...asked",
+    "to": "false ? [...asked",
+    "about": "A phone note judges a car without the VIN record the board has"
+  },
+  {
+    "name": "n2-bad-news-is-a-bargain",
+    "file": "src/lib/profile/comps.ts",
+    "from": "!oneSeller && !other;",
+    "to": "!oneSeller;",
+    "about": "a car with an accident is called cheaper than clean ones"
+  },
+  {
+    "name": "n2-copies-inflate",
+    "file": "src/lib/profile/comps.ts",
+    "from": "if (!had || x.cost < had.cost || (x.cost === had.cost && x.vin < had.vin)) copies.set(id, x);",
+    "to": "copies.set(`${id}|${x.vin}`, x);",
+    "about": "one car copied under three VINs counts as three"
+  },
+  {
+    "name": "n2-undated-is-today",
+    "file": "src/lib/profile/comps.ts",
+    "from": "!(age > -86_400_000 && age <= MAX_AGE_DAYS * 86_400_000)",
+    "to": "age > MAX_AGE_DAYS * 86_400_000",
+    "about": "an undated price counts as today's"
+  },
+  {
+    "name": "n2-far-fuel",
+    "file": "src/lib/profile/comps.ts",
+    "from": "r.buyer?.spec.mpg?.low ?? THRIFTIEST",
+    "to": "null",
+    "about": "the others' drive home burns more than this car's"
+  },
+  {
+    "name": "n2-bid-is-an-ask",
+    "file": "src/lib/profile/cash.ts",
+    "from": "[\"bid\", [\"bid\"], [",
+    "to": "[\"bid\", [\"bidx\"], [",
+    "about": "an auction bid is read as the price"
+  },
+  {
+    "name": "n2-hidden-package",
+    "file": "src/lib/profile/money.ts",
+    "from": "const unpriced = !doubt && !charges.length ? unpricedExtra(i.car.adText) : null;",
+    "to": "const unpriced = null as string | null;",
+    "about": "a mandatory package with no price is left out"
+  },
+  {
+    "name": "n2-fee-is-a-drop",
+    "file": "src/lib/deal/offers.ts",
+    "from": "Math.abs(was - now - x) <= 1)",
+    "to": "was - now - x > 1e9)",
+    "about": "a fee moved out of the price is told as a drop"
+  },
+  {
+    "name": "n2-lines-unchecked",
+    "file": "src/lib/profile/recompute.ts",
+    "from": "if (sum !== said[e]) out.push",
+    "to": "if (false) out.push",
+    "about": "a wrong line under a right total goes unseen"
+  },
+  {
+    "name": "n2-tax-rate-slip",
+    "file": "src/lib/costs/stateTax.ts",
+    "from": "flat(\"NJ sales tax\", 0.06625)",
+    "to": "flat(\"NJ sales tax\", 0.0625)",
+    "about": "both workings-out share a wrong tax rate"
+  },
+  {
+    "name": "n2-policy-slip",
+    "file": "src/lib/profile/nationwide-sedan.v1.json",
+    "from": "\"epaCombinedMpgMin\": 30",
+    "to": "\"epaCombinedMpgMin\": 28",
+    "about": "the policy file asks for 28 MPG"
+  },
+  {
+    "name": "n2-four-enough",
+    "file": "src/lib/profile/comps.ts",
+    "from": "export const MIN_COMPS = 5;",
+    "to": "export const MIN_COMPS = 4;",
+    "about": "a saving from four cars"
+  },
+  {
+    "name": "n2-overlap-settled",
+    "file": "src/lib/profile/view.ts",
+    "from": "if (!under(mine.delivered, its.delivered)) {",
+    "to": "if (gap <= 0) {",
+    "about": "overlapping costs are called settled"
+  },
+  {
+    "name": "known-vin-not-checked",
+    "file": "src/lib/searches/check-text.ts",
+    "from": "const vin = r.vin ?? c.vin;",
+    "to": "const vin = c.vin;",
+    "about": "The check says No VIN about a car whose VIN is saved with it"
+  },
+  {
+    "name": "break-box-total",
+    "file": "src/lib/deal/collect.ts",
+    "from": "if (box) l.price = box.price;",
+    "to": "",
+    "about": "a car whose price box adds up to $14,998 is stored at its first line, $14,876"
+  },
+  {
+    "name": "break-note-cost",
+    "file": "src/lib/profile/alerts.ts",
+    "from": " || costsMoreNow(n, s.money)",
+    "to": "",
+    "about": "a night note goes out with the cost from before a required fee was read"
+  },
+  {
+    "name": "break-other-vin",
+    "file": "src/lib/profile/alerts.ts",
+    "from": "fixes.push(loud.has(once) ? { ...f, quiet: true } : f);",
+    "to": "",
+    "about": "a listing that now shows another VIN never takes its old note back"
+  },
+  {
+    "name": "break-other-vin-closed",
+    "file": "src/lib/profile/alerts.ts",
+    "from": " && !(Array.isArray(n.lines) && n.lines.includes(OTHER_VIN))",
+    "to": "",
+    "about": "the correction about another VIN is closed before it is sent"
+  },
+  {
+    "name": "break-record-vin",
+    "file": "src/lib/searches/review-urls.ts",
+    "from": "!!x.car.history || !!x.track?.reports?.length",
+    "to": "false",
+    "about": "the board never asks NHTSA about a car with a record on file"
+  },
+  {
+    "name": "break-near-vin",
+    "file": "src/lib/searches/review-urls.ts",
+    "from": "<= DAY_TRIP",
+    "to": "<= 0",
+    "about": "the board never asks NHTSA about a car near home at the usual price"
+  },
+  {
+    "name": "break-foreign-money",
+    "file": "src/lib/listing/parse.ts",
+    "from": "readPrice(text.replace(FOREIGN_MONEY, \" \"),",
+    "to": "readPrice(text,",
+    "about": "Canadian dollars and pesos are read as US dollars"
+  },
+  {
+    "name": "break-km",
+    "file": "src/lib/listing/parse.ts",
+    "from": "|\\$|kms?\\b|kilomet))/g",
+    "to": "|\\$))/g",
+    "about": "150k km is read as 150,000 miles"
+  },
+  {
+    "name": "break-gas",
+    "file": "src/lib/profile/comps.ts",
+    "from": "spec === \"none\" ? false : ",
+    "to": "",
+    "about": "a gas car whose ad never names its fuel is compared with nothing"
   }
 ]

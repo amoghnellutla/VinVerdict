@@ -121,6 +121,14 @@ describe("each state of an offer once", () => {
     await run([best()]);
     expect(titles().map((t) => noteKind(t))).toEqual(["lead", "lead", "best"]);
   });
+  it("a fee moved out of the price isn't a drop; the same drop with no fee behind it is", async () => {
+    const down = (fee: object | undefined) => { const b = board([lead({ price: 12_000 })]); b[0].x.r.car = { ...b[0].x.r.car, feesIncluded: null, seller: "dealer", fee } as (typeof b)[0]["x"]["r"]["car"]; return b; };
+    await run([lead({ price: 12_999 })]);
+    await run(down({ amount: 999, source: "ad" }));
+    expect(wire.out).toHaveLength(1);
+    await run(down(undefined));
+    expect(wire.out).toHaveLength(2);
+  });
   it("a price a few dollars lower isn't news; $100 lower is", async () => {
     await run([lead()]);
     await run([lead({ price: 11_999 })]);
@@ -198,6 +206,14 @@ describe("bad news after a note", () => {
     await run(both(HIT));
     expect(titles().map((t) => noteKind(t))).toEqual(["lead", "lead", "fix"]);
     expect(db.a.out.filter((o) => o.kind === "fix")).toHaveLength(2);
+  });
+  it("a listing that now shows another VIN: one correction, under whichever seller names it was told, and also when it's a copy of the new car's listing", () => {
+    const [was] = board([lead()]);
+    const other = { ...board([lead({ serial: 902 })])[0], urls: ["https://elsewhere.example/9", was.x.r.url] };
+    const now = { ...other, x: { ...other.x, r: { ...other.x.r, url: "https://elsewhere.example/9" } } } as Standing;
+    const told = (seller: string) => ({ offer: `${was.vin}|${seller}`, state: `lead|${seller}`, kind: "lead" as const, price: 12_000, url: was.x.r.url, at: DAY.toISOString() });
+    const fixes = notesFor([now], [told("joe s cars"), told("?")], DAY, DEFAULT_TZ).filter((n) => n.kind === "fix");
+    expect(fixes.map((n) => !!n.quiet)).toEqual([false, true]);
   });
   it("a note still waiting for 7 AM is closed instead, and there's nothing to correct", async () => {
     clock = new Date("2026-12-17T07:30:00Z");

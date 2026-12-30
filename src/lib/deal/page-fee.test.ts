@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feeOnPage, pageFee, pagePrices } from "./page-fee";
+import { feeOnPage, pageFee, pagePrices, readFee } from "./page-fee";
 
 const CALCULATOR = "The total loan amount includes your down payment and trade-in value. Figures exclude taxes, title, registration, and dealer fees unless otherwise noted.";
 const amount = (t: string) => pageFee(`${t}\n${CALCULATOR}`)?.amount ?? null;
@@ -37,5 +37,22 @@ describe("a dealer page's own words about its fee (the wordings of real pages, 2
   });
   it("another car's fee words, under \"Similar vehicles\", aren't this car's", () => {
     expect(pageFee(`${"2015 Honda Accord Hybrid, one owner. ".repeat(8)}\nSimilar vehicles\nPrice includes all dealer fees.`)).toBeNull();
+  });
+});
+
+describe("a fee first on the list of what the price leaves out", () => {
+  it("stands alone when the rest is about other things", () => {
+    expect(readFee("Prices do not include $399.00 dealer documentation fee, charges for sales tax if you are Tennessee resident, tag fees.")).toMatchObject({ kind: "amount", amount: 399 });
+  });
+  it.each([
+    "Prices do not include $799 dealer fee, $999 in Florida.",
+    "Price does not include $499 doc fee, Maryland residents pay $300.",
+    "Price does not include $499 doc fee, Maryland residents only.",
+    "Prices do not include $499 dealer fee, $299 dealer processing fee, tax, title.",
+    "Prices do not include $399 doc fee, up to $899 in other states.",
+    "Prices do not include $499 doc fee, which varies by state.",
+    "Price does not include $499 dealer doc fee, waived this month.",
+  ])("isn't settled when the rest says more about the fee: %s", (t) => {
+    expect(readFee(t).kind).not.toBe("amount");
   });
 });

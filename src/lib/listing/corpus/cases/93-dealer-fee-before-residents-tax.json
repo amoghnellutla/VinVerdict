@@ -1,0 +1,14 @@
+{
+  "note": "A small dealer's own page (Dec 30, 2026). \"Prices do not include $399.00 dealer documentation fee, charges for sales tax if you are Tennessee resident, ...\": the residents are about the tax, so the fee is $399.",
+  "expect": {
+    "kind": "text",
+    "price": 8195,
+    "docFee": 399,
+    "miles": 185180,
+    "year": 2013,
+    "make": "Toyota",
+    "model": "Camry"
+  },
+  "scam": false,
+  "origin": "real"
+}

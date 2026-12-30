@@ -14,6 +14,7 @@
 import type { DecodedVin } from "@/lib/nhtsa/parse";
 import { modelNamed, reviewsSayBranded, thisCarPart, withoutSellerReviews, type ParsedListing } from "@/lib/listing/parse";
 import { hasUnnegated, normalizeText } from "@/lib/listing/text";
+import { sameFamily } from "@/lib/profile/spec";
 import { checkVin } from "@/lib/vin";
 import { ageText, milesPerYear } from "@/lib/car-age";
 import { financeExample } from "@/lib/listing/finance";
@@ -201,7 +202,7 @@ export function evaluateScamRules(input: ScamInput): ScamResult {
     const mismatches: ("year" | "make" | "model")[] = [];
     if (l.year && decoded.year && l.year !== decoded.year) mismatches.push("year");
     if (l.make && decoded.make && !sameName(l.make, decoded.make)) mismatches.push("make");
-    if (l.model && decoded.model && !sameName(l.model, decoded.model)) mismatches.push("model");
+    if (l.model && decoded.model && !sameName(l.model, decoded.model) && !sameFamily(l.model, decoded.model, l.make)) mismatches.push("model");
     if (mismatches.length) {
       // Each side by its name, and no motive: a wrong VIN can be a typo, another ad's, or copied on purpose.
       const said = (c: { year: number | null; make: string | null; model: string | null }) => [c.year, c.make && c.make === c.make.toUpperCase() && c.make.length > 3 ? c.make[0] + c.make.slice(1).toLowerCase() : c.make, c.model].filter(Boolean).join(" ");

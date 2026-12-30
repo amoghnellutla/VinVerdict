@@ -110,10 +110,39 @@ describe("the three questions, answered from evidence", () => {
     expect(open.answers[1].a).toBe("Any of these coming back bad: accidents and damage. The accidents isn't known yet.");
     expect(open.answers).toHaveLength(2);
   });
+  it("two delivered costs that overlap aren't settled, and one unstated fee is named when it alone decides", () => {
+    const with_ = (cash: number, fee: { low: number; high: number | null } | null, trip = { low: 700, high: 1_400 }) => {
+      const m = money(cash);
+      const lines = [m.lines[0], { id: "fee", label: "Dealer fee", amount: fee, basis: "stated" as const, note: "", source: null }, { ...m.lines[1], amount: trip }];
+      return { ...m, lines, delivered: { low: cash + (fee?.low ?? 0) + trip.low, high: fee?.high == null ? null : cash + fee.high + trip.high } };
+    };
+    // 12,700 to 13,400 against 13,000 to 13,700: neither, whatever the low ends say.
+    expect(two({ money: with_(12_000, { low: 0, high: 0 }) }, { money: with_(12_300, { low: 0, high: 0 }) })[2].a).toBe("Which costs less isn't settled: $12,700 to $13,400 delivered against $13,000 to $13,700 for the 2020 Toyota Camry Hybrid Second.");
+    // His car's fee isn't stated: without one it's 13,400 at most, so 600 more reaches the other's 14,000.
+    expect(two({ money: with_(12_000, null) }, { money: with_(13_300, { low: 0, high: 0 }) })[2].a).toMatch(/isn't settled.*this car's unsettled fee: at \$600 or more it may not be the cheaper one/);
+    // The other's: 300 under this car at most, unless its fee is 300 or more.
+    expect(two({ money: with_(13_000, { low: 0, high: 0 }) }, { money: with_(11_000, { low: 0, high: 1_500 }, { low: 700, high: 2_400 }) })[2].a).toMatch(/the 2020 Toyota Camry Hybrid Second's unsettled fee: at \$300 or more/);
+    // Two open amounts: no single one is blamed.
+    const lost = with_(12_000, null);
+    expect(two({ money: { ...lost, lines: [...lost.lines, { id: "tax", label: "Car tax", amount: null, basis: "unknown", note: "", source: null }] } }, { money: with_(13_300, { low: 0, high: 0 }) })[2].a).not.toMatch(/unsettled fee/);
+  });
+  it("the same VIN at another seller is said as its own offer, with where that one stands", () => {
+    const b = profileBoard(input([best(263, "Here", { obs: { car: { dealer: "First Lot" } } as never }), best(263, "There", { price: 12_900, gates: { title: "pending" }, obs: { car: { dealer: "Second Lot" } } as never })]));
+    expect(b.best!.also.map((x) => x.label)).toEqual(["The same VIN from another seller, $12,900, its own offer: still checking"]);
+  });
+  it("what a claimed saving can still bear, and the cheapest to own beside a winner chosen for something else", () => {
+    const c = money(12_000);
+    expect(two({ money: { ...c, comps: { ...c.comps, room: 640 } } }, {})[1].a).toMatch(/saving over similar cars is gone if it costs over \$640 more/);
+    const cheap = { ...money(12_000), fiveYear: { ...c.fiveYear!, base: { low: 9_000, high: 11_000 } } };
+    const b = profileBoard(input([best(261, "First"), best(262, "Second", { money: cheap })]));
+    expect(b.best!.name).toMatch(/First/);
+    expect(b.best!.fiveYear.note).toMatch(/The 2020 Toyota Camry Hybrid Second costs less over five years: \$9,000 to \$11,000 against \$12,000 to \$15,000/);
+    expect(b.others[0].fiveYear.note).not.toMatch(/costs less over five years/);
+  });
   it("what would make the runner-up cheaper: a worked difference, its biggest extra cost, or not known", () => {
     const ship = money(12_000);
     const far = { ...ship, delivered: { low: 14_400, high: 15_000 }, lines: ship.lines.map((l) => (l.id === "ship" ? { ...l, amount: { low: 1_900, high: 2_500 } } : l)) };
-    expect(two({}, { money: far })[2].a).toBe("The 2020 Toyota Camry Hybrid Second would have to cost about $1,200 less delivered, at the low end of both estimates. Its biggest extra cost is shipping, $1,200 more.");
+    expect(two({}, { money: far })[2].a).toBe("The 2020 Toyota Camry Hybrid Second would have to cost about $1,200 less delivered, at the low end of both estimates. Its biggest extra cost is shipping, $1,200 more. This car stays cheaper until getting it home costs over $500 more than its highest estimate.");
     expect(two({}, { money: money(11_000) })[2].a).toMatch(/^It already is, by about \$1,000 delivered/);
     expect(two({}, { money: null })[2].a).toBe("Not known: the delivered cost of the 2020 Toyota Camry Hybrid Second isn't worked out yet.");
     expect(profileBoard(input([best(253, "Only")])).best!.answers[2].a).toMatch(/no runner-up/);

@@ -9,8 +9,10 @@ import { NJ_RATES } from "@/lib/costs/nj";
 import { STATE_TAX, vehicleTax } from "@/lib/costs/stateTax";
 import { capFor } from "@/lib/deal/fees";
 import { isDealerFee } from "@/lib/deal/price-terms";
+import type { Reviewed } from "@/lib/searches/review";
 import type { MoneyFull, MoneyInput } from "./money";
 import { AIR, DAY_MILES, DECLINE, DRIVE_OUT, EARLY_END, GAS_YEARS, NEW_PRICE, NIGHT, OWN_CAR, SHIP, TOLL_MILE, TYPICAL_LIFE, UPKEEP, YEARLY_MILES } from "./rates";
+import type { CostLine, Money } from "./types";
 
 export type Mismatch = { field: string; said: number | string | null; again: number | string | null };
 type End = "low" | "high";
@@ -29,7 +31,7 @@ function sellerAt(i: MoneyInput, price: number, e: End): { fee: Num; feeForTax: 
   const { car } = i;
   const charges = car.priceTerms?.charges ?? [];
   const add = (xs: { amount: number }[]) => xs.reduce((a, x) => a + x.amount, 0);
-  if (car.feesIncluded === true) return { fee: 0, feeForTax: 0, extras: 0 };
+  if (car.feesIncluded === true) return { fee: 0, feeForTax: 0, extras: e === "low" || car.seller === "private" ? 0 : add(charges.filter((c) => !isDealerFee(c.label))) };
   if (car.seller === "private") return { fee: 0, feeForTax: 0, extras: add(charges) };
   if (car.fee?.source === "included") return { fee: 0, feeForTax: 0, extras: add(charges) };
   if (car.fee?.amount != null && car.fee.source !== "cap" && car.fee.source !== "unknown") return { fee: car.fee.amount, feeForTax: car.fee.amount, extras: add(charges.filter((c) => !isDealerFee(c.label))) };
@@ -39,6 +41,9 @@ function sellerAt(i: MoneyInput, price: number, e: End): { fee: Num; feeForTax: 
   const most = law ? law.amount : null;
   return { fee: e === "low" ? 0 : most, feeForTax: e === "low" ? 0 : most ?? 0, extras: add(charges) };
 }
+
+/** The ad demands a dealer's extra and names no amount: read here in its own words, apart from lib/deal/price-terms. */
+const demands = (text: string | null | undefined) => (text ?? "").split(/\n+|(?<=[.!?])\s+/).flatMap((s) => s.includes("$") || /\b(?:may|might|some|certain|select)\b/i.test(s) ? [] : s.split(/[,;]/)).some((s) => /mandatory|required|not optional|non-?negotiable|must be (?:purchased|paid)|(?:is|will be) added/i.test(s) && /package|protection|etch|nitrogen|\btint|lojack|anti-?theft|add-?ons?\b|accessor/i.test(s) && !/(?<!not )\b(?:optional|included)\b|\b(?:waived|if desired|available for|(?:no|not) (?:mandatory|required))\b/i.test(s));
 
 /** Tax, title and registration at one end. */
 function stateAt(i: MoneyInput, price: number, extra: number, e: End): Num {
@@ -122,6 +127,8 @@ export function recompute(i: MoneyInput, m: MoneyFull): Mismatch[] {
   if (!asked) return [{ field: "price", said: null, again: i.price }];
   // How the number was read: with nothing said against it, the listing's price is the cash price; and a down payment never is.
   if (!m.asked.kept.length && !i.car.priceTerms?.condition && m.asked.settled) check("price", asked.low, i.price);
+  const needs = i.car.priceTerms?.condition;
+  if (m.asked.settled && needs && needs !== "a printed copy of the page" && !/cash price/i.test(i.car.adText ?? "")) out.push({ field: "price", said: `settled at ${asked.low}`, again: `needs ${needs}` });
   if (m.asked.kept.some((k) => k.amount === asked.low && k.kind !== "finance-price")) out.push({ field: "price", said: asked.low, again: null });
 
   const route = routes(i);
@@ -145,8 +152,9 @@ export function recompute(i: MoneyInput, m: MoneyFull): Mismatch[] {
     const price = e === "low" ? asked.low : asked.high;
     const p = price ?? asked.low;
     const s = sellerAt(i, p, e);
-    const extra = whole(s.extras);
-    const cash = total(price == null ? null : whole(price), s.fee == null ? null : whole(s.fee), extra);
+    // A fee it does price isn't the package it doesn't.
+    const silent = e === "high" && !s.extras && demands(i.car.adText);
+    const cash = total(price == null || silent ? null : whole(price), s.fee == null ? null : whole(s.fee), whole(s.extras));
     check(`cash.${e}`, m.cash[e], cash);
     const delivered = total(cash, stateAt(i, p, s.feeForTax + s.extras, e), way[e]);
     check(`delivered.${e}`, m.delivered[e], delivered);
@@ -154,5 +162,54 @@ export function recompute(i: MoneyInput, m: MoneyFull): Mismatch[] {
     for (const c of ["low", "base", "high"] as const) if (i.mpg && i.mpg > 0 && i.car.year) check(`fiveYear.${c}.${e}`, m.fiveYear?.[c][e], fiveAt(i, c, e, delivered, work, asked.low));
   }
   if (!(i.mpg && i.mpg > 0 && i.car.year) && m.fiveYear) out.push({ field: "fiveYear", said: "there", again: "missing" });
+
+  // The lines he reads have to add up to the totals that were just checked, each end and each list.
+  const adds = (field: string, lines: Pick<CostLine, "amount">[], said: { low: number; high: number | null }) => {
+    for (const e of ["low", "high"] as const) {
+      const sum = total(...lines.map((l) => (l.amount ? l.amount[e] : unknown(e))));
+      if (sum !== said[e]) out.push({ field: `${field}.${e}`, said: said[e], again: sum });
+    }
+  };
+  for (const x of m.routes) adds(`${x.kind} lines`, x.lines, x.total);
+  const used = m.routes.find((x) => x.kind === m.cheaper);
+  if (used) adds("lines", [...m.lines, ...used.lines], m.delivered);
+  adds("price lines", m.lines.filter((l) => ["price", "fee", "extras"].includes(l.id)), m.cash);
+  for (const e of ["low", "high"] as const) check(`work.${e}`, m.work.reduce<Num>((a, l) => total(a, l.amount ? l.amount[e] : unknown(e)), 0), workAt(e));
+  if (m.fiveYear && m.years) for (const c of ["low", "base", "high"] as const) adds(`fiveYear.${c} lines`, m.years[c], m.fiveYear[c]);
+  return out;
+}
+
+const plain = (x: string | null | undefined) => (x ?? "").toLowerCase().replace(/plug-?in|hybrid/g, "").replace(/[^a-z0-9]/g, "");
+const vin = (r: Reviewed) => (r.vin ?? r.car.vin ?? "").toUpperCase();
+/** Bad news on one listing, read here from its fields alone. */
+const hurt = ({ car: c }: Reviewed) => !!c.titleBranded || c.accident === "reported" || (!!c.history && (c.history.title === "branded" || !!c.history.totalLoss || !!c.history.damageReported || c.history.accidents === null || (c.history.accidents ?? 0) > 0));
+
+/**
+ * A claimed saving, doubted from the listings themselves (./comps works from its own index): is there really a market of
+ * that many other cars, is nothing on record against this one, and does the arithmetic of the claim hold? It counts every
+ * car that could be alike, so it can only find too few, never argue about the figure. Nothing is said without a claim.
+ */
+export function recheckClaim(r: Reviewed, rows: Reviewed[], m: Pick<Money, "delivered" | "comps"> & Pick<MoneyFull, "work">, now: Date): Mismatch[] {
+  const c = m.comps;
+  if (!c.strong) return [];
+  const out: Mismatch[] = [];
+  const me = vin(r);
+  if (hurt(r) || (me && rows.some((x) => vin(x) === me && hurt(x)))) out.push({ field: "saving", said: "like the others", again: "bad news on record" });
+  const trim = (x: Reviewed) => plain((x.car.trim ?? "").replace(/hybrid/gi, " ").trim().split(/\s+/)[0]);
+  // What it runs on: the ad's word, else its VIN's record. Two cars nobody says it of aren't known to be alike, nor is one whose ad and VIN disagree.
+  const runsOn = (x: Reviewed) => {
+    const [ad, record] = [x.car.hybrid, x.buyer?.vin && x.buyer.spec.hybrid !== "unknown" ? x.buyer.spec.hybrid : null];
+    return ad == null ? record : record && ad === (record === "none") ? null : ad;
+  };
+  const same = (a: ReturnType<typeof runsOn>, b: ReturnType<typeof runsOn>) => a != null && b != null && (a === true ? "hybrid" : a === false ? "none" : a) === (b === true ? "hybrid" : b === false ? "none" : b);
+  const alike = new Set(rows.filter((x) => {
+    const [a, b] = [x.car, r.car];
+    return /^[A-Z0-9]{17}$/.test(vin(x)) && vin(x) !== me && !hurt(x) && !x.stop && !x.gone && plain(a.make) === plain(b.make) && plain(a.model) === plain(b.model) && same(runsOn(x), runsOn(r)) && (a.seller === "private") === (b.seller === "private")
+      && Math.abs(a.year! - b.year!) < 2 && Math.abs(a.miles! - b.miles!) <= 20_000 && !(trim(x) && trim(r) && trim(x) !== trim(r)) && (now.getTime() - Date.parse(x.lastSeen)) / 86_400_000 <= 30;
+  }).map(vin)).size;
+  if (c.n < 5 || alike < c.n) out.push({ field: "cars like it", said: c.n, again: alike });
+  const top = total(m.delivered.high, ...m.work.map((l) => (l.amount ? l.amount.high : null)));
+  if (top == null || c.q1 == null || !(top < c.q1)) out.push({ field: "saving", said: c.q1, again: top });
+  else if (c.room != null && c.room !== c.q1 - top) out.push({ field: "room", said: c.room, again: c.q1 - top });
   return out;
 }

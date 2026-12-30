@@ -47,6 +47,21 @@ const SENTENCE = /(?<=[.!?])\s+(?=[A-Z$*])|\n+/;
 const value = (whole: string, cents?: string) => Number(whole.replace(/,/g, "")) + (cents ? Number(cents) / 100 : 0);
 const real = (n: number) => n >= 50 && n <= 1_500;
 
+/** "Prices do not include $399.00 dealer documentation fee, charges for sales tax if you are Tennessee resident, ...": the fee is
+ * the first thing on the list, and what follows is about the others (a dealer's page, Dec 30). Not "..., for residents of". */
+const FIRST_LEFT_OUT = re(String.raw`^.{0,60}\bnot include (?:a |an |the |our )?${MONEY}\s+${FEE}(?=,\s*(?!(?:for|if|when|unless|only|in|at|on|to|or|and)\b))`);
+
+/** The fee alone when the rest of such a list is about other things; the whole sentence when the rest has more to say about the
+ * fee: another amount, "up to", "waived", or whose or which state's it is ("$799 dealer fee, $999 in Florida"). */
+function firstLeftOut(s: string): string {
+  const first = FIRST_LEFT_OUT.exec(s)?.[0];
+  if (!first) return s;
+  const rest = s.slice(first.length);
+  const next = rest.split(",")[1] ?? "";
+  const more = /\$|\bwaived\b/i.test(rest) || RANGE.test(rest) || rest.search(PLACE) >= 0 || rest.search(PLACE_CODE) >= 0 || (BUYERS.test(next) && !/\b(?:tax(?:es)?|tags?|title|registration|licen[sc]e)\b/i.test(next));
+  return more ? s : first;
+}
+
 /** The state each amount goes with, when the sentence pairs them one to one ("$500 in Maryland, $999 in Virginia"). */
 function statePairs(s: string): Record<string, number> | null | "unclear" {
   // "$300 for Maryland residents": where the buyer lives, and it doesn't say which fee this lot charges.
@@ -80,7 +95,8 @@ export function readFee(text: string): FeeReading {
   const seen: Partial<Record<"included" | "zero" | "state" | "range" | "financing" | "excluded" | "unclear", string>> = {};
   for (const [k, raw] of lines.entries()) {
     const bare = raw.replace(/\s+/g, " ").replace(GOVERNMENT, " ").replace(LISTED_CHARGE, " ").trim();
-    const s = /\b(?:tax|tags?|title|licen[sc]e)\b/i.test(bare) && EXCLUDED.test(bare) ? bare.replace(SERVICE, "dealer service fee") : bare;
+    const all = /\b(?:tax|tags?|title|licen[sc]e)\b/i.test(bare) && EXCLUDED.test(bare) ? bare.replace(SERVICE, "dealer service fee") : bare;
+    const s = firstLeftOut(all);
     if (s.length < 6 || s.length > 1_200 || !ANY_FEE.test(s)) continue;
     const quote = s.slice(0, 240);
     if (FINANCING.test(s)) {

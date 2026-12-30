@@ -37,7 +37,10 @@ export type DealerFinding = { url: string } & Pick<Facts, "report" | "title" | "
 /** How many cars' pages a search reads at most (each kept a week), and how long the board waits for them. */
 // The longest search had 58 such cars on 2026-12-25, and every one whose page states a fee came after the 30th; the ones
 // that lack only their check come first (a page that says "rebuilt" counts whatever a summary said since).
-export const DEALER_PAGES = 80;
+export const DEALER_PAGES = 240;
+/** At once at most. A page read before answers at once from its week's copy, so the next in line starts right away: a
+ * nationwide board's 157 (Dec 25's cars) are all read after a few loads, where the same first 80 were read forever. */
+export const AT_ONCE = 80;
 /** On one dealer's site at most: a lot with 17 of the cars refused every request. */
 export const PER_SITE = 5;
 const WAIT_MS = 4_000;
@@ -62,15 +65,21 @@ export async function dealerFindings(search: Pick<SavedSearch, "id" | "name">, r
     })
     .slice(0, DEALER_PAGES);
   const out = new Map<number, DealerFinding>();
-  await Promise.all(
-    open.map(async ({ id, url, want }) => {
-      const p = await withinBudget(dealerPage(url), WAIT_MS);
-      if (!p) return;
+  let late = false;
+  const line = open.values();
+  const work = async () => {
+    for (const { id, url, want } of line) {
+      const p = await dealerPage(url).catch(() => null);
+      // Past the wait, the board has gone on with what it had: a page that comes later is there for the next load.
+      if (late) return;
+      if (!p) continue;
       const f = pageFacts(p, want);
       if (!f.ok) aside?.set(id, f.why);
       else if (f.report || f.title || f.fee || f.terms) out.set(id, { url, report: f.report, title: f.title, fee: f.fee, terms: f.terms });
-    }),
-  );
+    }
+  };
+  await withinBudget(Promise.all(Array.from({ length: Math.min(AT_ONCE, open.length) }, work)), WAIT_MS);
+  late = true;
   return out;
 }
 

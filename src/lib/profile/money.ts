@@ -10,7 +10,7 @@ import { NJ_RATES, njFeeLines } from "@/lib/costs/nj";
 import type { Fee } from "@/lib/deal/fees";
 import type { MarketCar } from "@/lib/deal/market";
 import { sideOf } from "@/lib/deal/offers";
-import { isDealerFee } from "@/lib/deal/price-terms";
+import { isDealerFee, unpricedExtra } from "@/lib/deal/price-terms";
 import { usd } from "@/lib/format";
 import { STATES, type StateCode } from "@/lib/geo/zip";
 import { beforeTrip, ROAD_FACTOR, type Amount } from "@/lib/patient/money";
@@ -90,11 +90,14 @@ const PRICE_IDS = ["price", "fee", "extras"];
 /** The seller's and the state's lines, and the inspection, at the cash price's two ends (lib/patient/money `beforeTrip`). */
 function linesBefore(i: MoneyInput, price: Range): CostLine[] {
   const { fee, charges } = sellerFees(i);
-  const at = (p: number) => beforeTrip({ price: p, car: { ...i.car, fee }, charges: charges.reduce((s, c) => s + c.amount, 0), readAt: i.readAt, state: i.state, prefs: i.prefs, now: i.now });
-  const [lo, hi] = [at(price.low), at(price.high ?? price.low)];
+  // "All fees included", and a package the same ad requires on top: which is right isn't known, so it's in the top only.
+  const apart = i.car.feesIncluded === true && i.car.seller !== "private" ? (i.car.priceTerms?.charges ?? []).filter((c) => !isDealerFee(c.label)) : [];
+  const doubt = apart.reduce((s, c) => s + c.amount, 0);
+  const at = (p: number, more = 0) => beforeTrip({ price: p, car: { ...i.car, fee }, charges: charges.reduce((s, c) => s + c.amount, 0) + more, readAt: i.readAt, state: i.state, prefs: i.prefs, now: i.now });
+  const [lo, hi] = [at(price.low), at(price.high ?? price.low, doubt).filter((l) => !doubt || l.label !== "Required extras")];
   const open = price.high == null;
   const day = i.readAt.slice(0, 10);
-  return lo.map((l: Amount, k): CostLine => {
+  const lines = lo.map((l: Amount, k): CostLine => {
     const { id, basis } = IDS[l.label];
     // A price with no top has a tax with no top.
     const top = open && (id === "price" || id === "tax") ? null : hi[k].high / 100;
@@ -102,6 +105,10 @@ function linesBefore(i: MoneyInput, price: Range): CostLine[] {
     const note = id === "extras" ? `${charges.map((c) => `${usd(c.amount)} ${c.label}`).join(", ")}: the ad requires ${charges.length > 1 ? "them" : "it"}` : l.status === "included" ? `${l.from}: not added again` : l.at && !law ? `${l.from}, read ${day}` : l.from;
     return line(id, l.label, l.status === "unknown" ? null : r(l.low / 100, top), law ? "law" : id === "inspection" && i.prefs.inspection ? "stated" : basis, note, id === "tax" && i.state === "NJ" ? NJ_RATES.sources.salesTax : null);
   });
+  const unpriced = !doubt && !charges.length ? unpricedExtra(i.car.adText) : null;
+  if (doubt) lines.push(line("extras", "Required extras", r(0, doubt), "stated", `${apart.map((c) => `${usd(c.amount)} ${c.label}`).join(", ")}: the ad says its price includes the fees and also requires this. Ask which is right`));
+  else if (unpriced) lines.push(line("extras", "Required extras", null, "unknown", "The ad requires a dealer's package and doesn't give its price"));
+  return lines;
 }
 
 /** Nights on the road for so many miles at the wheel. */

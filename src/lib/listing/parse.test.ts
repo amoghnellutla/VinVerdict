@@ -477,3 +477,17 @@ describe("a model year after the word 'mileage' (an AutoTempest card, live check
     expect(parseListing("2019 Honda Accord. Mileage: 45,000. $18,500").miles).toBe(45_000);
   });
 });
+
+describe("words after the miles and the price that aren't about them", () => {
+  it.each(["88,000 miles: 3rd owner", "88,000 miles : 0 accidents", "88,000 miles: 2014 build", "88,000 miles: 1 owner", "88,000 miles: 2 previous owners", "88,000 miles: 2 keys"])("\"%s\" is 88,000 miles", (x) => {
+    expect(parseListing(`2014 Toyota Camry LE $9,500\n${x}`)).toMatchObject({ price: 9_500, miles: 88_000 });
+  });
+  it("CA after a city is California, and CA$ alone is Canada", () => {
+    expect(parseListing("2014 Toyota Camry LE\nRiverside, CA$9,500\n98,000 miles").price).toBe(9_500);
+    expect(parseListing("2014 Toyota Camry LE\nCA$9,500\n98,000 miles").price).toBeNull();
+  });
+  it("a Canadian car isn't a price in Canadian dollars", () => {
+    for (const x of ["$13,500\nCanadian car", "$13,500 Canadian vehicle", "$13,500 Canadian title"]) expect(parseListing(`2014 Toyota Camry LE\n${x}, 98,000 miles`).price, x).toBe(13_500);
+    for (const x of ["$13,500 Canadian", "$13,500 Canadian dollars", "C$13,500"]) expect(parseListing(`2014 Toyota Camry LE\n${x}, 98,000 miles`).price, x).toBeNull();
+  });
+});
