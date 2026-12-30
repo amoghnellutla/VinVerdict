@@ -5,6 +5,7 @@
  * as not known. Every answer names the evidence it rests on. Pure.
  */
 import { carName } from "@/lib/deal/market";
+import { feeMoved } from "@/lib/deal/offers";
 import { mi, usd } from "@/lib/format";
 import type { BestCar, Grouped } from "@/lib/searches/best";
 import type { DeepOption } from "@/lib/searches/car-options";
@@ -14,6 +15,7 @@ import { listingKey, reportHref } from "@/lib/searches/run-view";
 import { gatesOf, GATE_NAME, inOrder, leadOf, list, openGates, outcomeOf, PROOF, proven, rangeWords, sentence, vinOf, type CarFacts, type Lead } from "./facts";
 import { sellerDraft } from "./message";
 import type { BuyerPolicy, RankKey } from "./policy";
+import { cheapestToOwn } from "./rank";
 import type { Evidence, Gate, GateId, Money, Range, SourceState } from "./types";
 import { lastSlot, nextSlot } from "./words";
 
@@ -185,16 +187,31 @@ function whatCould(c: Car, outcome: Outcome): Answer {
   const open = openGates(c.x.decision);
   if (open.length) return { q, a: `Any of these coming back bad: ${list(open.map((g) => GATE_NAME[g.id].toLowerCase().replace("vin", "VIN").replace("mpg", "MPG")))}. ${sentence(open[0].text)}`, evidence: open.flatMap((g) => g.evidence) };
   if (outcome !== "best") return { q, a: sentence(c.x.decision.reason), evidence: [] };
+  const room = c.f.money?.comps.room;
+  const slack = room ? ` Its saving over similar cars is gone if it costs over ${usd(room)} more than its highest estimate.` : "";
   // Its oldest dated proof is the first thing a newer record can overturn.
   const ids = new Set(pointEvidence(c, ["title", "accidents", "owners", "use", "auction", "service", "battery"]));
   const oldest = c.f.evidence.filter((e) => ids.has(e.id) && e.effectiveAt && !Number.isNaN(Date.parse(e.effectiveAt))).sort((a, b) => Date.parse(a.effectiveAt!) - Date.parse(b.effectiveAt!))[0];
   return {
     q, evidence: oldest ? [oldest.id] : [],
-    a: oldest ? `A newer record against it, or something an inspection finds. Its oldest proof is ${oldest.origin}'s ${oldest.field} record of ${dayWords(oldest.effectiveAt)}.` : `A newer record against it, or something an inspection finds. ${ids.size ? "Its checks give the source and date of each proof." : "How old its proof is isn't known."}`,
+    a: oldest ? `A newer record against it, or something an inspection finds. Its oldest proof is ${oldest.origin}'s ${oldest.field} record of ${dayWords(oldest.effectiveAt)}.${slack}` : `A newer record against it, or something an inspection finds. ${ids.size ? "Its checks give the source and date of each proof." : "How old its proof is isn't known."}${slack}`,
   };
 }
 
-/** The difference between two known totals, worked from the low ends of both; the biggest known line apart is named. */
+const FEES = ["fee", "extras"];
+/** The most a car could cost delivered if its unsettled fee came to its least: null when something else is open too. */
+function topWithoutFee(m: Money): number | null {
+  const lines = [...m.lines, ...(m.routes.find((x) => x.kind === m.cheaper)?.lines ?? [])];
+  const open = lines.filter((l) => l.amount?.high == null);
+  if (m.delivered.high == null) return open.length && open.every((l) => FEES.includes(l.id)) ? lines.reduce((a, l) => a + (l.amount ? l.amount.high ?? l.amount.low : 0), 0) : null;
+  const spread = lines.filter((l) => FEES.includes(l.id)).reduce((a, l) => a + (l.amount!.high! - l.amount!.low), 0);
+  return spread > 0 ? m.delivered.high - spread : null;
+}
+
+/**
+ * Which of the two costs less delivered, and what would turn it round: worked from both whole ranges, so two that overlap
+ * are said to be unsettled. The biggest known line apart is named, and a fee nobody stated when it alone decides.
+ */
 function whatCheaper(c: Car, next: Car | null): Answer {
   const q = "What would make the runner-up cheaper?";
   if (!next) return { q, a: "There's no runner-up: no other car has passed every check.", evidence: [] };
@@ -204,10 +221,15 @@ function whatCheaper(c: Car, next: Car | null): Answer {
   const gap = Math.round(its.delivered.low - mine.delivered.low);
   const open = its.lines.filter((l) => l.amount == null || l.amount.high == null).map((l) => l.label.toLowerCase());
   const unsure = open.length ? ` Not settled for it: ${list(open.slice(0, 3))}.` : "";
-  if (gap <= 0) return { q, a: `It already is${gap < 0 ? `, by about ${usd(-gap)} delivered` : " level on delivered cost"}, at the low end of both estimates. It ranks below on what comes before price.${unsure}`, evidence: ids };
+  if (under(its.delivered, mine.delivered)) return { q, a: `It already is, by about ${usd(-gap)} delivered, at the low end of both estimates. It ranks below on what comes before price.${unsure}`, evidence: ids };
+  if (!under(mine.delivered, its.delivered)) {
+    // Overlapping: neither is cheaper on what's known. One unstated fee may be all that's between them.
+    const alone = ([[mine, its, "this car"], [its, mine, `the ${next.name}`]] as const).flatMap(([a, b, name]) => { const top = topWithoutFee(a); return top != null && top < b.delivered.low ? [` It turns on one amount, ${name}'s unsettled fee: at ${usd(b.delivered.low - top)} or more it may not be the cheaper one.`] : []; })[0];
+    return { q, a: `Which costs less isn't settled: ${rangeWords(mine.delivered)} delivered against ${rangeWords(its.delivered)} for the ${next.name}.${alone ?? ""}${unsure}`, evidence: ids };
+  }
   const lineOf = (m: Money, id: string) => m.lines.find((l) => l.id === id)?.amount?.low ?? null;
   const apartBy = its.lines.flatMap((l) => { const [u, v] = [l.amount?.low ?? null, lineOf(mine, l.id)]; return u != null && v != null && u - v > 0 ? [{ label: l.label.toLowerCase(), by: u - v }] : []; }).sort((a, b) => b.by - a.by)[0];
-  return { q, a: `The ${next.name} would have to cost about ${usd(gap)} less delivered, at the low end of both estimates.${apartBy ? ` Its biggest extra cost is ${apartBy.label}, ${usd(apartBy.by)} more.` : ""}${unsure}`, evidence: ids };
+  return { q, a: `The ${next.name} would have to cost about ${usd(gap)} less delivered, at the low end of both estimates.${apartBy ? ` Its biggest extra cost is ${apartBy.label}, ${usd(apartBy.by)} more.` : ""} This car stays cheaper until getting it home costs over ${usd(its.delivered.low - mine.delivered.high!)} more than its highest estimate.${unsure}`, evidence: ids };
 }
 
 /**
@@ -245,17 +267,22 @@ function changedWords(r: Reviewed): string {
   const since = `First found ${DAY.format(new Date(r.firstSeen))}.`;
   if (!was || !now || was.p === now.p) return `${since} Its price hasn't changed since.`;
   const at = dayWords(now.at);
+  if (feeMoved(r.car, was.p, now.p)) return `The advertised price went from ${usd(was.p)} to ${usd(now.p)}${at ? `, seen ${at}` : ""}, by what it now adds in fees: not a price drop. ${since}`;
   return `The asking price went ${now.p < was.p ? "down" : "up"} ${usd(Math.abs(now.p - was.p))}, from ${usd(was.p)} to ${usd(now.p)}${at ? `, seen ${at}` : ""}. ${since}`;
 }
 
-function fiveYearWords(c: Car, peer: Car | null): ProfileRow["fiveYear"] {
+function fiveYearWords(c: Car, peer: Car | null, picks: Car[]): ProfileRow["fiveYear"] {
   const f = c.f.money?.fiveYear;
   if (!f) return { rows: [], note: "Five years of ownership hasn't been worked out for this car yet." };
   const p = peer?.f.money?.fiveYear ?? null;
   const open = f.unresolved.length ? ` Not included: ${list(f.unresolved)}.` : "";
+  // The order puts reliability first; the cheapest to own is named beside its winner, never put in its place.
+  const own = (x: Car) => ({ id: (vinOf(x.x.r) ?? x.x.r.url).toUpperCase(), name: x === c ? "this car" : `The ${x.name}`, fiveYear: x.f.money?.fiveYear?.base ?? null });
+  const all = picks.map(own);
+  const least = c === picks[0] ? cheapestToOwn(all[0], all) : null;
   return {
     rows: [{ label: "If little goes wrong", amount: rangeWords(f.low) }, { label: "In between", amount: rangeWords(f.base) }, { label: "If a lot goes wrong", amount: rangeWords(f.high) }],
-    note: `Estimates for five years, not a forecast, after what it could still sell for.${open}${p ? ` In between, the ${peer!.name} comes to ${rangeWords(p.base)}.` : peer ? ` The ${peer.name}'s isn't worked out yet.` : ""}`,
+    note: `Estimates for five years, not a forecast, after what it could still sell for.${open}${p ? ` In between, the ${peer!.name} comes to ${rangeWords(p.base)}.` : peer ? ` The ${peer.name}'s isn't worked out yet.` : ""}${least ? ` ${least.text}` : ""}`,
   };
 }
 
@@ -303,7 +330,7 @@ const TELL: GateId[] = ["accidents", "title", "service", "battery", "owners", "u
  * One car's row. `peer`: the pick it's compared with (the runner-up for the best offer, the best offer for the others);
  * `runnerUp`: the pick below it.
  */
-export function profileRow(c: Car, i: Pick<ProfileInput, "policy" | "options" | "decided" | "until">, o: { peer: Car | null; ahead: boolean; runnerUp: Car | null; place: boolean }): ProfileRow {
+export function profileRow(c: Car, i: Pick<ProfileInput, "policy" | "options" | "decided" | "until">, o: { peer: Car | null; ahead: boolean; runnerUp: Car | null; place: boolean; /** Every pick, in order. */ picks?: Car[] }): ProfileRow {
   const { r, decision: d } = c.x;
   const outcome = outcomeOf(d);
   const lead = leadUnder(i, c.x, c.f.money);
@@ -314,7 +341,7 @@ export function profileRow(c: Car, i: Pick<ProfileInput, "policy" | "options" | 
   const bad = speaks(d, outcome);
   const report = reportHref(r);
   const vin = vinOf(r);
-  const copies = i.decided.filter((y) => y.r.url !== r.url && !!vin && vinOf(y.r) === vin).map((y) => ({ label: `${sameSeller(r, y.r) ? "The same car" : "The same VIN from another seller"}, ${usd(y.r.price)}`, url: y.r.url }));
+  const copies = i.decided.filter((y) => y.r.url !== r.url && !!vin && vinOf(y.r) === vin).map((y) => ({ label: `${sameSeller(r, y.r) ? "The same car" : "The same VIN from another seller"}, ${usd(y.r.price)}${sameSeller(r, y.r) ? "" : `, its own offer: ${STATUS[outcomeOf(y.decision)].toLowerCase()}`}`, url: y.r.url }));
   const also = [...r.alsoOn.map((a) => ({ label: `The same car on ${a.source}, ${usd(a.price)}`, url: a.url })), ...copies].filter((a, k, all) => all.findIndex((b) => listingKey(b.url) === listingKey(a.url)) === k);
   return {
     key: (vin ?? listingKey(r.url)).toUpperCase(),
@@ -330,7 +357,7 @@ export function profileRow(c: Car, i: Pick<ProfileInput, "policy" | "options" | 
     next: sentence(nextWords(c, outcome)),
     summary: told.length ? told.map((g) => ({ text: g.text, tone: g.tone })) : [{ text: "Nothing about its history is confirmed by a record yet.", tone: "plain" }],
     risk: bad ? sentence(bad.text) : outcome === "best" ? "Nothing on record is against it. Records can't show wear or damage nobody reported: only seeing it and an inspection can." : sentence(d.concerns[0] ?? d.reason),
-    fiveYear: fiveYearWords(c, o.peer),
+    fiveYear: fiveYearWords(c, o.peer, o.picks ?? []),
     changed: changedWords(r),
     answers: [whyThis(c, o.peer, o.ahead, i.policy.ranking, outcome), whatCould(c, outcome), ...(o.place ? [whatCheaper(c, o.runnerUp)] : [])],
     checks,
@@ -405,7 +432,7 @@ function coverageWords(i: ProfileInput): { coverage: string; gaps: string[] } {
 /** The ranking's own order, each car's row the one that was ranked. */
 const picksOf = (i: ProfileInput): Car[] => i.ranked.map((b) => i.decided.find((x) => x.r === b.r)).filter((x): x is Grouped => !!x && outcomeOf(x.decision) === "best").map((x) => carOf(x, i));
 /** `at`: its place among the picks; null for a car that isn't one. */
-const rowAt = (i: ProfileInput, picks: Car[], c: Car, at: number | null) => profileRow(c, i, { peer: at == null ? null : at === 0 ? picks[1] ?? null : picks[0], ahead: at === 0, runnerUp: at == null ? null : picks[at + 1] ?? null, place: at === 0 });
+const rowAt = (i: ProfileInput, picks: Car[], c: Car, at: number | null) => profileRow(c, i, { peer: at == null ? null : at === 0 ? picks[1] ?? null : picks[0], ahead: at === 0, runnerUp: at == null ? null : picks[at + 1] ?? null, place: at === 0, picks });
 
 /** The same row the board has for this car, for its own report: the listing the board goes by when it has several. */
 export function rowFor(i: ProfileInput, is: (r: Reviewed) => boolean): { x: Grouped; row: ProfileRow; money: Money | null } | null {

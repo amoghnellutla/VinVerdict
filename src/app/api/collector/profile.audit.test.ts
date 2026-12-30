@@ -77,10 +77,18 @@ describe("a page read for it", () => {
     expect(r.out).toEqual({ year: 1, body: 1, manual: 1 });
     expect(r).toMatchObject({ matched: 3, over: 0, deals: [] });
   });
+  it("says which cards name no VIN, so the PC opens their pages: nothing else can say which car it is", async () => {
+    const r = await ask({ op: "add", search: 9, room: 100, items: [card(1, "2016 Honda Civic LX"), { ...card(2, ""), t: `${card(2, "2016 Honda Civic EX").t}\nVIN: ${vinOf(2)}` }] });
+    expect(r.opens.map((o: { u: string; n?: number }) => [o.u, o.n])).toEqual([[card(1, "").u, 1], [card(2, "").u, undefined]]);
+  });
   it("adds only as many new cars as there's room for, the cheapest of each model first, and says how many it left", async () => {
     const r = await ask({ op: "add", search: 9, room: 2, items: [card(1, "2016 Honda Civic LX", 9_000), card(2, "2016 Honda Civic LX", 8_000), card(3, "2016 Toyota Corolla LE", 11_000)] });
     expect(saved().map((x) => x.url.split("/").at(-2)).sort()).toEqual(["2", "3"]);
     expect(r.over).toBe(1);
+  });
+  it("says how many cards it couldn't read, so every card sent is accounted for", async () => {
+    const r = await ask({ op: "add", search: 9, room: 1, items: [card(1, "2016 Honda Civic LX", 9_000), card(2, "2016 Honda Civic LX", 8_000), card(3, "2009 Toyota Corolla LE"), { ...card(4, ""), t: "2016 Honda Civic LX\nCall for price" }, { ...card(5, ""), t: "Great car, $9,000" }, "not a card"] });
+    expect(r).toMatchObject({ read: 6, matched: 1, over: 1, held: 0, out: { year: 1 }, unread: 3 });
   });
   it("never writes a card over an opened listing it can't read back", async () => {
     st.urls = false;

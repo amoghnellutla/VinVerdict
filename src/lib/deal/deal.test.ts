@@ -345,7 +345,12 @@ describe("real Autolist search cards (collector's browser, Dec 23, 2026)", () =>
   it("a VIN is taken from an Autolist link only, and only with a right check digit", () => {
     expect(linkVin("https://www.autolist.com/listings/1HGCR6F75EA007880")).toBe("1HGCR6F75EA007880");
     expect(linkVin("https://www.autolist.com/listings/1HGCR6F75EA007881")).toBeNull();
-    expect(linkVin("https://www.truecar.com/used-cars-for-sale/listing/1HGCR6F75EA007880/")).toBeNull();
+    // TrueCar's own address is its car's VIN (8 of 29 stored on Dec 25 had it only there).
+    expect(linkVin("https://www.truecar.com/used-cars-for-sale/listing/1HGCR6F75EA007880/")).toBe("1HGCR6F75EA007880");
+    expect(linkVin("https://www.truecar.com/used-cars-for-sale/listing/1HGCR6F75EA007880/2014-honda-accord/")).toBe("1HGCR6F75EA007880");
+    expect(linkVin("https://www.truecar.com/used-cars-for-sale/listing/1HGCR6F75EA007881/2014-honda-accord/")).toBeNull();
+    expect(linkVin("https://www.truecar.com/used-cars-for-sale/listings/?ref=1HGCR6F75EA007880")).toBeNull();
+    expect(linkVin("https://evil.example/www.truecar.com/used-cars-for-sale/listing/1HGCR6F75EA007880/")).toBeNull();
     expect(linkVin("https://www.autolist.com/listings")).toBeNull();
   });
 });

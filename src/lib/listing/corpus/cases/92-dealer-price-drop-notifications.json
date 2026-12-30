@@ -1,0 +1,13 @@
+{
+  "note": "A small dealer's own page (Dec 30, 2026). \"Price Drop Notifications\" under the price isn't a price drop, the miles sit on the line under \"MILES:\", and the stock number just above it (\"074373 / MILES:\") isn't a reading. It was read as $209,489 with no miles.",
+  "expect": {
+    "kind": "text",
+    "price": 5796,
+    "miles": 209489,
+    "year": 2013,
+    "make": "Toyota",
+    "model": "Camry"
+  },
+  "scam": false,
+  "origin": "real"
+}

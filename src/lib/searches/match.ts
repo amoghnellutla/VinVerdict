@@ -240,9 +240,13 @@ export function keepPageReads<R extends { url: string; car: MarketCar; vin: stri
     const r = prev ? { ...row, car: stickyAdverse(row.car, prev) } : row;
     if (!page || r.car.adText) return r;
     const vin = page.vin ?? r.vin;
+    // Its page's price box added fees to the price a card shows ("$8,500", total $9,395): they're still on top of the card's,
+    // or every next card would read as an $895 price drop with the fee forgotten.
+    const price = page.boxAdds && r.car.feesIncluded !== true && r.car.price !== page.price ? r.car.price + page.boxAdds : r.car.price;
     return {
       ...r,
       vin,
+      ...(price !== r.car.price && "price" in r ? { price: Math.round(price) } : {}),
       car: {
         ...r.car, miles: page.miles ?? r.car.miles, vin, adText: page.adText, miss: undefined,
         hybrid: page.hybrid ?? r.car.hybrid, seller: page.seller ?? r.car.seller, accident: page.accident === "reported" ? "reported" : r.car.accident,
@@ -250,6 +254,7 @@ export function keepPageReads<R extends { url: string; car: MarketCar; vin: stri
         ...(page.priceTerms ? { priceTerms: page.priceTerms } : {}),
         // The fee its page states, over a card's guess (the state's legal maximum).
         ...(page.fee?.source === "ad" && page.fee.amount != null && r.car.feesIncluded !== true && r.car.fee?.source !== "ad" ? { fee: page.fee } : {}),
+        ...(page.boxAdds ? { price, boxAdds: page.boxAdds, ...(page.feesIncluded === true ? { feesIncluded: true, ...(page.fee ? { fee: page.fee } : {}) } : {}) } : {}),
       },
     };
   });

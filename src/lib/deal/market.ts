@@ -66,6 +66,8 @@ export type MarketCar = {
   history?: HistoryFacts;
   /** Required charges and conditions its own page puts on the price (lib/deal/price-terms). */
   priceTerms?: PriceTerms;
+  /** What its page's price box adds to the asking price (`boxTotal`, already in `price`): a later card shows the price without it. */
+  boxAdds?: number;
   /** Kept although just outside a saved search (searches/match.ts nearMiss): why. */
   miss?: "perYear" | "miles" | "price";
 };

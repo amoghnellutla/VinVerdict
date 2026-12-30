@@ -885,3 +885,21 @@ describe("the trained model, like for like: an unknown dealer fee is never read 
     expect(r).toMatchObject({ typical: 15_080, below: 80, tier: "fair" });
   });
 });
+
+describe("a page's price box and the cards read after it", () => {
+  const url = "https://www.autotrader.com/cars-for-sale/vehicle/1";
+  const page = cardToCar({ u: url, t: `2014 Toyota Camry LE\nListing Price\n$8,500\nDealer Fee\n+ $895\nTotal Price\n$9,395\n98,000 miles\n${"One owner car, runs well. ".repeat(30)}` }, "x")!;
+  const next = (price: number, o: Partial<MarketCar> = {}) => keepPageReads([toRow(car({ url, year: 2014, price, miles: 98_000, fee: { amount: null, source: "unknown" }, ...o }), "autotrader.com")!], [{ url, car: page }])[0];
+  it("a card's price without the fees isn't a price drop, and the fees stay", () => {
+    expect([page.price, page.feesIncluded]).toEqual([9_395, true]);
+    const again = next(8_500);
+    expect([again.price, again.car.price, again.car.feesIncluded]).toEqual([9_395, 9_395, true]);
+    // And the card after that one.
+    expect(keepPageReads([toRow(car({ url, price: 8_500 }), "autotrader.com")!], [{ url, car: again.car }])[0].price).toBe(9_395);
+  });
+  it("a real cut is still one; a price that has the fees in it takes none", () => {
+    expect(next(8_000).price).toBe(8_895);
+    expect(next(9_395).price).toBe(9_395);
+    expect(next(9_000, { feesIncluded: true }).price).toBe(9_000);
+  });
+});

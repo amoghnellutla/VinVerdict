@@ -5,10 +5,10 @@ const pages = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@/lib/deal/history-link-fetch", () => ({ dealerPage: pages.get }));
 import { carReport } from "./car-report";
 import { decide } from "./eligibility";
-import { DEALER_PAGES, PER_SITE, dealerFindings, dealerUrls, withPageFees } from "./dealer-pages";
+import { AT_ONCE, DEALER_PAGES, PER_SITE, dealerFindings, dealerUrls, withPageFees } from "./dealer-pages";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 
-const V = (id: number) => `TSTVN0000000000${String(id).padStart(2, "0")}`;
+const V = (id: number) => `TSTVN000000000${String(id).padStart(3, "0")}`;
 const now = new Date().toISOString();
 /** A car that lacks only its history. */
 const car = (id: number, o: object = {}): Reviewed =>
@@ -49,6 +49,26 @@ describe("the dealer's own page of a car that lacks its history", () => {
     pages.get.mockClear();
     await dealerFindings(S, Array.from({ length: 12 }, (_, i) => car(i + 1, { url: `https://lot.example.com/${i}` })));
     expect(pages.get).toHaveBeenCalledTimes(PER_SITE);
+  });
+  it("reads past the 80th page, never more than that at once: a rebuilt title on the 157th is found", async () => {
+    let now = 0, most = 0;
+    pages.get.mockImplementation(async (u: string) => {
+      most = Math.max(most, ++now);
+      await new Promise((r) => setTimeout(r, 1));
+      now--;
+      return u.includes("d157.") ? page({ title: { quote: "rebuilt", level: "stop" }, vins: [V(157)] }) : null;
+    });
+    const f = await dealerFindings(S, Array.from({ length: 157 }, (_, i) => car(i + 1)));
+    expect(f.get(157)).toMatchObject({ title: { level: "stop" } });
+    expect(most).toBe(AT_ONCE);
+  });
+  it("a page that never answers holds up neither the others nor the board", async () => {
+    vi.useFakeTimers();
+    pages.get.mockImplementation((u: string) => (u.includes("d1.") ? new Promise(() => {}) : Promise.resolve(page({ carfax: CARFAX, vins: [V(2)] }))));
+    const got = dealerFindings(S, [car(1), car(2)]);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect([...(await got).keys()]).toEqual([2]);
+    vi.useRealTimers();
   });
 });
 

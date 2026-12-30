@@ -1,39 +1,39 @@
 {
-  "generated": "2026-12-27",
+  "generated": "2026-12-30",
   "definition": "Flagged = VinVerdict says 'Stop before proceeding' because of the listing or the payment. Baseline = flags any ad mentioning a payment app, shipping, a deposit, a wire, escrow or the seller being away.",
   "vinverdict": {
-    "cases": 147,
+    "cases": 149,
     "scams": 39,
-    "legit": 108,
+    "legit": 110,
     "tp": 39,
     "fp": 0,
     "fn": 0,
-    "tn": 108,
+    "tn": 110,
     "precision": 1,
     "recall": 1,
     "falseAlarmRate": 0
   },
   "baseline": {
-    "cases": 147,
+    "cases": 149,
     "scams": 39,
-    "legit": 108,
+    "legit": 110,
     "tp": 34,
-    "fp": 31,
+    "fp": 32,
     "fn": 5,
-    "tn": 77,
-    "precision": 0.523,
+    "tn": 78,
+    "precision": 0.515,
     "recall": 0.872,
-    "falseAlarmRate": 0.287
+    "falseAlarmRate": 0.291
   },
   "byOrigin": {
     "real": {
-      "cases": 19,
+      "cases": 21,
       "scams": 1,
-      "legit": 18,
+      "legit": 20,
       "tp": 1,
       "fp": 0,
       "fn": 0,
-      "tn": 18,
+      "tn": 20,
       "precision": 1,
       "recall": 1,
       "falseAlarmRate": 0
@@ -100,30 +100,30 @@
     "falseAlarmRate": 0
   },
   "learned": {
-    "trainedOn": 147,
+    "trainedOn": 149,
     "crossValidated": {
-      "cases": 147,
+      "cases": 149,
       "scams": 39,
-      "legit": 108,
-      "tp": 38,
+      "legit": 110,
+      "tp": 37,
       "fp": 18,
-      "fn": 1,
-      "tn": 90,
-      "precision": 0.679,
-      "recall": 0.974,
-      "falseAlarmRate": 0.167
+      "fn": 2,
+      "tn": 92,
+      "precision": 0.673,
+      "recall": 0.949,
+      "falseAlarmRate": 0.164
     },
     "heldOut": {
       "cases": 25,
       "scams": 12,
       "legit": 13,
       "tp": 12,
-      "fp": 7,
+      "fp": 6,
       "fn": 0,
-      "tn": 6,
-      "precision": 0.632,
+      "tn": 7,
+      "precision": 0.667,
       "recall": 1,
-      "falseAlarmRate": 0.538
+      "falseAlarmRate": 0.462
     },
     "replies": {
       "cases": 25,
@@ -140,7 +140,6 @@
     "topFeatures": [
       "to you",
       "it to",
-      "send",
       "i'm out",
       "so i",
       "will ship",
@@ -149,7 +148,8 @@
       "and i'll",
       "buyer protection",
       "days to",
-      "for work"
+      "for work",
+      "i am"
     ]
   },
   "misses": []

@@ -2,9 +2,11 @@ import "server-only";
 
 import { breaksAskFor } from "@/lib/breaks/data";
 import type { PatientPrefs } from "@/lib/patient/prefs";
+import { awayFrom } from "@/lib/profile/comps";
 import { homeZip, policyFor } from "@/lib/profile/policy";
 import { withWorth } from "@/lib/profile/worth";
 import { stampFor, type Stamp } from "@/lib/profile/stamp";
+import { DAY_TRIP } from "./deep-plan";
 import { strictLedger, type Ledger } from "./listed";
 import type { SavedSearch } from "./match";
 import { trainPriceModels } from "./price-model";
@@ -16,13 +18,13 @@ import { vinInfo } from "./vin-info";
 
 /**
  * With the nationwide profile on a search can hold thousands of cars, too many VINs to ask NHTSA about while a page
- * loads. These are the ones whose answer can matter now: asking less than a typical price (one
- * near home can cost the least delivered without a low asking price), or with no typical price yet, nothing serious against them. Every one of them, never the first so many; a car left out shows its VIN as not checked and can't be a pick.
+ * loads. These are the ones whose answer can matter now: asking less than a typical price, or with no typical price yet, nothing serious against them. With his policy, also any car within a day's drive (at the usual price it can still cost the least at home) or with a record on file, whatever it asks: the phone's check reads its VIN, so the board has to.
+ * Every one of them, never the first so many; a car left out shows its VIN as not checked and can't be a pick.
  * `buyer`: the policy's stamp, so an old search's price, years and miles don't keep a VIN from being asked about.
  */
 export const vinsWorthAsking = (rows: FoundListing[], s: SavedSearch, sightings: Sighting[], buyer?: Stamp): string[] =>
   [...new Set(reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...trainPriceModels(rows), strict: true, buyer })
-    .filter((r) => !r.stop && (r.typical == null || r.tier === "great" || r.tier === "good" || (r.below ?? 0) > 0)).flatMap((r) => [r, ...(r.merged ?? [])]).map((r) => r.vin ?? r.car.vin).filter((v): v is string => !!v))];
+    .filter((r) => !r.stop && (r.typical == null || r.tier === "great" || r.tier === "good" || (r.below ?? 0) > 0 || (!!buyer && ((awayFrom(s.zip, r.car) ?? Infinity) <= DAY_TRIP || [r, ...(r.merged ?? [])].some((x) => !!x.car.history || !!x.track?.reports?.length))))).flatMap((r) => [r, ...(r.merged ?? [])]).map((r) => r.vin ?? r.car.vin).filter((v): v is string => !!v))];
 
 /**
  * Every search's stored listings checked as the run card checks them (lib/searches/run-view), each with its search's
@@ -45,7 +47,10 @@ export async function reviewForUrls(all: { s: SavedSearch; rows: FoundListing[] 
       all.map(async ({ s, rows }) => {
         if (!rows) return [];
         const models = trainPriceModels(rows);
-        const vins = await vinInfo(rows.filter((x) => wanted.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), strict ? Infinity : maxVins, vinMs, strict);
+        const asked = rows.filter((x) => wanted.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v);
+        // And every VIN the board asks about: a run names at most 400 of its listings, and a car past them would be
+        // undecided in a note while the board shows it as passed or promising.
+        const vins = await vinInfo(strict && vinMs > 0 ? [...asked, ...vinsWorthAsking(rows, s, sightings, buyer)] : asked, strict ? Infinity : maxVins, vinMs, strict);
         // `vinMs` 0 is a first look, to choose which VINs to ask about: no page is read for it.
         return (vinMs > 0 ? reviewWithPages : reviewFound)(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed, unread, ...(strict ? { strict } : {}), buyer });
       }),

@@ -264,6 +264,37 @@ class Line(unittest.TestCase):
         self.assertEqual(t.to_open(NOW, 5, set(), lambda u: u, skip=lambda u: u.startswith("fb")), ["cl/1"])
         self.assertIn("fb/1", t.m["line"])
 
+    def test_a_big_sites_card_without_a_vin_waits_to_be_opened_like_the_others(self):
+        t = pj.Turns({}, plan(), NOW, 30, "s")
+        web = self.job(t, "web")
+        t.offer(web, [{"u": "https://www.cars.com/vehicledetail/1/", "price": 9000, "n": 1}, {"u": "https://www.cars.com/vehicledetail/2/", "price": 8000}], NOW)
+        self.assertEqual(t.to_open(NOW, 5, set(), lambda u: u), ["https://www.cars.com/vehicledetail/1/"])  # the other's card named its VIN
+
+    def test_no_site_takes_every_place(self):
+        t = pj.Turns({}, plan(), NOW, 30, "s")
+        site = lambda u: u.split("/")[0]  # noqa: E731
+        t.offer(self.job(t), [{"u": f"facebook/{i:02d}", "price": 3000 + i, "n": 1} for i in range(40)], NOW)
+        t.offer(self.job(t), [{"u": f"{s}/{i}", "price": 9000 + i, "n": 1} for s in ("cars", "cargurus", "autotrader") for i in range(9)], NOW)
+        got = t.to_open(NOW, 20, set(), lambda u: u, site_of=site)
+        # Four a site, and the places left go to Facebook's plain pages, never to a burst on a big site.
+        self.assertEqual({s: sum(site(u) == s for u in got) for s in ("facebook", "cars", "cargurus", "autotrader")}, {"facebook": 8, "cars": 4, "cargurus": 4, "autotrader": 4})
+        self.assertEqual(len(set(got)), 20)
+        self.assertEqual(len(t.to_open(NOW, 20, {u for u in t.m["line"] if site(u) != "cars"}, lambda u: u, site_of=site)), 4)
+
+    def test_a_site_that_refuses_its_listing_pages_is_left_alone_longer_each_time(self):
+        t = pj.Turns({}, plan(), NOW, 30, "s")
+        site = lambda u: u.split("/")[0]  # noqa: E731
+        t.offer(self.job(t), [{"u": "cargurus/1", "price": 9000, "n": 1}, {"u": "cars/1", "price": 9500, "n": 1}], NOW)
+        go = lambda at: t.to_open(at, 5, set(), lambda u: u, site_of=site)  # noqa: E731
+        t.put_back("cargurus/1", NOW, "cargurus")
+        self.assertEqual(go(NOW + 5 * HOUR), ["cars/1"])
+        self.assertIn("cargurus/1", go(NOW + 7 * HOUR))
+        t.put_back("cargurus/1", NOW + 7 * HOUR, "cargurus")
+        self.assertNotIn("cargurus/1", go(NOW + 15 * HOUR))
+        self.assertFalse(t.resting("cargurus", NOW + 8 * HOUR))  # its searches aren't held for it
+        t.page_read("cargurus")
+        self.assertIn("cargurus/1", go(NOW + 15 * HOUR))
+
     def test_the_first_pages_cant_use_all_the_room(self):
         t = pj.Turns({}, plan(room=300), NOW, 30, "s")
         self.assertEqual(t.room_now(), 300 // 81)
@@ -271,6 +302,9 @@ class Line(unittest.TestCase):
             t.read(job, NOW, 50, {"added": t.room_now(), "over": 1})
         self.assertGreaterEqual(t.room, 0)
         self.assertEqual(t.cars["noRoom"], 81)
+        t.cars["unread"] = 0
+        t.read(t.todo[0], NOW, 50, {"added": 0, "unread": 3})
+        self.assertIn("3 cards couldn't be read", t.finish(NOW))
         self.assertIn("81 not saved for lack of room", t.finish(NOW))
         self.assertEqual(pj.Turns({}, plan(room=0), NOW, 30, "s").room_now(), 0)
 
@@ -552,7 +586,7 @@ class WholeRun(unittest.TestCase):
         c = run["report"]["coverage"]
         self.assertEqual((run["token"], c["state"], c["jobs"]), (5, "done", {"planned": 60, "read": 60, "failed": 0, "refused": 0, "left": 0}), out)
         self.assertEqual(len(c["states"]), 51)
-        self.assertEqual(sum(1 for b in mine if b["items"][0].get("p")), 12)
+        self.assertEqual(sum(1 for b in mine if b["items"][0].get("p")), 20)
         self.assertEqual([b["do"] for b in self.of("slot")], ["claim", "finish"])
         self.assertNotIn("Any", " ".join(self.opened))
 

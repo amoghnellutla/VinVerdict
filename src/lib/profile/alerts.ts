@@ -6,6 +6,7 @@
  * nothing here is sent, because nothing could be corrected. Pure.
  */
 import { carName } from "@/lib/deal/market";
+import { feeMoved } from "@/lib/deal/offers";
 import type { Grouped } from "@/lib/searches/best";
 import type { Decision } from "@/lib/searches/eligibility";
 import { HOLD_HOURS, nextAt, notedPrice, QUIET_UNTIL, quietHours, type DueRow } from "@/lib/push/policy";
@@ -136,11 +137,13 @@ function note(s: Standing, kind: "lead" | "best", state: string, dueAt: string):
   const lines = kind === "lead" ? [...cost, ...missingLines(s.lead.missing), "Its checks go on by themselves."] : [...cost, "Next: confirm it's still for sale, then see it in person."];
   return { offer: s.offer, state, kind, price: s.price, url: https(r.url), title: titleOf(kind, r, s.price), lines: lines.filter((l): l is string => !!l).slice(0, 6), message: kind === "lead" ? sellerDraft(r, decision) : null, due_at: dueAt };
 }
-function correction(s: Standing, was: Told, dueAt: string): OutboxItem {
+/** Its listing now names another car: what the note said was about a VIN that isn't there any more. */
+const OTHER_VIN = "Its listing now shows another VIN, so what was said is no longer about the car on it.";
+function correction(s: Standing, was: Told, dueAt: string, why = s.bad!): OutboxItem {
   const said = was.kind === "best" ? "passed every check" : "was promising";
   return {
     offer: was.offer, state: `fix|${was.state}`.slice(0, 300), kind: "fix", price: s.price, url: https(s.x.r.url), title: titleOf("fix", s.x.r, s.price),
-    lines: [`An earlier note said it ${said}. That no longer holds.`, cut(sentence(s.bad!), LINE)], message: null, due_at: dueAt,
+    lines: [`An earlier note said it ${said}. That no longer holds.`, cut(sentence(why), LINE)], message: null, due_at: dueAt,
   };
 }
 
@@ -165,7 +168,18 @@ export function notesFor(all: Standing[], told: Told[], now: Date, tz: string): 
     seen.add(t.offer);
     if (t.kind === "fix") continue;
     const s = all.find((x) => x.offer === t.offer) ?? all.find((x) => sameOffer(x, splitOffer(t.offer)));
-    if (!s || s.flag !== "bad") continue;
+    if (!s) {
+      const now = t.url ? all.find((x) => x.vin !== splitOffer(t.offer).vin && x.urls.some((u) => listingKey(u) === listingKey(t.url!))) : undefined;
+      if (now) {
+        // One listing told of under two seller names is taken back once.
+        const once = `${splitOffer(t.offer).vin}|${listingKey(t.url!)}`;
+        const f = correction(now, t, dueAt, OTHER_VIN);
+        fixes.push(loud.has(once) ? { ...f, quiet: true } : f);
+        loud.add(once);
+      }
+      continue;
+    }
+    if (s.flag !== "bad") continue;
     const f = correction(s, t, dueAt);
     fixes.push(loud.has(s.vin) ? { ...f, quiet: true } : f);
     loud.add(s.vin);
@@ -180,8 +194,8 @@ export function notesFor(all: Standing[], told: Told[], now: Date, tz: string): 
     const before = (fixes ? mine.slice(0, mine.findIndex((t) => t.kind === "fix")) : mine).filter((t) => t.kind !== "fix");
     // The lowest price he was told: a price that goes up and comes back down isn't news.
     const least = Math.min(...before.map((t) => t.price ?? Infinity));
-    // Nor is one a few dollars lower: a real price drop is $100 or more.
-    const low = least - s.price >= 100 ? s.price : Math.min(least, before.length ? Infinity : s.price);
+    // Nor is one a few dollars lower: a real price drop is $100 or more, and not a fee moved out of the price.
+    const low = least - s.price >= 100 && !feeMoved(s.x.r.car, least, s.price) ? s.price : Math.min(least, before.length ? Infinity : s.price);
     const state = `${materialState(s.x.decision, s.flag, low)}${fixes ? `|again${fixes}` : ""}`;
     if (before.some((t) => t.state === state)) return [];
     if (s.flag === "lead" && before.some((t) => t.kind === "best" && (t.price ?? Infinity) <= s.price)) return [];
@@ -191,10 +205,18 @@ export function notesFor(all: Standing[], told: Told[], now: Date, tz: string): 
   return [...fixes, ...fresh.slice(0, NEW_NOTES)];
 }
 
+/** Whether its cost at home went up by $100 or more since the note was written ("$12,973 to $13,359 delivered (estimate)."). */
+function costsMoreNow(n: DueRow, m: Money | null): boolean {
+  const line = Array.isArray(n.lines) ? n.lines.find((l): l is string => typeof l === "string" && / delivered \(estimate\)/.test(l)) : undefined;
+  const said = line?.split(" delivered")[0].match(/\$[\d,]+/g)?.map((x) => Number(x.replace(/[$,]/g, "")));
+  if (!said?.length || !m) return false;
+  return m.delivered.low - said[0] >= 100 || (said[1] != null && (m.delivered.high ?? Infinity) - said[1] >= 100);
+}
+
 /**
  * These notes, judged again right before they're sent: one goes only while what it says is still so. `standing` null: the
  * cars couldn't be judged, so every one waits. A good note that lacks only a read waits up to HOLD_HOURS; one with
- * something against it, a price that went up, or a newer note for its offer is closed unsent, and so was never told.
+ * something against it, a price or a cost at home that went up (a required fee read since), or a newer note for its offer is closed unsent, and so was never told.
  */
 export function sortNotes(due: DueRow[], standing: Standing[] | null, now: Date): { close: number[]; hold: number[] } {
   const out = { close: [] as number[], hold: [] as number[] };
@@ -208,8 +230,8 @@ export function sortNotes(due: DueRow[], standing: Standing[] | null, now: Date)
     const s = of(n);
     const told = notedPrice(n);
     if (!s) out.close.push(n.id);
-    else if (kind === "fix") { if (s.flag !== "bad") out.close.push(n.id); }
-    else if (s.flag === "bad" || newest.get(s.offer) !== n.id || (told != null && s.price - told >= 100) || (kind === "lead" && s.flag === "best")) out.close.push(n.id);
+    else if (kind === "fix") { if (s.flag !== "bad" && !(Array.isArray(n.lines) && n.lines.includes(OTHER_VIN))) out.close.push(n.id); }
+    else if (s.flag === "bad" || newest.get(s.offer) !== n.id || (told != null && s.price - told >= 100) || costsMoreNow(n, s.money) || (kind === "lead" && s.flag === "best")) out.close.push(n.id);
     else if (s.flag !== kind) (now.getTime() - Date.parse(n.created_at) < HOLD_HOURS * 3_600_000 ? out.hold : out.close).push(n.id);
   }
   return out;

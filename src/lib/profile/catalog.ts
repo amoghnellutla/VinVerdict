@@ -51,6 +51,8 @@ const modelWords = (model: string, make: string) => {
 /** Words in EPA's model names that say something other than the trim. */
 const BODY_WORDS: Record<string, "sedan" | "other" | "four-door"> = { "4dr": "four-door", sedan: "sedan", "2dr": "other", "3dr": "other", "5dr": "other", coupe: "other", hatchback: "other", hatch: "other", wagon: "other", convertible: "other", sportback: "other" };
 const DRIVE_WORDS = new Set(["2wd", "fwd", "rwd", "awd", "4wd"]);
+/** The makers' own names for all-wheel drive: not a trim, so only a decoded drive rules such a version out. */
+const AWD_NAMES = new Set(["4matic", "xdrive", "quattro", "4motion"]);
 const POWER_WORDS = new Set(["hybrid", "plug", "in", "phev", "ev", "electric", "ffv"]);
 /** Words that make it another car, not a version of the shorter name: a Yaris iA is no Yaris, a Prius c no Prius. */
 const OTHER_CAR = new Set(["ia", "im", "c", "v", "prime", "gr", "cross", "matrix"]);
@@ -67,7 +69,7 @@ const variantOf = (epa: EpaFile, make: string, model: string, year: number, r: R
 function trimsOf(v: Variant, base: string[]): string[][] {
   const rest = v.model.replace(/(\d)\s*-?\s*(?:door|dr)\b/gi, "$1dr ").split("/").map((part, i) => {
     const w = modelWords(part, v.make);
-    return (i === 0 ? w.slice(base.length) : w).filter((x) => !(x in BODY_WORDS) && !DRIVE_WORDS.has(x) && !POWER_WORDS.has(x));
+    return (i === 0 ? w.slice(base.length) : w).filter((x) => !(x in BODY_WORDS) && !DRIVE_WORDS.has(x) && !AWD_NAMES.has(x) && !POWER_WORDS.has(x));
   });
   return rest.filter((x) => x.length > 0);
 }
@@ -94,8 +96,11 @@ function hybridOf(d: DecodedVin | null | undefined, adHybrid: boolean | null | u
  */
 export function variantsFor(c: CarAsked, epa: EpaFile = EPA): { variants: Variant[]; ruledOut: string | null } {
   const named = decodedName(c.decoded);
-  const [make, model, year] = [named.make ?? c.make, named.model ?? c.model, c.decoded?.year ?? c.year];
-  if (!make || !model || !year) return { variants: [], ruledOut: null };
+  const [make, family, year] = [named.make ?? c.make, named.model ?? c.model, c.decoded?.year ?? c.year];
+  if (!make || !family || !year) return { variants: [], ruledOut: null };
+  // NHTSA files a Mercedes by its class ("CLA-Class") with the badge as its trim ("CLA250"); EPA lists only the badge.
+  const badge = /^mercedes-?benz$/i.test(make) ? /^[A-Z]{1,3}\d{2,3}[a-z]?\b/.exec(c.decoded?.trim ?? "")?.[0] : null;
+  const model = badge ?? family;
   const entry = Object.keys(epa.cars).find((m) => makeKey(m) === makeKey(make));
   const own = modelWords(model, make);
   // The model's own words, without a hybrid word or a body word a source may add.

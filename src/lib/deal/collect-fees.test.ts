@@ -46,3 +46,25 @@ describe("a sentence that says the fee is in the price", () => {
     expect([c.feesIncluded, c.fee?.amount]).toEqual([null, 895]);
   });
 });
+
+describe("a price box that adds up", () => {
+  const read = (u: string, ...lines: string[]) => cardToCar({ u, t: ["2014 Toyota Camry LE", ...lines, "98,000 miles"].join("\n") }, "x")!;
+  const DEALER = "https://dealer.example/used/1";
+  it("isn't the asking price when it starts from another number (what a private seller paid)", () => {
+    const fb = read("https://www.facebook.com/marketplace/item/1", "$7,500", "Listed a day ago in Edison, NJ", "Purchase price $6,000 new engine $2,500 total $8,500");
+    expect([fb.price, fb.feesIncluded]).toEqual([7_500, null]);
+    const cl = cardToCar({ u: "https://nj.craigslist.org/cto/1.html", t: "2014 Toyota Camry LE - $7,500 (edison)\n98,000 miles\nPurchase price $6,000 new engine $2,500 total $8,500 invested" }, "x")!;
+    expect([cl.price, cl.feesIncluded]).toEqual([7_500, null]);
+  });
+  it("without the dealer's fee in it, doesn't hide the one the page says is on top", () => {
+    const c = read(DEALER, "Price $14,000", "Electronic Filing Fee + $37", "Total Price $14,037", "Price does not include $899 dealer documentation fee, tax, title and tags.");
+    expect([c.price, c.feesIncluded, c.fee?.amount]).toEqual([14_037, null, 899]);
+    const open = read(DEALER, "Price $14,000", "Window Etch + $199", "Total Price $14,199", "Advertised prices exclude dealer documentation fee.");
+    expect([open.price, open.feesIncluded]).toEqual([14_199, null]);
+    expect(open.priceTerms?.feeOpen).toBeTruthy();
+  });
+  it("with the dealer's fee in it, has it included once", () => {
+    const c = read(DEALER, "Price $14,000", "Doc Fee + $899", "Total Price $14,899", "Price excludes $899 dealer doc fee.");
+    expect([c.price, c.feesIncluded, c.fee]).toEqual([14_899, true, undefined]);
+  });
+});

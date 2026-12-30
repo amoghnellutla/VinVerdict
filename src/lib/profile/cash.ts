@@ -8,7 +8,7 @@ import type { PriceTerms } from "@/lib/deal/price-terms";
 import { usd } from "@/lib/format";
 import type { Range } from "./types";
 
-export type KeptKind = "down-payment" | "monthly" | "finance-price" | "trade-in" | "discount";
+export type KeptKind = "down-payment" | "monthly" | "finance-price" | "trade-in" | "discount" | "bid" | "invoice" | "sale";
 export type Kept = { kind: KeptKind; amount: number };
 export type CashPrice = {
   /** Null: the listing gives no cash price. */
@@ -19,7 +19,7 @@ export type CashPrice = {
   kept: Kept[];
 };
 
-const KEPT_WORDS: Record<KeptKind, string> = { "down-payment": "a down payment", monthly: "a monthly payment", "finance-price": "a price that needs financing", "trade-in": "a trade-in amount", discount: "an amount off" };
+const KEPT_WORDS: Record<KeptKind, string> = { "down-payment": "a down payment", monthly: "a monthly payment", "finance-price": "a price that needs financing", "trade-in": "a trade-in amount", discount: "an amount off", bid: "an auction bid", invoice: "what the dealer was invoiced", sale: "what it was sold for" };
 
 const N = String.raw`(?<![\d,.])\$?\s?(\d{1,3}(?:,\d{3})+|\d{2,6})(?:\.\d\d)?(?![\d,]*\d|\s?k\b|\s?(?:mi|miles)\b)`;
 const re = (s: string) => new RegExp(s, "gi");
@@ -44,6 +44,13 @@ const KINDS: [KeptKind, string[], RegExp[]][] = [
     re(String.raw`\b(?:with|w\/|after|plus)\s*(?:a\s+|your\s+|any\s+)?(?:eligible\s+|qualifying\s+)?trade(?:(?:-| )?in)?\s*(?:is\s*|[:=]\s*)${N}`),
     re(String.raw`${N}\s*(?:cash\s+)?(?:only\s+)?(?:(?:(?:with|w\/|after|plus|\+|if|when)\s*(?:you\s+|a\s+|your\s+|any\s+)*(?:eligible\s+|qualifying\s+)?|(?:${WITH})\s+(?:a\s+|an\s+|your\s+)?${SOME}\s+)trade(?:in)?(?!-?ins\b|\w)|trade(?:-| )?in\b)`),
   ]],
+  // An auction's bid, a dealer's own cost and a finished sale are three other facts, none an asking price ("priced at invoice" and "being sold for" are).
+  ["bid", ["bid"], [
+    re(String.raw`\b(?:current|starting|opening|high(?:est)?|winning|minimum|last|final|reserve)\s+bid\s*(?:(?:is|of|at|was)\s*|[:=]\s*)?${N}`),
+    re(String.raw`\bbid(?:s|ding)?\s+(?:starts?|starting|opens?|is|now)\s+(?:at\s+)?${N}`), re(String.raw`${N}\s+(?:current|starting|opening|high|winning)\s+bid\b`),
+  ]],
+  ["invoice", ["invoice"], [re(String.raw`(?<!\b(?:at|below|under|over|above)\s+(?:(?:dealer|factory|our|the)\s+)*)\binvoice(?:\s+(?:price|cost|amount))?\s*(?:(?:is|of|was)\s*|[:=]\s*)?${N}`)]],
+  ["sale", ["sold"], [re(String.raw`(?<!\b(?:be|being)\s+)\bsold\s+(?:for|at)\s+${N}`)]],
   ["discount", ["off", "rebate", "discount", "sav", "back", "coupon", "bonus", "allowance"], [
     re(String.raw`${N}\s*(?:off\b|rebate|discount|savings|cash ?back|coupon|cash (?:bonus|rebate|allowance|discount))`),
     re(String.raw`\b(?:discount|rebate|save|savings|cash ?back)\s*(?:of\s*|[:=]\s*)?[-–−]?\s*${N}`),

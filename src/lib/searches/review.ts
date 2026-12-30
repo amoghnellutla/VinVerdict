@@ -15,6 +15,7 @@
 import { decide, twinsByVin, type DecideContext } from "./eligibility";
 import type { DeepOf } from "./deep-lookup";
 import { byValue, HEAVY_USE_PER_YEAR, milesPerYear } from "@/lib/deal/insights";
+import { feeMoved } from "@/lib/deal/offers";
 import type { MarketCar } from "@/lib/deal/market";
 import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
@@ -31,7 +32,7 @@ import { nearMiss, stickyAdverse, whyNot, yearlyMiles, type SearchInput, type Se
 import { listingKey } from "./run-view";
 import { remember } from "./remember";
 import { isProfileSearch, NATIONWIDE_SEDAN } from "@/lib/profile/policy";
-import { decodedName, type BuyerRow } from "@/lib/profile/spec";
+import { decodedName, sameModel, type BuyerRow } from "@/lib/profile/spec";
 import type { Stamp } from "@/lib/profile/stamp";
 import type { HistoryFacts } from "@/lib/evidence/history-facts";
 import { generationOf, noHybridThatYear } from "@/lib/cars/generations";
@@ -586,7 +587,7 @@ export function reviewFound(
         const off = [
           info.year && c.year && info.year !== c.year ? `year ${info.year}` : null,
           info.make && c.make && name(info.make) !== name(c.make) ? `make ${info.make}` : null,
-          info.model && c.model && !name(info.model).startsWith(name(c.model)) && !name(c.model).startsWith(name(info.model)) ? `model ${info.model}` : null,
+          info.model && c.model && !sameModel(c.model, info.model, c.make) ? `model ${info.model}` : null,
         ].filter(Boolean);
         flags.push(off.length ? { level: "stop", text: `The VIN decodes to a different car (${off.join(", ")}, NHTSA): it may be copied from another car` }
           // Agreeing on what little it decoded isn't a match: the year, make and model all have to be there.
@@ -712,7 +713,7 @@ export function reviewFound(
       flags.push({ level: "check", text: `${NEW_ACCOUNT_FLAG} (about ${Math.round(gap * 100)}% under): how fake listings take a deposit for a car that isn't theirs. See the car in person and the seller's ID matching the name on the title before any money, and never pay a deposit to hold it` });
     }
     const first = f.prices[0]?.p;
-    const drop = first != null && first > f.price ? first - f.price : null;
+    const drop = first != null && first > f.price && !feeMoved(c, first, f.price) ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });
 
     // Just outside the search.
@@ -900,7 +901,7 @@ export function phoneWorthy(r: Reviewed, ctx: DecideContext = {}): boolean {
  * The same car listed twice (a dealer's own site and CarGurus, Autotrader or Cars.com, which often hide the VIN, round
  * the miles and show a different price): the same VIN; or the same year (and trim, when both give one) with either the
  * very same odometer reading (not a round number: a 122,903-mile car is one car, whatever each site asks), or a
- * rounded reading within 1,000 miles of the other at the same price (within $300).
+ * rounded reading within 1,000 miles of the other at the same price (within $300), and not in two different states.
  */
 export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car"> & { url?: string }, b: Pick<Reviewed, "vin" | "price" | "car"> & { url?: string }): boolean {
   if (a.vin && b.vin) return a.vin === b.vin;
@@ -910,9 +911,11 @@ export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car"> & { url?: str
   const ta = (a.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase();
   const tb = (b.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase();
   if (ta && tb && ta !== tb) return false;
-  if (ma === mb) return ma % 1000 !== 0 || Math.abs(a.price - b.price) <= 300;
+  // Round miles at about the same price are common to many cars: two of them in two states are two cars.
+  const apart = !!a.car.state && !!b.car.state && a.car.state !== b.car.state;
+  if (ma === mb) return ma % 1000 !== 0 || (!apart && Math.abs(a.price - b.price) <= 300);
   const rounded = ma % 1000 === 0 || mb % 1000 === 0;
-  return rounded && Math.abs(ma - mb) < 1000 && Math.abs(a.price - b.price) <= 300;
+  return rounded && !apart && Math.abs(ma - mb) < 1000 && Math.abs(a.price - b.price) <= 300;
 }
 
 /**
@@ -1119,7 +1122,7 @@ export function trackedDrops(reviewed: Reviewed[], since: string): { title: stri
     .filter((r) => r.track?.status && ACTIVE.has(r.track.status) && !r.maybeSold)
     .map((r) => {
       const before = [...(r.prices ?? [])].filter((x) => Date.parse(x.at) < t).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
-      return { title: carName(r.car, { make: false }), price: r.price, drop: before ? before.p - r.price : 0, url: r.url };
+      return { title: carName(r.car, { make: false }), price: r.price, drop: before && !feeMoved(r.car, before.p, r.price) ? before.p - r.price : 0, url: r.url };
     })
     .filter((d) => d.drop >= 100)
     .sort((a, b) => b.drop - a.drop);

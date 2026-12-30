@@ -35,6 +35,17 @@ export type Side = {
 const usd = (n: number) => `$${(Math.round(n * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const stateName = (s: string) => (STATES as Record<string, string>)[s.toUpperCase()] ?? s;
 
+/**
+ * An advertised number that came down by exactly what the listing now adds on top (its fee, a required charge, or all of
+ * them): the same money moved out of the price, so never called a price drop.
+ */
+export function feeMoved(c: Pick<MarketCar, "seller" | "fee" | "feesIncluded" | "priceTerms">, was: number, now: number): boolean {
+  if (now >= was || c.feesIncluded === true) return false;
+  const fee = c.seller !== "private" && c.fee?.amount && c.fee.source !== "cap" && c.fee.source !== "included" ? c.fee.amount : 0;
+  const charges = (c.priceTerms?.charges ?? []).filter((x) => !fee || !isDealerFee(x.label)).map((x) => x.amount);
+  return [fee, ...charges, charges.reduce((a, b) => a + b, fee)].some((x) => x > 0 && Math.abs(was - now - x) <= 1);
+}
+
 /** An offer from a found listing. */
 export function sideOf(x: { price: number; url: string; car: MarketCar }, site: string, seen: string | null): Side {
   const c = x.car;

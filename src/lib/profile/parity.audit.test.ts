@@ -2,10 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { decide } from "@/lib/searches/eligibility";
 import { built, but, DOCUMENTED, report } from "./fixtures/raw-car";
-import { NATIONWIDE_SEDAN } from "./policy";
 import { referenceOutcome, type RawCar, type RawReport } from "./reference";
 
-const LIMITS = { firstYear: NATIONWIDE_SEDAN.modelYearMin, mpg: NATIONWIDE_SEDAN.epaCombinedMpgMin, previousOwners: NATIONWIDE_SEDAN.priorOwnersMax };
+/** The owner's own words, typed in and not read from the policy: a slip in its file is a difference too. */
+const LIMITS = { firstYear: 2010, mpg: 30, previousOwners: 3 };
 const outcome = (c: RawCar) => { const { r, ctx } = built(c); return decide(r, ctx).outcome; };
 /** Small and repeatable (mulberry32). */
 const random = (seed: number) => () => {
@@ -61,3 +61,32 @@ describe("both answers agree", () => {
     for (const x of ["best", "excluded", "review", "checking"]) expect(seen[x], x).toBeGreaterThan(20);
   }, 30_000);
 });
+
+/** Each good word a report can give, and the report without it. */
+const GOOD: ((r: RawReport) => RawReport | null)[] = [
+  (r) => (r.title === "clean" ? { ...r, title: undefined } : null), (r) => (r.loan === "none" || r.loan === "released" ? { ...r, loan: undefined } : null), (r) => (r.accidents === 0 ? { ...r, accidents: undefined, damageFree: false } : null), (r) => (r.damageFree ? { ...r, damageFree: false } : null),
+  (r) => ((r.previousOwners ?? 9) <= 3 ? { ...r, previousOwners: undefined } : null), (r) => (r.use === "personal" ? { ...r, use: undefined } : null), (r) => (r.whole ? { ...r, whole: false } : null), (r) => (r.service === "every-item" ? { ...r, service: undefined } : null),
+  (r) => (r.battery?.result === "excellent" ? { ...r, battery: undefined } : null), (r) => (r.openRecalls === 0 ? { ...r, openRecalls: undefined } : null),
+];
+it("losing a good word never makes a pick or lets an excluded car back, and a report read twice changes nothing (seed 20261230)", () => {
+  const next = random(20261230);
+  const of = <T,>(xs: T[]) => xs[Math.floor(next() * xs.length)];
+  const wrong: string[] = [];
+  let lost = 0;
+  for (let i = 0; i < 400; i++) {
+    const two = (n: number): RawReport => ({ ...DOCUMENTED.reports[0], ...Object.fromEntries(shuffled(Object.entries(REPORT), next).slice(0, n).map(([k, vs]) => [k, of(vs as unknown[])])) });
+    const c = but({ hybrid: of([true, false]), adSays: of(CAR.adSays!), reports: next() < 0.5 ? [two(1)] : [two(1), two(2)] });
+    const was = outcome(c);
+    const twice = outcome({ ...c, reports: [...c.reports, ...c.reports] });
+    if (twice !== was) wrong.push(`copied: ${was} to ${twice}: ${JSON.stringify(c)}`);
+    for (const without of GOOD) {
+      const less = c.reports.map((r) => without(r) ?? r);
+      if (less.every((r, k) => r === c.reports[k])) continue;
+      lost++;
+      const now = outcome({ ...c, reports: less });
+      if ((now === "best" && was !== "best") || (was === "excluded" && now !== "excluded")) wrong.push(`${was} to ${now} without ${JSON.stringify(c.reports)}`);
+    }
+  }
+  expect(lost).toBeGreaterThan(1_000);
+  expect(wrong.slice(0, 3)).toEqual([]);
+}, 30_000);

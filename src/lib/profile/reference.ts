@@ -1,7 +1,8 @@
 /**
  * Test-only: a second, separately written answer to "may this car be recommended?", from plain facts. It shares no code
  * with ./gates.ts or lib/searches/eligibility, so a mistake in one shows as a difference (parity.audit.test.ts). It says
- * only the outcome, never why, and no page or alert reads it.
+ * only the outcome, never why, and no page or alert reads it. Below it, the
+ * same for the money: rates typed in again, whole cents, one rounding rule (disprove.audit.test.ts).
  */
 export type RawReport = {
   /** Its own date, in days before now; null: undated. */
@@ -107,4 +108,31 @@ export function referenceOutcome(c: RawCar, max: RawLimits): "excluded" | "revie
   if (!c.deepCheck) missing = true;
 
   return out ? "excluded" : split ? "review" : missing ? "checking" : "best";
+}
+
+// ---------- the money, in whole cents ----------
+
+/** New Jersey, typed in from the state's own pages (treasury/taxation/moveqa, mvc/vehicles/regfees) and not from lib/costs, so a slip there shows. */
+const NJ = { taxPer100k: 6_625, title: 60_00, plateLight: 46_50, plateHeavy: 71_50 };
+/** One rounding rule: tax to the nearest cent, half a cent up. Everything else is exact. */
+const taxOn = (cents: number) => Math.floor((cents * NJ.taxPer100k + 50_000) / 100_000);
+
+/** An older car from a dealer, registered in New Jersey: what it costs before anyone travels, in cents. `extras`: every required charge. */
+export function referenceCost(c: { ask: number; fee: number; extras: number[] }): { cash: number; low: number; high: number } {
+  const cash = c.ask + c.fee + c.extras.reduce((a, b) => a + b, 0);
+  const paid = cash + taxOn(cash) + NJ.title;
+  return { cash, low: paid + NJ.plateLight, high: paid + NJ.plateHeavy };
+}
+
+/**
+ * Whether a saving may be claimed for a car among others of its year, miles, trim and town, each with one price that holds
+ * its fees: the trip is the same for all, so only the asks, the tax on them and this car's unknown weight class are left.
+ * The lower quarter by hand: the place a quarter of the way along the sorted list, between two cars in proportion. In cents.
+ */
+export function referenceSaving(ask: number, others: number[]): number | null {
+  if (others.length < 5) return null;
+  const sorted = [...others].sort((a, b) => a - b);
+  const quarters = sorted.length - 1, before = Math.floor(quarters / 4), rest = quarters % 4;
+  const at = rest ? (sorted[before] * (4 - rest) + sorted[before + 1] * rest) / 4 : sorted[before];
+  return Math.round(at) + taxOn(Math.round(at)) - (ask + taxOn(ask)) - (NJ.plateHeavy - NJ.plateLight);
 }

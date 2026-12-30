@@ -3004,7 +3004,7 @@ def phone_setup(arg: str) -> int:
 
 # ---- The nationwide search (tools/profile_jobs.py) ----------------------------------------------------------------
 NATION_PAGES = int(os.environ.get("VV_PROFILE_PAGES", "30"))
-NATION_LISTINGS = int(os.environ.get("VV_PROFILE_LISTINGS", "12"))
+NATION_LISTINGS = int(os.environ.get("VV_PROFILE_LISTINGS", "20"))
 NATION_SITE = {**SITE_NAME, "craigslist": "Craigslist", "facebook": "Facebook"}
 
 
@@ -3043,7 +3043,7 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
     now = time.time()
     seen = {listing_key(x) for x in state["seen"].get(str(marker["id"]), [])}
     cards = sorted((c for c in items if isinstance(c, dict) and isinstance(c.get("u"), str)), key=lambda c: pj.price_of(c.get("t") or ""))
-    room, got, kept = nation.room_now(), {"added": 0, "over": 0, "out": {}, "opens": []}, []
+    room, got, kept = nation.room_now(), {"added": 0, "over": 0, "unread": 0, "out": {}, "opens": []}, []
     for i in range(0, len(cards), 80):
         part = [{**c, "read_at": now, **({"o": 1} if listing_key(c["u"]) in seen else {})} for c in cards[i:i + 80]]
         r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **slot.stamp()})
@@ -3054,6 +3054,7 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
             return
         got["added"] += r.get("added") or 0
         got["over"] += r.get("over") or 0
+        got["unread"] += r.get("unread") or 0
         got["opens"] += r.get("opens") or []
         for k, v in (r.get("out") or {}).items():
             got["out"][k] = got["out"].get(k, 0) + v
@@ -3081,7 +3082,7 @@ def nation_opens(nation, marker: dict | None, state: dict, walled: set[str], tak
     if not nation:
         return []
     opened = {listing_key(x) for x in state["seen"].get(str(marker["id"]), [])} | taken
-    return [(marker, u) for u in nation.to_open(time.time(), NATION_LISTINGS, opened, listing_key, skip=lambda u: listing_site(u) in walled)]
+    return [(marker, u) for u in nation.to_open(time.time(), NATION_LISTINGS, opened, listing_key, skip=lambda u: listing_site(u) in walled, site_of=listing_site)]
 
 
 def nation_end(nation, state: dict, report: list[dict]) -> dict | None:
@@ -3534,8 +3535,10 @@ def run(view: str = "hidden") -> int:
                     print(f"  couldn't read a listing (bot check): {names.get(u) or u}" + (" (a good deal, not confirmed on its page)" if any(listing_key(d["url"]) == listing_key(u) for d in deals.values()) else ""))
                     if nation and s is marker:
                         walled.add(listing_site(u))
-                        nation.put_back(u, time.time())
+                        nation.put_back(u, time.time(), listing_site(u))
                     continue
+                if nation and s is marker:
+                    nation.page_read(listing_site(u))
                 history = read_history(page, win.wait, u)
                 if on_site(u, "truecar.com"):
                     print(f"  History section {'read' if history else 'not shown'}: {u}")
