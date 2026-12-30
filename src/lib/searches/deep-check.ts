@@ -53,6 +53,13 @@ const PHOTOS_READ = 8;
 /** The listing's page as the PC collector read it (deep check v2): its words, the report links on it, its photos. */
 export type PageIn = { url: string; text: string; links: string[]; photos: Buffer[]; error: string | null; /** Photos on the page, when counted. */ photosFound?: number; /** Each photo's place in the page's gallery, in the order of `photos`. */ photoAt?: number[] };
 
+/** The photo findings that are against the car, in their own words ("Possible water damage, photo 4"). */
+export function signsOf(findings: PhotoFinding[]): { hold: string[]; look: string[] } | null {
+  const of = (hold: boolean) => findings.filter((f) => (f.tone === "bad" || f.tone === "warn") && (f.tone === "bad" || f.title.startsWith("The odometer reads")) === hold).map((f) => f.title.slice(0, 160)).slice(0, 4);
+  const out = { hold: of(true), look: of(false) };
+  return out.hold.length || out.look.length ? out : null;
+}
+
 /** Dashboard photos read again on their own. */
 const DASH_READS = 2;
 
@@ -208,5 +215,6 @@ export async function deepCheck(
     milesAgree: o.copies ? report.evidence?.milesAgree : undefined,
     photosRead: photos?.reads.length ?? 0, photosOnPage: o.page?.photosFound ?? null, ai: verdict.by === "ai",
   });
-  return { result: { ...result, done: ran, report: { call: report.call } }, report, ...(verdict.by !== "ai" && verdict.decision !== "skip" && report.call !== "skip" && report.call !== "not-as-listed" ? { retry: facts } : {}) };
+  const signs = photos ? signsOf(photos.findings) : null;
+  return { result: { ...result, done: ran, ...(signs ? { photoSigns: signs } : {}), report: { call: report.call, ...(report.because ? { because: report.because } : {}) } }, report, ...(verdict.by !== "ai" && verdict.decision !== "skip" && report.call !== "skip" && report.call !== "not-as-listed" ? { retry: facts } : {}) };
 }

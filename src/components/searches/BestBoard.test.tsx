@@ -211,3 +211,30 @@ describe("the held page", () => {
     expect(t).not.toMatch(/good deal|great deal|strong candidate|under a typical price|priced well/i);
   });
 });
+
+describe("Best so far with Have a look under it", () => {
+  it("no pick: one short line, and no second link to the held cars", () => {
+    const b = board(HELD);
+    const html = renderToStaticMarkup(<BestBoard view={b.view} none="No verified bargains yet. 5 clean-title cars are worth comparing." />);
+    expect(text(html)).toContain("No verified bargains yet. 5 clean-title cars are worth comparing.");
+    expect(text(html)).not.toContain("No cars meet all checks yet");
+    expect(html).not.toContain("/searches/held");
+  });
+  it("something couldn't be read: that is said instead, never that nothing qualified", () => {
+    const b = board(HELD, { deepRead: false });
+    expect(b.view.coverage.length).toBeGreaterThan(0);
+    const t = text(renderToStaticMarkup(<BestBoard view={b.view} none="No verified bargains yet." />));
+    expect(t).toContain("haven't been turned down");
+    expect(t).not.toContain("No verified bargains yet");
+  });
+  it("more than three picks: three first, then all of them", () => {
+    const b = board([1, 2, 3, 4].map((k) => car(110 + k, `P${k}`, 13_900 + k)));
+    const row = b.view.picks[0];
+    const picks = [1, 2, 3, 4, 5].map((k) => ({ ...row, key: `K${k}`, name: `Car ${k}` }));
+    const t = text(renderToStaticMarkup(<PickList picks={picks} updatedAt={null} builtAt={NOW.toISOString()} />));
+    expect(t).toContain("Car 3");
+    expect(t).not.toContain("Car 4");
+    expect(t).toContain("Show all 5");
+    expect(t).toContain("5 picks meet your rules");
+  });
+});

@@ -23,7 +23,9 @@ import { listingKey } from "@/lib/searches/run-view";
 import { deepAt, optionsOf } from "@/lib/searches/car-options";
 import { listSearches } from "@/lib/searches/store";
 import { deepAnswers, reviewActive, rulesOnce } from "../../searches/board-data";
-import { loadProfile } from "../../searches/load";
+import { RANK, statusWords } from "@/lib/searches/look";
+import { placeOf } from "@/lib/searches/place";
+import { loadProfile, LOOK_ON } from "../../searches/load";
 import { keptReports } from "../kept";
 
 export const metadata: Metadata = { title: "Car report" };
@@ -72,8 +74,12 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/car"
   const deepOf = deepLookup(deep.values());
   const twinsMap = twinsByVin(items);
   const twinsOf = (r: (typeof all)[number]["r"]) => twinsMap.get((r.vin ?? r.car.vin ?? "").toUpperCase()) ?? [];
-  const decided = hits.map((h) => ({ ...h, d: decideFor(policy, h.r, { rules, twins: twinsOf(h.r), deep: deepOf(h.r), now }) }));
-  const hit = decided.find((h) => own && h.r.url === own.x.r.url) ?? decided.find((h) => h.d.outcome === "best") ?? decided.find((h) => !h.r.car.miss && !h.r.gone) ?? decided[0];
+  // `at`: its part of the board, by the same rule as the board's own (lib/searches/place).
+  const decided = hits.map((h) => {
+    const d = decideFor(policy, h.r, { rules, twins: twinsOf(h.r), deep: deepOf(h.r), now });
+    return { ...h, d, at: placeOf({ r: h.r, decision: d, deep: deepOf(h.r), others: twinsOf(h.r) }, now) };
+  });
+  const hit = decided.find((h) => own && h.r.url === own.x.r.url) ?? decided.find((h) => h.d.outcome === "best") ?? [...decided].sort((a, b) => RANK[a.at.section] - RANK[b.at.section] || a.r.price - b.r.price).find((h) => !h.r.car.miss && !h.r.gone) ?? decided[0];
   // The full buyer's report, linked only when the Deep checks page really has it.
   const { reports } = await keptReports();
   const fullOf = (urls: string[], v: string) => {
@@ -115,6 +121,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/car"
   return (
     <article className={`car-report max-w-3xl ${print === "quick" ? "report-quick" : ""}`}>
       {print && <PrintOnOpen mode={print} />}
+      {LOOK_ON && decision.outcome !== "best" && <p className="mb-3 max-w-[70ch] text-sm"><strong>On your board:</strong> {statusWords(placeOf({ r: own?.x.r ?? r, decision, deep: d, others: twins }, now))}</p>}
       {own ? (
         <OfferReportView rep={offerReport({ r: own.x.r, row: own.row, money: own.money, at: now, gaps: profile!.board.gaps })} attach={<AttachReport id={r.id} saved={pastes} />} listing={{ ...options, url: r.url, deepLink }} />
       ) : (

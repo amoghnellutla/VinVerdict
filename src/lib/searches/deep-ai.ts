@@ -51,7 +51,7 @@ export async function reviewLater(i: Later, leftMs: number, now = new Date()): P
       ...result, decision: v.decision, headline: v.headline, by: "ai", reasons: v.reasons.map((r) => r.text), changeMind: v.changeMind,
       ...(result.done ? { done: { ...result.done, ai: true } } : {}),
       // Not kept on the Deep checks page yet: the run's report carries it there.
-      report: { call: made.call, ...(result.report?.url ? { url: result.report.url } : {}) },
+      report: { call: made.call, ...(made.because && made.call === "not-as-listed" ? { because: made.because } : {}), ...(result.report?.url ? { url: result.report.url } : {}) },
     },
     report: made,
   };

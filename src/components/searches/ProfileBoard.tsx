@@ -136,11 +136,14 @@ export function ProfileCar({ row, big = false }: { row: ProfileRow; big?: boolea
   );
 }
 
+/** Where Have a look's own links land on the held page. */
+const ANCHOR: Partial<Record<Group["id"], string>> = { checking: "investigating", excluded: "excluded" };
+
 function Cars({ g }: { g: Group }) {
   const n = g.total.toLocaleString("en-US");
   if (!g.total) return <p className="border-t border-border py-2.5"><span className="font-semibold">{g.title}</span> <span className="text-muted">none</span></p>;
   return (
-    <details className="border-t border-border">
+    <details id={ANCHOR[g.id]} className="scroll-mt-20 border-t border-border">
       <summary className={`${SUMMARY} pointer-coarse:py-3 py-2.5`}>
         {g.title} <span className="nums font-normal text-muted">{n}{g.note ? `, ${g.note}` : ""}</span>
       </summary>
@@ -156,9 +159,9 @@ function Cars({ g }: { g: Group }) {
  * Auto search's board while the nationwide sedan rules are on (lib/profile/view): one best offer, up to five more that
  * passed every check, then the others folded by where they stand. With no pick, why, and when the next search is due.
  */
-export function ProfileBoard({ b }: { b: Board }) {
+export function ProfileBoard({ b, look }: { b: Board; /** "Have a look", put right under the picks: the cars still checked and excluded are then on the held page (`ProfileGroups`). `none`: the one line to say when there's no pick. */ look?: { board: ReactNode; none: string } }) {
   const { best, others, moreBest, groups, empty, scan, coverage, gaps, sources, pause, audit } = b;
-  return (
+  const board = (
     <section className="card" aria-labelledby="best-so-far">
       {pause && <PausedNotice {...pause} />}
       {best ? (
@@ -168,8 +171,8 @@ export function ProfileBoard({ b }: { b: Board }) {
         </WhileCurrent>
       ) : (
         <>
-          <h2 id="best-so-far" className="section-title">No car passes every check yet</h2>
-          <p className="nums max-w-[70ch]">{empty} {scan.next}.</p>
+          <h2 id="best-so-far" className="section-title">{look && !pause ? "Best so far" : "No car passes every check yet"}</h2>
+          <p className="nums max-w-[70ch]">{look && !pause ? look.none : empty} {scan.next}.</p>
         </>
       )}
       {others.length > 0 && (
@@ -182,7 +185,7 @@ export function ProfileBoard({ b }: { b: Board }) {
         </div>
       )}
       <div className="mt-6 border-b border-border">
-        {groups.map((g) => <Cars key={g.id} g={g} />)}
+        {groups.filter((g) => !look || g.id === "promising").map((g) => <Cars key={g.id} g={g} />)}
       </div>
       <div className="nums mt-4 max-w-[76ch] space-y-1 text-sm text-muted">
         <p>{scan.words}. {best ? `${scan.next}. ` : ""}{coverage}</p>
@@ -202,6 +205,19 @@ export function ProfileBoard({ b }: { b: Board }) {
             </ul>
           </details>
         )}
+      </div>
+    </section>
+  );
+  return look ? <div className="space-y-6">{board}{look.board}</div> : board;
+}
+
+/** The cars still being checked and the ones ruled out, each with every check: on the held page while "Have a look" is on the board. */
+export function ProfileGroups({ groups }: { groups: Group[] }) {
+  return (
+    <section className="card" aria-labelledby="by-the-rules">
+      <h2 id="by-the-rules" className="section-title">By your nationwide rules</h2>
+      <div className="border-b border-border">
+        {groups.filter((g) => g.id !== "promising").map((g) => <Cars key={g.id} g={g} />)}
       </div>
     </section>
   );

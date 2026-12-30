@@ -78,6 +78,8 @@ describe("a page that says its car is sold", () => {
     ["This\u00a0Honda\u00a0Accord\u00a0Hybrid\u00a0has\u00a0just\u00a0been\u00a0Sold.\r", true],
     ["**This vehicle has already been sold**", true],
     ["This car has been sold", true],
+    ["Looks like that one got away", true],
+    ["Don't let this be the one that got away.", false],
     ["I'll take the ad down once this Accord has been sold.", false],
     ["This Accord has been sold new and serviced by one Honda dealer.", false],
     ["This Accord has not been sold.", false],

@@ -27,6 +27,10 @@ const compsOf = (r: Reviewed, others: Reviewed[], o: Parameters<typeof ctx>[1] =
 const five = (price = 12_000, o: Parameters<typeof car>[1] = {}) => Array.from({ length: 6 }, (_, k) => car(price + k * 200, o));
 
 describe("cars like it", () => {
+  it("asking too much is held to the most they could cost: with fees nobody states there's no upper quarter to be over", () => {
+    expect(compsOf(car(15_000), five()).q3).toBeGreaterThan(12_000);
+    expect(compsOf(car(15_000), five(12_000, { car: { feesIncluded: null, fee: null } }))).not.toHaveProperty("q3");
+  });
   it("five or more and its highest cost under their lower quarter: a saving, with its count, range and date", () => {
     const c = compsOf(car(8_000), five());
     expect(c).toMatchObject({ n: 6, strong: true, basis: "asks", on: "delivered" });

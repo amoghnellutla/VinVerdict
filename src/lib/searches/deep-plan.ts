@@ -2,7 +2,7 @@
  * Which offer the next deep check is for (app/api/collector, op "deep"). A check is started by promise, never by
  * eligibility: waiting for a car to lack only its deep check meant a stored bargain without an accident history was never
  * looked into (Dec 23 to 26, 2026: 12 runs in a row said "no car", with free checks left). So, in order: the cars that
- * lack only the check, every potential Great deal, the run's own Great and Good deals, the board's other plausible cars
+ * lack only the check, up to 3 a day with their title on record (./place `awaitsLook`: at a fair price too), every potential Great deal, the run's own Great and Good deals, the board's other plausible cars
  * (free checks only) with up to 2 near misses a day among them (cars only the price estimate kept out), then the ones whose last check was cut short. Each is one OFFER, not one VIN: another seller's ad of
  * a car already checked is checked too, on a link that opens. It only orders and leaves out: how many run, and whether
  * the paid price check does, stays with lib/usage. "Potential" is a place in this queue and is never shown as a deal. Pure.
@@ -12,6 +12,8 @@ import { aboutCar, answersFor, listingKeys, vinOfCar } from "./deep-lookup";
 import type { DeepResult } from "./deep-result";
 import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision } from "./eligibility";
 import { listedKey, resting, type Ledger } from "./listed";
+import { LOOK_ON } from "./look-flag";
+import { awaitsLook } from "./place";
 import { byCarKey, TOO_CHEAP, type Reviewed } from "./review";
 import { listingKey } from "./run-view";
 import { milesBetween, type Point } from "@/lib/geo/distance";
@@ -102,6 +104,11 @@ export function inLine(line: Reviewed[], opens: (r: Reviewed) => boolean, home?:
 
 /** Free checks a day kept for near misses, out of the day's own: the price model may have undervalued them. */
 export const NEAR_MISSES_A_DAY = 2;
+/**
+ * Cars with their title on record checked a day before the Great deals: the rest wait behind the first plausible ones. On
+ * Dec 25, 2026 8 of 903 cars had one and none was ever deep-checked, because most were fairly priced ("Have a look").
+ */
+export const TITLED_A_DAY = 3;
 /** They go after this many plausible cars: a long line can't keep them out, and they never delay the best of it. */
 const NEAR_AFTER = 5;
 
@@ -147,7 +154,7 @@ export function openable(r: Reviewed, now: Date, ledger?: Ledger, walled?: Set<s
  * known (`ready`), together with a new AI review and report: so they all rest on the same evidence, and one offer isn't paid
  * for twice (independent review, 2026-12-26). `rev`: that evidence (`evidenceRev`). `extra`: past the day's 20 it waits.
  */
-export type Turn = { r: Reviewed; why: "ready" | "great" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
+export type Turn = { r: Reviewed; why: "ready" | "titled" | "great" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
 
 /** Whether another car still listed at this very address has the deep check kept for it (one is kept per address). */
 export function sharedWith(r: Reviewed, board: Reviewed[], answers: DeepResult[]): boolean {
@@ -220,6 +227,11 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
   const line = inLine(plausible.filter((r) => wanted(r, false)), (r) => !!openable(r, now, i.ledger, i.walled), i.home, new Set(i.answers.flatMap((d) => (d.vin && d.done?.pageRead === true ? [d.vin.toUpperCase()] : []))));
   const near = decided.filter(({ r, d }) => !isReady.has(r) && nearMissOffer(r, d)).map((x) => x.r);
   const nearLeft = NEAR_MISSES_A_DAY - near.filter((r) => checksOf(r).some((d) => d.at.slice(0, 10) === today)).length;
+  const titled = !LOOK_ON ? [] : decided.filter(({ r, d }) => !isReady.has(r) && !!vinOfCar(r) && awaitsLook(r, d, now)).map((x) => x.r).sort((a, b) => (a.tier ? TIER[a.tier] : 4) - (b.tier ? TIER[b.tier] : 4) || fresh(a, b));
+  const titledLeft = Math.max(0, TITLED_A_DAY - titled.filter((r) => checksOf(r).some((d) => d.at.slice(0, 10) === today)).length);
+  // One that asks too much is checked behind the first plausible ones: it can only become one to wait for.
+  const titledLine = titled.filter((r) => !!openable(r, now, i.ledger, i.walled) && wanted(r, false));
+  const titledFirst = titledLine.filter((r) => r.tier !== "overpay").slice(0, titledLeft);
   const openVins = new Set(i.board.filter((r) => vinOfCar(r) && !r.maybeSold && openable(r, now, i.ledger, i.walled)).map(vinOfCar));
   const seen = new Set<string>();
   /** The offer on a link that opens. With none, a Great deal is still checked without its page, unless another ad of the VIN can be read. */
@@ -234,13 +246,16 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
   };
   return [
     ...ready.filter((r) => wanted(r, true)).flatMap(turn("ready", false)),
+    // One priced like a bargain keeps its name: a run's first look checks those only.
+    ...titledFirst.flatMap((r) => turn(isGreat.has(r) ? "great" : "titled", true)(r)),
     ...great.filter((r) => wanted(r, false)).flatMap(turn("great", true)),
     ...i.run.filter((r) => wanted(r, false)).flatMap(turn("run", true)),
     ...line.slice(0, NEAR_AFTER).flatMap(turn("plausible", true)),
+    ...titledLine.filter((r) => !titledFirst.includes(r)).flatMap(turn("titled", true)),
     ...near.filter((r) => openable(r, now, i.ledger, i.walled) && wanted(r, false)).sort(fresh).slice(0, Math.max(0, nearLeft)).flatMap(turn("near", true)),
     ...line.slice(NEAR_AFTER).flatMap(turn("plausible", true)),
     ...ready.filter((r) => again(r, true)).flatMap(turn("again", false)),
-    ...[...great, ...plausible].filter((r) => again(r, false)).flatMap(turn("again", true)),
+    ...[...titled, ...great, ...plausible].filter((r) => again(r, false)).flatMap(turn("again", true)),
   ];
 }
 

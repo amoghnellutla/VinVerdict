@@ -7,7 +7,7 @@
  * - the site's own removed or sold words on the listing's own page: Facebook's "This listing isn't available anymore"
  *   or a "Sold" badge beside the listing's title; Craigslist's "This posting has been deleted by its author", "...has
  *   expired", "...has been flagged for removal"; on CarGurus, Autotrader, Cars.com, TrueCar and dealers' sites only the
- *   exact sentences ("This vehicle is no longer available", "This vehicle has been sold", "This listing has expired") in
+ *   exact sentences ("This vehicle is no longer available", "This vehicle has been sold", "This listing has expired", CarGurus' "Looks like that one got away") in
  *   the page's title, its heading or the top of its main block, never words further down (a "similar vehicles" strip
  *   showing another car as SOLD, a review saying "sold me a car");
  * - a dealer's page that sent the browser to its inventory search, which doesn't show the car's VIN.
@@ -47,7 +47,7 @@ export type PageCheck = { state: ListedState; signal?: string; why?: string };
  * `goneAt` when it was first seen gone (kept while it stays gone) with `signal` (what showed it), `why` the last
  * check's reason it couldn't be read, `misses` how many checks in a row couldn't read it.
  */
-export type ListedEntry = { key: string; url: string; state: ListedState; at: string; listedAt?: string; goneAt?: string; signal?: string; why?: string; misses?: number };
+export type ListedEntry = { key: string; url: string; state: ListedState; at: string; listedAt?: string; goneAt?: string; signal?: string; why?: string; misses?: number; /** The price its page showed when it was last seen listed (./page-ask). */ price?: number; /** When it was listed again after it had been taken down: checks made before that are about the earlier offer. */ backAt?: string };
 export type Ledger = Map<string, ListedEntry>;
 
 /** A car's listing that was taken down: which, since when, and what showed it. */
@@ -111,6 +111,8 @@ const EXACT_GONE: [RegExp, string][] = [
   [/\b(?:this|the) (?:vehicle|car) has (?:already )?been sold\b/i, "this vehicle has been sold"],
   [/\b(?:this|the) (?:listing|ad) has expired\b/i, "listing has expired"],
   [/\b(?:this|the) vehicle is no longer in (?:our )?(?:stock|inventory)\b/i, "no longer in stock"],
+  // CarGurus, a line of its own above "Similar cars to consider" (Dec 30: the page answers 200 and names no car).
+  [/(?:^|\n)\s*looks like that one got away[.!]?\s*(?:\n|$)/i, "no longer available"],
 ];
 // In the page's own title or heading only (short, and about the page itself).
 const HEAD_GONE: [RegExp, string][] = [
@@ -126,8 +128,29 @@ const TOP = 1_500;
 const SOLD_LINE = /(?:^|[\n.!?])[^\w\n.!?]*this ((?:[\w'&/-]+ ){1,8})has (?:(?:just|already|now|recently) )?been sold[^\w\n.!?]*(?:[.!\n]|$)/gi;
 const BARE_CAR = /^(?:vehicle|car|truck|suv|listing|item|unit)$/i;
 
-/** The words at the top of a listing's own page that say the car is gone, or null. */
-export function goneWords(text: string, model: string | null | undefined): string | null {
+// A dealer's stamp in the car's own details: "* SOLD! *" three lines under its VIN, with the price still there (Dec 30, a
+// dealer in Orange, CA). Capitals or an exclamation mark, a line of its own, right after this car's VIN and before any
+// other car: a page's list of similar cars has stamps of its own, tabs above the car can say "SOLD", and so can "SOLD / BY".
+const STAMP = /^[^\w\n]*(?:SOLD|[Ss]old\s?!+)[^\w\n]*$/;
+const VIN_LINE = /\b[A-HJ-NPR-Z0-9]{17}\b/g;
+const OTHERS = /\b(?:similar|related|recommended|other|more|also|featured|you may|viewed|inventory)\b|^\W*(?:19|20)\d\d [a-z]/i;
+function stamped(text: string, vin: string | null | undefined): boolean {
+  const vins = new Set((text.toUpperCase().match(VIN_LINE) ?? []).filter((v) => /\d/.test(v) && /[A-Z]/.test(v)));
+  const own = vin ? vin.toUpperCase() : vins.size === 1 ? [...vins][0] : null;
+  if (!own || !vins.has(own)) return false;
+  const ls = lines(text);
+  return ls.some((l, i) => {
+    if (!STAMP.test(l)) return false;
+    const from = Math.max(0, i - 6);
+    const at = ls.slice(from, i).findLastIndex((x) => x.toUpperCase().includes(own));
+    if (at < 0 || /^by\b/i.test(ls[i + 1] ?? "")) return false;
+    return ![...ls.slice(from + at + 1, i), ls[i + 1] ?? ""].some((x) => OTHERS.test(x) || (x.toUpperCase().match(VIN_LINE) ?? []).some((v) => vins.has(v) && v !== own));
+  });
+}
+
+/** The words at the top of a listing's own page, or stamped beside its VIN, that say the car is gone, or null. */
+export function goneWords(text: string, model: string | null | undefined, vin?: string | null): string | null {
+  if (stamped(text, vin)) return "its own page is marked sold";
   // Craigslist dealers' tools write it with no-break spaces.
   const top = text.slice(0, TOP).replace(/[^\S\n]+/g, " ");
   for (const [re, said] of EXACT_GONE) if (re.test(top)) return said;
@@ -143,7 +166,7 @@ const INVENTORY = /^(?:(?:used|new|pre-owned|certified|all)[-_]?)?(?:inventory|v
 const PRICE = /\$\s?\d{1,3}(?:,\d{3})+|\$\s?\d{4,6}\b/;
 
 const clean = (s: unknown, max: number) => (typeof s === "string" ? s.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").slice(0, max) : "");
-const lines = (s: string) => s.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+function lines(s: string): string[] { return s.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean); }
 
 /**
  * Facebook's "Sold" badge: a line saying just "Sold" right beside the listing's heading (never further down the page),
@@ -205,7 +228,7 @@ export function classifyListingPage(e: PageEvidence, o: { strict?: boolean } = {
   const n = typeof e.n === "number" && Number.isFinite(e.n) ? e.n : main.length;
   const final = clean(e.final, 1_000);
   const head = `${title}\n${h1}\n${main.slice(0, TOP)}`;
-  const sold = goneWords(main, e.expect?.model);
+  const sold = goneWords(main, e.expect?.model, e.expect?.vin);
   const status = typeof e.status === "number" ? e.status : null;
 
   // Failed reads first: whatever else the page says, these are never evidence.
@@ -249,16 +272,18 @@ export function classifyListingPage(e: PageEvidence, o: { strict?: boolean } = {
  * first time it was seen gone and what showed it. A check that couldn't read the page changes nothing about gone or
  * listed: it only says when it was tried and why it failed.
  */
-export function nextEntry(prev: ListedEntry | null | undefined, url: string, check: PageCheck, at: string): ListedEntry {
+export function nextEntry(prev: ListedEntry | null | undefined, url: string, check: PageCheck, at: string, price?: number | null): ListedEntry {
   const key = listedKey(url);
   const listedAt = prev?.listedAt;
-  if (check.state === "listed") return { key, url, state: "listed", at, listedAt: at };
+  const back = prev?.state === "gone" && check.state === "listed" ? at : prev?.backAt;
+  const kept = back ? { backAt: back } : {};
+  if (check.state === "listed") return { key, url, state: "listed", at, listedAt: at, ...(price ? { price } : {}), ...kept };
   if (check.state === "gone") {
     const was = prev?.state === "gone" && prev.goneAt ? prev : null;
     return { key, url, state: "gone", at, goneAt: was?.goneAt ?? at, signal: was?.signal ?? check.signal ?? "taken down", ...(listedAt ? { listedAt } : {}) };
   }
   if (prev?.state === "gone") return { ...prev, url, at, why: check.why ?? "couldn't read the page" };
-  return { key, url, state: "unknown", at, why: check.why ?? "couldn't read the page", misses: prev?.state === "unknown" ? (prev.misses ?? 1) + 1 : 1, ...(listedAt ? { listedAt } : {}) };
+  return { key, url, state: "unknown", at, why: check.why ?? "couldn't read the page", misses: prev?.state === "unknown" ? (prev.misses ?? 1) + 1 : 1, ...(listedAt ? { listedAt, ...(prev?.price ? { price: prev.price } : {}) } : {}), ...kept };
 }
 
 const LONGEST_REST = 8;
@@ -290,6 +315,8 @@ const httpUrl = (v: unknown) => {
  * A ledger as sent by the collector (in a run report or a request), checked: http(s) links, known states, real dates,
  * short plain text; a gone entry needs when and what showed it. Gone entries first, then the newest, at most `max`.
  */
+/** Pages still up that are always kept beside the ones taken down. */
+const STILL_UP = 50;
 export function cleanLedger(raw: unknown, max = 150): ListedEntry[] {
   const out: ListedEntry[] = [];
   for (const x of Array.isArray(raw) ? raw.slice(0, 2_000) : []) {
@@ -302,10 +329,15 @@ export function cleanLedger(raw: unknown, max = 150): ListedEntry[] {
     const signal = clean(e.signal, 120).replace(/\s+/g, " ").trim();
     if (state === "gone" && (!goneAt || !signal)) continue;
     const listedAt = iso(e.listedAt);
+    const backAt = iso(e.backAt);
+    const price = Number.isInteger(e.price) && Number(e.price) > 0 && Number(e.price) < 1_000_000 ? Number(e.price) : null;
     const why = clean(e.why, 80).replace(/\s+/g, " ").trim();
-    out.push({ key: listedKey(url), url, state, at, ...(listedAt ? { listedAt } : {}), ...(state === "gone" ? { goneAt, signal } : {}), ...(why ? { why } : {}), ...(state === "unknown" && Number.isInteger(e.misses) && Number(e.misses) > 0 ? { misses: Math.min(Number(e.misses), 99) } : {}) });
+    out.push({ key: listedKey(url), url, state, at, ...(listedAt ? { listedAt } : {}), ...(state === "gone" ? { goneAt, signal } : { ...(price && listedAt ? { price } : {}), ...(backAt ? { backAt } : {}) }), ...(why ? { why } : {}), ...(state === "unknown" && Number.isInteger(e.misses) && Number(e.misses) > 0 ? { misses: Math.min(Number(e.misses), 99) } : {}) });
   }
-  return out.sort((a, b) => Number(b.state === "gone") - Number(a.state === "gone") || Date.parse(b.at) - Date.parse(a.at)).slice(0, max);
+  const newest = (gone: boolean) => out.filter((e) => (e.state === "gone") === gone).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const gone = newest(true).slice(0, max);
+  // The gone ones never push out every page still up: what those showed (a price, when) keeps a car on the board.
+  return [...gone, ...newest(false).slice(0, Math.max(max - gone.length, STILL_UP))];
 }
 
 /** What the collector sent about one page, checked (an http(s) link, typed fields, capped text); null if unusable. */

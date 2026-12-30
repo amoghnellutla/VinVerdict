@@ -176,6 +176,8 @@ export type HeldLists = {
   checking: CheckingRow[];
   /** Out by his "no accidents" rule: reported accidents, with the same facts as a car for review. */
   hurt: ReviewRow[];
+  /** The seller says "clean title" and no record backs it: never enough for Have a look. */
+  said: CheckingRow[];
   ask: AskRow[];
   /** Cars an earlier note named that aren't picks now. */
   moved: MovedRow[];
@@ -185,11 +187,12 @@ export type HeldLists = {
   /** Taken down: its listing's own page showed it's gone. */
   gone: GoneRow[];
   /** How many cars each list stands for (each shows the first few). */
-  totals: { review: number; checking: number; ready: number; hurt: number; excluded: number };
+  totals: { review: number; checking: number; ready: number; hurt: number; excluded: number; said: number };
 };
 
-export function HeldBoard({ view, lists }: { view: Pick<BoardView, "counts" | "total" | "since" | "coverage" | "picks">; lists: HeldLists }) {
-  const { finish, ready, review, checking, hurt, ask, moved, ruledOut, excluded, gone, totals } = lists;
+/** `anchors`: Have a look's "Still investigating" and "Excluded" land here; off when the nationwide lists above take them (./ProfileBoard `ProfileGroups`). */
+export function HeldBoard({ view, lists, anchors = true }: { view: Pick<BoardView, "counts" | "total" | "since" | "coverage" | "picks">; lists: HeldLists; anchors?: boolean }) {
+  const { finish, ready, review, checking, hurt, said, ask, moved, ruledOut, excluded, gone, totals } = lists;
   return (
     <section className="card" aria-labelledby="held">
       <h2 id="held" className="text-xl font-semibold">Why cars were held</h2>
@@ -198,6 +201,7 @@ export function HeldBoard({ view, lists }: { view: Pick<BoardView, "counts" | "t
       <p className="nums mt-2 max-w-[70ch] text-sm text-muted">
         {view.total.toLocaleString("en-US")} car{view.total === 1 ? "" : "s"} found{view.since ? ` since ${view.since}` : ""}, each counted once: {view.picks.length.toLocaleString("en-US")} on Best so far, {heldWords(view.counts)}.
       </p>
+      <div id={anchors ? "investigating" : undefined} className="scroll-mt-20">
       {finish.length > 0 && (
         <>
           <h3 className="mt-5 font-semibold">Finish checking</h3>
@@ -236,17 +240,18 @@ export function HeldBoard({ view, lists }: { view: Pick<BoardView, "counts" | "t
           </ul>
         </details>
       )}
-      {hurt.length > 0 && (
-        <details className="mt-4 border-t border-border pt-3">
+      {said.length > 0 && (
+        <details id="seller-says" className="mt-4 scroll-mt-20 border-t border-border pt-3">
           <summary className="cursor-pointer font-semibold">
-            Out for reported accidents <Shown n={hurt.length} of={totals.hurt} />
+            The seller says clean title, no record yet <Shown n={said.length} of={totals.said} />
           </summary>
-          <p className="mt-1 max-w-[70ch] text-sm text-muted">Your rules say no accidents, so these are never picks, however good the price.</p>
+          <p className="mt-1 max-w-[70ch] text-sm text-muted">Only the seller&apos;s word. A car needs a dated record of its title before it can be in Have a look.</p>
           <ul className="mt-1">
-            {hurt.map((x) => <Review key={x.key} x={x} />)}
+            {said.map((x) => <Checking key={x.key} x={x} />)}
           </ul>
         </details>
       )}
+      </div>
       {ask.length > 0 && (
         <details className="mt-4 border-t border-border pt-3">
           <summary className="cursor-pointer font-semibold">
@@ -273,6 +278,18 @@ export function HeldBoard({ view, lists }: { view: Pick<BoardView, "counts" | "t
           </ul>
         </details>
       )}
+      <div id={anchors ? "excluded" : undefined} className="scroll-mt-20">
+      {hurt.length > 0 && (
+        <details className="mt-4 border-t border-border pt-3">
+          <summary className="cursor-pointer font-semibold">
+            Out for reported accidents <Shown n={hurt.length} of={totals.hurt} />
+          </summary>
+          <p className="mt-1 max-w-[70ch] text-sm text-muted">Your rules say no accidents, so these are never picks, however good the price.</p>
+          <ul className="mt-1">
+            {hurt.map((x) => <Review key={x.key} x={x} />)}
+          </ul>
+        </details>
+      )}
       {(ruledOut.length > 0 || excluded.length > 0) && (
         <details className="mt-4 border-t border-border pt-3 text-sm">
           <summary className="cursor-pointer text-muted hover:text-foreground">Excluded <Shown n={ruledOut.length + excluded.length} of={totals.excluded} /></summary>
@@ -292,6 +309,7 @@ export function HeldBoard({ view, lists }: { view: Pick<BoardView, "counts" | "t
           </ul>
         </details>
       )}
+      </div>
       {gone.length > 0 && (
         <details className="mt-4 border-t border-border pt-3 text-sm">
           <summary className="cursor-pointer text-muted hover:text-foreground">No longer listed ({gone.length})</summary>

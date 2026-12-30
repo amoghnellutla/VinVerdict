@@ -79,6 +79,14 @@ describe("is the listing still there? (classifyListingPage)", () => {
     ])("gone: %s", (url, _name, words, signal) => {
       expect(classifyListingPage(page({ url, title: "Used 2016 Toyota Camry Hybrid", h1: "", main: long(words) }))).toEqual({ state: "gone", signal });
     });
+    it("gone: CarGurus' own line, above its similar cars (a real page, Dec 30)", () => {
+      const main = "Skip to content\nShop\nSell\nFinance\nResearch\nAsk\nLooks like that one got away\nSimilar cars to consider\n2016 Toyota Camry Hybrid XLE FWD\n166,750 miles\nGood Deal\n$12,798\nPrice includes fees\nSaint Louis, MO";
+      expect(classifyListingPage(page({ url: "https://www.cargurus.com/Cars/listing/400000001", title: "2016 Toyota Camry Hybrid", h1: "", main, n: 1697 }))).toEqual({ state: "gone", signal: "CarGurus: no longer available" });
+    });
+    it("negative control: a dealer's sentence about one that got away isn't the page's own line", () => {
+      const main = long(`2016 Toyota Camry Hybrid XLE\n$13,250\nVIN ${VIN}\nDon't let this be the one that got away. Looks like that one got away from its last owner early!`);
+      expect(classifyListingPage(page({ url: CG, h1: "2016 Toyota Camry Hybrid XLE", main, expect: { ...expect16, vin: VIN } })).state).toBe("listed");
+    });
     it("gone: the site's own title says no longer available", () => {
       expect(classifyListingPage(page({ url: CARS, title: "Vehicle no longer available | Cars.com", main: long("Shop similar cars") }))).toEqual({ state: "gone", signal: "Cars.com: no longer available" });
     });

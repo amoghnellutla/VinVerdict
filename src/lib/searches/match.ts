@@ -351,7 +351,7 @@ export type AttachedReport = {
   /** The listing the text was copied from, when it was a listing's page: its site, and the price and miles it showed. */
   offer?: { url: string | null; site: string; price: number | null; miles: number | null; feesIncluded: boolean | null } | null;
 };
-export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null; historyAt?: string | null; nicb?: Nicb | null; kept?: { at: string } | null; reports?: AttachedReport[] | null };
+export type Track = { status: TrackStatus | null; quote: number | null; note: string; at: string; history?: History | null; historyAt?: string | null; nicb?: Nicb | null; kept?: { at: string } | null; reports?: AttachedReport[] | null; /** "Watch price" on Have a look: when, and the asking price then. It pins the car and says what changed; no check depends on it. */ watch?: { at: string; price: number } | null };
 
 /** `historyAt`: when he marked the history, kept when he later edits a note or a quote (an edit never makes it fresher). */
 /** The tracker's fields, checked (plain text note, at most 500 characters; a quote from $500 to $500,000). */

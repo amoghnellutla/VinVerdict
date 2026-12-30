@@ -29,7 +29,7 @@ export function moneyOf(v: RawCar["value"]): Money | undefined {
   const known = { low: at, high: at };
   return {
     cash: known, delivered: known, lines: [], routes: [], cheaper: null, fiveYear: null,
-    comps: v === "too-few" ? { n: 2, q1: null, median: null, range: null, asOf: day(1), basis: "asks", strong: false, text: "Only 2 similar cars" } : { n: 8, q1: 12_000, median: 13_000, range: [11_500, 15_000], asOf: day(1), basis: "asks", strong: v === "saves", text: "8 similar cars" },
+    comps: v === "too-few" ? { n: 2, q1: null, median: null, range: null, asOf: day(1), basis: "asks", strong: false, text: "Only 2 similar cars" } : { n: 8, q1: 12_000, median: 13_000, q3: 14_000, range: [11_500, 15_000], asOf: day(1), basis: "asks", strong: v === "saves", text: "8 similar cars" },
   };
 }
 

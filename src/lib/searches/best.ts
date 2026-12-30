@@ -48,7 +48,7 @@ export function ruledOut(items: { search: { id: number; name: string }; reviewed
 export function passedCars(items: { reviewed: Reviewed[] }[]): Set<string> {
   return new Set(items.flatMap((i) => i.reviewed).filter((r) => r.track?.status === "passed").flatMap((r) => [carKey(r), ...r.alsoOn.map((o) => listingKey(o.url).toUpperCase())]));
 }
-const carKey = (r: Reviewed) => (r.vin ?? r.car.vin ?? listingKey(r.url)).toUpperCase();
+export const carKey = (r: Reviewed) => (r.vin ?? r.car.vin ?? listingKey(r.url)).toUpperCase();
 
 export function askFirst(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], max = 4): { search: { id: number; name: string }; r: Reviewed }[] {
   const shown = new Set<string>();
@@ -79,7 +79,7 @@ export type PickContext = BoardContext & { ready?: boolean };
  * Every car's decision (one per car, whichever searches and sites found it), with its search. A caller that wants both the
  * picks and the rest passes it to `bestAcross` and `boardGroups` as `decided`: each car is decided once, from one clock.
  */
-export function decideAll(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], deepOf?: DeepOf, ctx: BoardContext = {}): { search: { id: number; name: string }; r: Reviewed; decision: Decision; deep?: DeepShown }[] {
+export function decideAll(items: { search: { id: number; name: string }; reviewed: Reviewed[] }[], deepOf?: DeepOf, ctx: BoardContext = {}): { search: { id: number; name: string }; r: Reviewed; decision: Decision; deep?: DeepShown; others?: Reviewed[] }[] {
   const twins = twinsByVin(items);
   const passed = passedCars(items);
   return items.flatMap(({ search, reviewed }) =>
@@ -88,8 +88,9 @@ export function decideAll(items: { search: { id: number; name: string }; reviewe
       const deep = deepOf?.(r);
       // Passed in one search is passed in the overlapping one too (overnight brief AS-02).
       const rr = passed.has(carKey(r)) && !isPassed(r) ? { ...r, passedElsewhere: true } : r;
-      const decision = decide(rr, { now: ctx.now, rules: ctx.rules, deep, twins: vin ? twins.get(vin) : undefined, reports: vin ? ctx.reports?.(vin) : undefined });
-      return { search, r: rr, decision, ...(deep ? { deep } : {}) };
+      const others = vin ? twins.get(vin) : undefined;
+      const decision = decide(rr, { now: ctx.now, rules: ctx.rules, deep, twins: others, reports: vin ? ctx.reports?.(vin) : undefined });
+      return { search, r: rr, decision, ...(deep ? { deep } : {}), ...(others && others.length > 1 ? { others } : {}) };
     }),
   );
 }
@@ -194,7 +195,7 @@ export function movedPicks(notes: { title: string; url: string | null; at: strin
   return out;
 }
 
-export type Grouped = { search: { id: number; name: string }; r: Reviewed; decision: Decision; deep?: DeepShown };
+export type Grouped = { search: { id: number; name: string }; r: Reviewed; decision: Decision; deep?: DeepShown; /** Every found offer of its VIN, when there's more than one. */ others?: Reviewed[] };
 /**
  * Everything else the board shows, each car once (by VIN, else listing): "Needs review" (bad news known),
  * "Most promising to investigate" (a check missing: the fewest missing first, then the bigger saving; never called a

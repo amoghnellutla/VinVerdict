@@ -11,7 +11,10 @@
  * reads each page).
  */
 import { askFirst, bestAcross, boardGroups } from "./best";
+import { ageOf, decide, twinsByVin } from "./eligibility";
 import { listedKey, resting, type Ledger } from "./listed";
+import { LOOK_ON } from "./look-flag";
+import { awaitsLook, lastSeen } from "./place";
 import { fraudDoubt, isPassed, noAccidentSeen, type Reviewed } from "./review";
 
 type Items = { search: { id: number; name: string }; reviewed: Reviewed[] }[];
@@ -68,6 +71,28 @@ export function lostReads(items: Items): RecheckItem[] {
     .map(({ search, r }) => ({ url: r.url, expect: { year: r.car.year ?? null, model: r.car.model ?? null, vin: vin(r) }, search: search.id, read: "page" as const }));
 }
 
+/** Cars with their title on record, re-opened a run at most. */
+export const TITLED_READS = 3;
+/** A price read this lately isn't read again: four runs a day, so each car's page is opened once or twice a day: a price older than a day takes it off the board. */
+const TITLED_AFTER = 11 * 3_600_000;
+/**
+ * Cars with their title on record and nothing against them ("Have a look"), whose price hasn't been read in most of a day,
+ * longest ago first: one drops off the board when its price is a day old, and a search's first pages rarely show it
+ * twice. Read whole, so its price, fee and miles are today's.
+ */
+export function titledReads(items: Items, now: Date): RecheckItem[] {
+  if (!LOOK_ON) return [];
+  const twins = twinsByVin(items);
+  const vin = (r: Reviewed) => (r.vin ?? r.car.vin ?? "").toUpperCase();
+  const seen = new Set<string>();
+  return items
+    .flatMap(({ search, reviewed }) => reviewed.map((r) => ({ search, r, d: decide(r, { now, twins: twins.get(vin(r)) }) })))
+    .filter(({ r, d }) => awaitsLook(r, d, now, undefined, twins.get(vin(r))) && !((ageOf(lastSeen({ r, decision: d }, now).price, now) ?? Infinity) < TITLED_AFTER))
+    .sort((a, b) => Date.parse(a.d.confirmedAt) - Date.parse(b.d.confirmedAt))
+    .filter(({ r }) => !seen.has(listedKey(r.url)) && !!seen.add(listedKey(r.url)))
+    .map(({ search, r }) => ({ url: r.url, expect: { year: r.car.year ?? null, model: r.car.model ?? null, vin: vin(r) || null }, search: search.id, read: readsHistory(r.url) ? "history" as const : "page" as const }));
+}
+
 /** The listings that could settle a car whose only gap is its history, closest to a decision first. */
 export function historyReads(items: Items, max = HISTORY_READS): RecheckItem[] {
   const lacks = (x: string) => x === "missing" || x === "unavailable";
@@ -119,6 +144,11 @@ export function recheckPlan(items: Items, ledger: Ledger, max = 6, now = new Dat
     const e = ledger.get(listedKey(u));
     return e ? e.state === "gone" || resting(e, now) || now.getTime() - Date.parse(e.at) < 86_400_000 : false;
   };
+  // Their own wait is shorter: a page opened this morning is due again tonight.
+  const waits = (u: string) => {
+    const e = ledger.get(listedKey(u));
+    return !!e && (e.state === "gone" || resting(e, now) || now.getTime() - Date.parse(e.at) < TITLED_AFTER);
+  };
   // Cars whose page was never opened come first, then the ones opened longest ago: a page that shows no history would
   // otherwise come back every day and keep the same few cars at the front.
   // One that failed was never read: once its rest is over it's as new as the others, not behind all of them (2026-12-26:
@@ -129,7 +159,8 @@ export function recheckPlan(items: Items, ledger: Ledger, max = 6, now = new Dat
   };
   const reads = historyReads(items, Infinity).filter((x) => !tried(x.url)).sort((a, b) => opened(a.url) - opened(b.url)).slice(0, HISTORY_READS);
   const lost = lostReads(items).filter((x) => !tried(x.url)).sort((a, b) => opened(a.url) - opened(b.url)).slice(0, LOST_READS);
-  const asked = new Set([...reads, ...lost].map((x) => listedKey(x.url)));
+  const titled = titledReads(items, now).filter((x) => !waits(x.url) && !picks.has(listedKey(x.url)) && ![...reads, ...lost].some((y) => listedKey(y.url) === listedKey(x.url))).slice(0, TITLED_READS);
+  const asked = new Set([...titled, ...reads, ...lost].map((x) => listedKey(x.url)));
   const perSite = new Map<string, number>();
   const left = rest.filter((x) => {
     if (asked.has(listedKey(x.url))) return false;
@@ -152,7 +183,7 @@ export function recheckPlan(items: Items, ledger: Ledger, max = 6, now = new Dat
   }
   const first = [...best.values()].sort((a, b) => all.indexOf(a) - all.indexOf(b)).slice(0, PICKS_FIRST);
   const own = all.filter((x) => !first.includes(x));
-  return [...first, ...reads, ...lost, ...own, ...left.filter((x) => !picks.has(listedKey(x.url)))].slice(0, Math.max(0, max));
+  return [...first, ...reads, ...lost, ...own, ...titled, ...left.filter((x) => !picks.has(listedKey(x.url)))].slice(0, Math.max(0, max));
 }
 
 /** The cars taken down (newest first, each once, not the ones he passed on): Best so far's "No longer listed". */

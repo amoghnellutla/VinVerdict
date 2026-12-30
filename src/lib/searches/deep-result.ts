@@ -53,7 +53,9 @@ export type DeepResult = {
   priceTried?: boolean;
   note: string | null;
   /** Deep check v2: the buyer's report made with it (its call, and where it is on the Deep checks page). */
-  report?: { call: Call; url?: string; /** Kept where the Deep checks page reads it: the inbox took it, or a stored run report carries it. */ saved?: boolean };
+  report?: { call: Call; /** What "don't buy it as listed" was about: only ever the money (lib/buyer-report). Absent on answers made before 2026-12-30. */ because?: "price" | "better-car"; url?: string; /** Kept where the Deep checks page reads it: the inbox took it, or a stored run report carries it. */ saved?: boolean };
+  /** What its photos may show against it: `hold` before anyone goes to see it (water, an airbag, another VIN or odometer reading), `look` for when he does. Read by ./place only. */
+  photoSigns?: { hold: string[]; look: string[] };
   /** What the full check left to settle (lib/searches/deep-open); absent on answers made before 2026-12-26: not complete. */
   open?: string[];
   /** The car's VIN, so an answer is never read as another car's (an address used again); absent on older answers. */
@@ -205,9 +207,10 @@ export function cleanDeep(raw: unknown): DeepResult | null {
     todo: texts(d.todo, 8, 300),
     changeMind: texts(d.changeMind, 4, 300),
     fit, priced: d.priced === true, note: text(d.note, 200) || null,
-    ...(rep && oneOf(rep.call, CALLS) ? { report: { call: oneOf(rep.call, CALLS)!, ...(web(rep.url) ? { url: web(rep.url)! } : {}), ...(rep.saved === true ? { saved: true } : {}) } } : {}),
+    ...(rep && oneOf(rep.call, CALLS) ? { report: { call: oneOf(rep.call, CALLS)!, ...(rep.because === "price" || rep.because === "better-car" ? { because: rep.because } : {}), ...(web(rep.url) ? { url: web(rep.url)! } : {}), ...(rep.saved === true ? { saved: true } : {}) } } : {}),
     ...(typeof d.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/.test(d.vin) ? { vin: d.vin } : {}),
     ...(d.done && typeof d.done === "object" ? { done: Object.fromEntries(DONE.map((k) => [k, (d.done as Record<string, unknown>)[k] === true && (k !== "ai" || d.by === "ai")])) as DeepDone } : {}),
+    ...(d.photoSigns && typeof d.photoSigns === "object" ? { photoSigns: { hold: texts((d.photoSigns as Record<string, unknown>).hold, 4, 160), look: texts((d.photoSigns as Record<string, unknown>).look, 4, 160) } } : {}),
     ...(Array.isArray(d.open) ? { open: texts(d.open, 6, 200) } : {}),
     ...(text(d.rev, 120) ? { rev: text(d.rev, 120) } : {}),
     ...(typeof d.priceTried === "boolean" ? { priceTried: d.priceTried } : {}),

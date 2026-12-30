@@ -1727,5 +1727,334 @@
     "from": "spec === \"none\" ? false : ",
     "to": "",
     "about": "a gas car whose ad never names its fuel is compared with nothing"
+  },
+  {
+    "name": "look-without-research",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (res) out.push(res);\n",
+    "to": "",
+    "about": "a car nobody deep-checked is offered for a look"
+  },
+  {
+    "name": "look-on-the-sellers-word",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (!hasTitle(d)) add(",
+    "to": "  if (d.title.state === \"unknown\") add(",
+    "about": "the seller's \"clean title\" puts a car in Have a look"
+  },
+  {
+    "name": "look-without-fees",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (bad(\"fees\")) add(",
+    "to": "  if (false) add(",
+    "about": "a car whose dealer fee isn't stated is offered for a look"
+  },
+  {
+    "name": "look-with-many-owners",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (many) return out(",
+    "to": "  if (many && !many) return out(",
+    "about": "four earlier owners on record don't keep a car out"
+  },
+  {
+    "name": "look-four-in-all",
+    "file": "src/lib/searches/place.ts",
+    "from": "> PRIOR_OWNERS + 1));",
+    "to": "> PRIOR_OWNERS));",
+    "about": "four owners in all reads as four before the seller"
+  },
+  {
+    "name": "look-sold-at-auction",
+    "file": "src/lib/searches/place.ts",
+    "from": "h.detail?.auctions?.some((a) => a.sold)",
+    "to": "h.detail?.auctions?.some((a) => !a.sold)",
+    "about": "a car sold at auction before is offered for a look"
+  },
+  {
+    "name": "look-old-price",
+    "file": "src/lib/searches/place.ts",
+    "from": "  else if (!seen.current) add(",
+    "to": "  else if (false) add(",
+    "about": "a price nobody has read in days is shown as today's"
+  },
+  {
+    "name": "look-any-address",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (!exactListing(r.url)) add(",
+    "to": "  if (false) add(",
+    "about": "a link to a page of many cars passes for the car's own"
+  },
+  {
+    "name": "look-deep-against",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (d.deep.state === \"against\" && !money) return",
+    "to": "  if (d.deep.state === \"never\" as string && !money) return",
+    "about": "a deep check against the car for bad news doesn't hold it"
+  },
+  {
+    "name": "look-dear-is-fair",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (dear || money === \"price\") return",
+    "to": "  if (money === \"price\") return",
+    "about": "an overpriced car is offered for a look at its price"
+  },
+  {
+    "name": "look-other-sellers-price",
+    "file": "src/lib/searches/look.ts",
+    "from": "money: usd(o.r.price), note:",
+    "to": "money: usd(r.price), note:",
+    "about": "another seller's offer is shown at this seller's price"
+  },
+  {
+    "name": "look-offers-as-cars",
+    "file": "src/lib/searches/look.ts",
+    "from": "    const k = keyOf(x.r);\n",
+    "to": "    const k = id;\n",
+    "about": "one car from two sellers counts as two cars"
+  },
+  {
+    "name": "look-unread-first",
+    "file": "src/lib/searches/look.ts",
+    "from": "known(a) - known(b)",
+    "to": "known(b) - known(a)",
+    "about": "a car nobody has a history for comes before one with a clean report"
+  },
+  {
+    "name": "look-errands",
+    "file": "src/lib/searches/look.ts",
+    "from": "(own.length ? own : every.slice(0, 1))",
+    "to": "every",
+    "about": "what happens next is a list of things for the buyer to do"
+  },
+  {
+    "name": "titled-never-in-line",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "  const titled = !LOOK_ON ? [] : decided.filter(",
+    "to": "  const titled = LOOK_ON ? [] : decided.filter(",
+    "about": "a fairly priced car with its title on record never gets its place for a deep check"
+  },
+  {
+    "name": "titled-pages-not-read-again",
+    "file": "src/lib/searches/listed-plan.ts",
+    "from": "  const titled = titledReads(items, now).filter(",
+    "to": "  const titled = [] as RecheckItem[]; titledReads(items, now).filter(",
+    "about": "a car with its title on record drops off after three days because nobody reads its price again"
+  },
+  {
+    "name": "look-forgets-the-doubts",
+    "file": "src/lib/searches/place.ts",
+    "from": "  const d: Decision = behind ? { ...x.decision, ...behind } : x.decision;",
+    "to": "  const d: Decision = x.decision;",
+    "about": "a car the searches lost sight of is offered for a look without the doubts about its title"
+  },
+  {
+    "name": "look-behind-is-a-pick",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (x.decision.outcome === \"best\") return place(\"best\", []);",
+    "to": "  if (d.outcome === \"best\") return place(\"best\", []);",
+    "about": "a car no search has seen lately, or that asks too much, is put in Best so far because nothing else is wrong with it"
+  },
+  {
+    "name": "look-misses-the-ads-use",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (used) return out(\"use\"",
+    "to": "  if (used === \"\") return out(\"use\"",
+    "about": "a car whose own ad says it was a rental is offered for a look"
+  },
+  {
+    "name": "look-reads-one-offer",
+    "file": "src/lib/searches/place.ts",
+    "from": "  const offers = [r, ...(r.merged ?? []), ...others];",
+    "to": "  const offers = [r, ...(r.merged ?? [])];",
+    "about": "five owners on another seller's listing of the same VIN are missed"
+  },
+  {
+    "name": "look-serious-is-routine",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (serious) add(\"review\"",
+    "to": "  if (serious === \"\") add(\"review\"",
+    "about": "a deep check's open salvage question is only a note on a car worth a look"
+  },
+  {
+    "name": "look-old-check-of-a-returned-car",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (backAt && Date.parse(d.at) < Date.parse(backAt)) return",
+    "to": "  if (backAt === \"\") return",
+    "about": "a deep check from before the listing was taken down counts as this offer's"
+  },
+  {
+    "name": "look-price-its-page-changed",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (seen.moved) add(",
+    "to": "  if (seen.moved === 0) add(",
+    "about": "the stored price is shown as today's after its own page showed another"
+  },
+  {
+    "name": "look-ads-own-fault",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (fault) add(\"review\"",
+    "to": "  if (fault === \"\") add(\"review\"",
+    "about": "a car whose ad says it needs a transmission is offered for a look"
+  },
+  {
+    "name": "listed-forgets-it-was-gone",
+    "file": "src/lib/searches/listed.ts",
+    "from": "  const back = prev?.state === \"gone\" && check.state === \"listed\" ? at : prev?.backAt;",
+    "to": "  const back = prev?.backAt;",
+    "about": "a listing that came back isn't known to have been gone"
+  },
+  {
+    "name": "comps-unsaid-fee-is-nothing",
+    "file": "src/lib/profile/comps.ts",
+    "from": "x.unsaid == null ? Infinity : each[k] + x.unsaid",
+    "to": "each[k]",
+    "about": "cars that don't state their fee make one that does look too dear"
+  },
+  {
+    "name": "listed-misses-the-sold-stamp",
+    "file": "src/lib/searches/listed.ts",
+    "from": "  if (stamped(text, vin)) return",
+    "to": "  if (stamped(\"\", vin)) return",
+    "about": "a dealer page stamped SOLD beside its VIN is read as still for sale"
+  },
+  {
+    "name": "look-only-serious-words",
+    "file": "src/lib/searches/place.ts",
+    "from": "state.open.find((t) => !ROUTINE.test(t))",
+    "to": "state.open.find((t) => /salvage/.test(t))",
+    "about": "a lien or another name on the title, left open by the deep check, is only a note"
+  },
+  {
+    "name": "look-ad-damage-ignored",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (damage) return out(\"damage\"",
+    "to": "  if (damage === \"\") return out(\"damage\"",
+    "about": "a car whose ad admits damage is offered for a look"
+  },
+  {
+    "name": "look-ad-lien-ignored",
+    "file": "src/lib/searches/place.ts",
+    "from": "  if (lien || owes) add(\"lien\"",
+    "to": "  if (lien) add(\"lien\"",
+    "about": "a car with a loan its ad admits is offered for a look"
+  },
+  {
+    "name": "look-photos-ignored",
+    "file": "src/lib/searches/place.ts",
+    "from": "  for (const t of deep?.photoSigns?.hold ?? []) add(",
+    "to": "  for (const t of [] as string[]) add(",
+    "about": "water damage in a listing's photos doesn't hold it"
+  },
+  {
+    "name": "look-past-listings-forgotten",
+    "file": "src/lib/searches/place.ts",
+    "from": ", ...(r.past ?? [])]",
+    "to": "]",
+    "about": "five owners on a listing from months ago are forgotten"
+  },
+  {
+    "name": "page-ask-any-car",
+    "file": "src/lib/searches/page-ask.ts",
+    "from": "cars[0].vin?.toUpperCase() === vin && ",
+    "to": "",
+    "about": "the price of another car on the page counts as this one's"
+  },
+  {
+    "name": "page-ask-financing-price",
+    "file": "src/lib/searches/page-ask.ts",
+    "from": " && !cars[0].priceTerms",
+    "to": " ",
+    "about": "a price that needs the dealer's financing counts as the cash price"
+  },
+  {
+    "name": "look-half-the-fees",
+    "file": "src/lib/searches/look.ts",
+    "from": "charges + fee || r.cost - r.price",
+    "to": "charges || r.cost - r.price",
+    "about": "a dealer fee is left out beside another charge"
+  },
+  {
+    "name": "look-watch-false-drop",
+    "file": "src/lib/searches/look.ts",
+    "from": "eye.price - pinned!.price",
+    "to": "eye.price - r.price",
+    "about": "another listing's lower price is shown as a drop of the one he watches"
+  },
+  {
+    "name": "ledger-gone-pushes-out-listed",
+    "file": "src/lib/searches/listed.ts",
+    "from": "Math.max(max - gone.length, STILL_UP)",
+    "to": "max - gone.length",
+    "about": "a page price is lost when many listings were taken down"
+  },
+  {
+    "name": "titled-reads-before-picks",
+    "file": "src/lib/searches/listed-plan.ts",
+    "from": "return [...first, ...reads, ...lost, ...own, ...titled,",
+    "to": "return [...first, ...titled, ...reads, ...lost, ...own,",
+    "about": "pages of ordinary cars are read before the picks'"
+  },
+  {
+    "name": "ad-words-denied-list",
+    "file": "src/lib/searches/ad-words.ts",
+    "from": "NO.test(clause.slice(0, m.index)) || list ? null : m",
+    "to": "NO.test(clause.slice(0, m.index)) ? null : m",
+    "about": "\"no accidents, body damage or rust\" reads as damage and hides a good car"
+  },
+  {
+    "name": "ad-words-about-the-dealer",
+    "file": "src/lib/searches/ad-words.ts",
+    "from": "if (!m || ELSEWHERE.test(clause)) return null;",
+    "to": "if (!m) return null;",
+    "about": "a dealer's own loan and rental offers are read as this car's"
+  },
+  {
+    "name": "sold-stamp-of-another-car",
+    "file": "src/lib/searches/listed.ts",
+    "from": "|^\\W*(?:19|20)\\d\\d [a-z]/i;",
+    "to": "/i;",
+    "about": "another car's SOLD label takes this one off the board"
+  },
+  {
+    "name": "price-on-credit-is-cash",
+    "file": "src/lib/deal/price-terms.ts",
+    "from": "FINANCE.test(s) || PRICE_ON_CREDIT.test(s) ?",
+    "to": "FINANCE.test(s) ?",
+    "about": "\"$15,900 with approved credit\" is taken as the cash price"
+  },
+  {
+    "name": "cargurus-gone-page-unread",
+    "file": "src/lib/searches/listed.ts",
+    "from": "looks like that one got away[.!]?",
+    "to": "looks like that one got awayx[.!]?",
+    "about": "CarGurus' own page for a car that's gone isn't recognised, so the car stays up as for sale."
+  },
+  {
+    "name": "look-admitted-dent-ignored",
+    "file": "src/lib/searches/ad-words.ts",
+    "from": "(at(DAMAGE) ?? at(DENT))",
+    "to": "at(DAMAGE)",
+    "about": "An ad that itself names a dent no longer rules the car out of Have a look."
+  },
+  {
+    "name": "look-photo-guess-before-accidents",
+    "file": "src/lib/searches/look.ts",
+    "from": "p.needs.find((q) => q.code !== \"overpriced\")",
+    "to": "p.needs.findLast((q) => q.code !== \"overpriced\")",
+    "about": "The closed row says the least important open question instead of the most important one."
+  },
+  {
+    "name": "look-next-is-a-chore",
+    "file": "src/lib/searches/look.ts",
+    "from": "|Look|Get|Have)\\b/",
+    "to": ")\\b/",
+    "about": "\"What happens next\" gives him a chore as if VinVerdict did it."
+  },
+  {
+    "name": "look-bare-price-as-a-reason",
+    "file": "src/lib/searches/place.ts",
+    "from": "!/^Asking \\$[\\d,]+(?: \\+ \\$[\\d,]+ dealer fee)?$/.test(t)",
+    "to": "!!t",
+    "about": "The row's most important open question is just the price again."
   }
 ]

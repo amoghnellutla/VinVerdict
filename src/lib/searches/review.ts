@@ -45,10 +45,16 @@ export type Flag = { level: "stop" | "check" | "good"; text: string };
  * Another listing of a VIN (any of the owner's searches): its link, price, site and miles. `news`: the bad news its page
  * or its feed gave about the car, whatever happened to the listing since (outside this search, paused, not seen for weeks).
  */
-export type Sighting = { vin: string; url: string; price: number; source: string; miles?: number | null; firstSeen?: string | null; lastSeen?: string | null; news?: HistoryFacts | null; track?: Pick<Track, "history" | "nicb" | "status" | "reports"> | null };
+export type Sighting = { vin: string; url: string; price: number; source: string; miles?: number | null; firstSeen?: string | null; lastSeen?: string | null; news?: HistoryFacts | null; /** Its owners, uses, auction sales and service gaps, which hold for the car wherever it was listed: only ./place reads them. */ past?: HistoryFacts | null; track?: Pick<Track, "history" | "nicb" | "status" | "reports"> | null };
 /** The searches' own rows as sightings: how every review that has only its searches' rows makes them. */
 export const sightingsOf = (rows: Pick<FoundListing, "vin" | "url" | "price" | "source" | "car" | "firstSeen" | "lastSeen" | "track">[]): Sighting[] =>
-  rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen, lastSeen: x.lastSeen, news: badNews(x.car), track: x.track }));
+  rows.filter((x) => x.vin).map((x) => ({ vin: x.vin!, url: x.url, price: x.price, source: x.source, miles: x.car.miles, firstSeen: x.firstSeen, lastSeen: x.lastSeen, news: badNews(x.car), past: pastOf(x.car), track: x.track }));
+/** What a listing's history section says of the car's past owners and use: true of every later offer of it. Null when it says nothing. */
+export function pastOf(car: { history?: HistoryFacts | null }): HistoryFacts | null {
+  const h: HistoryFacts = car.history && !car.history.unread ? car.history : {};
+  const out: HistoryFacts = { ...(h.owners != null ? { owners: h.owners } : {}), ...(h.detail ? { detail: h.detail } : {}) };
+  return Object.keys(out).length ? out : null;
+}
 /** Only what a listing says against its car: its good words are never carried to another listing. Null when there's nothing. */
 export function badNews(car: { history?: HistoryFacts | null; accident?: MarketCar["accident"] | null; titleBranded?: boolean | null }): HistoryFacts | null {
   const h: HistoryFacts = car.history && !car.history.unread ? car.history : {};
@@ -266,6 +272,8 @@ export type Reviewed = FoundListing & {
   merged?: Reviewed[];
   /** This VIN's other listings with bad news, wherever they are now (`Sighting.news`): counted against it, never for it. */
   outside?: Sighting[];
+  /** What this VIN's listings elsewhere, or his reports on them, say of its past (`Sighting.past`). */
+  past?: HistoryFacts[];
   /** Some saved listings couldn't be read when this was worked out: another listing's bad news may be missing. */
   unread?: boolean;
   /**
@@ -283,6 +291,11 @@ export type Reviewed = FoundListing & {
    * or sold words), with when and what showed it. Never recommended or alerted; shown under "No longer listed".
    */
   gone?: GoneMark | null;
+  /** When its page was last re-opened and still showed the car for sale (the collector's ledger). Says nothing about its price. */
+  stillAt?: string | null;
+  /** The price that listing's own page showed then (./page-ask), and when it came back after being taken down. */
+  pageAsk?: { price: number; at: string } | null;
+  backAt?: string | null;
   /** The last check of its listing's page, for a car still shown ("Couldn't check the listing on Dec 17 ..."). */
   listedNote?: string | null;
   /**
@@ -511,10 +524,14 @@ export function reviewFound(
       continue;
     }
     const y = k && cs.length >= 6 && byGen.size > 1 ? yardstick(cs) : whole;
+    // The lowest and highest miles among the other listings: from the two ends of the list, not every row again for each car.
+    const byMiles = cs.filter((x) => x.miles != null && x.year != null).sort((a, b) => a.miles! - b.miles!);
+    const [low, high] = [byMiles.findIndex((x) => x.url !== byMiles[0].url), byMiles.findLastIndex((x) => x.url !== byMiles[byMiles.length - 1].url)];
+    const ends = low < 0 ? byMiles : [...new Set([0, low, high, byMiles.length - 1])].sort((a, b) => a - b).map((k) => byMiles[k]);
     for (const c of byValue(cs, y.base, y.slopes)) {
       // Its own miles are part of the span, so a car only counts as beyond when the others are far from it.
-      const others = cs.filter((x) => x.url !== c.url && x.miles != null && x.year != null).map((x) => x.miles!);
-      if (others.length && beyond(c, [Math.min(...others), Math.max(...others)])) {
+      const others = ends.filter((x) => x.url !== c.url).map((x) => x.miles!);
+      if (others.length && beyond(c, [others[0], others[others.length - 1]])) {
         c.typical = null;
         c.below = null;
       } else if (c.typical != null && c.fee?.amount == null && y.base.middle > 0) {
@@ -749,14 +766,14 @@ export function reviewFound(
   // (2026-12-26: a dealer's own ad was folded under the big site's blocked one, so its link, price and age were the blocked one's).
   const opens = (r: Reviewed) => !r.maybeSold && (o.listed?.get(listedKey(r.url))?.state ?? "listed") === "listed";
   const score = (r: Reviewed) => (r.track?.status ? (r.track.status === "passed" ? 32 : 64) : 0) + (r.car.miss ? 0 : 16) + (r.vin ? 8 : 0) + (opens(r) ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null || r.car.feesIncluded === true ? 1 : 0);
-  const down = (r: Reviewed) => o.listed?.get(listedKey(r.url))?.state === "gone" || (!!r.car.adText && !!goneWords(r.car.adText, r.car.model));
+  const down = (r: Reviewed) => o.listed?.get(listedKey(r.url))?.state === "gone" || (!!r.car.adText && !!goneWords(r.car.adText, r.car.model, r.vin ?? r.car.vin));
   /** With the profile on, a listing taken down joins a live one only when both name one seller: else the live ad would vouch for it. */
   const mayJoin = (a: Reviewed, b: Reviewed) => !o.strict || down(a) === down(b) || (!!a.car.dealer && !!b.car.dealer && sameSeller(a, b));
   const kept: Reviewed[] = [];
   // Ties go to the listing with a history summary read, then by link: never to whichever page arrived first.
   const read = (r: Reviewed) => (r.car.history && !r.car.history.unread ? 1 : 0);
   for (const r of [...out].sort((a, b) => score(b) - score(a) || read(b) - read(a) || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))) {
-    const twin = kept.find((k) => k.url !== r.url && sameCar(k, r) && sameSeller(k, r) && mayJoin(k, r));
+    const twin = kept.find((k) => k.url !== r.url && (k.vin && r.vin ? k.vin === r.vin : sameCar(k, r)) && sameSeller(k, r) && mayJoin(k, r));
     if (twin) {
       twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
       (twin.merged ??= []).push(r);
@@ -789,13 +806,15 @@ export function reviewFound(
     const v = (k.vin ?? k.car.vin ?? "").toUpperCase();
     const outside = v ? o.sightings.filter((s) => s.vin.toUpperCase() === v && !here.some((r) => saysAsMuch(r, s)) && (s.news || s.track?.reports?.length)) : [];
     if (outside.length) k.outside = outside;
+    const past = v ? o.sightings.filter((s) => s.vin.toUpperCase() === v).flatMap((s) => [s.past, ...(s.track?.reports ?? []).map((a) => pastOf({ history: a.facts }))]).filter((h): h is HistoryFacts => !!h) : [];
+    if (past.length) k.past = past;
     if (o.unread) k.unread = true;
   }
 
   // Taken down (Amogh 2026-12-17): a listing's own page showed it's gone. The whole car leaves every pick and alert (it
   // is also "maybe sold", which they all leave out); another listing brings it back only with the same VIN listed again.
   const said = (r: Reviewed) => {
-    const words = r.car.adText && r.car.seenAt ? goneWords(r.car.adText, r.car.model) : null;
+    const words = r.car.adText && r.car.seenAt ? goneWords(r.car.adText, r.car.model, r.vin ?? r.car.vin) : null;
     return words ? { at: r.car.seenAt!, signal: words } : null;
   };
   if (o.listed?.size || out.some(said)) {
@@ -811,7 +830,15 @@ export function reviewFound(
         k.gone = g;
         k.maybeSold = true;
         k.flags = [...k.flags.filter((x) => !/^Not seen in the latest searches/.test(x.text)), { level: "check", text: goneText(g) }];
-      } else k.listedNote = urls.map((u) => listedNote(u, o.listed)).find(Boolean) ?? null;
+      } else {
+        k.listedNote = urls.map((u) => listedNote(u, o.listed)).find(Boolean) ?? null;
+        // A later read that failed doesn't undo the one that worked.
+        const seen = urls.flatMap((u) => o.listed?.get(listedKey(u)) ?? []).filter((e) => e.state !== "gone");
+        k.stillAt = seen.flatMap((e) => e.listedAt ?? []).sort().at(-1) ?? null;
+        k.backAt = seen.flatMap((e) => e.backAt ?? []).sort().at(-1) ?? null;
+        const own = o.listed?.get(listedKey(k.url));
+        k.pageAsk = own?.price && own.listedAt && own.state !== "gone" ? { price: own.price, at: own.listedAt } : null;
+      }
     }
   }
 
@@ -847,10 +874,13 @@ export function reviewFound(
   for (const pool of pools.values()) {
     const sorted = [...pool].sort((a, b) => ratio(a) - ratio(b));
     const line = (share: number) => ratio(sorted[Math.floor(share * (sorted.length - 1))]);
+    const firstAt = new Map<number, number>();
+    const lastAt = new Map<number, number>();
+    sorted.forEach((r, k) => { const v = ratio(r); if (!firstAt.has(v)) firstAt.set(v, k); lastAt.set(v, k); });
     sorted.forEach((r) => {
       // Tied cars share their middle place: the same value never gets two labels by arrival order, and a tie at the
       // top isn't the top 1% (overnight brief AS-06).
-      const place = (sorted.findIndex((x) => ratio(x) === ratio(r)) + sorted.findLastIndex((x) => ratio(x) === ratio(r))) / 2;
+      const place = (firstAt.get(ratio(r))! + lastAt.get(ratio(r))!) / 2;
       const share = sorted.length > 1 ? place / (sorted.length - 1) : 0.5;
       r.tier = share <= 0.01 && sorted.length >= 20 ? "great" : share <= 0.25 ? "good" : share <= 0.75 ? "fair" : "overpay";
       if (sorted.length > 1) r.cuts = [0.25, 0.75].map((x) => Math.round(line(x) * r.typical! * 100) / 100);

@@ -6,10 +6,11 @@ import { allResearch, getResearch } from "@/lib/ai/research-store";
 import { researcher } from "@/lib/ai/researchers";
 import { breaksAskFor } from "@/lib/breaks/data";
 import { listGenRows } from "@/lib/market/store";
+import { NO_PREFS } from "@/lib/patient/prefs";
 import { doubtedIn } from "@/lib/profile/audit-report";
 import { setAside } from "@/lib/profile/drift";
 import { stampFor } from "@/lib/profile/stamp";
-import { withWorth } from "@/lib/profile/worth";
+import { gasNow, withWorth } from "@/lib/profile/worth";
 import { cleanDeepList, rulesUnder, withRules, type DeepShown } from "@/lib/searches/deep-result";
 import { deepByListing } from "@/lib/searches/car-options";
 import { newestAnswers } from "@/lib/searches/deep-lookup";
@@ -19,16 +20,23 @@ import { cleanLedger, ledgerOf, strictLedger } from "@/lib/searches/listed";
 import { matches, type SavedSearch } from "@/lib/searches/match";
 import { trainPriceModels } from "@/lib/searches/price-model";
 import { sightingsOf } from "@/lib/searches/review";
-import { reviewWithPages } from "@/lib/searches/review-pages";
+import { reviewedFrom } from "@/lib/searches/review-pages";
 import { vinsWorthAsking } from "@/lib/searches/review-urls";
 import { listingKey } from "@/lib/searches/run-view";
 import { listCollectorRuns, listFound, listSearches, listTraining, vinSightings } from "@/lib/searches/store";
+import { profileRule, searchRule, type ValueRule } from "@/lib/searches/target";
 import { vinInfo } from "@/lib/searches/vin-info";
 
 /**
  * What Best so far, the run card and a car's report are worked out from, read once a request (React `cache`), shared
  * by app/searches and app/reports/car so every surface decides from the same facts (Best so far fix, 2026-12-24).
  */
+
+/** Works the rule out the first time it's asked for, once: a page where no car waits for a better price never does. */
+const once = (make: () => ValueRule) => {
+  let rule: ValueRule | null = null;
+  return () => (rule ??= make());
+};
 
 /**
  * The strongest cars across all active searches (lib/searches/best): clean title on record first, then the closest to
@@ -66,6 +74,8 @@ export const reviewActive = cache(async (searches: SavedSearch[]) => {
   const gen = rows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(rows.value, c) : undefined;
   const can = !!(await researcher());
   const known = can ? await allResearch() : null;
+  // One moment for all of it: a price tried again later (`rule`) is judged as of the same one.
+  const now = new Date();
   // What the listings' own pages showed when the PC re-opened them: a car taken down leaves every pick.
   const listed = policy ? strictLedger(await ledgerOnce()) : await ledgerOnce();
   const branded = new Set((known ?? []).filter((x) => x.verdict !== "none").map((x) => x.vin));
@@ -84,24 +94,27 @@ export const reviewActive = cache(async (searches: SavedSearch[]) => {
         // Every VIN, not the first 60: a match to NHTSA's record is one of the checks a pick needs (lib/searches/eligibility).
         // Free (50 a request, cached for weeks); one that times out leaves its car Checking, never a pick.
         const [vins, seen] = await Promise.all([policy ? vinInfo(vinsWorthAsking(f.value, s, mine, buyer), Infinity, undefined, true) : vinInfo(vinList, 500), vinSightings(vinList)]);
-        const models = training.ok ? trainPriceModels(training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin)))) : null;
+        const learned = training.ok ? training.value.filter((t) => (s.hybrid ? t.car.hybrid === true : t.car.hybrid !== true) && !(t.car.vin && branded.has(t.car.vin))) : undefined;
+        const models = learned ? trainPriceModels(learned, now) : null;
         // 500 VINs at a time, all that one read takes; a part that fails leaves what's known of these VINs unread.
         const parts = can ? await Promise.all(Array.from({ length: Math.ceil(vinList.length / 500) }, (_, i) => getResearch(vinList.slice(i * 500, i * 500 + 500)))) : [];
         const stored = can ? new Map(parts.flatMap((p) => [...(p ?? [])])) : null;
         // The rows just read, then every other listing of these VINs, whenever it was seen: bad news outlives its listing.
         const sightings = [...mine, ...(seen.ok ? seen.value.filter((x) => !read.has(listingKey(x.url)) || x.news || x.track) : [])];
-        const base = { vins, unread: missed || !seen.ok || parts.some((p) => !p), sightings, lastDealerRun: s.lastDealerRun, ...models, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor, listed, ...(policy ? { strict: true } : {}), buyer };
+        const base = { now, vins, unread: missed || !seen.ok || parts.some((p) => !p), sightings, lastDealerRun: s.lastDealerRun, ...models, research: stored ? notesOf(stored) : undefined, gen, breaks: breaksAskFor, listed, ...(policy ? { strict: true } : {}), buyer };
         // With what the dealers' own pages say, as the collector's deep checks read them (lib/searches/review-pages).
-        const reviewed = await reviewWithPages(f.value, s, base);
-        return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip };
+        const { reviewed, found: judged, options } = await reviewedFrom(f.value, s, base);
+        return { search: { id: s.id, name: s.name }, reviewed, zip: s.zip, input: { found: judged, search: s, options, training: learned } };
       }),
     )
   ).filter((x): x is NonNullable<typeof x> => !!x);
-  if (!policy) return items;
+  // `rule`: what another price would do to one of its cars, by these same rows and options (lib/searches/target).
+  if (!policy) return items.map(({ input, ...i }) => ({ ...i, rule: once(() => searchRule(input)) }));
   // What each car costs at home, against every search's cars together (lib/profile/worth).
-  const priced = await withWorth(items.flatMap((i) => i.reviewed), { zip: homeZip(searches), prefs: (await rulesOnce())?.patient });
+  const [zip, prefs, fuelPrice] = [homeZip(searches), (await rulesOnce())?.patient ?? NO_PREFS, await gasNow()];
+  const priced = await withWorth(items.flatMap((i) => i.reviewed), { zip, prefs, now, fuelPrice });
   let at = 0;
-  return items.map((i) => ({ ...i, reviewed: priced.slice(at, (at += i.reviewed.length)) }));
+  return items.map(({ input, ...i }) => ({ ...i, reviewed: priced.slice(at, (at += i.reviewed.length)), rule: once(() => profileRule({ ...input, reviewed: priced, prefs, zip, fuelPrice })) }));
 });
 
 /** The collector's last 5 run reports, and his saved rules, read once a request. */

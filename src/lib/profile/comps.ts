@@ -56,6 +56,8 @@ export type Comp = {
   cost: number;
   landed: number | null;
   doubt: number;
+  /** What a fee or trip it doesn't state could add: a state's fee limit at most; null when nothing limits it. */
+  unsaid: number | null;
   seen: string;
   /** Its listings' addresses. */
   at: string[];
@@ -155,15 +157,17 @@ export function buildPool(rows: Reviewed[], o: { state: StateCode | null; zip: s
     const cost = r.price + stated + charges.reduce((s, c) => s + c.amount, 0);
     let landed: number | null = null;
     let doubt = 0;
+    const away = o.state ? awayFrom(o.zip, r.car) : null;
+    const unsaid = o.state && away == null ? null : isPrivate || r.car.feesIncluded || stated ? 0 : fee?.amount ?? null;
     if (o.state) {
       // The same trip for every car as far away. Its own MPG, as for the car compared; unknown, one no sedan beats: at the
       // IRS rate a tank more than this car's, a long drive made every far car look hundreds dearer than it is.
-      const away = Math.round(awayFrom(o.zip, r.car) ?? 0);
+      const miles = Math.round(away ?? 0);
       const mpg = r.buyer?.spec.mpg?.low ?? THRIFTIEST;
-      const tripKey = `${away}|${r.car.state ?? ""}|${mpg}`;
+      const tripKey = `${miles}|${r.car.state ?? ""}|${mpg}`;
       let trip = trips.get(tripKey);
       if (trip === undefined) {
-        const m = moneyFor({ price: 10_000, readAt: r.lastSeen, url: "", car: { year: 2015, seller: "private", feesIncluded: null, state: r.car.state, hybrid: null, miles: null }, state: o.state, away, prefs: o.prefs, mpg, fuelPrice: o.fuelPrice, now: o.now });
+        const m = moneyFor({ price: 10_000, readAt: r.lastSeen, url: "", car: { year: 2015, seller: "private", feesIncluded: null, state: r.car.state, hybrid: null, miles: null }, state: o.state, away: miles, prefs: o.prefs, mpg, fuelPrice: o.fuelPrice, now: o.now });
         const best = m?.routes.find((x) => x.kind === m.cheaper) ?? null;
         trip = best ? { low: best.total.low, doubt: Math.max(0, (best.total.high ?? best.total.low) - best.total.low) } : { low: 0, doubt: 0 };
         trips.set(tripKey, trip);
@@ -171,7 +175,7 @@ export function buildPool(rows: Reviewed[], o: { state: StateCode | null; zip: s
       landed = cost + taxOn(cost, isPrivate ? "private" : "dealer") + trip.low;
       doubt = trip.doubt;
     }
-    const comp: Comp = { vin, key, year: r.car.year, miles: r.car.miles, private: isPrivate, trim: trimKey(r.car.trim), seller: dealerOf(r) ?? r.url, cost, landed, doubt, seen: r.lastSeen, at: at.map(listingKey) };
+    const comp: Comp = { vin, key, year: r.car.year, miles: r.car.miles, private: isPrivate, trim: trimKey(r.car.trim), seller: dealerOf(r) ?? r.url, cost, landed, doubt, unsaid, seen: r.lastSeen, at: at.map(listingKey) };
     const group = byKey.get(key);
     if (group) group.push(comp);
     else byKey.set(key, [comp]);
@@ -220,13 +224,17 @@ export function compare(r: Reviewed, m: Pick<Money, "cash" | "delivered"> & Part
   const way = m.routes?.find((x) => x.kind === m.cheaper)?.total;
   const doubt = way?.high == null ? 0 : way.high - way.low;
   // Each moved to this car's miles and year, its price only: the trip doesn't change with miles.
-  const costs = like.map((x) => {
+  const each = like.map((x) => {
     const moved = x.cost * (Math.exp(slope.mile * (r.car.miles! - x.miles) + slope.year * (r.car.year! - x.year)) - 1);
     return Math.round((x.landed == null ? x.cost : x.landed + Math.min(x.doubt, doubt)) + moved * (x.landed == null ? 1 : pool.perDollar));
-  }).sort((a, b) => a - b);
+  });
+  const costs = [...each].sort((a, b) => a - b);
+  // "It asks too much" is held to the most they could cost: a fee they don't state is one more to pay, not a saving.
+  const most = like.map((x, k) => (x.unsaid == null ? Infinity : each[k] + x.unsaid)).sort((a, b) => a - b);
   const n = costs.length;
   if (n < MIN_COMPS) return none(n ? `Not enough to say: ${n} car${n > 1 ? "s" : ""} like it${trim ? ` (${trim})` : ""} found, and it takes ${MIN_COMPS}.` : `Not enough to say: no other car like it${trim ? ` (${trim})` : ""} found.`, n, on);
-  const [q1, median] = [Math.round(quantile(costs, 0.25)), Math.round(quantile(costs, 0.5))];
+  const [q1, median] = [0.25, 0.5].map((q) => Math.round(quantile(costs, q)));
+  const q3 = Math.round(quantile(most, 0.75));
   const by = new Map<string, number>();
   for (const x of like) by.set(x.seller, (by.get(x.seller) ?? 0) + 1);
   const oneSeller = Math.max(...by.values()) / n > ONE_SELLER;
@@ -244,5 +252,5 @@ export function compare(r: Reviewed, m: Pick<Money, "cash" | "delivered"> & Part
         : other && under! > 0 ? `Up to ${usd(high)} home, but not a like-for-like saving: ${other}, and the cars compared with have nothing like that. ${against}.`
         : oneSeller ? `${against}. One seller has too many of them to call it the market.`
           : `No clear saving: up to ${usd(high)} home, and the lower quarter is ${usd(q1)}. ${against}.`;
-  return { n, q1, median, range: [costs[0], costs[n - 1]], asOf: oldest, basis: "asks", strong, text: said, on, under, sellers: by.size, room: strong ? under : null };
+  return { n, q1, median, ...(on === "delivered" && Number.isFinite(q3) ? { q3 } : {}), range: [costs[0], costs[n - 1]], asOf: oldest, basis: "asks", strong, text: said, on, under, sellers: by.size, room: strong ? under : null };
 }

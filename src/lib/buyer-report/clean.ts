@@ -123,6 +123,7 @@ export function cleanReport(raw: unknown): BuyerReport | null {
     vin,
     at,
     call: blockers.length ? "buy-if" : call,
+    ...(call === "not-as-listed" && (r.because === "price" || r.because === "better-car") ? { because: r.because } : {}),
     headline: text(r.headline, 400),
     why: texts(r.why, 6, 400),
     by: r.by === "ai" ? "ai" : "code",

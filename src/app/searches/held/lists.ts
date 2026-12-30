@@ -3,7 +3,7 @@ import { carName } from "@/lib/deal/market";
 import { mi, usd } from "@/lib/format";
 import { zipToState } from "@/lib/geo/zip";
 import { recommends } from "@/lib/push/policy";
-import { askFirst, movedPicks, ruledOut, type Grouped } from "@/lib/searches/best";
+import { askFirst, carKey, movedPicks, ruledOut, type Grouped } from "@/lib/searches/best";
 import { placeAndCost, twinsOf, type BoardItem, type BoardView } from "@/lib/searches/board-view";
 import { optionsOf, type DeepAnswers } from "@/lib/searches/car-options";
 import { carReport, reviewCard } from "@/lib/searches/car-report";
@@ -12,7 +12,7 @@ import { headlineBody } from "@/lib/searches/deep-result";
 import { freeReport } from "@/lib/searches/eligibility";
 import { goneText } from "@/lib/searches/listed";
 import { noLongerListed } from "@/lib/searches/listed-plan";
-import { sellerMessage, type Reviewed } from "@/lib/searches/review";
+import { byCarKey, sellerMessage, type Reviewed } from "@/lib/searches/review";
 import { reportHref } from "@/lib/searches/run-view";
 
 /**
@@ -50,19 +50,25 @@ export function heldLists({ items, deep, deepOf, view, notes, now }: {
   // Cars that lack only the deep check come under their own heading (the next checks are theirs).
   const ready = new Set(groups.ready);
   // Cars VinVerdict's own earlier notes recommended that aren't picks now.
-  const said = notes.filter((n) => n.kind !== "shared" && recommends(n.title)).map((n) => ({ title: n.title, url: n.url, at: n.created_at }));
+  const noted = notes.filter((n) => n.kind !== "shared" && recommends(n.title)).map((n) => ({ title: n.title, url: n.url, at: n.created_at }));
+  // Each car once, still for sale and not ruled out, the cheapest against its kind first.
+  const claims = new Set<string>();
+  const claimed = groups.every
+    .filter((x) => x.decision.title.state === "seller" && x.decision.outcome === "checking" && !claims.has(carKey(x.r)) && !!claims.add(carKey(x.r)))
+    .sort((a, b) => (b.r.below ?? -Infinity) - (a.r.below ?? -Infinity) || byCarKey(a.r, b.r));
   return {
+    said: claimed.slice(0, 12).map(checkingRow),
     finish: groups.finish.map((x) => ({ ...base(x), money: usd(x.r.price), meta: meta(x), summary: x.summary, action: x.decision.action, offers: x.decision.price.card, free: x.free, paste: `${reportHref(x.r)}#paste`, message: carReport({ r: x.r, decision: x.decision, twins: twinsOf(items, x.r), state: stateOf(x), now }).message, report: reportHref(x.r) })),
     ready: groups.ready.slice(0, 8).map(checkingRow),
     review: groups.review.slice(0, 6).map(reviewRow),
     checking: groups.checking.filter((x) => !ready.has(x)).slice(0, 8).map(checkingRow),
     hurt: groups.hurt.slice(0, 6).map(reviewRow),
     ask: askFirst(items).map(askRow),
-    moved: movedPicks(said, groups.every, now).slice(0, 12).map((m) => ({ key: m.key, name: `${nameOf(m.r)}, ${usd(m.r.price)}`, was: m.was, on: new Date(m.on).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }), now: m.now, report: reportHref(m.r), url: m.r.url, ...opts(m.r) })),
+    moved: movedPicks(noted, groups.every, now).slice(0, 12).map((m) => ({ key: m.key, name: `${nameOf(m.r)}, ${usd(m.r.price)}`, was: m.was, on: new Date(m.on).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }), now: m.now, report: reportHref(m.r), url: m.r.url, ...opts(m.r) })),
     ruledOut: ruledOut(items, deepOf).map((x) => ({ ...base(x), key: x.deep.key, name: `${nameOf(x.r)}, ${usd(x.r.price)}`, why: headlineBody(x.deep) || x.deep.reasons[0] || "the deep check said skip" })),
     excluded: groups.excluded.filter((x) => x.deep?.decision !== "skip").slice(0, 12).map((x) => ({ ...base(x), name: `${nameOf(x.r)}, ${usd(x.r.price)}`, why: x.decision.reason, report: reportHref(x.r) })),
     gone: noLongerListed(items).map((x) => ({ ...base(x), money: usd(x.r.price), when: goneText(x.r.gone!), url: x.r.gone!.url, urls: [x.r.url, ...x.r.alsoOn.map((a) => a.url)] })),
     // Out of every car with that outcome, the same counts the board gives.
-    totals: { review: counts.review, ready: groups.ready.length, checking: counts.checking - groups.ready.length, hurt: groups.hurt.length, excluded: counts.excluded - groups.hurt.length },
+    totals: { review: counts.review, ready: groups.ready.length, checking: counts.checking - groups.ready.length, hurt: groups.hurt.length, excluded: counts.excluded - groups.hurt.length, said: claimed.length },
   };
 }

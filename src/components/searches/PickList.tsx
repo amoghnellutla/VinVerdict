@@ -7,6 +7,7 @@ import { ExternalLink } from "@/components/ExternalLink";
 import { pasteHref } from "@/lib/listing/paste";
 import type { PickRow } from "@/lib/searches/board-view";
 import { ACTION_TEXT } from "@/lib/patient/policy";
+import { TOP_BEST } from "@/lib/searches/look-types";
 import { agoWords } from "@/lib/searches/until";
 import { useMinute } from "./useMinute";
 
@@ -73,6 +74,9 @@ export function PickList({ picks: loaded, updatedAt, builtAt, coverage = [], ope
   const now = minute && minute.getTime() > Date.parse(builtAt) ? minute : new Date(builtAt);
   const picks = loaded.filter((p) => !minute || now.getTime() < Date.parse(p.until));
   const n = picks.length;
+  // Three to read first; the rest are one press away, and an open one is always there.
+  const [all, setAll] = useState(false);
+  const shown = all || picks.findIndex((p) => p.key === open) >= TOP_BEST ? picks : picks.slice(0, TOP_BEST);
   const left = loaded.length - n;
   return (
     <>
@@ -92,7 +96,7 @@ export function PickList({ picks: loaded, updatedAt, builtAt, coverage = [], ope
       </div>
     )}
     <ol className="mt-3">
-      {picks.map((p, i) => {
+      {shown.map((p, i) => {
         const on = open === p.key;
         const panel = `${id}-${i}`;
         return (
@@ -133,6 +137,7 @@ export function PickList({ picks: loaded, updatedAt, builtAt, coverage = [], ope
         );
       })}
     </ol>
+    {shown.length < n && <button type="button" className="btn btn-secondary min-h-11 text-sm" onClick={() => setAll(true)}>Show all {n}</button>}
     </>
   );
 }

@@ -8,7 +8,7 @@ import { isProfileSearch } from "@/lib/profile/policy";
 import { readSearchForm, readTrack, type Track } from "@/lib/searches/match";
 import { baseModel, judgeOneCar, type ModelVerdict } from "@/lib/searches/price-model";
 import { policyFor } from "@/lib/profile/policy";
-import { addReport, createSearch, deleteSearch, dropReport, editSearch, foundVin, getSearch, keepListed, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, updateSearch, upsertFound } from "@/lib/searches/store";
+import { addReport, createSearch, deleteSearch, dropReport, editSearch, foundVin, getSearch, keepListed, listingsOf, listSearches, listRecent, listTraining, newCollectorKey, setTrack, setWatch, updateSearch, upsertFound } from "@/lib/searches/store";
 import { knownCar, linkForms, type KnownCar } from "@/lib/searches/known";
 import { searchesFromRules } from "@/lib/searches/from-rules";
 import { myRulesAction } from "./rules";
@@ -158,6 +158,18 @@ export async function trackAction(id: number, raw: { status?: unknown; quote?: u
     return { ok: false, message: missing ? "The tracker isn't set up yet: run supabase/migrations/20261206d_listing_tracker.sql once in Supabase's SQL editor." : "Couldn't save just now. Try again." };
   }
   return { ok: true, track };
+}
+
+/** "Watch price" on a car in Have a look (owner only): pins it with today's price. It turns no check or alert on. */
+export async function watchAction(id: unknown, on: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  const user = await ownerAccount();
+  if (!user) return { ok: false, message: "Your login has expired. Reload the page and log in again." };
+  if (!rateLimit(`watch:${user.id}`, 30, 60_000)) return { ok: false, message: "Too many in a minute. Wait a moment." };
+  if (typeof id !== "number" || !Number.isInteger(id) || id <= 0 || typeof on !== "boolean") return { ok: false, message: "That car wasn't found." };
+  const r = await setWatch(id, on);
+  if (!r.ok) return { ok: false, message: r.reason === "not-found" ? "That car wasn't found (reload the page)." : "Couldn't save just now. Try again." };
+  revalidatePath("/searches");
+  return { ok: true };
 }
 
 /**

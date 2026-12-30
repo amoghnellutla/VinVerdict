@@ -100,6 +100,8 @@ export type BuyerReport = {
   vin: string | null;
   at: string;
   call: Call;
+  /** What "don't buy it as listed" was about: its price, or a better car already found. Never something wrong with this one (that is "skip"). */
+  because?: "price" | "better-car";
   headline: string;
   why: string[];
   by: "ai" | "code";
@@ -470,7 +472,7 @@ export function buildReport(input: ReportInput): BuyerReport {
 
   return {
     v: 1, key: i.key, url: i.url, name: i.name, price: i.price, miles: i.miles, vin: i.vin, at: i.at,
-    call, headline: clip(i.verdict.headline, 300), why: why.slice(0, 6).map((w) => clip(w, 400)), by: i.verdict.by,
+    call, ...(call === "not-as-listed" ? { because: m && asks > m.likely ? "price" as const : "better-car" as const } : {}), headline: clip(i.verdict.headline, 300), why: why.slice(0, 6).map((w) => clip(w, 400)), by: i.verdict.by,
     conditions: conditions.slice(0, 6), instead,
     rules, car, timeline: life.timeline.slice(0, 8),
     story: [...(life.odometer ? [line(life.odometer.text, life.odometer.text.startsWith("No earlier") ? "estimate" : "record", "Listing history (MarketCheck)")] : []), ...life.story].slice(0, 6),
