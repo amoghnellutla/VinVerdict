@@ -42,6 +42,7 @@ import { knownCost, offerDoubt, priceCard, ratingHeld, sideOf, type PriceCard, t
 import { feeIsExact } from "@/lib/deal/fees";
 import { chargesTotal, isDealerFee } from "@/lib/deal/price-terms";
 import { accidentsText, confidenceOf, dateWords, type Confidence, type HistoryFacts, type UseLabel } from "@/lib/evidence/history-facts";
+import { markedPending, PENDING_TEXT } from "./ad-words";
 import { deepState, deepWords, type DeepState } from "./deep-complete";
 import type { DeepShown } from "./deep-result";
 import { yearlyMiles } from "./match";
@@ -71,7 +72,7 @@ export type Outcome = "unavailable" | "excluded" | "review" | "checking" | "best
 export type ReasonCode =
   | "gone" | "not-confirmed"
   | "outside-search" | "passed" | "branded" | "accident-rule" | "stop" | "deep-skip" | "overpriced"
-  | "accident" | "odometer" | "mileage-basis" | "title-risk" | "new-account" | "web-damage" | "taxi" | "use-conflict" | "two-sellers" | "charges-over-limit" | "deep-against"
+  | "accident" | "odometer" | "mileage-basis" | "title-risk" | "new-account" | "web-damage" | "taxi" | "use-conflict" | "two-sellers" | "pending" | "charges-over-limit" | "deep-against"
   | "no-vin" | "vin-no-answer" | "vin-partial" | "vin-not-matched" | "listing-unchecked" | "no-miles" | "no-typical" | "conditional-price"
   | "history-stale" | "history-unread" | "history-missing" | "one-source" | "title-missing" | "fees-missing" | "price-unsettled" | "offer-stale"
   | "policy-fail" | "policy-conflict" | "policy-pending"
@@ -555,6 +556,8 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   if (useNote && gates?.find((g) => g.id === "use")?.state !== "pass") concerns.push(useNote);
   if (overWithCharges) concerns.push(`${money(r.price)} plus ${money(required)} in required charges is ${money(r.price + required)}, over your ${money(r.budget!)} limit`);
   if (basis) concerns.push(basis.text);
+  const pending = [r, ...(r.merged ?? [])].some((x) => markedPending(x.car.adText)) || !!ctx.deep?.open?.includes(PENDING_TEXT);
+  if (pending) concerns.push(PENDING_TEXT);
   if (price.doubt) concerns.push(condition && condition !== "a printed copy of the page" ? `${price.doubt}: the cash price isn't given` : price.doubt);
   if (price.unsettled) concerns.push(price.note!);
   if (r.research?.verdict === "problem") concerns.push(r.research.headline);
@@ -608,6 +611,7 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   if (taxiNote) return out("review", "taxi", taxiNote, "Ask for the full history: when it was a taxi, for how long, and its service records");
   if (useNote && !policy) return out("review", "use-conflict", useNote, "Ask the seller for the full history: how the car was used, and by whom");
   if (price.twoSellers) return out("review", "two-sellers", price.note!, "Ask the seller to show the title in their name, and why the same VIN is listed elsewhere");
+  if (pending) return out("review", "pending", PENDING_TEXT, "Ask if it's still for sale before anything else");
   if (overWithCharges) return out("review", "charges-over-limit", concerns.find((c) => c.includes("required charges"))!, "Ask for an itemized cash price without the add-ons, in writing");
   if (basis) return out("review", "mileage-basis", basis.text, "Decide which figure your limit is about: the report's rate for its owner, or the miles over the model year's age");
   if (deep.state === "against") return out("review", "deep-against", "The deep check says don't buy it as listed", "Open its deep check for what has to change first");

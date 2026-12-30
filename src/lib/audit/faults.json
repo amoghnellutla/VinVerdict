@@ -2056,5 +2056,26 @@
     "from": "!/^Asking \\$[\\d,]+(?: \\+ \\$[\\d,]+ dealer fee)?$/.test(t)",
     "to": "!!t",
     "about": "The row's most important open question is just the price again."
+  },
+  {
+    "name": "pending-still-a-pick",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (pending) return out(",
+    "to": "if (false as boolean) return out(",
+    "about": "A listing its seller has marked Pending is still a pick."
+  },
+  {
+    "name": "pending-from-deep-check-lost",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": " || !!ctx.deep?.open?.includes(PENDING_TEXT)",
+    "to": "",
+    "about": "The deep check's own page said Pending, and the board doesn't hold the car for it."
+  },
+  {
+    "name": "pending-any-word",
+    "file": "src/lib/searches/ad-words.ts",
+    "from": "[·•][^\\S\\n]*(?:19|20)\\d\\d\\b/i",
+    "to": "/i",
+    "about": "\"Pending inspection\" or \"sale pending on my other car\" is taken for the seller's Pending badge."
   }
 ]

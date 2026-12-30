@@ -352,7 +352,7 @@ export function buildReport(input: ReportInput): BuyerReport {
   const call: Call =
     stop || unmet.length || i.verdict.decision === "skip"
       ? "skip"
-      : i.verdict.decision === "strong" && !unknown.length && m && i.price <= m.likely && !buyBlockers(evidence).length
+      : i.verdict.decision === "strong" && !unknown.length && m && i.price <= m.likely && !buyBlockers(evidence).length && !p?.pending
         ? "buy"
         : instead || (m && asks > m.likely)
           ? "not-as-listed"
@@ -360,9 +360,11 @@ export function buildReport(input: ReportInput): BuyerReport {
 
   const conditions: string[] = [];
   if (call === "buy-if" || call === "not-as-listed") {
+    if (p?.pending) conditions.push('The seller says it\'s still for sale (the ad is marked "Pending")');
+    if (!i.vin) conditions.push("The seller sends the VIN, and it matches the car in the ad (nothing on record can be checked without it)");
     for (const r of unknown) conditions.push(r.rule === "Clean title" || /title/i.test(r.rule) ? "A history report shows a clean title" : /accident/i.test(r.rule) ? "A history report shows no accidents" : `Confirm: ${r.rule}`);
     if (odoOff) conditions.push(`The seller explains, with records, why the dashboard in photo ${odoOff.n} reads ${odoOff.odometer!.toLocaleString("en-US")} miles and the ad says ${i.miles!.toLocaleString("en-US")}`);
-    for (const b of buyBlockers(evidence)) if (odoOff && b === BLOCKER.milesAgree) continue; else if (!conditions.includes(b) && !(b === BLOCKER.rulesMet && unknown.length)) conditions.push(b);
+    for (const b of buyBlockers(evidence)) if (!i.vin && b === BLOCKER.vinDecoded) continue; else if (odoOff && b === BLOCKER.milesAgree) continue; else if (!conditions.includes(b) && !(b === BLOCKER.rulesMet && unknown.length)) conditions.push(b);
     if (i.battery?.over) conditions.push("A hybrid battery health test comes back good");
     if (i.photos && !sawOdometer) conditions.push("An odometer photo (or your own look) matches the ad's miles");
     if (m?.open != null && m.open < i.price) conditions.push(`The price comes down toward ${usd(m.open)}`);
@@ -446,6 +448,8 @@ export function buildReport(input: ReportInput): BuyerReport {
 
   // What to ask the dealer, then the free checks, then the inspection.
   const ask: string[] = [];
+  if (p?.pending) ask.push('whether it\'s still for sale (the ad says "Pending")');
+  if (!i.vin) ask.push("the full VIN, with a photo of its plate on the dashboard");
   const titleUnknown = rules.some((r) => r.status === "unknown" && /title|accident/i.test(r.rule));
   if (titleUnknown && !(p?.links.carfax || p?.links.autocheck)) ask.push(p?.claims.cleanHistory ? `the ${p.claims.cleanHistory.replace(/^clean\s+/i, "")} report your ad mentions` : "a Carfax or AutoCheck report");
   if (i.seller.kind !== "private" && (p?.docFee == null || p?.feeTerms === "excluded")) ask.push("the out-the-door price in writing, with every fee listed");
