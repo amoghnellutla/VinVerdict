@@ -15,7 +15,7 @@ const spenders = code.flatMap(({ f, s }) => s.split(/^(?=(?:export )?(?:async )?
 
 it("finds the functions that spend", () => {
   // Live by VIN (2), history, price model, sold, for sale, deal search, deal's Auto.dev page, search (2).
-  expect(spenders.map((x) => x.name).sort()).toEqual(["autoDevByVin", "autoDevPage", "fetchVinHistory", "forSaleNearby", "marketCheckByVin", "marketCheckPrice", "mcSearch", "searchDealers", "searchPrivate", "soldNearby"]);
+  expect(spenders.map((x) => x.name).sort()).toEqual(["autoDevByVin", "autoDevPage", "autoDevSearch", "fetchVinHistory", "forSaleNearby", "marketCheckByVin", "marketCheckPrice", "mcSearch", "searchDealers", "searchPrivate", "soldNearby"]);
   // Every mention of a metered address is inside one of them.
   for (const { f, s } of code) for (const part of s.split(/^(?=(?:export )?(?:async )?function )/m)) if (HOST.test(part)) expect(/^(?:export )?(?:async )?function /.test(part), f).toBe(true);
 });

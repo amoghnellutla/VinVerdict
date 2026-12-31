@@ -2315,5 +2315,33 @@
     "from": "if (pricedSold(text, model)) return",
     "to": "if (false) return",
     "about": "A dealer page that says Sold where the price goes reads as listed."
+  },
+  {
+    "name": "feed-none-is-clean",
+    "file": "src/lib/deal/market.ts",
+    "from": "h.accidents === true || (num(h.accidentCount) ?? 0) > 0 ? \"reported\" : null",
+    "to": "h.accidents === true ? \"reported\" : h.accidents === false ? \"none\" : null",
+    "about": "A feed's \"0 accidents\" clears a car."
+  },
+  {
+    "name": "feed-past-its-share",
+    "file": "src/lib/usage.ts",
+    "from": "MONTHLY_LIMIT.autodev * (1 - RESERVE) - kept - i.used.autodev",
+    "to": "MONTHLY_LIMIT.autodev * (1 - RESERVE) - i.used.autodev",
+    "about": "The dealer feed uses up the deep checks' free lookups."
+  },
+  {
+    "name": "feed-page-stuck",
+    "file": "src/lib/searches/feed-run.ts",
+    "from": "page: (slot % FEED_ROUND) + 1",
+    "to": "page: 1",
+    "about": "The dealer feed reads the same page every run."
+  },
+  {
+    "name": "feed-one-name",
+    "file": "src/lib/deal/market.ts",
+    "from": "`${base},${base} Hybrid`",
+    "to": "model",
+    "about": "Auto.dev is asked for a hybrid under one of its two names."
   }
 ]

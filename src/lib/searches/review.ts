@@ -162,6 +162,9 @@ export const NEW_ACCOUNT_FLAG = "A new Facebook account selling well under typic
  * to be recommended (lib/searches/eligibility), whatever this says.
  */
 export const ROUND_DAYS = 14;
+/** The `source` of a car from Auto.dev's feed (./feed-run), and the days until one it didn't show again counts as "not seen": its list goes round in five. */
+export const FEED_SOURCE = "dealer feed";
+export const FEED_DAYS = 6;
 /** A new account selling well under typical (NEW_ACCOUNT_FLAG): a check on the page, never a phone alert of any kind. */
 export const newAccountDoubt = (r: Pick<Reviewed, "flags">) => r.flags.some((f) => f.text.startsWith(NEW_ACCOUNT_FLAG));
 /** A dealer's cars in one search, with a typical price, before its pattern counts (DEALER_PATTERN_FLAG). */
@@ -373,6 +376,7 @@ export function sourceName(f: Pick<FoundListing, "source" | "car">): string {
   if (f.source === "craigslist") return "Craigslist";
   if (f.source === "dealer") return "Dealer (via MarketCheck)";
   if (f.source === "private seller") return "Private seller (via MarketCheck)";
+  if (f.source === FEED_SOURCE) return "Dealer (via Auto.dev)";
   return f.source;
 }
 
@@ -834,7 +838,7 @@ export function reviewFound(
     const fromFeed = f.source === "dealer" || f.source === "private seller";
     const maybeSold = fromFeed
       ? !!o.lastDealerRun && Date.parse(f.lastSeen) < Date.parse(o.lastDealerRun) - 3_600_000
-      : now.getTime() - Date.parse(f.lastSeen) > (everyModel ? ROUND_DAYS : 3) * 86_400_000;
+      : now.getTime() - Date.parse(f.lastSeen) > (everyModel ? ROUND_DAYS : f.source === FEED_SOURCE ? FEED_DAYS : 3) * 86_400_000;
     if (maybeSold) flags.push({ level: "check", text: `Not seen in the latest searches (last seen ${f.lastSeen.slice(0, 10)}): it may have sold; check it's still there before going` });
     // Not interested is about the car: another listing of this VIN he passed on (any search) passes this one, unless he
     // is working on this one in the tracker. Undo on the listing he passed brings both back.

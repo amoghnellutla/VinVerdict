@@ -4,6 +4,8 @@ import { withinBudget } from "@/lib/budget";
 import { metered, type Claim } from "@/lib/meter";
 import { powertrainBatch } from "@/lib/nhtsa/client";
 import { estimateFromComps, type Comp, type CompTarget } from "./comps";
+import { FEED_ON } from "@/lib/deal/client";
+import { feedModels } from "@/lib/deal/market";
 import type { PriceSources } from "./estimate";
 import { parseAutoDevComps, parseMarketCheckComps } from "./parse";
 
@@ -61,7 +63,7 @@ async function forSaleNearby(year: number, make: string, model: string, zip: str
   cacheLife({ stale: 300, revalidate: DAY, expire: 2 * DAY });
   const key = process.env.AUTODEV_API_KEY;
   if (!key) return [];
-  const q = new URLSearchParams({ "vehicle.make": make, "vehicle.model": model, "vehicle.year": String(year), zip, distance: "100" });
+  const q = new URLSearchParams({ "vehicle.make": make, "vehicle.model": FEED_ON ? feedModels(model, hybrid) : model, "vehicle.year": String(year), zip, distance: "100" });
   // Auto.dev can ask for hybrids only; it has no gas-only filter.
   if (hybrid === true) q.set("vehicle.fuel", "Hybrid");
   return parseAutoDevComps(await getJson(`https://api.auto.dev/listings?${q}`, { Authorization: `Bearer ${key}` }));

@@ -62,7 +62,9 @@ import { cleanWork, reconcile, unaccounted, workCounts, type WorkInput } from "@
 import { cleanDigest, digestCheck } from "@/lib/searches/digest-check";
 import { reviewForUrls } from "@/lib/searches/review-urls";
 import { marketRow } from "@/lib/market/rows";
-import { collectorClaim, dealerBlock, deepBudget, deepGate } from "@/lib/usage";
+import { FEED_ON } from "@/lib/deal/client";
+import { FEED_CALLS, feedNote, feedRun } from "@/lib/searches/feed-run";
+import { collectorClaim, dealerBlock, deepBudget, deepGate, feedBlock } from "@/lib/usage";
 import { createSupabase } from "@/lib/supabase/server";
 import { mi, usd } from "@/lib/format";
 import { shareLink, shareText } from "@/lib/share/link";
@@ -227,10 +229,27 @@ export async function POST(request: Request) {
   };
 
   if (body.op === "dealers") {
+    // Auto.dev's national feed, a page a run (lib/searches/feed-run): its own free quota, so it goes on when MarketCheck's is kept for deep checks.
+    const readFeed = async (s: SavedSearch): Promise<{ note: string | null; saved: boolean; read: number; kept: { url: string; label: string }[] }> => {
+      const none = { saved: false, read: 0, kept: [] };
+      if (!process.env.AUTODEV_API_KEY || s.seller === "private") return { ...none, note: null };
+      const wait = await feedBlock(FEED_CALLS);
+      if (wait) return { ...none, note: wait };
+      const had = (await foundOf(s)).rows;
+      if (!had) return { ...none, note: "Dealer feed (Auto.dev): what's already saved couldn't be read, so it wasn't asked." };
+      const r = await feedRun(s, claim);
+      const note = feedNote(r, had, FEED_ON);
+      if (!FEED_ON || !r.rows.length) return { ...none, note };
+      const saved = await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows: keepPageReads(r.rows, had), p_run: "feed" });
+      if (saved.error || typeof saved.data !== "number" || saved.data < 0) return { ...none, note: `${note} They couldn't be saved.` };
+      return { note, saved: true, read: r.read, kept: r.rows.filter((x) => !x.car.miss).slice(0, 40).map((x) => ({ url: x.url, label: `${carName(x.car)}, $${x.price.toLocaleString("en-US")}`.slice(0, 140) })) };
+    };
     const out: { search: number; name: string; ran: boolean; note: string; leads?: Awaited<ReturnType<typeof dealsFor>>["leads"]; deals: Awaited<ReturnType<typeof dealsFor>>["deals"]; drops?: Awaited<ReturnType<typeof dropsFor>>; checked?: number; kept?: { url: string; label: string }[] }[] = [];
     // One search per request when it names one (each takes 10-20 seconds).
     // Never the profile's marker search: it names no car, and a dealer search costs quota.
     for (const s of (typeof body.search === "number" ? searches.filter((x) => x.id === body.search) : searches).filter((x) => !isProfileSearch(x))) {
+      const feed = await readFeed(s).catch(() => ({ note: "Dealer feed (Auto.dev): it couldn't be read this time.", saved: false, read: 0, kept: [] }));
+      if (feed.note) out.push({ search: s.id, name: s.name, ran: feed.saved, note: feed.note, ...(feed.saved ? await dealsFor(s) : { deals: [] }), ...(feed.saved ? { checked: feed.read, kept: feed.kept } : {}) });
       const last = s.lastDealerRun ? Date.parse(s.lastDealerRun) : 0;
       if (Date.now() - last < EVERY_HOURS * 3_600_000) {
         out.push({ search: s.id, name: s.name, ran: false, note: "searched in the last 20 hours", deals: [] });

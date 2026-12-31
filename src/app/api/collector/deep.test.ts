@@ -4,11 +4,11 @@ import { ALL_DONE, deepOk, withReport } from "@/lib/searches/fixtures/deep-ok";
 import type { Reviewed } from "@/lib/searches/review";
 import { vinCheckDigit } from "@/lib/vin";
 
-const st = vi.hoisted(() => ({ rows: [] as unknown[], budget: { left: 1, why: null as string | null, note: "n" }, asked: [] as { url: string; noPrice?: string }[], rpcs: [] as string[], rules: null as unknown, foundFails: false, over: {} as object, call: "buy-if", saved: [] as { p_rows: { car: { accident?: string } }[] }[] }));
+const st = vi.hoisted(() => ({ lastDealers: null as string | null, feed: [] as unknown[], fed: 0, feedWait: null as string | null, rows: [] as unknown[], budget: { left: 1, why: null as string | null, note: "n" }, asked: [] as { url: string; noPrice?: string }[], rpcs: [] as string[], rules: null as unknown, foundFails: false, over: {} as object, call: "buy-if", saved: [] as { p_rows: { car: { accident?: string } }[] }[] }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabase: async () => ({
     rpc: async (fn: string, args: never) => (st.rpcs.push(fn), fn) &&
-      fn === "collector_searches" ? { data: [{ id: 1, name: "Camry", make: "Toyota", model: "Camry", hybrid: true, min_year: 2013, max_year: 2017, max_price: 15_000, seller: "all", clean_title: false, zip: "08540", active: true }], error: null }
+      fn === "collector_searches" ? { data: [{ id: 1, name: "Camry", make: "Toyota", model: "Camry", hybrid: true, min_year: 2013, max_year: 2017, max_price: 15_000, seller: "all", clean_title: false, zip: "08540", active: true, last_dealer_run: st.lastDealers }], error: null }
         : fn === "collector_found" ? (st.foundFails ? { data: null, error: { message: "timeout" } } : { data: st.rows, error: null })
           : fn === "collector_add" ? (st.saved.push(args), { data: 0, error: null })
           : fn === "collector_rules" && st.rules ? st.rules : { data: null, error: { message: "not here" } },
@@ -16,7 +16,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/deal/history-link-fetch", () => ({ dealerPage: async () => null }));
 vi.mock("@/lib/searches/vin-info", () => ({ vinInfo: async (vins: string[]) => Object.fromEntries(vins.map((v) => [v, { valid: true, status: "decoded", year: 2016, make: "TOYOTA", model: "Camry" }])) }));
-vi.mock("@/lib/usage", async (orig) => ({ ...(await orig<typeof import("@/lib/usage")>()), deepBudget: async () => st.budget, dealerBlock: async () => null }));
+vi.mock("@/lib/usage", async (orig) => ({ ...(await orig<typeof import("@/lib/usage")>()), deepBudget: async () => st.budget, dealerBlock: async () => null, feedBlock: async () => st.feedWait }));
+vi.mock("@/lib/searches/feed-run", async (orig) => ({ ...(await orig<typeof import("@/lib/searches/feed-run")>()), feedRun: async () => (st.fed++, { rows: st.feed, read: 20, failed: false }) }));
 vi.mock("@/lib/searches/dealer-run", () => ({ dealerCalls: () => 2, dealerRun: async () => { throw new Error("a paid dealer search ran"); } }));
 vi.mock("@/lib/searches/deep-check", () => ({
   deepCheck: async (r: Reviewed, o: { noPrice?: string }) => {
@@ -138,6 +139,26 @@ it("what's stored can't be read: no card is saved over it, and no dealer search 
   await ask({ search: 1, op: "add", items: [card] });
   expect((await ask({ op: "dealers" })).searches).toMatchObject([{ ran: false, note: expect.stringMatching(/couldn't be read/) }]);
   expect([saves, st.saved.length]).toEqual([1, 1]);
+});
+
+it("Auto.dev's feed is only counted until it's switched on: nothing saved, nothing announced, and nothing asked past its free share", async () => {
+  vi.stubEnv("AUTODEV_API_KEY", "test");
+  st.feed = [{ url: "https://dealer.example.com/car/1", source: "dealer feed", vin: vin(77), price: 9_500, car: { vin: vin(77), year: 2015, make: "Toyota", model: "Camry Hybrid", accident: null } }];
+  // The day's MarketCheck search ran already: the feed has its own turn and its own quota.
+  st.lastDealers = ago(2);
+  const of = (searches: { note: string }[]) => searches.filter((x) => x.note.startsWith("Dealer feed"));
+  const { searches } = await ask({ op: "dealers", search: 1 });
+  expect(of(searches)).toEqual([{ search: 1, name: "Camry", ran: false, deals: [], note: `Dealer feed (Auto.dev, only counted for now): 20 read, 1 fit, 1 not seen before (2015 Camry Hybrid $9,500 ${vin(77).slice(-6)}).` }]);
+  expect(searches).toHaveLength(2);
+  expect(st.saved).toEqual([]);
+  st.foundFails = true;
+  expect(of((await ask({ op: "dealers", search: 1 })).searches)).toMatchObject([{ ran: false, deals: [], note: expect.stringMatching(/couldn't be read, so it wasn't asked/) }]);
+  st.feedWait = "Dealer feed (Auto.dev): waits";
+  const before = st.fed;
+  expect(of((await ask({ op: "dealers", search: 1 })).searches)).toMatchObject([{ ran: false, note: "Dealer feed (Auto.dev): waits" }]);
+  expect([st.fed, st.saved.length]).toEqual([before, 0]);
+  st.feedWait = st.lastDealers = null;
+  vi.unstubAllEnvs();
 });
 
 it("a listing he shares is a strong candidate only when its check is complete and its report says buy", async () => {

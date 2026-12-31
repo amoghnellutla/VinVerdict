@@ -169,6 +169,21 @@ export async function dealerBlock(calls: number, o: { strict?: boolean } = {}): 
   return dealerAllowance({ used, now: new Date(), calls });
 }
 
+/** Deep checks a day whose Auto.dev calls are kept before the dealer feed may read a page: more than MarketCheck allows, so the feed never costs one. */
+export const FEED_KEEPS_PER_DAY = 6;
+/** Whether `calls` pages of the dealer feed fit in Auto.dev's free month after the deep checks' share. Pure. */
+export function feedAllowance(i: { used: Record<Provider, number>; now: Date; calls: number }): string | null {
+  const kept = (DEEP_CHECK_CALLS.autodev ?? 0) * FEED_KEEPS_PER_DAY * daysLeftIn(i.now);
+  const room = Math.floor(MONTHLY_LIMIT.autodev * (1 - RESERVE) - kept - i.used.autodev);
+  return i.calls <= room ? null : `Dealer feed (Auto.dev): waits, ${kept} of its free lookups are kept for the deep checks of the ${plural(daysLeftIn(i.now), "day")} left.`;
+}
+export async function feedBlock(calls: number): Promise<string | null> {
+  const blocked = await quotaBlock({ autodev: calls }, { strict: true });
+  if (blocked) return blocked;
+  const used = await meterWithGuests();
+  return used ? feedAllowance({ used, now: new Date(), calls }) : "Dealer feed (Auto.dev): waits, its free quota can't be read right now.";
+}
+
 /** This month's calls with the demo visitors' checks added (~2 MarketCheck + 2 Auto.dev each); null when either can't be read. */
 async function meterWithGuests(): Promise<Record<Provider, number> | null> {
   const used = await getUsage({ strict: true });
