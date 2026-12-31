@@ -203,7 +203,13 @@ export function parseMarketCheck(body: unknown): MarketCar[] {
   });
 }
 
-/** Auto.dev /listings. */
+/** Both names a car goes by in Auto.dev: a hybrid is filed under "Camry Hybrid" or under "Camry" with a hybrid engine, never both (Dec 31: 278 of 773 were missed). */
+export const feedModels = (model: string, hybrid: boolean | null): string => {
+  const base = model.replace(/\s*\bhybrid\b\s*/i, " ").trim();
+  return hybrid === true && base ? `${base},${base} Hybrid` : model;
+};
+
+/** Auto.dev /listings. An accident it reports is bad news worth having; its "none" proves nothing and isn't kept. */
 export function parseAutoDev(body: unknown): MarketCar[] {
   const rows = (body as { data?: unknown[] })?.data;
   if (!Array.isArray(rows)) return [];
@@ -214,6 +220,7 @@ export function parseAutoDev(body: unknown): MarketCar[] {
     const price = num(r.price);
     if (!price || r.used === false) return [];
     const vin = (str(x.vin) ?? str(v.vin))?.toUpperCase() ?? null;
+    const h = (x.history ?? {}) as Record<string, unknown>;
     const loc = Array.isArray(x.location) && x.location.length === 2 ? (x.location as unknown[]) : null;
     return [{
       id: `ad:${vin ?? i}`,
@@ -235,7 +242,7 @@ export function parseAutoDev(body: unknown): MarketCar[] {
       url: httpUrl(r.vdp),
       carfaxUrl: httpUrl(r.carfaxUrl),
       cleanTitle: null,
-      accident: null,
+      accident: h.accidents === true || (num(h.accidentCount) ?? 0) > 0 ? "reported" : null,
       daysListed: null,
       seller: "dealer",
     }];

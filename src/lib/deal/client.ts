@@ -2,7 +2,7 @@ import "server-only";
 import { cacheLife } from "next/cache";
 import { dealerSite } from "./fees";
 import { readFee } from "./page-fee";
-import { parseAutoDev, parseMarketCheck, withVinPowertrain, type MarketCar } from "./market";
+import { feedModels, parseAutoDev, parseMarketCheck, withVinPowertrain, type MarketCar } from "./market";
 import { powertrainBatch } from "@/lib/nhtsa/client";
 import { withinBudget } from "@/lib/budget";
 import { metered, type Claim } from "@/lib/meter";
@@ -86,7 +86,7 @@ async function autoDevPage(q: MarketQuery): Promise<MarketCar[]> {
   cacheLife({ stale: 300, revalidate: DAY, expire: 2 * DAY });
   const key = process.env.AUTODEV_API_KEY;
   if (!key) return [];
-  const p = new URLSearchParams({ "vehicle.make": q.make, "vehicle.model": q.model, "vehicle.year": String(q.year) });
+  const p = new URLSearchParams({ "vehicle.make": q.make, "vehicle.model": feedModels(q.model, q.hybrid), "vehicle.year": String(q.year) });
   if (q.hybrid === true) p.set("vehicle.fuel", "Hybrid");
   return parseAutoDev(await getJson(`https://api.auto.dev/listings?${p}`, { Authorization: `Bearer ${key}` }));
 }
@@ -227,6 +227,33 @@ export async function fetchSavedSearch(f: { make: string; model: string; hybrid:
   const more = f.seller !== "private" && d.found > 50 ? await run({ endpoint: "active", years, miles, cheapest: true, start: 50 }, "more dealer listings") : { cars: [] as MarketCar[], found: 0, stats: null };
   return { cars: [...d.cars, ...more.cars, ...pr.cars.map((c) => ({ ...c, seller: "private" as const }))], found: d.found, privateFound: pr.found, failed, stats: d.stats };
 }
+
+/**
+ * FEED_SEARCH=on (Vercel): the feed's cars are saved like the other finds, and a price check compares with hybrids filed under both
+ * names. Else (the default) a run only counts what the feed would have added, until four runs in a row have shown it (./searches/feed-run).
+ */
+export const FEED_ON = process.env.FEED_SEARCH === "on";
+/** Cars on one page of Auto.dev's list on the free plan. */
+export const FEED_PAGE = 20;
+
+/** One page of a saved search's cars in Auto.dev's national feed, cheapest first or newest first, with how many match in all. Cached half a run's time. */
+async function autoDevSearch(f: { make: string; model: string; hybrid: boolean | null; minYear: number; maxYear: number; maxPrice: number | null; maxMiles: number | null }, page: number, newest: boolean): Promise<{ cars: MarketCar[]; total: number | null }> {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3 * 3_600, expire: DAY });
+  const key = process.env.AUTODEV_API_KEY;
+  if (!key) return { cars: [], total: null };
+  const p = new URLSearchParams({
+    "vehicle.make": f.make, "vehicle.model": feedModels(f.model, f.hybrid), "vehicle.year": `${f.minYear}-${f.maxYear}`,
+    "retailListing.price": `1000-${f.maxPrice ?? 250_000}`, sort: newest ? "createdAt.desc" : "price.asc", page: String(page), includes: "total",
+  });
+  if (f.hybrid === true) p.set("vehicle.fuel", "Hybrid");
+  if (f.maxMiles != null) p.set("retailListing.miles", `1-${f.maxMiles}`);
+  const body = await getJson(`https://api.auto.dev/listings?${p}`, { Authorization: `Bearer ${key}` });
+  const total = Number((body as { total?: unknown } | null)?.total);
+  return { cars: parseAutoDev(body), total: Number.isFinite(total) ? total : null };
+}
+export const fetchFeedPage = (f: Parameters<typeof autoDevSearch>[0], o: { page: number; newest: boolean }, claim: Claim) =>
+  metered(claim, "autodev", () => autoDevSearch({ make: f.make, model: f.model, hybrid: f.hybrid, minYear: f.minYear, maxYear: f.maxYear, maxPrice: f.maxPrice, maxMiles: f.maxMiles }, o.page, o.newest));
 
 // ---------- Dealers' own fees, read from their websites ----------
 
