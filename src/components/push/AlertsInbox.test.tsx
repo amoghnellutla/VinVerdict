@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { InboxRow } from "@/lib/push/store";
+import type { AlertState } from "@/lib/push/alert-state";
 import { AlertsInbox } from "./AlertsInbox";
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
@@ -49,6 +50,36 @@ describe("the alerts inbox never shows a withdrawn note as delivered good news",
       // Not in the page's text, nor in what its buttons fill in.
       expect(html).not.toMatch(/Buy only if|clean title|fair \$|history unavailable|Worth a look|To check/);
     }
+  });
+
+  const state = (o: Partial<AlertState> = {}): AlertState => ({
+    filter: "rechecking", tag: "Checking title", tone: "warn", line: "The price is unusually low, and no record of its title has turned up yet.", last: "2026-12-17T07:15:00Z", next: "In line for another check on your PC's next runs",
+    retry: null, since: "2026-12-17T08:16:00Z", back: null, checks: [{ label: "Title", text: "No record yet", ok: false }], ask: false, ...o,
+  });
+  const LOW = "Price is unusually low, and its title isn't on record yet";
+
+  it("says the car's state now first, and keeps the alert's story, with its first recorded time, one tap away", () => {
+    const html = renderToStaticMarkup(<AlertsInbox items={[note({ message: "Hi, is the title clean?" })]} now={NOW} withdrawn={{ 1: LOW }} states={{ 1: state() }} />);
+    const t = text(html);
+    expect(t).toContain("Checking title 2020 Toyota Camry Hybrid LE, $14,800");
+    expect(t).toContain("In line for another check on your PC's next runs.");
+    expect(t).not.toMatch(/Strong candidate|About \$1,200 under|\bsent\b|Copy a message/);
+    const [now, story] = [html.slice(0, html.indexOf("<details")), html.slice(html.indexOf("<details"))];
+    expect(now).not.toContain("Originally withdrawn");
+    expect(text(story)).toMatch(/View checks.*Title No record yet.*Alert made.*Originally withdrawn, first recorded/);
+    expect(html).toContain('href="https://example.com/listing/1"');
+  });
+
+  it("filters come with counts, only the ones that hold a car, and never say Rechecking for a car with no job", () => {
+    const items = [note({}), note({ id: 2, url: "https://example.com/listing/2" }), note({ id: 3, url: "https://example.com/listing/3" })];
+    const back = state({ filter: "recovered", tag: "On Best so far", tone: "good", back: "2026-12-17T14:00:00Z", next: null });
+    const all = text(renderToStaticMarkup(<AlertsInbox items={items} now={NOW} withdrawn={{ 1: LOW }} states={{ 1: state(), 2: back }} />));
+    expect(all).toMatch(/All 3 Rechecking 1 Recovered 1/);
+    expect(all).toMatch(/Back since/);
+    const idle = state({ filter: null, tag: "Waiting for evidence", next: null, ask: true });
+    const none = text(renderToStaticMarkup(<AlertsInbox items={[note({ message: "Hi, is the title clean?" })]} now={NOW} withdrawn={{ 1: LOW }} states={{ 1: idle }} />));
+    expect(none).not.toMatch(/Rechecking|Recovered|In line/);
+    expect(none).toContain("Copy a message for the seller");
   });
 
   it("without a reason the note reads as before (negative control)", () => {

@@ -76,7 +76,7 @@ export const LEFT_TEXT: Record<LeftReason, string> = {
   cheap: "Price too low to be real (bait, a down payment shown as the price, or a scam)",
   accident: "An accident, or a sign of odometer or ownership fraud",
   warning: "A serious warning",
-  "title-risk": "Priced like a rebuilt or salvage car, and no clean title on record",
+  "title-risk": "Its price or its seller puts its title in question",
   "no-vin": "No VIN in the listing",
   "bad-vin": "The VIN isn't real or belongs to another car",
   "vin-unconfirmed": "VIN not confirmed yet (NHTSA didn't answer in time; checked again on the next visit)",

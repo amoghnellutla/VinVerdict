@@ -33,7 +33,7 @@ import { cleanDeep, cleanDeepList, DEEP_SENT, deepSummary, cappedUnder, headline
 import { fastNotes, messagesFor, phoneNotes } from "@/lib/searches/phone";
 import { fastPlan, isClListing } from "@/lib/searches/fast-lane";
 import { pushItems, pushNotes, pushRun, rpcOf } from "@/lib/push/run";
-import { DEFAULT_TZ, notedPrices, reportsDeep, sortDue, type DueRow } from "@/lib/push/policy";
+import { carKey, DEFAULT_TZ, notedPrices, reportsDeep, sortDue, type DueRow } from "@/lib/push/policy";
 import { flushDue } from "@/lib/push/send";
 import { pushProfile, standingsOf, toldNotes, withdrawNotes } from "@/lib/profile/alert-run";
 import { noteKind } from "@/lib/profile/alerts";
@@ -50,12 +50,14 @@ import type { PatientPrefs } from "@/lib/patient/prefs";
 import { addDay, fitDays, type Choice } from "@/lib/patient/history";
 import { kindOf, pilotSays } from "@/lib/patient/policy";
 import { decide, twinsByVin } from "@/lib/searches/eligibility";
+import { recordSettles } from "@/lib/searches/review";
 import { decideAll } from "@/lib/searches/best";
 import { stampFor } from "@/lib/profile/stamp";
 import { backing, deepCandidates, listingKey, notBacked, runView, withdrawn, worthSummary } from "@/lib/searches/run-view";
 import { vinInfo } from "@/lib/searches/vin-info";
 import { classifyListingPage, cleanEvidence, cleanLedger, ledgerOf, listedKey, nextEntry, strictLedger, type Ledger } from "@/lib/searches/listed";
 import { historyReads, recheckPlan } from "@/lib/searches/listed-plan";
+import { backLine, lacksOf, RECOVER_NOTES_ON, recoverRows } from "@/lib/searches/recover";
 import { cleanWork, reconcile, unaccounted, workCounts, type WorkInput } from "@/lib/searches/work";
 import { cleanDigest, digestCheck } from "@/lib/searches/digest-check";
 import { reviewForUrls } from "@/lib/searches/review-urls";
@@ -416,14 +418,15 @@ export async function POST(request: Request) {
     const origin = new URL(request.url).origin;
     const url = `${origin}/reports#${reportAnchor(report.key)}`;
     const because = report.because ? { because: report.because } : {};
-    answers = [{ ...result, report: { call: report.call, ...because, url } }, ...answers];
+    const lane = turn.why === "title" ? { lane: "title" as const } : {};
+    answers = [{ ...result, ...lane, report: { call: report.call, ...because, url } }, ...answers];
     if (!rules) await readRules();
     // Checked again when it's due, like every car note (a Pass, a record, a price rise since: withdrawn).
     const saved = await pushItems(db, hash, (tz) => [reportNote(report, url, new Date(), tz)], withdrawStale);
     // Kept in his inbox, where the Deep checks page reads it; else the next run report brings it (collector-run).
     const kept = (saved?.added ?? 0) > 0;
     return NextResponse.json({
-      result: { ...result, report: { call: report.call, ...because, url, ...(kept ? { saved: true } : {}) } },
+      result: { ...result, ...lane, report: { call: report.call, ...because, url, ...(kept ? { saved: true } : {}) } },
       report: { call: report.call, callText: CALL_TEXT[report.call], url, saved: !!saved, full: fitReport(report) },
       left: free ? 0 : budget.left - 1, more, note: budget.note, ...(free ? { free: true } : {}),
       // The free AI was busy: the PC keeps the facts and asks for its review alone next time (op "deep_ai").
@@ -454,7 +457,7 @@ export async function POST(request: Request) {
     }
     const made = reconcile(input);
     return NextResponse.json({
-      work: made.items, missing: made.missing.slice(0, 50), counts: workCounts(made.items, cars, made.missing.length, now),
+      work: made.items, missing: made.missing.slice(0, 50), counts: { ...workCounts(made.items, cars, made.missing.length, now), settles: new Set(plan.reviewed.filter((r) => recordSettles(r, now)).map((r) => (r.vin ?? r.car.vin ?? r.url).toUpperCase())).size },
       great: plan.turns.filter((t) => t.why === "ready" || t.why === "great").length, queued: plan.turns.length, note: plan.budget.note, partial,
     });
   }
@@ -487,7 +490,7 @@ export async function POST(request: Request) {
 
   // The run's report (pages searched, listings that fit, the deep checks), shown on the Auto search page.
   if (body.op === "run") {
-    const run = cleanRun(body.report);
+    const run = cleanRun(body.report, new Date(), Array.isArray(body.work) ? recoverRows(cleanWork(body.work)) : null);
     if (!run) return bad("The run report wasn't understood.");
     // With the nationwide profile, the night's audit and the pause are kept with the run (lib/profile/audit-report).
     const stored = policy ? withNight(run, body.report) : run;
@@ -532,6 +535,8 @@ export async function POST(request: Request) {
     const kept = cleanWork(body.work);
     const slot = (searchId: number, url: string) => `${searchId}|${listingKey(url)}`;
     const told = new Set(kept.filter((x) => x.told && x.state !== "superseded").map((x) => `${x.search}|${x.key}`));
+    // Told of, taken back, and back on the board since: news once more (lib/searches/recover).
+    const returned = new Map(kept.filter((x) => x.state !== "superseded" && x.recover?.back && !x.recover.said).map((x) => [`${x.search}|${x.key}`, x.recover!]));
     const twins = twinsByVin([{ reviewed }]);
     const deepNow = deepOf();
     const inbox = new Set(cleanDeepList((body.report as { deep?: unknown }).deep, DEEP_SENT).filter((d) => d.report?.saved && Date.parse(d.at) >= Date.parse(since)).map((d) => `${d.key} ${d.at}`));
@@ -548,7 +553,7 @@ export async function POST(request: Request) {
     const searchedPages = run.kind === "work" ? [] : run.pages;
     const lost = kept.filter((x) => x.grade === "great" && !x.ended && x.state === "done" && x.outcome === "unavailable" && x.changed.slice(0, 10) === nowIso.slice(0, 10)).length;
     const choices = fitDays(addDay(run.choices ?? [], new Date(), { pages: searchedPages.length, refused: searchedPages.filter((p) => p.error).length, offers, missed: lost }));
-    const late = picks.filter((r) => !told.has(slot(r.searchId, r.url)) && !(Date.parse(r.firstSeen) >= Date.parse(since) && view.worth.some((c) => c.r!.url === r.url)) && !noted(r))
+    const late = picks.filter((r) => (!told.has(slot(r.searchId, r.url)) || (RECOVER_NOTES_ON && returned.has(slot(r.searchId, r.url)))) && !(Date.parse(r.firstSeen) >= Date.parse(since) && view.worth.some((c) => c.r!.url === r.url)) && !noted(r))
       .filter((r, k, all) => all.findIndex((x) => listingKey(x.url) === listingKey(r.url)) === k);
     if (policy) {
       // The nationwide rules' own notes, and none of the old ones on any channel: what's `phone` or `deals` here goes to the
@@ -559,11 +564,11 @@ export async function POST(request: Request) {
     const phone = phoneNotes(runDeep, view, since, rules, late);
     // To the installed VinVerdict app on his phone (Web Push), when he has turned it on: the notes go in his inbox, due
     // now or at 7 AM / 12 PM (lib/push/policy), and what's due is sent. Then the collector sends no ntfy note.
-    const pushed = await pushRun(db, hash, phone, { ...view, worth: [...view.worth, ...late.map((r) => ({ fit: { url: r.url, label: "", where: "", search: "" }, r }))] }, withdrawStale);
+    const pushed = await pushRun(db, hash, phone, { ...view, worth: [...view.worth, ...late.map((r) => ({ fit: { url: r.url, label: "", where: "", search: "" }, r }))] }, withdrawStale, RECOVER_NOTES_ON ? new Map(late.flatMap((r) => { const was = returned.get(slot(r.searchId, r.url)); return was ? [[carKey(r.url), { at: was.back!, line: backLine(was, lacksOf(decide(r, { now: new Date() }))) }] as const] : []; })) : undefined);
     // Told: only what a note really names. A pick left out of this run's notes (too many at once) is news in the next.
     const named = new Set([...phone.urgent, ...phone.digest].map((n) => listingKey(n.url)));
     const now = new Set(picks.filter((r) => named.has(listingKey(r.url)) || noted(r)).map((r) => slot(r.searchId, r.url)));
-    const work = kept.map((x) => (now.has(`${x.search}|${x.key}`) && x.state !== "superseded" ? { ...x, told: true } : x));
+    const work = kept.map((x) => (now.has(`${x.search}|${x.key}`) && x.state !== "superseded" ? { ...x, told: true } : x)).map((x) => (x.recover?.back && !x.recover.said && x.state !== "superseded" && picks.some((r) => slot(r.searchId, r.url) === `${x.search}|${x.key}`) && (!RECOVER_NOTES_ON || now.has(`${x.search}|${x.key}`)) ? { ...x, recover: { ...x.recover, said: true as const } } : x));
     return NextResponse.json({ ...(kept.length ? { work } : {}), choices, saved: true, summary: [deep, worth].filter(Boolean).join(". ") || null, phone, notDeals, deals: newGoodDeals(reviewed, since, deepOf()).slice(0, 20), pushed, reports: (run.reports ?? []).map((r) => ({ key: r.key, at: r.at, by: r.by })) });
   }
 

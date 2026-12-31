@@ -125,7 +125,7 @@ const FB_NOT_THIS_CAR = /\n\s*(?:Today[’']s picks|Related listings|Similar lis
  */
 const OFFERUP_NOT_THIS_CAR = /\n\s*(?:Related searches|Similar items|Item location map)\s*\n/i;
 /** A shop's name where Craigslist puts the place: "(Future Ford Lincoln of Roseville)" isn't a city. */
-const SHOP = /\b(?:toyota|honda|ford|lexus|nissan|hyundai|kia|mazda|subaru|chevrolet|chevy|motors?|auto(?:s|motive)?|cars?|dealer(?:ship)?|sales|imports|inc|llc)\b/i;
+const SHOP = /\b(?:toyota|honda|ford|lexus|nissan|hyundai|kia|mazda|subaru|chevrolet|chevy|motors?|auto(?:s|motive)?|cars?|dealer(?:ship)?|sales|wholesale(?:rs?)?|imports|inc|llc)\b/i;
 /** A whole price on its own line ("$8,999"). */
 const MONEY_LINE = /^\$\s?(\d{1,3}(?:,\d{3})*)$/;
 

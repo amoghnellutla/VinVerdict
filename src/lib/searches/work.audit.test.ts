@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { feesIncluded } from "@/lib/deal/offer";
 import { readFee } from "@/lib/deal/page-fee";
 import { deepLookup } from "./deep-lookup";
-import { deepTurns, openable } from "./deep-plan";
+import { almostReady, deepTurns, openable } from "./deep-plan";
 import type { DeepShown } from "./deep-result";
 import { decide } from "./eligibility";
 import { ALL_DONE, deepOk, withReport } from "./fixtures/deep-ok";
@@ -286,6 +286,107 @@ describe("it can't lose or double an offer", () => {
       }
     }
     expect(n).toBeGreaterThan(1_000);
+  });
+});
+
+/** One window's books, by offer (a new revision of it is the same job): opening + new + reopened = completed + cancelled + closing. */
+const books = (before: WorkItem[], after: WorkItem[]) => {
+  const job = (x: WorkItem) => `${x.search}|${x.key}`;
+  const live = (xs: WorkItem[]) => new Map(xs.filter((x) => x.state !== "superseded").map((x) => [job(x), x]));
+  const waits = (x?: WorkItem) => !!x && x.state !== "done";
+  const [was, is] = [live(before), live(after)];
+  const n = (xs: Map<string, WorkItem>, f: (x: WorkItem, k: string) => boolean) => [...xs].filter(([k, x]) => f(x, k)).length;
+  const gone = (k: string) => is.get(k)?.outcome === "unavailable" || (!is.has(k) && after.some((x) => x.state === "superseded" && job(x) === k && !!x.by && !x.by.startsWith(`${k}|`)));
+  return {
+    opening: n(was, waits), fresh: n(is, (x, k) => !was.has(k) && waits(x)), reopened: n(is, (x, k) => was.get(k)?.state === "done" && waits(x)),
+    completed: n(was, (x, k) => waits(x) && is.get(k)?.state === "done" && !gone(k)), cancelled: n(was, (x, k) => waits(x) && gone(k)), closing: n(is, waits),
+  };
+};
+const balanced = (b: ReturnType<typeof books>) => expect(b.opening + b.fresh + b.reopened, JSON.stringify(b)).toBe(b.completed + b.cancelled + b.closing);
+
+describe("the queue's books, over several runs", () => {
+  const H = 3_600_000;
+  const on = (h: number) => new Date(NOW.getTime() + h * H);
+  /** A free check's answer: its page was read, its price check waits. */
+  const freeCheck = (r: Reviewed, when: Date, rev?: string) => deepOk(r, when, { rev, priced: false, priceTried: false, done: { ...ALL_DONE, priced: false } });
+  /** One run: up to 8 checks, the plan asked again after each, and the list the PC keeps after it. */
+  const run = (board: Reviewed[], s: { items: WorkItem[]; deep: DeepShown[] }, now: Date, most = 8) => {
+    const checked: number[] = [];
+    let deep = s.deep;
+    for (let k = 0; k < most; k++) {
+      const [t] = input(board, { deep, now }).turns;
+      if (!t) break;
+      checked.push(t.r.id);
+      deep = [freeCheck(t.r, new Date(now.getTime() + k * 1000), t.rev), ...deep];
+    }
+    const i = input(board, { deep, items: s.items, now });
+    const { items, missing } = reconcile(i);
+    expect(missing).toEqual([]);
+    expect(unaccounted({ ...i, items })).toEqual([]);
+    return { items: cleanWork(JSON.parse(JSON.stringify(items))), deep, checked };
+  };
+
+  it("the 9th offer keeps its place when a run checks 8, through two runs the PC slept, and is checked in the next", () => {
+    const board = Array.from({ length: 9 }, (_, k) => car(k + 1, { below: 2_000 - k }));
+    const first = run(board, { items: [], deep: [] }, NOW);
+    expect(first.checked).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    const ninth = first.items.find((x) => x.key === listingKey(board[8].url))!;
+    expect(ninth).toMatchObject({ state: "queued", at: NOW.toISOString() });
+    const next = run(board, first, on(18));
+    expect(next.checked).toEqual([9]);
+    expect(next.items.find((x) => x.key === ninth.key)).toMatchObject({ id: ninth.id, state: "blocked", first: NOW.toISOString() });
+    expect(books(first.items, next.items)).toEqual({ opening: 9, fresh: 0, reopened: 0, completed: 0, cancelled: 0, closing: 9 });
+  });
+
+  it("the 151st car is checked in its turn though NHTSA was never asked about its VIN, and is asked about first once that's all it lacks", () => {
+    const vin = (id: number) => `TSTVN000000000${String(id).padStart(3, "0")}`;
+    const good = (id: number): Over => ({ vin: vin(id), car: { vin: vin(id) }, tier: "good", below: 2_000 - id, flags: [], vinStatus: "no-answer" });
+    const board = Array.from({ length: 151 }, (_, k) => car(k + 1, good(k + 1)));
+    const order = input(board).turns.map((t) => t.r.id);
+    expect(order).toHaveLength(151);
+    expect(order[150]).toBe(151);
+    expect(almostReady([...board.slice(0, 150), ready(151, good(151))], NOW).map((r) => r.id)).toEqual([151]);
+  });
+
+  it("opening + new + reopened = completed + cancelled + closing, whatever happens to each", () => {
+    const deep = [deepOk(ready(5), at)];
+    const a = reconcile(input([ready(1), ready(2), car(3), car(4), ready(5), car(6)], { deep })).items;
+    // 1 is checked and picked, 2 checked and skipped, 3 sold, 4 found on another listing that opens, 5's check no longer counts (its miles changed), 6 still waits, 7 is new.
+    const moved = car(8, { vin: V(4), alsoOn: [{ source: "x", url: car(4).url, price: 12_000 }], merged: [car(4)], car: { vin: V(4) } });
+    const board = [ready(1), ready(2), moved, ready(5, { car: { miles: 60_000 } }), car(6), car(7)];
+    const i = input(board, { deep: [deepOk(ready(1), at), deepOk(ready(2), at, { decision: "skip" }), ...deep], items: a, now: on(6) });
+    const b = reconcile(i).items;
+    expect(unaccounted({ ...i, items: b })).toEqual([]);
+    const got = books(a, b);
+    expect(got).toEqual({ opening: 5, fresh: 2, reopened: 1, completed: 2, cancelled: 2, closing: 4 });
+    balanced(got);
+  });
+
+  it("an answer that comes after its lease ran out, from the run that died, or the same one twice, counts once", () => {
+    const [x] = reconcile(input([ready(1)])).items;
+    const dead: WorkItem = { ...x, state: "running", started: NOW.toISOString(), runs: 1, lease: new Date(NOW.getTime() + LEASE_MS).toISOString() };
+    const back = reconcile(input([ready(1)], { items: [dead], now: on(1) })).items;
+    expect(back).toMatchObject([{ id: x.id, state: "queued", runs: 1 }]);
+    const good = deepOk(ready(1), on(1));
+    const done = reconcile(input([ready(1)], { items: back, deep: [good], now: on(2) })).items;
+    expect(done).toMatchObject([{ id: x.id, state: "done", outcome: "best" }]);
+    const late = freeCheck(ready(1), new Date(NOW.getTime() + 60_000), x.rev);
+    for (const deep of [[late, good], [good, late], [good, good]]) {
+      const i = input([ready(1)], { items: done, deep, now: on(2) });
+      expect(i.turns).toEqual([]);
+      expect(reconcile(i).items).toEqual(done);
+    }
+    balanced(books(back, done));
+  });
+
+  it("an offer decided long ago and still listed stays on the list, and one no longer listed leaves it after a week", () => {
+    const taxi = (now: Date) => car(1, { lastSeen: now.toISOString(), car: { history: { accidents: 4, provider: "AutoCheck", asOf: "2026-10-24", channel: "history-section", use: ["taxi"] } } });
+    const [x] = reconcile(input([taxi(NOW)])).items;
+    const now = on(8 * 24);
+    expect(one(input([taxi(now)], { items: [{ ...x, runs: 1 }], now }))).toMatchObject({ id: x.id, state: "done", runs: 1, first: x.first });
+    const left = reconcile(input([], { items: [x], now: on(1) })).items;
+    expect(left).toMatchObject([{ outcome: "unavailable" }]);
+    expect(reconcile(input([], { items: left, now })).items).toEqual([]);
   });
 });
 

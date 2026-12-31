@@ -12,7 +12,7 @@
  * price against asking prices when its fee isn't known).
  */
 
-import { decide, twinsByVin, type DecideContext } from "./eligibility";
+import { decide, POLICY, twinsByVin, type DecideContext } from "./eligibility";
 import type { DeepOf } from "./deep-lookup";
 import { byValue, HEAVY_USE_PER_YEAR, milesPerYear } from "@/lib/deal/insights";
 import { feeMoved } from "@/lib/deal/offers";
@@ -26,6 +26,7 @@ import { slopesFrom } from "@/lib/deal/rank";
 import { pricedLikeBranded, salvageSellerOf, shareUnder, TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 import { dealerWarning, titleRiskScore, type TitleModel } from "./title-model";
 import { parseListing } from "@/lib/listing/parse";
+import { tooFewMiles } from "@/lib/deal/collect";
 import { evaluateScamRules, type RuleHit } from "@/lib/scam/rules";
 import { listingCheck, type ListingCheck } from "./listing-check";
 import { nearMiss, stickyAdverse, whyNot, yearlyMiles, type SearchInput, type SearchMarket, type Track } from "./match";
@@ -124,11 +125,35 @@ export const DEALER_COPY_FLAG = "A dealer lists what looks like this same car";
 /** The shared "priced like a rebuilt or salvage car" rule (lib/deal/title-risk.ts). */
 export { TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 export const PAGE_WORDS_FLAG = "The dealer's own page says";
-export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
+/** What's known, and no more: a low price can't say a title is branded (Amogh, 2026-12-31). */
+export const TITLE_RISK_FLAG = "Unusually low price, title not on record yet";
 export const BRANDED_COPY_FLAG = "Another ad for what looks like this car says its title is branded";
 /** Why this car's title has to be checked before anything else (`titleRisk`, or cheaper than worse cars: `askedByWorse`), or null. */
 export const titleDoubt = (r: Pick<Reviewed, "titleRisk" | "flags">): string | null =>
-  !r.titleRisk && !r.flags.some((f) => f.text.startsWith(TITLE_RISK_FLAG)) ? null : r.flags.some((f) => f.text.startsWith(BRANDED_COPY_FLAG)) ? BRANDED_COPY_FLAG : "Priced like a car with a branded title";
+  !r.titleRisk && !r.flags.some((f) => f.text.startsWith(TITLE_RISK_FLAG)) ? null : r.flags.some((f) => f.text.startsWith(BRANDED_COPY_FLAG)) ? BRANDED_COPY_FLAG
+    // Its dealer's other cars, the dealer page's words or the title model can ask too: then the price isn't the reason, and isn't said to be.
+    : r.flags.some((f) => f.text.startsWith(TITLE_RISK_FLAG)) ? "Price is unusually low, and its title isn't on record yet" : "Its title is in question: check it before anything else";
+/**
+ * A clean title in a listing's own dated Carfax or AutoCheck section, with no accident, under `POLICY.titleDays` old: what `decide` already
+ * takes as documented for a car at an ordinary price. TITLE_RECORD=on (Vercel) lets it answer the low-price question too. Off until four
+ * runs in a row have counted what it would free (`WorkCounts.settles`): it changes which cars can be picks.
+ */
+export const TITLE_RECORD_ON = process.env.TITLE_RECORD === "on";
+export function titleRecorded(car: Pick<MarketCar, "history">, now: Date): boolean {
+  const h = car.history;
+  const at = Date.parse(h?.asOf ?? "");
+  return h?.title === "clean" && h.channel === "history-section" && !!h.provider && h.accidents === 0 && !h.damageReported && !h.totalLoss && !h.odometerProblem && at <= now.getTime() + 86_400_000 && now.getTime() - at < POLICY.titleDays * 86_400_000;
+}
+/**
+ * Its title is an open question and nothing says it's branded: a low price, or a pattern, asked and no record has answered.
+ * Such a car is never a pick, and its research goes on (./deep-plan, ./dealer-pages): on Dec 25, 2026 50 active cars, the
+ * cheapest of all, had no place in any line of checks.
+ */
+export const titleOpen = (r: Pick<Reviewed, "titleRisk" | "stop" | "flags">): boolean =>
+  r.titleRisk && !r.stop && !r.flags.some((f) => f.text.startsWith(BRANDED_COPY_FLAG) || f.text.startsWith(PAGE_WORDS_FLAG));
+/** A car held for its low price alone whose dated clean title would free it with `TITLE_RECORD=on`; another reason to ask stays. */
+export const recordSettles = (r: Reviewed, now: Date): boolean =>
+  titleOpen(r) && r.flags.some((f) => f.text.startsWith(TITLE_RISK_FLAG)) && !r.flags.some((f) => f.text.startsWith(DEALER_PATTERN_FLAG) || f.text.startsWith("Title-risk model")) && titleRecorded(r.car, now);
 export const DEALER_PATTERN_FLAG = "Every car this dealer lists here is priced well under typical";
 export const NEW_ACCOUNT_FLAG = "A new Facebook account selling well under typical";
 /**
@@ -670,7 +695,9 @@ export function reviewFound(
 
     // The same without a VIN on both ads (run audit 2026-12-30: a "private" 2014 Camry Hybrid on Facebook at $4,950 with no
     // VIN and 191,200 miles was a dealer's in the same town, with its VIN, 191,176 miles and $5,398 with fees).
-    const atDealer = c.seller === "private" && !flags.some((x) => x.text.startsWith(DEALER_TOO_FLAG)) ? dealers.find((d) => d.url !== f.url && looksSame(f, d)) : undefined;
+    // The ad that names the dealer, or gives the VIN, before a copy that does neither.
+    const known = (d: FoundListing) => 2 * Number(!!d.car.dealer) + Number(!!(d.vin ?? d.car.vin));
+    const atDealer = c.seller === "private" && !flags.some((x) => x.text.startsWith(DEALER_TOO_FLAG)) ? dealers.filter((d) => d.url !== f.url && looksSame(f, d)).sort((a, b) => known(b) - known(a))[0] : undefined;
     if (atDealer) {
       const itsVin = atDealer.vin ?? atDealer.car.vin;
       flags.push({ level: "check", text: `${DEALER_COPY_FLAG}: ${atDealer.car.dealer ?? sourceName(atDealer)}, ${usd(atDealer.price)}${atDealer.car.miles != null ? `, ${atDealer.car.miles.toLocaleString("en-US")} miles` : ""}. The "private seller" may be the dealer, or someone using the dealer's car to take a deposit.${itsVin ? ` The VIN there is ${itsVin}: make sure this car has the same one.` : ""} Ask to see the title in the seller's name before any money` });
@@ -741,12 +768,13 @@ export function reviewFound(
     else if (f.track?.history === "clean") flags.push({ level: "good", text: "Your history check: clean title, no accidents" });
     const gap = shareUnder(c.cost, c.typical);
     const noStop = !flags.some((x) => x.level === "stop");
-    const cleanOnRecord = !!cleanTitleFrom({ source: f.source, car: c, track: f.track });
+    const recorded = titleRecorded(c, now);
+    const cleanOnRecord = !!cleanTitleFrom({ source: f.source, car: c, track: f.track }) || (TITLE_RECORD_ON && recorded);
     const priced = noStop && pricedLikeBranded(c.cost, c.typical, cleanOnRecord);
     if (priced) {
       flags.push({
         level: "check",
-        text: `${TITLE_RISK_FLAG}: about ${Math.round(gap * 100)}% (${usd(c.typical! - c.cost)}) under a typical price, and no clean title on record. Before anything else, check the VIN free with NICB VINCheck and search the VIN on the web for salvage-auction photos`,
+        text: `${TITLE_RISK_FLAG}: about ${Math.round(gap * 100)}% (${usd(c.typical! - c.cost)}) under a typical price. Cars with a branded title often ask this little, and so do real bargains: before anything else, check the VIN free with NICB VINCheck and search the VIN on the web for salvage-auction photos`,
       });
     }
     // Cheaper than cars that should ask less: said when the typical price above didn't already. That typical price can't be
@@ -758,7 +786,7 @@ export function reviewFound(
       c.below = null;
       flags.push({
         level: "check",
-        text: `${TITLE_RISK_FLAG}: ${usd(f.price)} is less than the middle price (${usd(worse.middle)}) of ${worse.n} cars here that are no newer and have at least ${MORE_MILES.toLocaleString("en-US")} more miles, and no clean title is on record. Before anything else, check the VIN free with NICB VINCheck and search the VIN on the web for salvage-auction photos`,
+        text: `${TITLE_RISK_FLAG}: ${usd(f.price)} is less than the middle price (${usd(worse.middle)}) of ${worse.n} cars here that are no newer and have at least ${MORE_MILES.toLocaleString("en-US")} more miles. Cars with a branded title often ask this little, and so do real bargains: before anything else, check the VIN free with NICB VINCheck and search the VIN on the web for salvage-auction photos`,
       });
     }
     // What the owner's own research has taught (lib/searches/title-model): a dealer whose researched cars had records,
@@ -793,7 +821,10 @@ export function reviewFound(
 
     // Use and history.
     if (perYear != null && perYear > HEAVY_USE_PER_YEAR) flags.push({ level: "check", text: `Heavy use: about ${perYear.toLocaleString("en-US")} miles a year` });
-    if (c.miles == null) flags.push({ level: "check", text: "Miles not shown: ask, or open the listing" });
+    // Miles too few to be the odometer are unknown (lib/deal/collect `tooFewMiles`), but they were shown: "Driven 300 miles"
+    // on a 2018 Camry whose other ads said 289,000 (run audit 2026-12-31).
+    const few = c.miles == null && c.adText ? parseListing(c.adText).miles : null;
+    if (c.miles == null) flags.push({ level: "check", text: tooFewMiles(few, c.year, now) ? `The ad says ${few!.toLocaleString("en-US")} miles, which can't be right for a ${c.year}: sellers often leave off the thousands. Ask for a photo of the odometer` : "Miles not shown: ask, or open the listing" });
     if (c.daysListed != null && c.daysListed > 150) flags.push({ level: "check", text: `Listed ${c.daysListed} days: ask why it hasn't sold, and that it's still there` });
     if (c.oneOwner) flags.push({ level: "good", text: "One owner (Carfax)" });
     if (c.cleanTitle) flags.push({ level: "good", text: "Clean title stated" });

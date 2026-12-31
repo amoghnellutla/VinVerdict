@@ -80,10 +80,15 @@ export function standingsFor(o: { board: Board | null; search: { id: number; nam
   );
 }
 
+/** The board's row for a listing's address: his searches can hold it more than once, the best-placed one speaks. */
+export function rowAt(board: Board, url: string): Grouped | null {
+  const key = listingKey(url);
+  return board.view.groups.every.filter((y) => listingKeys(y.r).includes(key)).sort((a, b) => RANK[a.decision.outcome] - RANK[b.decision.outcome])[0] ?? null;
+}
+
 /** A listing known only by its address (a phone note, a kept report): the board's decision on its car, or null when no search holds it now. */
 export function standingAt(board: Board, url: string): Standing | null {
-  const key = listingKey(url);
-  const x = board.view.groups.every.filter((y) => listingKeys(y.r).includes(key)).sort((a, b) => RANK[a.decision.outcome] - RANK[b.decision.outcome])[0];
+  const x = rowAt(board, url);
   return x ? standingOf(x, board.view) : null;
 }
 

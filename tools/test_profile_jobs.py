@@ -82,6 +82,13 @@ class Slots(unittest.TestCase):
         self.assertIn("StartBoundary = '2026-12-28T06:00:00Z'", fix)
         self.assertIn("StartWhenAvailable = $true", fix)  # a run missed while asleep still runs once on waking
 
+    def test_the_start_windows_kept_is_read_by_its_moment(self):
+        start = "2026-12-31T12:00:00Z"
+        for said in ("2026-12-31T12:00:00Z", "2026-12-31T07:00:00-05:00", "2026-12-31T17:30:00+05:30\n"):
+            self.assertTrue(ac.start_kept(said, start), said)
+        for said in ("2026-12-31T07:00:00", "2026-12-31T12:00:00", "2026-12-31T07:00:00-04:00", "", "nothing"):
+            self.assertFalse(ac.start_kept(said, start), said)
+
     def test_retry_after(self):
         self.assertEqual(pj.retry_after("120", NOW), NOW + 120)
         self.assertEqual(pj.retry_after("Mon, 28 Dec 2026 02:10:00 GMT", NOW), NOW + 2 * HOUR)

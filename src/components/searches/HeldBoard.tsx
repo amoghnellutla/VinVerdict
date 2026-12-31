@@ -172,6 +172,8 @@ function Checking({ x }: { x: CheckingRow }) {
 
 export type HeldLists = {
   finish: FinishRow[];
+  /** Unusually cheap, held until a record of the title turns up (lib/searches/best `titles`). */
+  titles: FinishRow[];
   ready: CheckingRow[];
   review: ReviewRow[];
   checking: CheckingRow[];
@@ -188,12 +190,12 @@ export type HeldLists = {
   /** Taken down: its listing's own page showed it's gone. */
   gone: GoneRow[];
   /** How many cars each list stands for (each shows the first few). */
-  totals: { review: number; checking: number; ready: number; hurt: number; excluded: number; said: number };
+  totals: { review: number; titles: number; checking: number; ready: number; hurt: number; excluded: number; said: number };
 };
 
 /** `anchors`: Have a look's "Still investigating" and "Excluded" land here; off when the nationwide lists above take them (./ProfileBoard `ProfileGroups`). */
 export function HeldBoard({ view, lists, anchors = true }: { view: Pick<BoardView, "counts" | "total" | "since" | "coverage" | "picks">; lists: HeldLists; anchors?: boolean }) {
-  const { finish, ready, review, checking, hurt, said, ask, moved, ruledOut, excluded, gone, totals } = lists;
+  const { finish, titles, ready, review, checking, hurt, said, ask, moved, ruledOut, excluded, gone, totals } = lists;
   return (
     <section className="card" aria-labelledby="held">
       <h2 id="held" className="text-xl font-semibold">Why cars were held</h2>
@@ -211,6 +213,17 @@ export function HeldBoard({ view, lists, anchors = true }: { view: Pick<BoardVie
             {finish.map((x) => <Finish key={x.key} x={x} />)}
           </ul>
         </>
+      )}
+      {titles.length > 0 && (
+        <details id="checking-title" className="mt-4 scroll-mt-20 border-t border-border pt-3">
+          <summary className="cursor-pointer font-semibold">
+            Unusually cheap, checking the title <Shown n={titles.length} of={totals.titles} />
+          </summary>
+          <p className="mt-1 max-w-[70ch] text-sm text-muted">The price is far under similar cars and nothing on record explains it yet. It could be a bargain or a branded title: the price alone can&apos;t say. Your PC checks up to 3 a day; a site that refuses it holds that car up. A full history report attached to it settles it.</p>
+          <ul className="mt-1">
+            {titles.map((x) => <Finish key={x.key} x={x} />)}
+          </ul>
+        </details>
       )}
       {ready.length > 0 && (
         <>

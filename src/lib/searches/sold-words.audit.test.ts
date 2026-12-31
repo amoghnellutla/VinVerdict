@@ -90,3 +90,23 @@ describe("a page that says its car is sold", () => {
     expect(goneWords(post(words), "Accord") !== null).toBe(gone);
   });
 });
+
+/** Month-end check of a national feed (Dec 31): 8 pages of one dealer platform said Sold in their own price box and all read as listed. */
+describe("a dealer page whose price box says Sold", () => {
+  const page = (box: string, more = "") => `2013 Toyota Camry Hybrid For Sale\nExample Cars\n(555) 010-0100\nHome\nInventory\nToyota\nCamry Hybrid\n2013 Toyota Camry Hybrid XLE\nXLE 4dr Sedan\n${box}\nMileage\n92,541\nPhotos (12)\n${more}`;
+  it.each([
+    [page("Price\nSold"), true],
+    [page("Price: Sold"), true],
+    [page("Asking Price\nSOLD"), true],
+    [page("Price\n$9,500"), false],
+    // Another car's sold box further down says nothing about this one.
+    [page("Price\n$9,500", "Similar vehicles\n2014 Toyota Camry Hybrid LE\nPrice\nSold"), false],
+    [page("Call for price", "Similar vehicles\n2014 Toyota Camry Hybrid LE\nPrice\nSold"), false],
+    [page("Price\nSold as is, call"), false],
+    [page("Price\nCall"), false],
+  ])("%#", (text, gone) => {
+    expect(goneWords(text, "Camry Hybrid") !== null).toBe(gone);
+  });
+  it("another model's box isn't this car's", () => expect(goneWords(page("Price\nSold"), "Accord")).toBeNull());
+  it("the platform's own sold page", () => expect(goneWords("Example Cars\nWe're Sorry! This Vehicle Was Sold!\nShop other great deals", "Camry")).not.toBeNull());
+});

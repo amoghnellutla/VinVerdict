@@ -11,7 +11,7 @@
  * A car the deep check answered for: a Skip is excluded (`ruledOut` lists it), Strong and Closer look rise.
  */
 import { HEAVY_USE_PER_YEAR } from "@/lib/deal/insights";
-import { byCarKey, freeChecks, fraudDoubt, isPassed, noAccidentSeen, onlyVinMissing, type Reviewed } from "./review";
+import { byCarKey, freeChecks, fraudDoubt, isPassed, noAccidentSeen, onlyVinMissing, titleOpen, type Reviewed } from "./review";
 import { decide, freeReport, readyForDeep, twinsByVin, type Decision, type DecideContext, type Outcome } from "./eligibility";
 import type { DeepOf } from "./deep-lookup";
 import type { DeepShown } from "./deep-result";
@@ -225,9 +225,12 @@ export function boardGroups(items: { search: { id: number; name: string }; revie
   const hurt = all.filter((x) => x.decision.code === "accident-rule" && good(x)).sort((a, b) => (b.r.below ?? -Infinity) - (a.r.below ?? -Infinity) || byCarKey(a.r, b.r));
   // Pass everything except a complete deep check: next in line for one.
   const ready = checking.filter((x) => readyForDeep(x.decision));
+  // Held for one open question, the title: no price label (a low price can't be called a deal), so no list above has them.
+  // Until 2026-12-31 the cheapest cars found, 50 on Dec 25, were on no page at all.
+  const titles = all.filter((x) => x.decision.code === "title-risk" && titleOpen(x.r) && !!(x.r.vin ?? x.r.car.vin)).sort((a, b) => Number(!!freeReport(b.r)) - Number(!!freeReport(a.r)) || a.r.price - b.r.price || byCarKey(a.r, b.r));
   // What's most often missing, for "No cars meet your checks yet".
   const why = new Map<string, number>();
   for (const x of all.filter((y) => y.decision.outcome === "checking" && good(y))) why.set(x.decision.action, (why.get(x.decision.action) ?? 0) + 1);
   const topMissing = [...why.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([action, n]) => ({ action, n }));
-  return { counts, review, checking, ready, excluded, hurt, topMissing, finish: finishChecking(checking), every };
+  return { counts, review, checking, ready, excluded, hurt, titles, topMissing, finish: finishChecking(checking), every };
 }

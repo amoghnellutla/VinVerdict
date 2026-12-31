@@ -95,8 +95,12 @@ export function carKey(url: string): string {
  */
 const noteKey = (url: string, title: string, lines: string[]) => (recommends(title) ? `deal:${notedPrice({ title, lines }) ?? ""}:${carKey(url)}`.slice(0, 300) : carKey(url));
 
-/** A run's phone notes as inbox items, each with when it's due. */
-export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> }, now: Date, tzIn: unknown, urgentKind: "urgent" | "fresh" = "urgent"): InboxItem[] {
+/** A run's phone notes as inbox items, each with when it's due. `back`: cars told of again because they came back, by `carKey`, with when. */
+export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> }, now: Date, tzIn: unknown, urgentKind: "urgent" | "fresh" = "urgent", back: Map<string, { at: string; line: string }> = new Map()): InboxItem[] {
+  // A car that came back (lib/searches/recover) at the price of its withdrawn note: that note's key would swallow this one.
+  const keyOf = (url: string, title: string, lines: string[]) => { const at = recommends(title) ? back.get(carKey(url))?.at : undefined; return at ? `back:${at}:${noteKey(url, title, lines)}`.slice(0, 300) : noteKey(url, title, lines); };
+  // What held it, and what still isn't known.
+  const held = (url: string, title: string) => { const b = recommends(title) ? back.get(carKey(url)) : undefined; return b ? [b.line.slice(0, 160)] : []; };
   const tz = validTz(tzIn);
   const urgentAt = (quietHours(now, tz) ? nextAt(now, tz, QUIET_UNTIL) : now).toISOString();
   const digestAt = nextAt(now, tz, DIGEST_HOUR).toISOString();
@@ -104,8 +108,8 @@ export function toInbox(notes: PhoneNotes & { messages?: Record<string, string> 
   const https = (url: string) => (/^https:\/\//.test(url) ? url : null);
   return [
     // The fast lane's are "fresh": a car noted as just listed can still come again as a Strong candidate.
-    ...notes.urgent.map((n: PhoneNote) => ({ kind: urgentKind, title: n.title.slice(0, 120), lines: n.lines.slice(0, 6).map((l) => l.slice(0, 160)), url: https(n.url), message: msg(n.url), car_key: noteKey(n.url, n.title, n.lines), due_at: urgentAt })),
-    ...notes.digest.map((d: DigestItem) => ({ kind: "digest" as const, title: d.line.slice(0, 120), lines: [], url: https(d.url), message: msg(d.url), car_key: noteKey(d.url, d.line, []), due_at: digestAt })),
+    ...notes.urgent.map((n: PhoneNote) => ({ kind: urgentKind, title: n.title.slice(0, 120), lines: [...held(n.url, n.title), ...n.lines].slice(0, 6).map((l) => l.slice(0, 160)), url: https(n.url), message: msg(n.url), car_key: keyOf(n.url, n.title, n.lines), due_at: urgentAt })),
+    ...notes.digest.map((d: DigestItem) => ({ kind: "digest" as const, title: d.line.slice(0, 120), lines: held(d.url, d.line), url: https(d.url), message: msg(d.url), car_key: keyOf(d.url, d.line, []), due_at: digestAt })),
   ];
 }
 

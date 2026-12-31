@@ -550,7 +550,9 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   if (title.state === "branded") concerns.push("Branded title reported");
   if (totalLoss) concerns.push(`${naming(totalLoss)} reports a total loss`);
   if (odoDoubt) concerns.push(odo);
-  const titleAsk = titleDoubt(r);
+  // A dated clean title on record is said, never called missing: it doesn't settle the question by itself (`TITLE_RECORD_ON`).
+  const doubt = titleDoubt(r);
+  const titleAsk = doubt && (title.state === "record" || title.state === "summary") ? doubt.replace(/, and its title isn't on record yet$/, `. ${title.text}: the low price still isn't explained`) : doubt;
   if (titleAsk) concerns.push(titleAsk);
   if (newAccountDoubt(r)) concerns.push("A new Facebook account selling well under typical");
   if (taxiNote) concerns.push(taxiNote);
@@ -606,7 +608,7 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   // Not worth more checking at this price; a car with accidents reported says that first.
   if (overpay) return { ...out("excluded", "overpriced", "Priced over most similar cars", "Only if the price comes down"), ...behindPrice() };
   if (odoDoubt) return out("review", "odometer", odo, "Ask for the title, an odometer photo and the service records before going");
-  if (r.titleRisk) return out("review", "title-risk", titleDoubt(r)!, "Check the title first: NICB VINCheck (free) and a photo of the title");
+  if (r.titleRisk) return out("review", "title-risk", titleAsk!, "Check the title first: NICB VINCheck (free) and a photo of the title");
   if (newAccountDoubt(r)) return out("review", "new-account", "A new Facebook account selling well under typical", "See the car and the seller's ID matching the title before paying anything");
   if (r.research?.verdict === "damage") return out("review", "web-damage", r.research.headline, "Ask for the damage and repair records");
   if (taxiNote) return out("review", "taxi", taxiNote, "Ask for the full history: when it was a taxi, for how long, and its service records");

@@ -14,13 +14,18 @@ import { cappedUnder, cleanDeep, rulesUnder, withRules } from "@/lib/searches/de
 import { storedReport } from "@/lib/buyer-report/clean";
 import { reportAnchor } from "@/lib/buyer-report/report";
 import { linkedDeep, sharedDeep, type DeepOption } from "@/lib/searches/car-options";
-import { recommends } from "@/lib/push/policy";
+import { alertState, recordFor, type AlertState } from "@/lib/push/alert-state";
+import { notedPrice, recommends } from "@/lib/push/policy";
 import { noteKind, noteNow } from "@/lib/profile/alerts";
 import { rowFor } from "@/lib/profile/view";
 import { listingKey } from "@/lib/searches/run-view";
-import { BOARD_UNREAD, badNewsAt, heldAt, standingAt } from "@/lib/searches/standing";
+import { listingKeys, vinOfCar } from "@/lib/searches/deep-lookup";
+import { twinsByVin } from "@/lib/searches/eligibility";
+import { placeOf } from "@/lib/searches/place";
+import { cleanRecoverRows } from "@/lib/searches/recover";
+import { BOARD_UNREAD, badNewsAt, heldAt, rowAt, standingAt } from "@/lib/searches/standing";
 import { listSearches } from "@/lib/searches/store";
-import { deepLinks, policyOnce } from "../searches/board-data";
+import { deepLinks, policyOnce, runsOnce } from "../searches/board-data";
 import { boardOrNull, loadProfile } from "../searches/load";
 
 export const metadata: Metadata = { title: "Alerts" };
@@ -87,6 +92,21 @@ async function Inbox() {
     const why = n.kind === "shared" ? (s && !s.best ? s.reason : null) : recommends(n.title) ? heldAt(board, n.url) : n.title.startsWith("To check: ") ? badNewsAt(board, n.url) : null;
     if (why) held[n.id] = why;
   }
+  // What became of each car since: the board's decision now, and the PC's record of what it's doing about it.
+  const states: Record<number, AlertState> = {};
+  const now = new Date();
+  if (board) {
+    const runs = await runsOnce().catch(() => null);
+    const [newest = [], ...earlier] = (runs?.ok ? runs.value : []).filter((x) => Array.isArray(x.report.recover)).map((x) => cleanRecoverRows(x.report.recover));
+    const twins = twinsByVin(board.items);
+    for (const n of r.value) {
+      if (!n.url || n.kind === "shared" || noteKind(n.title)) continue;
+      const x = rowAt(board, n.url);
+      const section = x ? placeOf({ r: x.r, decision: x.decision, deep: board.deepOf(x.r), others: twins.get(vinOfCar(x.r)) }, now).section : null;
+      const s = alertState({ why: withdrawn[n.id] ?? held[n.id] ?? null, x, section, row: recordFor(newest, x ? listingKeys(x.r) : [listingKey(n.url)], earlier.flat()), was: notedPrice(n), made: n.created_at, now });
+      if (s) states[n.id] = s;
+    }
+  }
   const answers: Record<number, ReactNode> = {};
   const policy = shared.length ? await policyOnce() : null;
   for (const { id, d } of shared) answers[id] = <DeepAnswer d={cappedUnder(policy, withRules(d, rulesUnder(policy, rules)))} asking={d.price} held={held[id]} />;
@@ -97,7 +117,6 @@ async function Inbox() {
     if (report) reports[n.id] = `/reports#${reportAnchor(report.key)}`;
   }
   // Each note's deep check: the answer drawn in the note itself, the one kept for its listing, or its full report.
-  const now = new Date();
   const deep: Record<number, DeepOption> = {};
   for (const n of r.value) {
     const own = shared.find((x) => x.id === n.id);
@@ -106,5 +125,5 @@ async function Inbox() {
   }
   // The browser gets the notes without their stored detail (drawn above on the server, or on /reports).
   const items = r.value.map((n) => ({ ...n, detail: undefined }));
-  return <AlertsInbox items={items} now={now.toISOString()} answers={answers} withdrawn={withdrawn} held={held} reports={reports} deep={deep} />;
+  return <AlertsInbox items={items} now={now.toISOString()} answers={answers} withdrawn={withdrawn} held={held} states={states} reports={reports} deep={deep} />;
 }

@@ -125,9 +125,9 @@ describe("every surface gives every car its options", () => {
     const html = renderToStaticMarkup(
       <HeldBoard view={view} lists={{
         ask: [{ ...row("ask"), id: 1, track: null, titleFirst: null, message: "m" }], review: [review("review", { deepLink })], hurt: [review("hurt")], said: [],
-        checking: [checking("checking")], ready: [checking("ready")], finish: [{ ...row("finish"), summary: "s", action: "a", free: null, paste: "/reports/car?vin=A#paste", message: "m" }],
+        checking: [checking("checking")], ready: [checking("ready")], titles: [], finish: [{ ...row("finish"), summary: "s", action: "a", free: null, paste: "/reports/car?vin=A#paste", message: "m" }],
         moved: [{ ...row("moved"), was: "w", on: "o", now: "n" }], ruledOut: [{ ...row("ruled"), why: "w" }], excluded: [{ ...row("excluded"), why: "w" }], gone: [{ ...row("gone"), when: "w", urls: [] }],
-        totals: { review: 1, checking: 2, ready: 1, hurt: 1, excluded: 2, said: 0 },
+        totals: { titles: 0, review: 1, checking: 2, ready: 1, hurt: 1, excluded: 2, said: 0 },
       }} />,
     );
     const keys = ["ask", "review", "hurt", "checking", "ready", "finish", "moved", "ruled", "excluded", "gone"];

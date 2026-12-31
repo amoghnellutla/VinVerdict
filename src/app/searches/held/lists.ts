@@ -59,6 +59,7 @@ export function heldLists({ items, deep, deepOf, view, notes, now }: {
   return {
     said: claimed.slice(0, 12).map(checkingRow),
     finish: groups.finish.map((x) => ({ ...base(x), money: usd(x.r.price), meta: meta(x), summary: x.summary, action: x.decision.action, offers: x.decision.price.card, free: x.free, paste: `${reportHref(x.r)}#paste`, message: carReport({ r: x.r, decision: x.decision, twins: twinsOf(items, x.r), state: stateOf(x), now }).message, report: reportHref(x.r) })),
+    titles: groups.titles.slice(0, 8).map((x) => ({ ...base(x), money: usd(x.r.price), meta: meta(x), summary: `${x.decision.reason}.`, action: freeReport(x.r) ? "Open the dealer's free report and paste it here" : x.decision.action, offers: x.decision.price.card, free: freeReport(x.r), paste: `${reportHref(x.r)}#paste`, message: carReport({ r: x.r, decision: x.decision, twins: twinsOf(items, x.r), state: stateOf(x), now }).message, report: reportHref(x.r) })),
     ready: groups.ready.slice(0, 8).map(checkingRow),
     review: groups.review.slice(0, 6).map(reviewRow),
     checking: groups.checking.filter((x) => !ready.has(x)).slice(0, 8).map(checkingRow),
@@ -69,6 +70,6 @@ export function heldLists({ items, deep, deepOf, view, notes, now }: {
     excluded: groups.excluded.filter((x) => x.deep?.decision !== "skip").slice(0, 12).map((x) => ({ ...base(x), name: `${nameOf(x.r)}, ${usd(x.r.price)}`, why: x.decision.reason, report: reportHref(x.r) })),
     gone: noLongerListed(items).map((x) => ({ ...base(x), money: usd(x.r.price), when: goneText(x.r.gone!), url: x.r.gone!.url, urls: [x.r.url, ...x.r.alsoOn.map((a) => a.url)] })),
     // Out of every car with that outcome, the same counts the board gives.
-    totals: { review: counts.review, ready: groups.ready.length, checking: counts.checking - groups.ready.length, hurt: groups.hurt.length, excluded: counts.excluded - groups.hurt.length, said: claimed.length },
+    totals: { review: counts.review - groups.titles.length, titles: groups.titles.length, ready: groups.ready.length, checking: counts.checking - groups.ready.length, hurt: groups.hurt.length, excluded: counts.excluded - groups.hurt.length, said: claimed.length },
   };
 }

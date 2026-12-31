@@ -17,8 +17,9 @@
 import { carName } from "@/lib/deal/market";
 import { answersFor, listingKeys, vinOfCar, type DeepOf } from "./deep-lookup";
 import { deepState } from "./deep-complete";
-import { canOpen, openable, promising, sharedWith, type Turn } from "./deep-plan";
-import { awaitsLook } from "./place";
+import { asksTitle, canOpen, openable, promising, sharedWith, type Turn } from "./deep-plan";
+import { awaitsLook, placeOf } from "./place";
+import { cleanRecovery, lacksOf, nextRecovery, type Recovery } from "./recover";
 import type { DeepResult } from "./deep-result";
 import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision, type Outcome } from "./eligibility";
 import { listedKey, restEnds, type Ledger } from "./listed";
@@ -33,6 +34,8 @@ export const LEASE_MS = 15 * 60_000;
 /** In line longer than this without starting: said as overdue, however tidy the books are. */
 export const OVERDUE_MS = { great: 24 * 3_600_000, plausible: 7 * 86_400_000 } as const;
 const KEEP_MS = 7 * 86_400_000;
+/** A held alert's record outlives its last change by this long: the inbox shows the alert for weeks. */
+const RECOVER_KEEP_MS = 45 * 86_400_000;
 const MAX_ITEMS = 1_500;
 
 export type WorkState = "queued" | "running" | "blocked" | "done" | "superseded";
@@ -70,6 +73,8 @@ export type WorkItem = {
   by?: string;
   /** Qualified and said to the phone. */
   told?: boolean;
+  /** Held after it was checked, told or asked about, and what became of it (./recover). */
+  recover?: Recovery;
 };
 
 export type WorkInput = {
@@ -132,7 +137,7 @@ function lacking(d: Decision, r: Reviewed, historyOpen: boolean, historyFrom: nu
         // The page with its history failed (a bot check, an error): said with the day it's asked for again.
         : historyFrom ? `Its history page couldn't be read: it's tried again from ${new Date(historyFrom).toISOString().slice(0, 10)}, or another listing of this VIN with a dated history starts it sooner`
         : "Starts again by itself when another listing of this VIN shows a dated history, or a report is attached to it");
-    case "title-missing": return blocked(d.reason, `${again}: a dated history or report with its title settles it`);
+    case "title-risk": case "title-missing": return blocked(d.reason, `${again}: a full history report attached to it settles it`);
     case "fees-missing": return blocked(d.reason, `${again}: a listing or dealer page that states its fees settles it`);
     case "price-unsettled": case "conditional-price": return blocked(d.reason, `${again}, whenever one of its prices changes`);
     case "policy-pending": return blocked(d.reason, `${again}. ${d.action}`);
@@ -168,6 +173,7 @@ function stateOf(r: Reviewed, d: Decision, i: WorkInput, ctx: { turn: Set<string
   if (!last && !vin) return lacking({ ...d, code: "no-vin" }, r, false);
   if (!last && sharedWith(r, i.board, i.answers)) return blocked("Another car is listed at the same address, and the check there is that car's", "When that car leaves, or this one is listed elsewhere too");
   if (!last && !at) return blocked("Its page couldn't be read (its site refused, or it's waiting after a failed read)", "A run after the wait, or another listing of this VIN that opens");
+  if (!last && asksTitle(r, d) && i.turns.some((t) => vinOfCar(t.r) === vin)) return blocked("Another ad of this VIN is checked first: it's the same title", "Judged with what that check finds");
   if (!last) return null;
   if (last.done?.pageRead === false && readyForDeep(d) === false && !at) return blocked(`${d.reason}; its page couldn't be read`, "A run after the wait, or another listing of this VIN that opens");
   const pages = [r.url, ...r.alsoOn.map((a) => a.url)].filter(readsHistory);
@@ -184,7 +190,9 @@ function offers(i: WorkInput, now: Date) {
     const adverse = r.tier === "great" && (d.outcome === "review" || (d.outcome === "excluded" && d.code !== "outside-search" && d.code !== "passed"));
     // Its title is on record and it waits for its deep check, whatever its price ("Have a look"): its place in line is kept too.
     const titled = awaitsLook(r, d, now, i.deepOf(r), twins.get(vinOfCar(r)));
-    return { r, d, titled, grade: promising(r, d) ?? (adverse ? ("great" as const) : titled ? ("plausible" as const) : null) };
+    // Held for its title alone: still looked into (./deep-plan `asksTitle`), so it's in the books like the others.
+    const asks = asksTitle(r, d);
+    return { r, d, titled, asks, grade: promising(r, d) ?? (asks ? ("plausible" as const) : null) ?? (adverse ? ("great" as const) : titled ? ("plausible" as const) : null) };
   });
 }
 
@@ -196,6 +204,7 @@ export function reconcile(i: WorkInput): { items: WorkItem[]; missing: string[] 
   const turn = new Set(i.turns.flatMap((t) => listingKeys(t.r)));
   const read = new Set(i.reads.map((x) => listedKey(x.url)));
   const all = offers(i, now);
+  const twins = twinsByVin([{ reviewed: i.board }]);
   const open = new Map<string, WorkItem>();
   const closed: WorkItem[] = [];
   for (const x of i.items) {
@@ -209,7 +218,9 @@ export function reconcile(i: WorkInput): { items: WorkItem[]; missing: string[] 
   const out: WorkItem[] = [];
   const missing: string[] = [];
   const used = new Set<string>();
-  for (const { r, d, titled, grade } of all) {
+  /** Promising offers still listed: they stay on the list however long ago they were decided (`unaccounted` looks for each). */
+  const listed = new Set<string>();
+  for (const { r, d, titled, asks, grade } of all) {
     const key = listingKey(r.url);
     const slot = `${r.searchId}|${key}`;
     const prev = open.get(slot);
@@ -217,16 +228,19 @@ export function reconcile(i: WorkInput): { items: WorkItem[]; missing: string[] 
     used.add(slot);
     const rev = revisionOf(r, d, canOpen(r.url, now, i.ledger));
     const id = `${slot}|${rev}`;
+    if (grade) listed.add(id);
     const same = prev?.rev === rev ? prev : undefined;
     if (prev && !same) closed.push({ ...prev, state: "superseded", by: id, changed: iso, next: "Its newer revision" });
     // Its other listings' own places in line are this one's now.
     let toldAt = prev?.told ? prev.price : Infinity;
     const since = prev && WAITING.has(prev.state) ? prev.at : iso;
+    let was = prev?.recover;
     for (const k of listingKeys(r).slice(1)) {
       const old = open.get(`${r.searchId}|${k}`);
       if (old && !used.has(`${r.searchId}|${k}`)) {
         used.add(`${r.searchId}|${k}`);
         if (old.told) toldAt = Math.min(toldAt, old.price);
+        was ??= old.recover;
         closed.push({ ...old, state: "superseded", by: id, changed: iso, next: "The same car's listing that can be read" });
       }
     }
@@ -235,7 +249,7 @@ export function reconcile(i: WorkInput): { items: WorkItem[]; missing: string[] 
     // `own`: the checks that count for this offer, as the plan counts them.
     const own = answersOf(r).filter((a) => a.key === key || a.done?.pageRead === true || ["complete", "against", "open"].includes(deepState(a, r.price, now, r.car.miles, evidenceRev(r, d)).state));
     const running = same?.state === "running" && !i.starting && !!same.lease && Date.parse(same.lease) > now.getTime();
-    const say: (Say & { outcome?: Outcome }) | null = !grade || (d.outcome !== "checking" && !titled)
+    const say: (Say & { outcome?: Outcome }) | null = !grade || (d.outcome !== "checking" && !titled && !asks)
       ? { state: "done", outcome: d.outcome, why: d.reason, next: d.outcome === "best" ? "Judged again on every look; its check is good for 7 days at this price" : "Judged again if its evidence changes" }
       : running ? { state: "running", why: same!.why, next: same!.next } : stateOf(r, d, i, { turn, read, own, now });
     if (!say) missing.push(id);
@@ -250,6 +264,14 @@ export function reconcile(i: WorkInput): { items: WorkItem[]; missing: string[] 
       ...(prev?.started ? { started: prev.started } : {}), ...(prev?.runs ? { runs: prev.runs } : {}),
       ...(running ? { lease: same!.lease } : {}), ...(toldAt <= r.price ? { told: true } : {}),
     };
+    const page = i.ledger?.get(listedKey(r.url));
+    const rest = restEnds(page);
+    const looked = [last?.at, page?.state === "listed" ? page.at : undefined].flatMap((t) => (t && !Number.isNaN(Date.parse(t)) ? [new Date(t).toISOString()] : [])).sort().at(-1);
+    const recover = nextRecovery(was, {
+      good: ["best", "look"].includes(placeOf({ r, decision: d, deep: i.deepOf(r), others: twins.get(vinOfCar(r)) }, now).section),
+      spoke: toldAt < Infinity || !!last, away: d.outcome === "unavailable" || d.code === "offer-stale" || d.code === "not-confirmed", code: d.code, lacks: lacksOf(d), ...(looked ? { last: looked } : {}), ...(rest > now.getTime() ? { retry: new Date(rest).toISOString() } : {}), at: iso,
+    });
+    if (recover) item.recover = recover;
     if (item.state === "done" || (item.state === "blocked" && last)) item.finished = same?.finished ?? iso;
     out.push(item);
   }
@@ -259,7 +281,7 @@ export function reconcile(i: WorkInput): { items: WorkItem[]; missing: string[] 
   // kept as superseded, which on the PC's disk took the live one's place (found by the end-to-end run, 2026-12-26).
   const ids = new Set(out.map((x) => x.id));
   const past = closed.reverse().filter((x) => !ids.has(x.id) && !!ids.add(x.id));
-  const kept = [...out, ...past].filter((x) => (x.state !== "done" && x.state !== "superseded") || now.getTime() - Date.parse(x.changed) < KEEP_MS || (x.state === "done" && x.outcome === "best"));
+  const kept = [...out, ...past.map((x) => ({ ...x, recover: undefined }))].filter((x) => listed.has(x.id) || (x.state !== "superseded" && !!x.recover && now.getTime() - Date.parse(x.changed) < RECOVER_KEEP_MS) || (x.state !== "done" && x.state !== "superseded") || now.getTime() - Date.parse(x.changed) < KEEP_MS || (x.state === "done" && x.outcome === "best"));
   const rank: Record<WorkState, number> = { running: 0, queued: 1, blocked: 2, done: 3, superseded: 4 };
   return { items: kept.sort((a, b) => rank[a.state] - rank[b.state] || Date.parse(b.changed) - Date.parse(a.changed)).slice(0, MAX_ITEMS), missing };
 }
@@ -290,7 +312,7 @@ export type Tally = {
   toStart: { median: number; worst: number } | null;
   toFinish: { median: number; worst: number } | null;
 };
-export type WorkCounts = { new: Tally; recovered: Tally; /** Cars looked at to find these. */ analyzed: number; unaccounted: number; overdue: number; /** Hours the longest-waiting offer in line has waited. */ oldestHours: number | null };
+export type WorkCounts = { new: Tally; recovered: Tally; /** Cars looked at to find these. */ analyzed: number; unaccounted: number; overdue: number; /** Cars held only for their title that a dated clean record would free (./review `TITLE_RECORD_ON`, counted while it's off). */ settles?: number; /** Hours the longest-waiting offer in line has waited. */ oldestHours: number | null };
 
 const spread = (xs: number[]) => {
   if (!xs.length) return null;
@@ -341,6 +363,7 @@ export function cleanWork(raw: unknown): WorkItem[] {
     if (!id || !key || !rev || !/^https?:\/\//.test(url) || !at || !Number.isInteger(x.search) || typeof x.price !== "number" || !Number.isFinite(x.price) || !STATES.includes(x.state as WorkState) || seen.has(id)) return [];
     if (id !== `${x.search}|${key}|${rev}`) return [];
     seen.add(id);
+    const recover = cleanRecovery(x.recover);
     const [started, finished, lease, first, ended] = [when(x.started), when(x.finished), when(x.lease), when(x.first), when(x.ended)];
     return [{
       id, search: x.search as number, key, rev, url, vin: typeof x.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/.test(x.vin) ? x.vin : null, name: text(x.name, 80) || "A car", price: x.price,
@@ -348,7 +371,7 @@ export function cleanWork(raw: unknown): WorkItem[] {
       ...(OUTCOMES.includes(x.outcome as Outcome) ? { outcome: x.outcome as Outcome } : {}), why: text(x.why, 240), next: text(x.next, 200), at, changed: when(x.changed) ?? at,
       ...(first ? { first } : {}), ...(ended ? { ended } : {}),
       ...(started ? { started } : {}), ...(finished ? { finished } : {}), ...(lease ? { lease } : {}), ...(Number.isInteger(x.runs) && Number(x.runs) > 0 ? { runs: Math.min(Number(x.runs), 999) } : {}),
-      ...(text(x.by, 400) ? { by: text(x.by, 400) } : {}), ...(x.told === true ? { told: true as const } : {}),
+      ...(text(x.by, 400) ? { by: text(x.by, 400) } : {}), ...(x.told === true ? { told: true as const } : {}), ...(recover ? { recover } : {}),
     }];
   });
 }
@@ -370,5 +393,5 @@ export function cleanCounts(raw: unknown): WorkCounts | null {
       qualified: num(t.qualified), review: num(t.review), excluded: num(t.excluded), unavailable: num(t.unavailable), superseded: num(t.superseded), toStart: pair(t.toStart), toFinish: pair(t.toFinish),
     };
   };
-  return { new: tally(c.new), recovered: tally(c.recovered), analyzed: num(c.analyzed), unaccounted: num(c.unaccounted), overdue: num(c.overdue), oldestHours: c.oldestHours == null ? null : num(c.oldestHours) };
+  return { new: tally(c.new), recovered: tally(c.recovered), analyzed: num(c.analyzed), unaccounted: num(c.unaccounted), overdue: num(c.overdue), oldestHours: c.oldestHours == null ? null : num(c.oldestHours), ...(num(c.settles) ? { settles: num(c.settles) } : {}) };
 }

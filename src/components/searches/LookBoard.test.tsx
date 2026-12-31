@@ -110,7 +110,7 @@ describe("Have a look", () => {
     const wanted = [...draw(view).matchAll(/href="\/searches\/held#([^"]+)"/g)].map((m) => m[1]);
     expect(wanted).toEqual(["investigating", "excluded", "seller-says"]);
     const row = { key: "k", name: "2018 Toyota Yaris iA", money: "$8,900", meta: "", reason: "r", action: "a", tally: "t", offers: null, report: "/reports/car?vin=1", free: null, url: "https://www.cars.com/vehicledetail/1/" };
-    const lists: HeldLists = { finish: [], ready: [], review: [], checking: [row], hurt: [], said: [row], ask: [], moved: [], ruledOut: [], excluded: [{ ...row, why: "w" }], gone: [], totals: { review: 0, checking: 1, ready: 0, hurt: 0, excluded: 1, said: 1 } };
+    const lists: HeldLists = { titles: [], finish: [], ready: [], review: [], checking: [row], hurt: [], said: [row], ask: [], moved: [], ruledOut: [], excluded: [{ ...row, why: "w" }], gone: [], totals: { titles: 0, review: 0, checking: 1, ready: 0, hurt: 0, excluded: 1, said: 1 } };
     const held = (anchors: boolean) => renderToStaticMarkup(<HeldBoard view={{ counts: { best: 0, review: 0, checking: 2, excluded: 1, unavailable: 0 }, total: 3, since: null, coverage: [], picks: [] }} lists={lists} anchors={anchors} />);
     const groups = renderToStaticMarkup(<ProfileGroups groups={(["promising", "checking", "excluded"] as const).map((id) => ({ id, title: id, total: 1, note: null, rows: [], more: 0 }))} />);
     for (const html of [held(true), groups + held(false)]) for (const id of wanted) expect(html.split(`id="${id}"`), id).toHaveLength(2);

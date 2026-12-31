@@ -2144,8 +2144,8 @@
   {
     "name": "dealers-car-unsaid",
     "file": "src/lib/searches/review.ts",
-    "from": "dealers.find((d) => d.url !== f.url && looksSame(f, d))",
-    "to": "undefined as FoundListing | undefined",
+    "from": "dealers.filter((d) => d.url !== f.url && looksSame(f, d))",
+    "to": "([] as FoundListing[])",
     "about": "A private ad with no VIN isn't tied to the dealer's ad for the same car."
   },
   {
@@ -2182,5 +2182,138 @@
     "from": "&& (c.feesIncluded === true || !x.fees)",
     "to": "",
     "about": "A price without the dealer's fees is set against prices that include them."
+  },
+  {
+    "name": "title-asks-no-place",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "    ...askingLine.slice(0, askingLeft).flatMap(turn(\"title\", true)),\n",
+    "to": "",
+    "about": "A car held for its title alone gets no place in line for a check."
+  },
+  {
+    "name": "title-asks-not-in-books",
+    "file": "src/lib/searches/work.ts",
+    "from": "(d.outcome !== \"checking\" && !titled && !asks)",
+    "to": "(d.outcome !== \"checking\" && !titled)",
+    "about": "A car held for its title alone isn't on the PC's work list."
+  },
+  {
+    "name": "recover-back-every-run",
+    "file": "src/lib/searches/recover.ts",
+    "from": "return was && !was.back ? {",
+    "to": "return was ? {",
+    "about": "A recovered car is reported as newly back on every run."
+  },
+  {
+    "name": "recover-never-ends",
+    "file": "src/lib/searches/recover.ts",
+    "from": "const since = was && !was.back ? was.since : now.at;\n  return { since,",
+    "to": "const since = was && !was.back ? was.since : now.at;\n  return { ...was, since,",
+    "about": "A car held a second time keeps the first time's return."
+  },
+  {
+    "name": "alert-promises-a-check",
+    "file": "src/lib/push/alert-state.ts",
+    "from": "if (row && !row.back && (row.state === \"queued\" || row.state === \"running\")) {",
+    "to": "if (row && !row.back) {",
+    "about": "An alert says a check is coming when nothing is in line."
+  },
+  {
+    "name": "title-open-branded-copy",
+    "file": "src/lib/searches/review.ts",
+    "from": "!r.flags.some((f) => f.text.startsWith(BRANDED_COPY_FLAG) || f.text.startsWith(PAGE_WORDS_FLAG));",
+    "to": "!r.flags.some((f) => f.text.startsWith(PAGE_WORDS_FLAG));",
+    "about": "A car whose copy says salvage waits for a title check that can't clear it."
+  },
+  {
+    "name": "recovered-note-swallowed",
+    "file": "src/lib/push/policy.ts",
+    "from": "return at ? `back:${at}:${noteKey(url, title, lines)}`.slice(0, 300) : noteKey(url, title, lines);",
+    "to": "return at ? noteKey(url, title, lines) : noteKey(url, title, lines);",
+    "about": "The note of a car's return is taken for the note already sent."
+  },
+  {
+    "name": "title-asks-on-no-page",
+    "file": "src/lib/searches/best.ts",
+    "from": "x.decision.code === \"title-risk\" && titleOpen(x.r)",
+    "to": "x.decision.code === \"title-risk\" && !!x.r.tier && titleOpen(x.r)",
+    "about": "A car held for its title with no price rating is on no page."
+  },
+  {
+    "name": "held-rows-cost-answers",
+    "file": "src/lib/searches/collector-run.ts",
+    "from": "JSON.stringify([pages, fits, listed, ...",
+    "to": "JSON.stringify([pages, fits, listed, cleanRecoverRows(recover), ...",
+    "about": "The held cars' records take the room of a run's deep checks."
+  },
+  {
+    "name": "stale-car-recovers",
+    "file": "src/lib/searches/work.ts",
+    "from": "d.outcome === \"unavailable\" || d.code === \"offer-stale\" || d.code === \"not-confirmed\"",
+    "to": "false",
+    "about": "A car not seen for a day counts as recovered when it's seen again."
+  },
+  {
+    "name": "title-lane-forgets",
+    "file": "src/lib/searches/deep-plan.ts",
+    "from": "d.lane === \"title\" && d.at",
+    "to": "d.lane === undefined && false && d.at",
+    "about": "The three title checks a day aren't counted."
+  },
+  {
+    "name": "recovered-before-alert",
+    "file": "src/lib/push/alert-state.ts",
+    "from": "const back = later(row?.since) && later(row?.back);",
+    "to": "const back = row?.back ?? null;",
+    "about": "An alert is called recovered for something that happened before it was sent."
+  },
+  {
+    "name": "old-line-speaks",
+    "file": "src/lib/push/alert-state.ts",
+    "from": "{ ...then, state: \"done\", retry: undefined }",
+    "to": "then",
+    "about": "An older run's line of checks is told as today's."
+  },
+  {
+    "name": "record-any-age",
+    "file": "src/lib/searches/review.ts",
+    "from": " && now.getTime() - at < POLICY.titleDays * 86_400_000;",
+    "to": ";",
+    "about": "A clean title record of any age settles a title in question."
+  },
+  {
+    "name": "first-alert-recovered",
+    "file": "src/lib/push/alert-state.ts",
+    "from": "later(row?.since) && later(row?.back)",
+    "to": "later(row?.back)",
+    "about": "A first alert says its car was withdrawn and came back."
+  },
+  {
+    "name": "recovered-crowds-out-held",
+    "file": "src/lib/searches/recover.ts",
+    "from": "Number(!!a.recover!.back) - Number(!!b.recover!.back)",
+    "to": "Number(!!b.recover!.back) - Number(!!a.recover!.back)",
+    "about": "The cars that came back take the held cars' room in the run report."
+  },
+  {
+    "name": "recorded-title-called-missing",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "doubt && (title.state === \"record\" || title.state === \"summary\") ?",
+    "to": "doubt && false ?",
+    "about": "A dated clean title is said to be missing."
+  },
+  {
+    "name": "empty-held-list-lost",
+    "file": "src/lib/searches/collector-run.ts",
+    "from": "if (recover) run.recover = held;",
+    "to": "if (recover?.length) run.recover = held;",
+    "about": "A run with nothing held lets an older run's list speak."
+  },
+  {
+    "name": "price-box-sold-unread",
+    "file": "src/lib/searches/listed.ts",
+    "from": "if (pricedSold(text, model)) return",
+    "to": "if (false) return",
+    "about": "A dealer page that says Sold where the price goes reads as listed."
   }
 ]
