@@ -4,6 +4,7 @@
  * words it came from, so the page can show "you said: …".
  */
 
+import { HAD_IT, inspected } from "./inspected";
 import { milesReadings } from "@/lib/seller-replies";
 
 export type Fact =
@@ -18,7 +19,7 @@ export type Fact =
   | { kind: "title"; value: "clean" | "salvage" | "rebuilt" | "flood"; quote: string }
   | { kind: "docFee"; value: number; quote: string }
   /** What the buyer's own mechanic found ("my mechanic said it's fine", "inspection found worn brakes"). */
-  | { kind: "inspection"; value: "passed" | "issues"; quote: string }
+  | { kind: "inspection"; value: "passed" | "issues"; quote: string; /** The buyer tapped Yes: their own mechanic saw this car. */ inPerson?: true }
   | { kind: "usage"; value: "rental" | "fleet"; quote: string }
   /** A price guide value the person looked up ("KBB says 13,200", "Edmunds private party 12,500"). Trade-in is kept only to explain why it isn't used. */
   | { kind: "guide"; value: number; name: string; guide: "retail" | "private" | "trade" | "unknown"; quote: string };
@@ -132,18 +133,12 @@ export function factsFromSentence(raw: string): Fact[] {
       out.push({ kind: "guide", value: v, name: guideName, guide: kind, quote: quote(g) });
     }
   }
-  // The buyer's own inspection: passed, or what it found (the person's words are kept for the offer).
-  if (/\b(?:mechanic|inspection|inspector|ppi|pre-?purchase)\b/i.test(text) && !/\b(?:inspection list|get an? inspection|book an? inspection|allow (?:an )?inspection)\b/i.test(text)) {
-    const GOOD = /\b(?:passed|went (?:well|fine|great)|all good|looks? (?:good|fine|great)|checked out|no (?:issues|problems)|found nothing|nothing (?:wrong|major)|(?:is|was|it'?s|its) (?:fine|ok(?:ay)?|solid|clean)|(?:good|great) (?:shape|condition))\b/i;
-    const BAD = /\b(?:found|needs?|leak(?:s|ing)?|worn|bad|broken|issues?|problems?|rust(?:y)?|replace(?:d|ment)?|cracked|failing|codes?|damage|repair)\b/i;
-    const sentence = text.split(/(?<=[.!?])\s+/).find((x) => /\b(?:mechanic|inspection|inspector|ppi|pre-?purchase)\b/i.test(x)) ?? text;
-    const good = GOOD.exec(sentence);
-    // "No issues", "nothing wrong": every reassuring phrase is taken out before looking for problems.
-    const bad = BAD.exec(sentence.replace(new RegExp(GOOD.source, "gi"), ""));
+  // The buyer's own inspection: passed, or what it found (the person's words are kept for the offer). Never the seller's.
+  const look = inspected(HAD_IT.test(whole) ? whole : text);
+  if (look?.whose === "mine" && look.result) {
     // "my mechanic found worn brakes" → "worn brakes": the finding itself, said once.
-    const finding = sentence.trim().replace(/^(?:my |the |our )?(?:mechanic|inspector|inspection|ppi|pre-?purchase inspection)\s+(?:found|said|says|shows|showed|turned up)\s+(?:that\s+)?(?:it\s+(?:has|needs)\s+)?/i, "").slice(0, 200);
-    if (bad) out.push({ kind: "inspection", value: "issues", quote: finding });
-    else if (good) out.push({ kind: "inspection", value: "passed", quote: sentence.trim().slice(0, 200) });
+    const finding = look.sentence.replace(/^(?:my |the |our )?(?:mechanic|inspector|inspection|ppi|pre-?purchase inspection)\s+(?:found|said|says|shows|showed|turned up)\s+(?:that\s+)?(?:it\s+(?:has|needs)\s+)?/i, "");
+    out.push({ kind: "inspection", value: look.result, quote: (look.result === "issues" ? finding : look.sentence).slice(0, 200) });
   }
   // The dealer's doc fee ("doc fee is 499", "added a $899 doc fee").
   const doc = /\bdoc(?:ument(?:ation|ary)?)?[ -]?fees?\b(?:\s*(?:is|of|:|=))?\s*\$?\s?(\d{2,4})\b|\$\s?(\d{2,4})\s*(?:dealer\s+)?doc(?:ument(?:ation|ary)?)?[ -]?fee/i.exec(text);
@@ -156,6 +151,18 @@ export function factsFromSentence(raw: string): Fact[] {
   // "KBB private party value" describes the guide's number, not who's selling.
   return guide ? out.filter((f) => !(f.kind === "price" && f.value === guide.value) && !(f.kind === "seller" && guide.quote.toLowerCase().includes(f.quote.toLowerCase()))) : out;
 }
+
+export type Passed = Extract<Fact, { kind: "inspection" }>;
+/**
+ * A clean inspection ticks off the one check that matters most, and no reading of words is sure enough for that ("my
+ * mechanic said the dealer inspected it, no issues"). So it's held until the buyer says yes to a plain question; what
+ * was found wrong is kept at once, because a problem never makes a car look safer.
+ */
+export function holdPass(facts: Fact[]): { now: Fact[]; pass: Passed | null } {
+  const unsure = (f: Fact): f is Passed => f.kind === "inspection" && f.value === "passed" && !f.inPerson;
+  return { now: facts.filter((f) => !unsure(f)), pass: facts.find(unsure) ?? null };
+}
+export const IN_PERSON = "Did your own mechanic look at this car in person, and find nothing wrong? The inspection counts as done only if so.";
 
 export const FACT_LABEL: Record<Fact["kind"], string> = {
   auctionSold: "sold at auction for",

@@ -11,6 +11,7 @@ import { checkTitleRead, type TitleRead } from "@/lib/title-read";
 import { checkDash, type DashRead } from "@/lib/ai/dash-read";
 import { checkVin } from "@/lib/vin";
 import type { Told } from "./apply";
+import { holdPass } from "./facts";
 
 const PREFIX = "vv-told:";
 const KEEP_MS = 7 * 86_400_000;
@@ -43,13 +44,21 @@ const valid = (t: unknown): t is Told => {
   return !!o && typeof o.id === "string" && typeof o.label === "string" && o.label.length <= 300 && (o.text === undefined || (typeof o.text === "string" && o.text.length <= 20_000));
 };
 
+/** A clean inspection saved from words alone (before the yes was asked for) isn't brought back; the rest of what was told is. */
+const confirmed = (t: Told): Told[] => {
+  if (!Array.isArray(t.facts)) return [t];
+  const { now, pass } = holdPass(t.facts);
+  if (!pass) return [t];
+  return now.length || t.reply || t.listing || t.auction ? [{ ...t, facts: now.length ? now : undefined }] : [];
+};
+
 export function loadTold(key: string, now = Date.now()): Told[] {
   try {
     const raw = globalThis.localStorage?.getItem(key);
     if (!raw) return [];
     const v = JSON.parse(raw) as { at?: number; told?: unknown };
     if (typeof v.at !== "number" || now - v.at > KEEP_MS || !Array.isArray(v.told)) return [];
-    return v.told.filter(valid).slice(0, MAX_ITEMS);
+    return v.told.filter(valid).slice(0, MAX_ITEMS).flatMap(confirmed);
   } catch {
     return [];
   }

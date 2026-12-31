@@ -71,6 +71,8 @@ export type BreaksReport = {
   complaints: number;
   miles: number | null;
   items: BreaksItem[];
+  /** Every part's own count, most reported first (`items` holds only the few most pressing at this car's miles). */
+  counts?: { key: string; n: number; range: [number, number] | null }[];
   /** When the data was built (YYYY-MM-DD). */
   built: string;
 };
@@ -164,6 +166,12 @@ function bulletinOf(b: RawBulletin): BreaksBulletin {
   };
 }
 
+/** Where most of a part's reports fall, when at least five gave the miles. */
+const rangeOf = (p: RawPart): [number, number] | null => (p.miles && p.miles.length === 3 && p.withMiles >= 5 ? [p.miles[0], p.miles[2]] : null);
+
+/** When owners mostly reported a part, against this car's miles; null when too few reports say. */
+export const whenText = (range: [number, number] | null, miles: number | null): string | null => (range ? whenOf(range, miles).text : null);
+
 function whenOf(range: [number, number] | null, miles: number | null): { where: MilesWhere; text: string } {
   if (!range) return { where: "unknown", text: "Too few of these reports gave the miles to say when it tends to happen." };
   const [lo, hi] = range;
@@ -188,7 +196,7 @@ export function breaksFor(
   const items: BreaksItem[] = y.parts
     .filter((p) => p.n > 0 && !/^unknown/i.test(p.part))
     .map((p) => {
-      const range: [number, number] | null = p.miles && p.miles.length === 3 && p.withMiles >= 5 ? [p.miles[0], p.miles[2]] : null;
+      const range = rangeOf(p);
       const when = whenOf(range, miles);
       return {
         key: p.part,
@@ -206,8 +214,9 @@ export function breaksFor(
     .sort((a, b) => WHERE_RANK[a.where] - WHERE_RANK[b.where] || b.complaints - a.complaints || a.key.localeCompare(b.key))
     .slice(0, max);
   if (items.length === 0) return null;
+  const counts = y.parts.filter((p) => p.n > 0 && !/^unknown/i.test(p.part)).map((p) => ({ key: p.part, n: p.n, range: rangeOf(p) })).sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
   const f = BREAKS_FAMILIES[family];
-  return { family, name: `${car.year} ${f.label}`, maker: f.make, year: car.year, complaints: y.n, miles, items, built: data.built };
+  return { family, name: `${car.year} ${f.label}`, maker: f.make, year: car.year, complaints: y.n, miles, items, counts, built: data.built };
 }
 
 /** The same report for other miles (the buyer corrected them on the page): each window and the order worked out again. */
@@ -224,6 +233,9 @@ export function atMiles(r: BreaksReport | null | undefined, miles: number | null
   return { ...r, miles: m, items };
 }
 
+/** Whether a part is the one owners report most. The list leads with what's pressing at this car's miles, which isn't always it. */
+const isMost = (r: BreaksReport, i: BreaksItem) => i.complaints >= Math.max(...(r.counts?.length ? r.counts.map((x) => x.n) : r.items.map((x) => x.complaints)));
+
 /** The one question for the seller: the most pressing part, and the maker's fix when there is one. */
 export function breaksQuestion(r: BreaksReport | null): string | null {
   const top = r?.items.find((i) => i.where !== "past" || i.bulletins.length) ?? r?.items[0];
@@ -231,7 +243,7 @@ export function breaksQuestion(r: BreaksReport | null): string | null {
   const part = top.detail ? `${top.part.toLowerCase()} (${top.detail})` : top.part.toLowerCase();
   const fix = top.bulletins.find((b) => b.fix);
   const doc = fix ? ` ${r.maker} ${fix.warranty ? "extended the warranty for it" : "issued a service bulletin for it"} (${fix.id}).` : "";
-  return `Owners of the ${r.name} most often report problems with the ${part}.${doc} Has it had any trouble or repairs there, and do you have the records?`;
+  return `Owners of the ${r.name} ${isMost(r, top) ? "most often" : "often"} report problems with the ${part}.${doc} Has it had any trouble or repairs there, and do you have the records?`;
 }
 
 /** One sentence for the verdict's evidence: the most pressing part, its window against this car, and the maker's fix. */
@@ -240,7 +252,7 @@ export function breaksFact(r: BreaksReport | null): string | null {
   if (!r || !top) return null;
   const fix = top.bulletins.find((b) => b.fix);
   const doc = fix ? ` ${r.maker} ${fix.warranty ? "warranty extension" : "bulletin"} ${fix.id} covers it: ask whether it was done.` : "";
-  return `Owners of the ${r.name} most report the ${top.part.toLowerCase()}${top.detail ? ` (${top.detail})` : ""} to NHTSA: ${top.complaints} ${top.complaints === 1 ? "report" : "reports"} (a count of reports, not a failure rate). ${top.whenText}${doc}`;
+  return `Owners of the ${r.name} ${isMost(r, top) ? "most report" : "report"} the ${top.part.toLowerCase()}${top.detail ? ` (${top.detail})` : ""} to NHTSA: ${top.complaints} ${top.complaints === 1 ? "report" : "reports"} (a count of reports, not a failure rate). ${top.whenText}${doc}`;
 }
 
 /** Plain text for the copied checklist. */

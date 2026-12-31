@@ -782,13 +782,30 @@ def snooze_minutes(text: str, now: float | None = None) -> int | None:
     return mins if 1 <= mins <= 1440 else None
 
 
+def has_playwright() -> bool:
+    from importlib.util import find_spec
+    return "playwright" in sys.modules or find_spec("playwright") is not None
+
+
+def own_python() -> Path | None:
+    """The project's own Python (.venv), when it's there and has Playwright."""
+    v = Path(__file__).resolve().parent.parent / ".venv"
+    p = v / "Scripts" / "python.exe"
+    return p if p.exists() and (v / "Lib" / "site-packages" / "playwright").is_dir() else None
+
+
+NO_PLAYWRIGHT = "This Python has no Playwright, which opens the pages. Run: python -m pip install playwright, then python -m playwright install chromium"
+
+
 def windowless_python() -> str:
     """
     The Python a scheduled run uses: pythonw.exe, which opens no console window. With python.exe each run also opened
     a black window of log text next to the pop-up and the corner browser, and closing it killed the run mid-search.
     The pop-up, the strip and the report show the run; its log is still kept (last-run.log, runs\\).
+    Never a Python without Playwright when the project's own has it: `python ... --schedule` in a plain terminal put the
+    tasks on Windows' Python, and the 7 AM run of 2026-12-31 stopped before its first page.
     """
-    p = Path(sys.executable)
+    p = Path(sys.executable) if has_playwright() else own_python() or Path(sys.executable)
     w = p.with_name("pythonw.exe")
     return str(w if p.name.lower() == "python.exe" and w.exists() else p)
 
@@ -1397,6 +1414,17 @@ def watch_words(s: dict, kind: str, hub: str) -> tuple[str, str]:
     if str(s.get("id", "")).startswith("market-"):
         return f"Price data: {where}", f"{s['name'].removeprefix('Market: ')} listings{' ' + band if band else ''}, for typical prices"
     return f"Searching {where}", s["name"]
+
+
+SLOW_TRIES = 12
+
+
+def retry_slow(e: Exception, already: int) -> bool:
+    """
+    Whether a page that failed gets a second try at the end of the run: only one that didn't load in time, and a
+    dozen a run at most. A busy PC did that to 8 pages in a row on Dec 31 and they were left out until the next run.
+    """
+    return already < SLOW_TRIES and "Timeout" in str(e)
 
 
 class Window:
@@ -2135,7 +2163,7 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict, gather=None, send=None
                 # What the page said ruled this car out (its price, its history, not the car asked for): not a failure.
                 tries.pop(key, None)
                 passed.add(key)
-                work_end(state, key, False, "Its page was read, and what it says is counted")
+                work_end(state, key, False, page_word(page))
                 save(STATE, state)
                 errors, nxt = 0, got
                 continue
@@ -2150,7 +2178,7 @@ def deep_checks(cfg: dict, rows: list[dict], state: dict, gather=None, send=None
         if not isinstance(result, dict):
             if ask:
                 tries.pop(key, None)
-                work_end(state, key, False, "Its page was read, and what it says is counted")
+                work_end(state, key, False, page_word(page))
                 save(STATE, state)
             if got.get("stop") and not only:
                 print("Deep check:", got["stop"])
@@ -2506,6 +2534,12 @@ READ_DEEP = """() => {
   const imgs = Array.from(document.images).slice(0, 400).map(i => ({ src: i.currentSrc || i.src || '', w: i.naturalWidth || 0, srcset: i.getAttribute('srcset') || '', data: late(i), other: away(i) || below(i) }));
   return { text: b.slice(0, 100000), links, imgs, final: location.href };
 }"""
+
+
+def page_word(page: dict) -> str:
+    """How a check that ended on its page is noted: a page that refused was never "read" (Dec 31: two bot checks)."""
+    why = page.get("error")
+    return f"Its page couldn't be read ({why})" if why else "Its page was read, and what it says is counted"
 
 
 def gather_request(got) -> dict | None:
@@ -3233,6 +3267,7 @@ def run(view: str = "hidden") -> int:
         win = Window(p, view, status)
         walled: set[str] = set()
         still_walled: list[str] = []
+        slow = 0  # pages that didn't load in time and get a second try (retry_slow)
         cl_plain = True
         # Pages a site's bot check refused, tried once more at the end of the run (retry_wall).
         again: list[tuple[dict, str, str, str]] = []
@@ -3470,7 +3505,12 @@ def run(view: str = "hidden") -> int:
                     continue
                 browse(s, kind, hub, url, False)
             except Exception as e:
-                print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
+                if retry_slow(e, slow):
+                    slow += 1
+                    again.append((s, kind, hub, url))
+                    print(f"{s['name']}: {where_of(kind, hub)}: didn't load in time; trying it again at the end of the run")
+                else:
+                    print(f"{s['name']}: {hub}: skipped ({str(e)[:80]})")
             pause()
         # The pages a bot check refused, once more: the site's home page first (as a person arrives), then its pages.
         tried: set[str] = set()
@@ -3954,6 +3994,9 @@ def schedule(on: bool) -> int:
         subprocess.run(["schtasks", "/Delete", "/TN", FLUSH_TASK, "/F"], capture_output=True, text=True)
         print("Removed." if r.returncode == 0 else r.stderr.strip())
         return r.returncode
+    if not has_playwright() and not own_python():
+        print(NO_PLAYWRIGHT)
+        return 1
     # The nationwide search's slots are 0, 6, 12 and 18 UTC. A start time ending in Z keeps the task there when the clocks
     # change (Windows' "synchronize across time zones"); the first run is the next slot.
     start = pj.start_boundary(time.time())
@@ -4133,6 +4176,12 @@ def main() -> int:
         return 0
     if a.schedule or a.unschedule:
         return schedule(a.schedule)
+    if not has_playwright():
+        # A task still on another Python: the same run, on the one that can do it.
+        if own_python():
+            return subprocess.call([windowless_python(), str(Path(__file__).resolve()), *sys.argv[1:]])
+        print(NO_PLAYWRIGHT)
+        return 1
     if not lock_after_read():
         print("Another collector run is going (a snoozed and a catch-up run can meet): this one stops.")
         return 0

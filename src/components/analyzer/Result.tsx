@@ -21,7 +21,8 @@ import { checklistFor } from "@/lib/inspection";
 import { loadWalk, saveWalk, walkHits, walkItems, type WalkMarks } from "@/lib/walk";
 import { SOURCE_NAME } from "@/lib/evidence/parse";
 import { loadAtCar, loadTold, saveAtCar, saveTold, sellerPrint, toldKey } from "@/lib/assistant/store";
-import { defaultOtdInput, runningFor } from "@/lib/report/costs";
+import { costPerYear, defaultOtdInput, runningFor } from "@/lib/report/costs";
+import { carAgeYears } from "@/lib/car-age";
 import { outTheDoor } from "@/lib/costs/outTheDoor";
 import { DEFAULT_MILES_PER_YEAR } from "@/lib/costs/running";
 import { STATES, zipToState } from "@/lib/geo/zip";
@@ -102,7 +103,7 @@ import { DealerCheck } from "./DealerCheck";
 import { DealerCheckAi } from "./DealerCheckAi";
 import { checkReplies, milesReadings } from "@/lib/seller-replies";
 import { proofPhrase, sellerMessage } from "@/lib/seller-message";
-import { atMiles, breaksQuestion } from "@/lib/breaks/breaks";
+import { atMiles, breaksQuestion, whenText } from "@/lib/breaks/breaks";
 import { knownIssuesFor } from "@/lib/inspection";
 
 const money = (n: number | null) => (n == null ? null : `$${n.toLocaleString("en-US")}`);
@@ -507,6 +508,8 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
   // Everything this check knows, as facts with their trust (the final verdict and the assistant's analyst reason over
   // it), the car's facts for the rules, and the hybrid battery warranty left.
   const { facts, fitCar, fit, battery, historySellers } = evidenceFrom({ a, original, m, decision, answers, checklist, live, history, answer, rules, web, dealerWeb });
+  const carYear = a.decoded?.year ?? m.listing.year ?? null;
+  const breaks = atMiles(m.breaks ?? a.breaks, m.listing.miles);
   const pageCtx: PageContext = {
     facts,
     rules,
@@ -523,7 +526,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     priceHold: selling ? null : milesHold,
     adMiles: original.listing.miles,
     estimate: answer
-      ? { low: answer.low, high: answer.high, label: answer.labelText, open: answer.open, walk: answer.walkAway, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` }
+      ? { low: answer.low, high: answer.high, label: answer.labelText, open: answer.open, walk: answer.walkAway, confidence: answer.confidence, basis: answer.basis === "similar-cars" ? "similar cars for sale" : sources ? "similar cars" : `the ${guide?.name ?? "price guide"} value you quoted` }
       : null,
     auctionSold: auction?.soldPrice ?? null,
     auctionDate: auction?.record?.saleDate ?? null,
@@ -552,13 +555,26 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     replyTips: replyHits.map((h) => ({ title: h.title, suggest: h.suggest })),
     mileage: {
       miles: m.listing.miles ?? reportMiles?.miles ?? null,
-      age: (a.decoded?.year ?? m.listing.year) ? Math.max(1, new Date().getFullYear() - (a.decoded?.year ?? m.listing.year)!) : null,
+      // One age everywhere (lib/car-age): the evidence, the scam rules and the answers give the same miles a year.
+      age: carYear ? Math.max(1, Math.round(carAgeYears(carYear))) : null,
+      year: carYear,
     },
+    // One complaints source: the hybrid's own list when there is one (the "What breaks next" section), else NHTSA's list
+    // for the model year, which can mix the gas and hybrid cars.
     problems: {
-      complaints: a.complaints?.total ?? null,
-      top: (a.complaints?.topComponents ?? []).map((t) => ({ area: t.component, count: t.count })),
+      ...(breaks?.counts?.length
+        ? { complaints: breaks.complaints, who: breaks.name, top: breaks.counts.map((t) => ({ area: t.key, count: t.n, when: whenText(t.range, m.listing.miles) })) }
+        : { complaints: a.complaints?.total ?? null, top: (a.complaints?.topComponents ?? []).map((t) => ({ area: t.component, count: t.count })) }),
       known: knownIssues.map((k) => k.title),
     },
+    battery,
+    recallList: (a.recalls ?? []).map((r) => ({ part: plainRecallAreas([r]), risk: r.consequence, fix: r.remedy })),
+    inspect: breaks?.items.map((i) => i.check) ?? [],
+    perYear: (() => {
+      if (selling || milesHold) return null;
+      const o = costPerYear(m, valuation, sources?.sold ?? sources?.active ?? null, readBuyerZip().state, 3, DEFAULT_MILES_PER_YEAR);
+      return o ? { total: Math.round(o.perYear), running: o.running != null ? Math.round(o.running) : null, miles: DEFAULT_MILES_PER_YEAR, years: 3 } : null;
+    })(),
     feedHistory: hits.filter((f) => f.severity !== "note" && f.area === "car" && FEED_HISTORY.test(f.id) && !/miles|rollback/.test(f.id)).map((f) => f.title),
     priced: !!sources,
     historyRead: answers.damage !== "unknown" || answers.title !== "unknown",
@@ -587,7 +603,7 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
     recallsChecked: proofSum.rating.nhtsa !== "none" || proofSum.rating.maker !== "none",
     crash: a.ratings ? a.ratings.map((r) => ({ version: r.description, overall: r.overall, front: r.front, side: r.side, rollover: r.rollover })) : null,
     recallLookup: goodVin ? (verifyLinks(goodVin, make).find((l) => l.kind === "maker")?.href ?? verifyLinks(goodVin, make)[0]?.href ?? null) : null,
-    sellerMessage: sellerMessage({ carName: carName(m), listing: m.listing, hits, checklist, recallCount: a.recalls?.length ?? null, topComplaint: a.complaints?.topComponents[0]?.component ?? null, knownIssues, phrase, breaksQuestion: breaksQuestion(atMiles(m.breaks ?? a.breaks, m.listing.miles)), batteryOver: battery?.over ?? null }),
+    sellerMessage: sellerMessage({ carName: carName(m), listing: m.listing, hits, checklist, recallCount: a.recalls?.length ?? null, topComplaint: a.complaints?.topComponents[0]?.component ?? null, knownIssues, phrase, breaksQuestion: breaksQuestion(breaks), batteryOver: battery?.over ?? null }),
     dealer: m.listing.sellerType === "dealer",
     // The costs section's own default (your saved ZIP's state); the answer points there for changes.
     otd: (() => {
@@ -1044,6 +1060,35 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
               </>
             }
           />
+          </>
+        )}
+        {/* Open right under the verdict: he asks here, and tells the report what he learns (each item can be undone). */}
+        <Assistant
+          ctx={pageCtx}
+          told={told}
+          onTell={tell}
+          onUndo={(id) => setTold((x) => x.filter((t) => t.id !== id))}
+          onClear={() => setTold([])}
+          storeKey={toldKeyFor}
+          keyFor={keyFor}
+          onAddVin={onRecheck ? (vin) => {
+            // What was told moves with the car: the next check is keyed by its VIN.
+            saveTold(keyFor(vin), told);
+            saveAtCar(keyFor(vin), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
+            onRecheck(`${original.text}\nVIN: ${vin}`);
+          } : null}
+          onProof={(p) => {
+            if (!newProofs(proofs, [p]).added.length) return false;
+            setProofs((x) => [...x, p]);
+            return true;
+          }}
+          onCheckVin={onCheckVin}
+          build={() => reportText(m.listing.url ?? null, true)}
+          guest={guest}
+          ai={AI_MODE}
+        />
+        {!selling && (
+          <>
           {changed?.note && told.length > 0 && (
             <div role="status" className="rounded-lg border border-border bg-surface px-4 py-3 print:hidden">
               <p className="font-semibold">{changed.note.title}</p>
@@ -1057,41 +1102,6 @@ export function Result({ analysis: original, carId = null, pending = null, saveN
           {fit && <RulesFit fit={fit} />}
           </>
         )}
-        <details className="report-tell rounded-lg border border-border bg-surface print:hidden" open={told.length > 0 || undefined}>
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden">
-            <span>
-              Tell VinVerdict what you learn, or ask
-              <span className="block text-sm font-normal text-muted">A seller&apos;s reply, a report, a corrected price: the whole report updates, and each item can be undone.</span>
-            </span>
-            {told.length > 0 && <span className="shrink-0 text-sm font-normal text-muted">{told.length} added</span>}
-          </summary>
-          <div className="px-4 pb-4">
-            <Assistant
-              ctx={pageCtx}
-              told={told}
-              onTell={tell}
-              onUndo={(id) => setTold((x) => x.filter((t) => t.id !== id))}
-              onClear={() => setTold([])}
-              storeKey={toldKeyFor}
-              keyFor={keyFor}
-              onAddVin={onRecheck ? (vin) => {
-                // What was told moves with the car: the next check is keyed by its VIN.
-                saveTold(keyFor(vin), told);
-                saveAtCar(keyFor(vin), { vins: atCarVins, dash, title: titlePaper, seller: sellerName });
-                onRecheck(`${original.text}\nVIN: ${vin}`);
-              } : null}
-              onProof={(p) => {
-                if (!newProofs(proofs, [p]).added.length) return false;
-                setProofs((x) => [...x, p]);
-                return true;
-              }}
-              onCheckVin={onCheckVin}
-              build={() => reportText(m.listing.url ?? null, true)}
-              guest={guest}
-              ai={AI_MODE}
-            />
-          </div>
-        </details>
       </header>
 
       {selling ? (

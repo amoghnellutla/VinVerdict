@@ -4,16 +4,19 @@ import { useEffect, useId, useRef, useState } from "react";
 import { counts, proofMatch } from "@/lib/evidence/combine";
 import { loadThread, saveThread, toldKey } from "@/lib/assistant/store";
 import { goToSection, openAround } from "./reveal";
-import { analyzeCarAction, askCarAction, readHistoryAction } from "@/app/actions/ai";
+import { askCarAction, readHistoryAction } from "@/app/actions/ai";
 import { ExternalLink } from "@/components/ExternalLink";
 import { Turnstile } from "@/components/Turnstile";
-import type { AskAction } from "@/lib/ai/ask";
-import { answerIntent, factsForQuestion, followUps, SMALL_TALK, smallTalk, starters, type Action, type PageContext, type Reply } from "@/lib/assistant/answers";
+import { ASK_LIMITS, type AskTurn } from "@/lib/ai/ask-limits";
+import { answerIntent, followUps, SMALL_TALK, smallTalk, type Action, type PageContext, type Reply } from "@/lib/assistant/answers";
+import { askFacts, sellFacts } from "@/lib/assistant/ask-facts";
+import { asReply, findOut, starters, unknownAnswer } from "@/lib/assistant/direct";
+import { aiReply, answerEach, answerFrom } from "@/lib/assistant/reply";
 import { usableGuide, type Told } from "@/lib/assistant/apply";
-import { factText, type Fact } from "@/lib/assistant/facts";
+import { factText, holdPass, IN_PERSON, type Fact, type Passed } from "@/lib/assistant/facts";
 import { TERMS } from "@/lib/assistant/glossary";
 import { isChat, sellerSide } from "@/lib/assistant/chat";
-import { routeMessage, screenshotFit } from "@/lib/assistant/route";
+import { routeMessage, screenshotFit, type Intent } from "@/lib/assistant/route";
 import { paymentAsk } from "@/lib/seller-demand";
 import { milesReadings } from "@/lib/seller-replies";
 import { buyerMessageReply, SELL_STARTERS, sellAnswer, sellFollowUps } from "@/lib/assistant/sell";
@@ -26,9 +29,7 @@ import { ATTACH_EVENT, TELL_EVENT } from "./KnowsPanel";
 import { DEAL_EVENT } from "./DealSheet";
 
 /** `read`: a history report waiting for the person's tap (and "I'm human" check) to be read closely. */
-type Msg = { id: string; who: "you" | "vv"; text: string; points?: string[]; actions?: Action[]; note?: string; by?: string; vin?: string; read?: { text: string; label: string; thumb: string | null }; quote?: string; next?: string[] };
-
-/** Quick starts shown before the first message. */
+type Msg = { id: string; who: "you" | "vv"; text: string; points?: string[]; actions?: Action[]; note?: string; by?: string; /** The AI wrote the whole answer, not only the why. */ whole?: boolean; vin?: string; read?: { text: string; label: string; thumb: string | null }; quote?: string; next?: string[]; /** The why under the first sentence (a free AI's, checked). */ why?: string; /** The one next step. */ step?: string };
 
 /** How a pasted check is named in the reply. */
 const PROOF_NAME: Partial<Record<string, string>> = {
@@ -38,6 +39,9 @@ const PROOF_NAME: Partial<Record<string, string>> = {
 
 const $ = (n: number) => `$${n.toLocaleString("en-US")}`;
 const uid = () => crypto.randomUUID();
+/** At least 44 px high under a finger, as elsewhere in the app. */
+const TAP = "pointer-coarse:min-h-11";
+const LINK_TAP = `link inline-flex items-center justify-center ${TAP}`;
 
 /** The sections a change shows up in, so they can light up. */
 function changedSections(before: PageContext, after: PageContext): string[] {
@@ -90,25 +94,24 @@ function changes(before: PageContext, after: PageContext): string[] {
   return out;
 }
 
-function aiActions(keys: AskAction[], c: PageContext): Action[] {
-  const out: Action[] = [];
-  for (const k of keys) {
-    // Never suggest a step that's already done.
-    if ((k === "price-check" && c.priced) || (k === "add-history" && c.historyRead)) continue;
-    if (k === "price-check") out.push({ kind: "go", label: "Run the price check", target: "#price-check" });
-    else if (k === "add-history") out.push({ kind: "attach", label: "Add a history report (PDF, Word or screenshot)" });
-    else if (k === "recall-lookup" && c.recallLookup) out.push({ kind: "link", label: "Open the recall lookup", href: c.recallLookup });
-    else if (k === "check-dealers") out.push({ kind: "go", label: "See where it's been listed", target: "#listing-history" });
-    else if (k === "seller-questions" || k === "inspection") out.push({ kind: "go", label: k === "inspection" ? "See the inspection list" : "See the questions to ask", target: "#before-you-buy" });
-  }
-  return out;
+/** The last questions and answers, for a short follow-up ("and the brakes?"). Pasted pages and what was told aren't questions. */
+function turnsOf(thread: Msg[]): AskTurn[] {
+  const out: AskTurn[] = [];
+  thread.forEach((m, i) => {
+    const a = thread[i + 1];
+    if (m.who === "you" && a?.who === "vv" && m.text.length <= ASK_LIMITS.question && !m.text.startsWith("Attached ")) out.push({ q: m.text, a: [a.text, a.why].filter(Boolean).join(" ").slice(0, ASK_LIMITS.turnText) });
+  });
+  return out.slice(-ASK_LIMITS.turns);
 }
 
+/** Questions a section of the page answers in full: its own words, with no AI. */
+const PAGE_ONLY = new Set<Intent>(["recalls", "safety", "fuel", "costs", "ad", "seller", "visit", "offer", "auction", "scam", "who"]);
+
 /**
- * "Tell VinVerdict or ask": one box for messages, pasted pages and screenshots. Most
- * messages are handled on this device with no AI (lib/assistant/route.ts): facts and pasted
- * pages update the whole result at once, with Undo; known questions are answered from the
- * page. A free AI model is used only for open questions and a close read of a history report.
+ * "Ask about this car": one box for questions, messages, pasted pages and screenshots, open right under the verdict.
+ * Facts and pasted pages update the whole result at once, with Undo (lib/assistant/route.ts, no AI). A question gets
+ * its first sentence from code whenever the page knows the answer (lib/assistant/direct.ts), at once and with the AI
+ * off; for the owner a free AI then adds the why under it. A visitor's AI is only for what the page can't answer.
  */
 export function Assistant(props: {
   ctx: PageContext;
@@ -131,7 +134,7 @@ export function Assistant(props: {
   onAddVin?: ((vin: string) => void) | null;
 }) {
   const { ctx, told, onTell, onUndo, onClear, onProof, onCheckVin, build, guest, ai, storeKey, keyFor, onAddVin } = props;
-  // The owner with free AI on: questions go to the AI analyst (lib/verdict/analyst.ts), fact-checked; visitors get the page's answers.
+  // The owner with free AI on: a why is added under code's first sentence. Visitors get code's own.
   const analyst = !!ai && !guest;
   const id = useId();
   // The conversation is kept on this device for this car (lib/assistant/store.ts), like the facts.
@@ -161,7 +164,7 @@ export function Assistant(props: {
     const tell = (e: Event) => {
       const prefill = (e as CustomEvent<string>).detail ?? "";
       setInput(prefill);
-      // The box sits in the folded "Tell VinVerdict what you learn" panel: open it first.
+      // Open any folded panel around the box first.
       openAround(boxRef.current)?.scrollIntoView({ behavior: "smooth", block: "center" });
       requestAnimationFrame(() => {
         const el = boxRef.current;
@@ -223,7 +226,16 @@ export function Assistant(props: {
     if (before) pending.current = { msgId: msg.id, before, said };
     setThread((t) => [...t, msg]);
   };
-  const reply = (r: Reply, by?: string) => say({ text: r.text, points: r.points, actions: r.actions, by, quote: r.quote, next: r.next });
+  const reply = (r: Reply, by?: string) => say({ text: r.text, points: r.points, actions: r.actions, by, quote: r.quote, next: r.next, step: r.step });
+  // Every fact read from words goes through here: a clean inspection never does, it's asked about first.
+  const closeAsk = () => setThread((t) => t.map((m) => (m.actions?.some((x) => x.kind === "inspected") ? { ...m, actions: m.actions.filter((x) => x.kind !== "inspected") } : m)));
+  const tellNow = (t: Told) => {
+    // A problem found since takes the open question away: an old Yes never covers it.
+    if (t.facts?.some((f) => f.kind === "inspection" && f.value === "issues")) closeAsk();
+    const now = t.facts ? holdPass(t.facts).now : [];
+    onTell({ ...t, facts: now.length ? now : undefined });
+  };
+  const askInPerson = (pass: Passed | null) => pass && say({ text: IN_PERSON, actions: [{ kind: "inspected", label: "Yes, nothing wrong", yes: true, quote: pass.quote }, { kind: "inspected", label: "No", yes: false, quote: pass.quote }] });
   const [copied, setCopied] = useState<string | null>(null);
   // Follow-up questions not already asked in this conversation.
   const unasked = (next: string[] | undefined) => (next ?? []).filter((q) => !thread.some((x) => x.who === "you" && x.text.trim().toLowerCase() === q.toLowerCase()));
@@ -235,74 +247,52 @@ export function Assistant(props: {
     return t;
   }
 
-  async function askAi(question: string) {
-    if (!ai) return reply({ ...answerIntent("overview", ctx), text: `Free AI isn't switched on here. From the page: ${answerIntent("overview", ctx).text}` });
+  /**
+   * A question. Code's first sentence shows at once when the page knows the answer (lib/assistant/direct.ts); for the
+   * owner a free AI then adds the why, checked against the same facts on the server, and code's own why stands in when
+   * it can't. What the page can't answer goes to the AI whole, and without it: not known, and how to find out.
+   */
+  async function answer(question: string, intent: Intent | null, disputed = false) {
+    const earlier = turnsOf(thread);
+    // Two questions in one message: each one is answered, or named as not known.
+    const each = disputed ? null : answerEach(question, ctx, earlier.map((t) => t.q));
+    if (each) return each.forEach((r) => reply(r));
+    const { direct: d, page: found } = answerFrom(question, intent, ctx, earlier.map((t) => t.q), disputed);
+    if (d && (!d.ai || !analyst)) return reply(asReply(d));
+    const page = found ? { ...found, next: followUps(intent!, ctx) } : null;
+    if (page && (!analyst || PAGE_ONLY.has(intent!) || ctx.priceHold)) return reply(page);
+    if (!d && !ai) return reply(unknownAnswer(ctx, false, question));
     if (guest && !token) {
       // Answered as soon as Cloudflare's "I'm human" pass arrives: no need to send it again.
       waiting.current = { ask: question };
-      return say({ text: "That one needs the free AI. Confirming you're not a bot (Cloudflare) first, then it's answered straight away. If a box appears below, tick it." });
+      return say({ text: "This page doesn't have that, so the free AI answers it. Confirming you're not a bot (Cloudflare) first, then it's answered straight away. If a box appears below, tick it." });
     }
-    setBusy("Thinking…");
-    const r = await askCarAction({ report: build(), question, earlier: [], token: takeToken() }).catch(() => null);
+    const msg = uid();
+    if (d) setThread((t) => [...t, { id: msg, who: "vv", text: d.lead, step: d.next ?? undefined, quote: d.quote, actions: d.actions }]);
+    setBusy(d ? "Adding the why…" : "Checking the facts…");
+    const facts = ctx.sell ? sellFacts(ctx, question) : askFacts(ctx, question);
+    const r = await askCarAction({ facts, question, lead: d?.lead ?? null, notes: d?.points ?? [], earlier, selling: !!ctx.sell, token: guest ? takeToken() : null }).catch(() => null);
     setBusy(null);
-    if (!r || r.status === "error") {
-      // No AI right now: still answer from the page, and hand over the report for the person's own AI.
-      const page = answerIntent("overview", ctx);
-      return say({
-        text: r?.message ?? "Couldn't reach VinVerdict. Try again.",
-        points: [`Meanwhile, from this page: ${page.text}`],
-        actions: [{ kind: "copy", label: "Copy the report for your own AI", text: build() }, ...page.actions.slice(0, 2)],
-      });
-    }
-    // Facts the AI found in the question (each quoted from it) update the page too.
-    if (r.facts.length) {
-      const facts = r.facts as Fact[];
-      onTell({ id: uid(), label: facts.map(factText).join(", "), facts });
-    }
-    say({ text: r.answer, points: [...r.claims.map((c) => `${c.text} (${c.section === "At a glance" ? "At a glance" : `section ${c.section}`})`), ...(r.unknowns.length ? [`Not in the report: ${r.unknowns.join("; ")}`] : []), ...(r.next ? [`Next: ${r.next}`] : [])], actions: aiActions(r.actions, ctx), by: r.provider }, r.facts.length ? ctx : undefined);
-  }
-
-  /**
-   * The owner's question, answered by the AI analyst from the evidence pack (with any conditions the question states),
-   * fact-checked on the server. A broken rule always leads (the page's own answer says it first). When the analyst
-   * can't answer, the page's own answer (`code`), or for a question the page has no answer for, the report-based AI.
-   */
-  async function askAnalyst(question: string, intent: string | null) {
-    const code = intent ? answerIntent(intent, ctx, question) : null;
-    const facts = factsForQuestion(ctx, question);
-    if (!facts.length) return code ? reply({ ...code, next: followUps(intent!, ctx) }) : askAi(question);
-    setBusy("Thinking it through…");
-    const r = await analyzeCarAction({ facts, question, token: null }).catch(() => null);
-    setBusy(null);
-    if (!r || r.status === "error" || !r.verdict.answer) return code ? reply({ ...code, next: followUps(intent!, ctx) }) : askAi(question);
-    const v = r.verdict;
-    const broken = facts.filter((f) => f.id.startsWith("rule:") && f.weight === "bad");
-    // The rule lead, worded by the page (the same words every time), then the analyst's answer.
-    const lead = broken.length ? answerIntent("price", ctx, question).text : null;
-    const byId = new Map(facts.map((f) => [f.id, f]));
-    say({
-      text: lead ?? v.answer!,
-      points: [
-        ...(lead ? [v.answer!] : []),
-        // The reasons, each with its sources. The decision itself stays the one in the verdict box (one per page).
-        ...v.reasons.slice(0, 4).map((x) => `${x.text} (${[...new Set(x.cites.map((c) => byId.get(c)?.source).filter(Boolean))].join("; ")})`),
-      ],
-      actions: [{ kind: "go", label: "See the verdict", target: "#verdict" }, ...(code?.actions ?? []).filter((x) => !(x.kind === "go" && x.target === "#verdict"))],
-      by: `${r.provider}, checked by VinVerdict`,
-      next: intent ? followUps(intent, ctx) : undefined,
-    });
+    const ok = r?.status === "ok" && r.why.length ? r : null;
+    const by = ok ? `${ok.provider}` : undefined;
+    if (d) return setThread((t) => t.map((m) => (m.id === msg ? { ...m, ...(ok ? { why: ok.why.join(" "), by } : { points: d.points }) } : m)));
+    if (ok) return say({ ...aiReply(ok.why, question, ctx), step: ctx.sell ? ok.next ?? undefined : findOut(question), by, whole: true });
+    // No AI answer: the page's own, or plainly not known. A visitor who used up today's questions is told so.
+    const limit = guest && r?.status === "error" ? r.message : null;
+    const fall = page ?? unknownAnswer(ctx, true, question);
+    reply({ ...fall, points: [...(limit ? [limit] : []), ...fall.points], actions: page ? fall.actions : [...fall.actions, { kind: "copy", label: "Copy the report for your own AI", text: build() }] });
   }
 
   useEffect(() => {
     if (!token || !waiting.current || busy) return;
     const w = waiting.current;
     waiting.current = null;
-    if ("ask" in w) void askAi(w.ask);
+    if ("ask" in w) void answer(w.ask, null);
     else {
       setThread((t) => t.map((x) => (x.read ? { ...x, read: undefined } : x)));
       void closeRead(w.read.text, w.read.label, w.read.thumb);
     }
-    // askAi reads the latest token itself; only a new token should trigger this.
+    // `answer` reads the latest token itself; only a new token should trigger this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -361,7 +351,7 @@ export function Assistant(props: {
       case "auction": {
         const r = route.record;
         const sold = route.facts[0]?.kind === "auctionSold" ? route.facts[0].value : r.soldPrice;
-        onTell({ id: uid(), label: `Auction record${r.house ? ` (${r.house})` : ""}${sold ? `, sold for ${$(sold)}` : ""}`, auction: { ...r, soldPrice: sold ?? null }, text });
+        tellNow({ id: uid(), label: `Auction record${r.house ? ` (${r.house})` : ""}${sold ? `, sold for ${$(sold)}` : ""}`, auction: { ...r, soldPrice: sold ?? null }, text });
         return say({
           text: "Added the auction record. It's a wholesale dealer auction, which is normal for trade-ins and unsold cars, not a salvage auction.",
           points: [
@@ -378,7 +368,7 @@ export function Assistant(props: {
       }
       case "listing": {
         const l = route.listing;
-        onTell({ id: uid(), label: "Listing you pasted", listing: l, text });
+        tellNow({ id: uid(), label: "Listing you pasted", listing: l, text });
         return say({ text: "Added the listing: it fills in what the check didn't know, and its words are checked for warning signs.", points: [l.price && `Price ${$(l.price)}`, l.miles && `${l.miles.toLocaleString("en-US")} miles`, l.sellerType !== "unknown" && `Seller: ${l.sellerType}`].filter((x): x is string => !!x) }, before);
       }
       case "add-vin": {
@@ -394,18 +384,19 @@ export function Assistant(props: {
       case "chat": {
         if (!route.seller.trim()) return say({ text: "That looks like a chat, but there's nothing from the seller in it yet. Paste it again once they've replied." });
         const lines = route.seller.split("\n").length;
-        onTell({ id: uid(), label: `Chat with the seller (${lines} line${lines === 1 ? "" : "s"} from them)`, reply: route.seller, facts: route.facts.length ? route.facts : undefined });
+        tellNow({ id: uid(), label: `Chat with the seller (${lines} line${lines === 1 ? "" : "s"} from them)`, reply: route.seller, facts: route.facts.length ? route.facts : undefined });
         return say({
           text: `Read as your chat with the seller. Their side (${lines} line${lines === 1 ? "" : "s"}) is checked for warning signs and for stories that change from the ad${route.facts.length ? `, and what they said is applied: ${route.facts.map(factText).join("; ")}` : ""}.`,
           actions: [{ kind: "go", label: "See the seller checks", target: "#before-you-buy" }],
         }, before, true);
       }
       case "said": {
+        const { now: heard, pass } = holdPass(route.facts);
         // The chip already says "Seller said": the person's own "Seller said:" isn't repeated in it.
         const body = text.replace(/^\s*(?:the\s+)?(?:seller|dealer)\s+(?:said|says|wrote|texted|replied)\s*[:,-]?\s*/i, "") || text;
         const short = body.length > 60 ? `${body.slice(0, 57)}…` : body;
         const id = uid();
-        onTell({ id, label: `Seller said: "${short}"`, reply: text, facts: route.facts.length ? route.facts : undefined });
+        tellNow({ id, label: `Seller said: "${short}"`, reply: text, facts: heard.length ? heard : undefined });
         // Pasted without "the seller said", asking for money before the car is seen: warned at once, never reassured,
         // and the person can say the words were theirs.
         if (route.demand) {
@@ -438,7 +429,7 @@ export function Assistant(props: {
         }
         // Miles against the ad's: the conflict is named, and nothing is priced on either reading.
         const ad = route.miles?.ad ?? ctx.adMiles ?? null;
-        const claimed = route.miles?.said ?? route.facts.filter((f) => f.kind === "miles").map((f) => f.value);
+        const claimed = route.miles?.said ?? heard.filter((f) => f.kind === "miles").map((f) => f.value);
         const offAd = ad != null && claimed.some((n) => Math.abs(n - ad) > Math.max(3_000, ad * 0.1));
         if (offAd || (route.miles && claimed.length > 1)) {
           const fmt = (n: number) => `${n.toLocaleString("en-US")} miles`;
@@ -450,19 +441,26 @@ export function Assistant(props: {
             actions: [{ kind: "go", label: "See the seller checks", target: "#before-you-buy" }],
           }, before, true);
         }
-        return say({
-          text: route.facts.length
-            ? `Got it: ${route.facts.map(factText).join("; ")}. Also checked as the seller's words, for warning signs and stories that change.`
+        say({
+          text: heard.length
+            ? `Got it: ${heard.map(factText).join("; ")}. Also checked as the seller's words, for warning signs and stories that change.`
             : "Got it. Checked as the seller's words, for warning signs and stories that change from the ad.",
           actions: [{ kind: "go", label: "See the seller checks", target: "#before-you-buy" }],
         }, before, true);
+        askInPerson(pass);
+        // Asked in the same message ("seller said clean title. should i buy it"): answered from the records, not from that.
+        if (route.asks) await answer(text, route.asks.intent);
+        return;
       }
       case "facts": {
         // A trade-in value is what a dealer pays you, not a buying price: explained, never applied.
         const trade = route.facts.some((f) => f.kind === "guide" && f.guide === "trade");
-        const facts = route.facts.filter((f) => !(f.kind === "guide" && (f.guide === "trade" || !usableGuide(f.name))));
+        // Repeated inside a question ("they won't go under 9,995, still worth it?"), what the page already has isn't news.
+        const known = (f: Fact) => route.question && ((f.kind === "price" && f.value === ctx.price) || (f.kind === "miles" && f.value === ctx.mileage.miles));
+        const { now: heard, pass } = holdPass(route.facts);
+        const facts = heard.filter((f) => !known(f) && !(f.kind === "guide" && (f.guide === "trade" || !usableGuide(f.name))));
         if (facts.length) {
-          onTell({ id: uid(), label: facts.map(factText).join(", "), facts });
+          tellNow({ id: uid(), label: facts.map(factText).join(", "), facts });
           say({ text: `Got it: ${facts.map(factText).join("; ")}. Applied to the whole page (marked "you told VinVerdict"; undo it below).` }, before);
         }
         if (route.facts.some((f) => f.kind === "guide" && !usableGuide(f.name))) {
@@ -476,8 +474,8 @@ export function Assistant(props: {
         if (facts.some((f) => f.kind === "docFee") && !dealerNow) {
           say({ text: "Noted, but a doc fee is a dealer's charge and this looks like a private sale, so out the door doesn't include it. If it is a dealer, say \"it's a dealer car\" and it's added." });
         }
-        if (route.intent) return reply(answerIntent(route.intent, ctx, text));
-        if (route.question) return askAi(text);
+        askInPerson(pass);
+        if (route.question) return answer(text, route.intent);
         return;
       }
       case "term": {
@@ -485,15 +483,13 @@ export function Assistant(props: {
         return reply({ text: t.text, points: t.points ?? [], actions: [], next: followUps("next", ctx) });
       }
       case "intent":
-        // Price and offer questions while the miles are disputed get the page's own hold, never an AI's take.
-        if (analyst && !held(route.intent)) return askAnalyst(text, route.intent);
-        return reply({ ...answerIntent(route.intent, ctx, text), next: followUps(route.intent, ctx) });
-      case "intents": {
-        if (analyst && !route.intents.some(held)) return askAnalyst(text, route.intents[0]);
-        // One reply per question; the follow-ups go under the last one.
-        route.intents.forEach((i, n) => reply({ ...answerIntent(i, ctx, text), next: n === route.intents.length - 1 ? followUps(i, ctx) : undefined }));
-        return;
-      }
+        return answer(text, route.intent);
+      case "dispute":
+        // "The ad says no accidents": the seller's word against the page's records. Answered, never applied.
+        return answer(text, null, true);
+      case "intents":
+        // One reply per question, each with its own first sentence, from the page.
+        return answer(text, route.intents[0]);
       case "link":
         return say({
           text: `VinVerdict doesn't open links (${route.host} and most sites block it, and it keeps you safe). Open the listing, press Ctrl+A then Ctrl+C (on a phone: Select all, Copy), and paste the page here.`,
@@ -502,12 +498,8 @@ export function Assistant(props: {
       case "small-talk":
         return reply(smallTalk(text));
       case "ai":
-        return analyst ? askAnalyst(text, null) : askAi(text);
+        return answer(text, null);
     }
-  }
-
-  function held(intent: string): boolean {
-    return !!ctx.priceHold && (intent === "price" || intent === "offer");
   }
 
   async function send() {
@@ -578,7 +570,7 @@ export function Assistant(props: {
       setThread((t) => t.map((m) => (m.actions?.some((x) => x.kind === "as" && x.text === a.text) ? { ...m, actions: [] } : m)));
       if (a.as === "chat") {
         const seller = isChat(a.text) ? sellerSide(a.text) : a.text;
-        onTell({ id: uid(), label: "Screenshot of the seller's messages", reply: seller });
+        tellNow({ id: uid(), label: "Screenshot of the seller's messages", reply: seller });
         return say({ text: "Checked as the seller's words, for warning signs and stories that change from the ad.", actions: [{ kind: "go", label: "See the seller checks", target: "#before-you-buy" }] }, before, true);
       }
       if (a.as === "report") {
@@ -589,13 +581,20 @@ export function Assistant(props: {
       }
       const l = parseListing(a.text);
       if (l.vin && ctx.vin && l.vin !== ctx.vin) return say({ text: `That's a different car (VIN ${l.vin}). Nothing was added to this one.`, vin: l.vin });
-      onTell({ id: uid(), label: "Listing screenshot", listing: l, text: a.text });
+      tellNow({ id: uid(), label: "Listing screenshot", listing: l, text: a.text });
       return say({ text: "Added the listing: it fills in what the check didn't know, and its words are checked for warning signs." }, before);
     }
     if (a.kind === "mine") {
       onUndo(a.told);
       setThread((t) => t.map((m) => (m.actions?.some((x) => x.kind === "mine" && x.told === a.told) ? { ...m, actions: m.actions.filter((x) => x.kind !== "mine") } : m)));
       return say({ text: "Undone: it's no longer counted as the seller's words. Either way, don't send money, a deposit or a gift card before you've seen the car, its title and the seller's ID in person; pay at a bank once it all checks out." });
+    }
+    if (a.kind === "inspected") {
+      closeAsk();
+      if (!a.yes) return say({ text: "Then the inspection still counts as not done. Have your own mechanic see the car on a lift before you pay.", actions: [{ kind: "go", label: "See the inspection list", target: "#before-you-buy" }] });
+      const f: Passed = { kind: "inspection", value: "passed", quote: a.quote, inPerson: true };
+      onTell({ id: uid(), label: factText(f), facts: [f] });
+      return say({ text: `Got it: ${factText(f)}. Applied to the whole page (marked "you told VinVerdict"; undo it below).` }, ctx);
     }
     if (a.kind === "copy") {
       void navigator.clipboard?.writeText(a.text).then(() => setCopied(a.text), () => setCopied(null));
@@ -605,59 +604,46 @@ export function Assistant(props: {
   }
 
   return (
-    <section className="rounded-lg border border-accent/40 px-4 py-4 print:hidden" aria-labelledby={`${id}-t`}>
-      <h2 id={`${id}-t`} className="text-lg font-semibold">Tell VinVerdict or ask</h2>
-      <p className="mt-1 max-w-2xl text-sm text-muted">
-        {ctx.sell
-          ? <>Selling it: ask what it&apos;s worth or how to sell it safely, or paste a buyer&apos;s messages (or screenshots of them) to check them for scams. An Edmunds value you quote prices it. The whole result updates.</>
-          : <>Paste the seller&apos;s messages, the Carfax or an auction record (or screenshots of them), or say what you know (&quot;he&apos;d take 13,500&quot;). The whole result updates.</>}{" "}
-        Most answers come from this page{ai ? "; a free AI (GLM by Z.ai, or Gemini or Groq) helps only with open questions and may keep what's sent" : ""}.
-      </p>
-
-      {thread.length === 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {(ctx.sell ? SELL_STARTERS : starters(ctx)).map((s) => (
-            <button key={s} type="button" className="btn btn-secondary text-sm" disabled={!!busy} onClick={() => { setThread((t) => [...t, { id: uid(), who: "you", text: s }]); void handle(s, "Question", null); }}>
-              {s}
-            </button>
-          ))}
-          {!ctx.historyRead && <button type="button" className="btn btn-secondary text-sm" disabled={!!busy} onClick={() => fileRef.current?.click()}>Add the Carfax (PDF, Word or screenshot)</button>}
-        </div>
-      )}
+    <section className="rounded-lg border border-border-strong bg-surface px-4 py-4 print:hidden" aria-labelledby={`${id}-t`}>
+      <h2 id={`${id}-t`} className="text-lg font-semibold">{ctx.sell ? "Ask about selling it" : "Ask about this car"}</h2>
 
       {told.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2" aria-label="What you've told VinVerdict">
           {told.map((t) => (
             <li key={t.id} className="tag flex max-w-full items-center gap-2 whitespace-normal border border-accent/40">
               <span className="min-w-0 [overflow-wrap:anywhere]">{t.reply ? t.label : `You: ${t.label}`}</span>
-              <button type="button" className="link text-xs" onClick={() => onUndo(t.id)} aria-label={`Undo: ${t.label}`}>Undo</button>
+              <button type="button" className={`${LINK_TAP} pointer-coarse:min-w-11 text-xs`} onClick={() => onUndo(t.id)} aria-label={`Undo: ${t.label}`}>Undo</button>
             </li>
           ))}
           {told.length > 1 && (
             <li>
-              <button type="button" className="link text-xs" onClick={() => { onClear(); setThread([]); }}>Clear all</button>
+              <button type="button" className={`${LINK_TAP} pointer-coarse:min-w-11 text-xs`} onClick={() => { onClear(); setThread([]); }}>Clear all</button>
             </li>
           )}
         </ul>
       )}
 
+      {/* Always on the page, so the first answer is read out too (a region added with its text often isn't). */}
+      <div aria-live="polite">
       {thread.length > 0 && (
-        <ol ref={listRef} className="mt-4 space-y-3" aria-live="polite">
+        <ol ref={listRef} className="mt-4 space-y-3">
           {thread.map((m) => (
             <li key={m.id} className={m.who === "you" ? "ml-auto max-w-[85%] rounded-lg bg-surface-muted px-3 py-2" : "max-w-[95%]"}>
               <p className={m.who === "you" ? "whitespace-pre-line text-sm" : "whitespace-pre-line"}>{m.text}</p>
+              {m.why && <p className="mt-1">{m.why}</p>}
               {m.points && m.points.length > 0 && (
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-muted">{m.points.map((p, i) => <li key={i}>{p}</li>)}</ul>
               )}
               {m.quote && <blockquote className="mt-2 whitespace-pre-line rounded-md border-l-4 border-accent bg-surface-muted px-3 py-2 text-sm">{m.quote}</blockquote>}
+              {m.step && <p className="mt-2"><span className="font-semibold">Next:</span> {m.step}</p>}
               {m.note && <p className="mt-1 rounded-md bg-good-soft px-2 py-1 text-sm text-good">{m.note}</p>}
               {m.actions && m.actions.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {m.actions.filter((a) => a.label).map((a, i) =>
                     a.kind === "link" ? (
-                      <ExternalLink key={i} href={a.href} className="btn btn-secondary text-sm">{a.label}</ExternalLink>
+                      <ExternalLink key={i} href={a.href} className={`btn btn-secondary text-sm ${TAP}`}>{a.label}</ExternalLink>
                     ) : (
-                      <button key={i} type="button" className="btn btn-secondary text-sm" onClick={() => act(a)}>{a.kind === "copy" && copied === a.text ? "Copied" : a.label}</button>
+                      <button key={i} type="button" className={`btn btn-secondary text-sm ${TAP}`} onClick={() => act(a)}>{a.kind === "copy" && copied === a.text ? "Copied" : a.label}</button>
                     ),
                   )}
                 </div>
@@ -665,7 +651,7 @@ export function Assistant(props: {
               {m.read && (
                 <button
                   type="button"
-                  className="btn btn-primary mt-2 text-sm"
+                  className={`btn btn-primary mt-2 text-sm ${TAP}`}
                   disabled={!!busy || (guest && !token)}
                   onClick={() => {
                     const r = m.read!;
@@ -678,27 +664,28 @@ export function Assistant(props: {
               )}
               {m.id === thread[thread.length - 1]?.id && !busy && unasked(m.next).length > 0 && (
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  <span className="text-muted">Next:</span>
+                  <span className="text-muted">You could ask:</span>
                   {unasked(m.next).map((q) => (
-                    <button key={q} type="button" className="link" onClick={() => { setThread((t) => [...t, { id: uid(), who: "you", text: q }]); void handle(q, "Question", null); }}>{q}</button>
+                    <button key={q} type="button" className={`${LINK_TAP} text-left`} onClick={() => { setThread((t) => [...t, { id: uid(), who: "you", text: q }]); void handle(q, "Question", null); }}>{q}</button>
                   ))}
                 </div>
               )}
               {m.vin && onCheckVin && (
-                <button type="button" className="btn btn-secondary mt-2 text-sm" onClick={() => onCheckVin(m.vin!)}>Check that car instead</button>
+                <button type="button" className={`btn btn-secondary mt-2 text-sm ${TAP}`} onClick={() => onCheckVin(m.vin!)}>Check that car instead</button>
               )}
-              {m.by && <p className="mt-1 text-xs text-muted">Answered by {m.by}, from this page&apos;s report. Check anything important yourself.</p>}
+              {m.by && <p className="mt-1 text-xs text-muted">{m.whole ? "This answer is" : "The why is"} by a free AI ({m.by}), checked against this page. Check anything important yourself.</p>}
             </li>
           ))}
         </ol>
       )}
+      </div>
       {busy && <p className="mt-3 text-sm text-muted" role="status">{busy}</p>}
 
-      <label htmlFor={id} className="sr-only">Tell VinVerdict or ask</label>
+      <label htmlFor={id} className="sr-only">Your question, or what the seller said</label>
       <textarea
         ref={boxRef}
         id={id}
-        rows={3}
+        rows={2}
         maxLength={20_000}
         value={input}
         onChange={(e) => setInput(e.target.value)}
@@ -708,16 +695,31 @@ export function Assistant(props: {
             void send();
           }
         }}
-        placeholder={ctx.sell ? `"Edmunds private party 16,000", "is this buyer a scam?", or paste their messages` : `"He'd take 13,500", "is this a scam?", or paste their messages`}
-        className="field mt-4 w-full"
+        placeholder={ctx.sell ? "What's it worth? Or paste a buyer's messages" : "Ask, or paste the seller's messages"}
+        className="field mt-3 block w-full text-base"
       />
       {ai && guest && <div className="mt-2"><Turnstile key={attempt} action="ai" onToken={setToken} /></div>}
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        <button type="button" className="btn btn-primary" disabled={!input.trim() || !!busy} onClick={() => void send()}>Send</button>
-        <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => fileRef.current?.click()}>Attach a file (PDF, Word, screenshot)</button>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" className={`btn btn-primary ${TAP}`} disabled={!input.trim() || !!busy} onClick={() => void send()}>Ask</button>
+        <button type="button" className={`btn btn-secondary ${TAP}`} disabled={!!busy} onClick={() => fileRef.current?.click()}>Attach a file</button>
         <input ref={fileRef} type="file" accept={FILE_ACCEPT} multiple className="sr-only" tabIndex={-1} aria-label="Attach screenshots, a PDF or a Word file" onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
-        {ai && guest && <span className="text-xs text-muted">The free AI is used only when needed (5 a day per visitor).</span>}
       </div>
+
+      {thread.length === 0 && (
+        <ul className="mt-3 flex flex-wrap gap-2" aria-label="Questions to start with">
+          {(ctx.sell ? SELL_STARTERS : starters(ctx)).map((s) => (
+            <li key={s}>
+              <button type="button" className={`btn btn-secondary text-left text-sm ${TAP}`} disabled={!!busy} onClick={() => { setThread((t) => [...t, { id: uid(), who: "you", text: s }]); void handle(s, "Question", null); }}>{s}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 max-w-2xl text-sm text-muted">
+        {ctx.sell
+          ? <>Paste a buyer&apos;s messages (or screenshots) to check them for scams. An Edmunds value you quote prices it.</>
+          : <>Learned something? Paste the seller&apos;s reply or the Carfax, attach a PDF or screenshot, or say it (&quot;he&apos;d take 13,500&quot;): the whole report updates, and you can undo it.</>}
+        {ai && <> Answers come from this page{guest ? "; for a question it can't answer, a free AI (Gemini, Groq or GLM, 5 a day) may keep what's sent" : "; a free AI (Gemini, Groq or GLM) adds the why and may keep what's sent"}.</>}
+      </p>
     </section>
   );
 }

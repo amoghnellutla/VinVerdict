@@ -1,15 +1,16 @@
 /**
- * "Tell VinVerdict or ask": works out what a message is, with no AI (PLAN.md "assistant").
+ * "Ask about this car": works out what a message is, with no AI (PLAN.md "assistant").
  * Pure. The order matters:
  *   1. a wholesale auction record (its own labels: MMR, CR grade, consignor…)
  *   2. a history report or check page that VinVerdict can read (Carfax, AutoCheck, NICB, recalls, NMVTIS)
  *   3. another listing for this car (or a different car)
  *   4. facts in a sentence ("sold at auction for 9,100")
  *   5. a question VinVerdict can answer from the page itself
- *   6. small talk, or too little to act on
- *   7. only then: a free AI model (an open question, or a sentence the patterns can't read)
+ *   6. small talk: a greeting, thanks, something off-topic, or no words at all
+ *   7. anything else is a question about this car: code's direct answer (./direct), or a free AI model
  */
 
+import { HAD_IT } from "./inspected";
 import { toEnglish } from "@/lib/dealsheet/spanish";
 import { readProof, type ProofSource } from "@/lib/evidence/parse";
 import { parseListing, type ParsedListing } from "@/lib/listing/parse";
@@ -21,6 +22,8 @@ import { milesReadings } from "@/lib/seller-replies";
 import { isChat, sellerSide } from "./chat";
 import { termIn } from "./glossary";
 import { factsFromSentence, isQuestion, type Fact } from "./facts";
+import { offPage, topicOf } from "./topics";
+import { fromSpanish, plainAsk } from "./wording";
 
 export type Intent = "overview" | "offer" | "price" | "seller" | "recalls" | "history" | "next" | "auction" | "costs" | "fuel" | "scam" | "who" | "visit" | "problems" | "miles" | "safety" | "ad";
 
@@ -46,11 +49,15 @@ export type Route =
       miles?: { ad: number | null; said: number[] };
       /** Money asked for with nothing yet saying what for ("Zelle me $75."): cautioned, and kept pending for the next message. */
       payAsk?: { amount: number | null; method: string | null; quote: string };
+      /** The message asks about it too ("seller said clean title. should i buy it"): kept as the seller's words, then answered. */
+      asks?: { intent: Intent | null };
     }
   /** A pasted or screenshotted conversation with the seller: their side, checked like a reply. */
   | { kind: "chat"; seller: string; facts: Fact[] }
   /** The dealer's numbers: sent to "Check the dealer's numbers". */
   | { kind: "deal-sheet" }
+  /** "The ad says no accidents tho": what the seller claims, against the page. Answered, never applied as a fact. */
+  | { kind: "dispute" }
   | { kind: "small-talk" }
   /** A pasted link: VinVerdict doesn't open listing links, so ask for the page's text. */
   | { kind: "link"; host: string }
@@ -96,13 +103,23 @@ const INTENTS: [Intent, RegExp][] = [
   ["price", /\bprice\b|\bfair\b|\bworth\b|\boffer\b|\bnegotiat|\bovercharg|\boverpriced\b|\btoo (?:much|expensive|high)\b|\bexpensive\b|\bgood deal\b|\bhow much\b|\bpay\b|\bcheap(?:er)?\b|\bbetter deals?\b|\blist (?:it|my car) (?:at|for)\b|\bsell (?:it|my car) for\b|\bwhat should i ask for (?:it|my car)\b/i],
   ["seller", /\bask (?:the )?(?:seller|dealer)\b|\bwhat (?:should|do|can) i (?:ask|say|tell|write)\b|\bmessage\b|\bquestions? (?:for|to ask)\b|\bwhat will (?:buyers|they|people) ask\b|\bwhat questions\b|\bwrite (?:a |an |the )?(?:text|message|email|reply|note)\b|\b(?:text|email|reply|note) (?:to|for) (?:the )?(?:seller|dealer)\b/i],
   ["recalls", /\brecalls?\b/i],
-  ["history", /\bstolen\b|\btheft\b|\bflood(?:ed)?\b|\btotal(?:led| loss)\b|\blemon\b|\bcarfax\b|\bautocheck\b|\baccidents?\b|\bhistory\b|\bowners?\b|\btitle\b/i],
+  ["history", /\bstolen\b|\btheft\b|\bflood(?:ed)?\b|\btotal(?:l?ed| loss)\b|\bwrit(?:e|ten)[- ]?off\b|\blemon\b|\bcarfax\b|\bautocheck\b|\baccidents?\b|\bhistory\b|\bowners?\b|\btitle\b/i],
   ["next", /\bwhat(?:'?s| is)? (?:now|next)\b|\bnext steps?\b|\bwhat (?:should|do) i do\b|\bwhere (?:do i |should i )?start\b|\bwhat else\b/i],
   ["overview", /\b(?:thinking|think) (?:of|about) buying\b|\bshould i (?:buy|get) (?:it|this|that|the car|this car)\b|\bshould i buy\s*\??$|\bwould you buy\b|\bis (?:it|this) (?:a )?(?:good|safe|ok|worth)\b|\bbuy (?:it|this)\b|\binterested in\b|\bwhat do you think\b|\bverdict\b|\bany (?:red flags|problems|issues)\b/i],
 ];
 
 /** Words that make a message about the car (anything else short and unasked is small talk). */
 const CAR_WORDS = /\b(car|vehicle|camry|corolla|accord|civic|model|price|miles?|mileage|mpg|gas|fuel|dealer|seller|title|accident|engine|vin|auction|bid|buy|offer|carfax|autocheck|recall|warranty|inspect|inspection|check|owner|history|deal|tires?|brakes?|transmission|timing|belt|chain|oil|maintenance|repair|reliable|reliability|fee|tax|insurance|loan|finance|cost|grade|cr|mmr|consignor|rust|flood|salvage|rebuilt|lien|problems?|issues?|break|breaks|repairs?|safe|safety|scam|fraud|legit|fake|deposit|drive|warranty)\b|\blast(?:s|ing)?\b(?=\s*(?:\?|$|long|another|\d|more|over|until|for))/i;
+
+/** "The ad says…", "listing claims…": the seller's own words, repeated back. */
+const AD_SAYS = /\b(?:ad|ads|advert|listing|post(?:ing)?|website|web ?page)\b(?:'s| it)?\s+(?:\w+\s+)?(?:says|said|saying|claims?|claimed|states?|stated|shows?|lists?|listed|mentions?)\b/i;
+/** A message that opens by asking ("is 9500 ok", "whats 9,500 like"). */
+const ASKED_FIRST = /^\s*(?:(?:so|ok|okay|and|but|well|hey|hi)\W+)*(?:is|are|was|were|am|do|does|did|can|could|would|should|will|what|whats|what's|how|hows|how's|why|who|where|when|which|any)\b/i;
+/** A question tacked on without a question mark ("they won't go under 9,995 still worth it"). */
+const ASKS_TOO = /\b(?:still worth|worth it|should i|now what|what now|what (?:do|should) i|is (?:it|that|this) (?:ok|okay|normal|good|fair|a good|worth))\b/i;
+const OFF_TOPIC = /\b(?:weather|jokes?|(?:the|last|a) game|football|basketball|baseball|soccer|movies?|songs?|music|recipes?|poem|story|president|election|lottery|homework|horoscope|bitcoin|crypto)\b/i;
+/** At least one everyday word, so "asdf qwe zzz" isn't sent anywhere. */
+const REAL_WORDS = /\b(?:the|a|an|is|are|was|it|its|this|that|they|them|he|she|you|u|i|me|my|to|of|for|on|in|at|with|and|or|if|not|no|yes|do|does|did|can|will|would|should|could|have|has|had|what|whats|how|why|who|when|where|which|any|all|there|tell|just|get|go|need|want|think|good|bad|ok|much|many|new|old|one|buy|car)\b/i;
 
 export function intentOf(text: string): Intent | null {
   const hit = INTENTS.find(([, re]) => re.test(text))?.[0] ?? null;
@@ -111,11 +128,20 @@ export function intentOf(text: string): Intent | null {
   return hit;
 }
 
-/** Each question in a message, in order ("what should I offer and is it a scam?" → offer, scam). */
+/** The questions in one message ("what should I offer and is it a scam?" is two). */
+export function questionsIn(text: string): string[] {
+  // "Who fixes the recalls and do i pay": the end of the same question.
+  const tail = /^(?:and )?(?:do|will|would) i (?:have to )?pay(?: for (?:it|that|them))?\??$/i;
+  const parts = (text.match(/[^?;]+\??/g) ?? []).flatMap((x) => x.split(/(?:,\s*(?:and\s+|also\s+|plus\s+)?|\s+(?:and|also|plus)\s+)(?=(?:is|are|was|what|what's|whats|how|who|why|should|any|can|do|does|did|will|would|has)\b\s+\w)/i)).map((x) => x.trim()).filter((x) => x.replace(/\W/g, "").length > 2).filter((x, i) => i === 0 || !tail.test(x));
+  // Split only when every part asks something itself ("if i offer 9k, will they take it" is one question).
+  const asks = (x: string) => /\?$/.test(x) || ASKED_FIRST.test(x.split(/[.!,]\s+/).pop()!);
+  return parts.length > 1 && !parts.every(asks) ? [text.trim().replace(/\?+$/, "")] : parts.map((x) => x.replace(/\?+$/, "").trim()).slice(0, 3);
+}
+
+/** What each of them is about, in order ("what should I offer and is it a scam?" → offer, scam). */
 export function intentsOf(text: string): Intent[] {
-  const parts = text.split(/\?\s*|;\s*|\s+(?:and|also|plus)\s+(?=(?:is|are|what|what's|how|who|should|any|can|do|does|will)\b)/i).map((x) => x.trim()).filter((x) => x.length > 2);
   const out: Intent[] = [];
-  for (const part of parts) {
+  for (const part of questionsIn(text)) {
     const i = intentOf(part);
     if (i && !out.includes(i)) out.push(i);
   }
@@ -125,6 +151,14 @@ export function intentsOf(text: string): Intent[] {
 /** "He said…", "the seller asked…", "seller is overseas": a report of what the seller said or did. */
 const WHO = String.raw`\b(?:he|she|they|seller|buyer|dealer(?:ship)?|owner|guy|lady|salesman|salesperson|sales rep)\b[^.?!]{0,24}?`;
 const SAID_STRONG = new RegExp(String.raw`${WHO}\b(?:said|says|told me|tells me|texted|messaged|emailed|asked|asks|insists?|refuses?|refused|won'?t|will not|can'?t|cannot|needs? me|requires?|offered|agreed)\b|\b(?:seller|dealer|owner)\s+(?:(?:is|was)\s+(?!asking|selling|listing|offering|charging|a dealer|private)|lives|works)`, "i");
+/** What a seller claimed, in words ("seller said clean title", "dealer says no accidents"). */
+const SAID_SO = new RegExp(String.raw`${WHO}\b(?:said|says|saying|told|tells|texted|messaged|emailed|claims?|claimed|swears?|swore|promis\w+|insists?)\b`, "i");
+/** "He said it was never wrecked, can i believe him": the question after what they said. */
+const THEN_ASKS = /\b(?:can|should|do) i\b|\bis (?:that|this)\b|\bwould (?:you|u)\b/i;
+/** "So the title is clean right", "no accidents, correct?": a question, whatever its shape. */
+const CHECKING = /[\s,](?:right|correct|true|yeah|isn'?t it|doesn'?t it)\s*\?*\s*$|,\s*(?:no|yes|ok|okay)\s*\?+\s*$/i;
+/** Good news about the title or the history: only a record proves it, so asking about it never records it. */
+const goodNews = (f: Fact) => (f.kind === "title" && f.value === "clean") || (f.kind === "accident" && f.value === "none") || f.kind === "owners" || (f.kind === "inspection" && f.value === "passed");
 /** "they want…", "he'd…": a seller's request, but a plain price ("they want 14,500") stays a fact. */
 const SAID_WEAK = new RegExp(String.raw`${WHO}\b(?:wants?|is asking|would|will|'d|'ll)\b`, "i");
 
@@ -204,7 +238,7 @@ export function routeMessage(raw: string, carVin: string | null, opts: { pending
   if (isChat(text, preSignals)) {
     const seller = sellerSide(text);
     // The seller's own claims and prices; a ZIP or "dealer/private" in a chat isn't reliable.
-    return { kind: "chat", seller, facts: factsFromSentence(seller).filter((f) => f.kind !== "zip" && f.kind !== "seller") };
+    return { kind: "chat", seller, facts: factsFromSentence(seller).filter((f) => f.kind !== "zip" && f.kind !== "seller" && f.kind !== "inspection") };
   }
 
   // The dealer's numbers (a buyer's order or out-the-door quote): checked line by line in "Check the dealer's numbers".
@@ -222,7 +256,7 @@ export function routeMessage(raw: string, carVin: string | null, opts: { pending
   // A short report summary pasted on its own ("CARFAX: no accidents reported, 1 owner").
   if (readable && !LISTING_PAGE.test(text)) return proof();
 
-  const question = isQuestion(text);
+  const question = (isQuestion(text) && !HAD_IT.test(text)) || (text.length <= 300 && CHECKING.test(text));
   // Money asked for before viewing, pasted as the seller wrote it ("Send $150 via Zelle to hold it before you see
   // it"): read as the seller's words straight away, so it gets the same Stop as "the seller said …" (the buyer can say
   // it was their own words). A buyer asking about it ("is sending $150 by Zelle safe?") stays a question; a seller
@@ -239,11 +273,23 @@ export function routeMessage(raw: string, carVin: string | null, opts: { pending
   const pay = !question && text.length <= 300 && !SAID_STRONG.test(text) ? paymentAsk(text) : null;
   if (pay) return { kind: "said", facts: [], payAsk: pay };
 
+  // A plain question in Spanish is the same question in English.
+  const english = fromSpanish(text);
+  if (english) {
+    const i = intentOf(english);
+    return i ? { kind: "intent", intent: i } : { kind: "ai" };
+  }
+
   const term = text.length <= 80 ? termIn(text) : null;
   if (term) return { kind: "term", key: term.key };
 
-  const facts = factsFromSentence(text);
-  const intent = intentOf(text);
+  const intent = intentOf(plainAsk(text));
+  // Facts come only from what's stated: "is 9500 ok" and "should I pay 9,500" state nothing.
+  const stated = ASKED_FIRST.test(text) && !/[,.;!]\s+\S/.test(text) ? [] : factsFromSentence(text);
+  const asksToo = question || ASKS_TOO.test(text) || (SAID_SO.test(text) && THEN_ASKS.test(text));
+  const moneyWanted = text.length <= 600 && topicOf(text) === "deposit";
+  // "Dealer wants 500 to pull it off the lot": the 500 isn't the car's price.
+  const facts = stated.filter((f) => !(asksToo && goodNews(f)) && !(moneyWanted && f.kind === "price" && f.value < 5_000));
   // The ad's mileage against a different one in the same message ("The ad says 98,000 miles, but the actual mileage
   // is 198,000"): a claim about the car to check, not the buyer's own reading, so it's held like the seller's words
   // instead of replacing the ad's figure. Two different readings of this car now are a dispute too.
@@ -254,19 +300,35 @@ export function routeMessage(raw: string, carVin: string | null, opts: { pending
     const off = (n: number) => ad != null && Math.abs(n - ad) > Math.max(3_000, ad * 0.1);
     if (now.some(off) || now.length > 1) return { kind: "said", facts, miles: { ad, said: now } };
   }
-  if (!question && text.length <= 600 && (SAID_STRONG.test(text) || (!facts.length && SAID_WEAK.test(text)))) return { kind: "said", facts };
-  if (facts.length) return { kind: "facts", facts, intent: question ? intent : null, question };
+  // What the ad says is the seller's claim, already on the page: weighed against the records, never applied again.
+  if (text.length <= 300 && AD_SAYS.test(text)) return { kind: "dispute" };
+  if (!asksToo && text.length <= 600 && (SAID_STRONG.test(text) || (!facts.length && SAID_WEAK.test(text)))) {
+    // Money they want before he's seen it ("they want a holding fee"): their words, and the warning comes with it.
+    const wantsMoney = moneyWanted && !/\b(?:no|not|never|doesn'?t|don'?t|didn'?t|isn'?t)\s+(?:\w+\s+){0,3}?(?:wants?|needs?|asks?|asked|asking|require\w*|deposits?|money|fees?|payments?)\b/i.test(text);
+    // Their inspection, or a title that isn't there: their words too, answered with what they're worth.
+    const claim = topicOf(text) === "their-inspection" || topicOf(text) === "no-title";
+    return { kind: "said", facts, ...(wantsMoney || claim ? { asks: { intent: null } } : {}) };
+  }
+  // What the seller claimed, and a question about it: their words are kept as theirs, and the question is answered.
+  if (asksToo && !facts.length && text.length <= 600 && SAID_SO.test(text)) return { kind: "said", facts: [], asks: { intent } };
+  if (facts.length) return { kind: "facts", facts, intent: asksToo ? intent : null, question: asksToo };
+  // "Should I get an extended warranty", "pay cash or finance": no section of the page answers these.
+  if (offPage(text) && questionsIn(text).length < 2) return { kind: "ai" };
   if (intent) {
     const all = intentsOf(text);
     return all.length > 1 ? { kind: "intents", intents: all } : { kind: "intent", intent };
   }
 
   const words = text.split(/\s+/).filter(Boolean).length;
+  const topic = topicOf(text);
   const greeting = /^(hi|hello|hey|yo|thanks|thank you|thx|ty|ok|okay|cool|nice|great|lol|test|testing|help)\b/i.test(text) || /\b(?:i |we )?(?:bought|purchased) (?:it|the car)\b/i.test(text);
-  if (greeting || !/[a-z]/i.test(text)) return { kind: "small-talk" };
-  // A real question about the car goes to the AI; a few words with nothing about the car don't.
-  // Off-topic, even as a question ("what's the weather tomorrow?"), never spends an AI action.
-  if (!CAR_WORDS.test(text) || words < 2) return { kind: "small-talk" };
+  if (!/[a-z]/i.test(text)) return { kind: "small-talk" };
+  if (topic) return { kind: "ai" };
+  if (greeting && !question) return { kind: "small-talk" };
+  // On a car's page a question is about the car, however it's put ("just tell me", "how many keys"). Off-topic, even as
+  // a question ("what's the weather tomorrow?"), never spends an AI action, and neither does a line with no real words.
+  if (CAR_WORDS.test(text) && words >= 2) return { kind: "ai" };
+  if (OFF_TOPIC.test(text) || words < 2 || !REAL_WORDS.test(text)) return { kind: "small-talk" };
   return { kind: "ai" };
 }
 
@@ -278,5 +340,5 @@ export function routeMessage(raw: string, carVin: string | null, opts: { pending
 export function screenshotFit(route: Route, text: string): "ok" | "unclear" | "unreadable" {
   const words = text.match(/[a-z]{3,}/gi)?.length ?? 0;
   if (words < 6) return "unreadable";
-  return ["ai", "small-talk", "intent", "intents", "term", "link"].includes(route.kind) ? "unclear" : "ok";
+  return ["ai", "small-talk", "intent", "intents", "term", "link", "dispute"].includes(route.kind) ? "unclear" : "ok";
 }

@@ -28,6 +28,8 @@ export type AiRequest<T> = {
   maxTokens?: number;
   /** Whole request budget across providers. */
   deadlineMs?: number;
+  /** The longest wait on one provider while another is left to try; the last one gets the rest of the budget. */
+  perProviderMs?: number;
   /** Tests inject these. */
   fetchImpl?: typeof fetch;
   health?: Map<ProviderId, number>;
@@ -81,7 +83,7 @@ export async function aiJson<T>(req: AiRequest<T>): Promise<AiResult<T>> {
   const list = byHealth(usable, health, now());
   const until = Date.now() + (req.deadlineMs ?? 45_000);
 
-  for (const p of list) {
+  for (const [i, p] of list.entries()) {
     const left = until - Date.now();
     if (left < 2_000) break;
     try {
@@ -95,7 +97,7 @@ export async function aiJson<T>(req: AiRequest<T>): Promise<AiResult<T>> {
           max_tokens: req.maxTokens ?? 1_500,
           response_format: { type: "json_object" },
         }),
-        signal: AbortSignal.timeout(Math.min(PER_PROVIDER_MS, left)),
+        signal: AbortSignal.timeout(Math.min(req.perProviderMs != null && i < list.length - 1 ? req.perProviderMs : PER_PROVIDER_MS, left)),
         cache: "no-store",
       });
       if (!res.ok) {

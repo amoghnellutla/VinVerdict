@@ -142,7 +142,7 @@ Do these in order. Nothing changes on the site until step 4, and step 6 turns it
 
 1. Supabase → **SQL Editor** → **New query**. Paste all of `supabase/migrations/20261226_collector_reads.sql` → **Run**. It should say "Success. No rows returned". Do the same, one at a time and in this order, with `20261228_slots.sql`, `20261228b_outbox.sql` and `20261228c_evidence.sql`. Each is safe to run twice.
 2. On the PC, while no search is running, open the VinVerdict folder in a terminal and run `git pull`.
-3. In the same terminal run `python tools/auto_collect.py --schedule`. It moves the four daily runs to 0, 6, 12 and 18 UTC (7 PM, 1 AM, 7 AM and 1 PM in New York in winter) and prints "First run: ...Z (UTC)".
+3. In the same terminal run `.venv\Scripts\python tools/auto_collect.py --schedule` (the project's own Python: it has the browser library the searches need). It moves the four daily runs to 0, 6, 12 and 18 UTC (7 PM, 1 AM, 7 AM and 1 PM in New York in winter) and prints "First run: ...Z (UTC)".
 4. On the site: **Settings → My rules → Nationwide sedans → turn on**. Set your ZIP there if it asks: without it no car's cost at home can be worked out, so none can be a pick.
 5. After the next run, open **Auto search**. It shows the last completed search, what couldn't be read, and why the list is empty if it is. An empty list is normal: a car needs a dated history report, a clean title, service records and more before it's a pick.
 6. To turn it off: the same switch. Your older searches keep working as they did.

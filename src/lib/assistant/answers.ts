@@ -6,7 +6,9 @@
 
 import { dealAnswer, type Lever } from "./deal";
 import type { SellContext } from "./sell";
-import { fitCheck, rulesFromQuestion, type BuyerRules, type FitCar } from "@/lib/rules/rules";
+import { milesPerYear } from "@/lib/car-age";
+import type { BatteryLeft } from "@/lib/deal/battery";
+import { fitCheck, rulesFromQuestion, type BuyerRules, type Fit, type FitCar } from "@/lib/rules/rules";
 import { ruleFacts, type Fact } from "@/lib/verdict/evidence";
 
 export type Action =
@@ -17,9 +19,11 @@ export type Action =
   /** A screenshot VinVerdict couldn't place: the person says what it is. */
   | { kind: "as"; label: string; as: "chat" | "report" | "listing"; text: string; name: string }
   /** A message read as the seller's that the person says was their own: the item it added is undone. */
-  | { kind: "mine"; label: string; told: string };
+  | { kind: "mine"; label: string; told: string }
+  /** Whether his own mechanic saw the car: only the yes records a clean inspection. */
+  | { kind: "inspected"; label: string; yes: boolean; quote: string };
 
-export type Reply = { text: string; points: string[]; actions: Action[]; quote?: string; next?: string[] };
+export type Reply = { text: string; points: string[]; actions: Action[]; quote?: string; next?: string[]; /** The one thing to do next, in code's words. */ step?: string };
 
 /** What the page knows right now (built in Result from the same state the sections use). */
 export type PageContext = {
@@ -43,7 +47,7 @@ export type PageContext = {
   /** The ad's own mileage, before anything told: what a seller's different reading is weighed against. */
   adMiles?: number | null;
   /** Price estimate, when the price check ran. */
-  estimate: { low: number; high: number; label: string | null; open: number | null; walk: number | null; basis?: string } | null;
+  estimate: { low: number; high: number; label: string | null; open: number | null; walk: number | null; basis?: string; /** How sure the range is ("low": said with it). */ confidence?: "high" | "medium" | "low" } | null;
   auctionSold: number | null;
   auctionDate: string | null;
   /** The cheapest other listing of this VIN (listing history), for negotiating. */
@@ -56,10 +60,21 @@ export type PageContext = {
   seller: { name: string | null; type: "dealer" | "private" | "unknown"; place: string | null; listings: number | null; sellers: string[] };
   /** Bad news about the car's history from listing data (an accident, fleet use…), before any report. */
   feedHistory: string[];
-  /** The miles and the car's age in years (from its model year), for "is that a lot of miles?". */
-  mileage: { miles: number | null; age: number | null };
-  /** Owner complaints to NHTSA for this model year, and known issues for this year and engine. */
-  problems: { complaints: number | null; top: { area: string; count: number }[]; known: string[] };
+  /** The miles, the car's age in whole years and its model year (lib/car-age works out the miles a year: one rule everywhere). */
+  mileage: { miles: number | null; age: number | null; year?: number | null };
+  /**
+   * Owner complaints to NHTSA, from one source: the hybrid's own list (lib/breaks, `who` names it) when there is one, else
+   * NHTSA's list for the model year. And known issues for this year and engine.
+   */
+  problems: { complaints: number | null; top: { area: string; count: number; /** When owners mostly reported it, against this car's miles. */ when?: string | null }[]; known: string[]; who?: string | null };
+  /** What's left of the maker's hybrid battery warranty (lib/deal/battery), or null when there's nothing published. */
+  battery?: BatteryLeft | null;
+  /** The yearly cost panel: value lost, tax and fees, plus fuel and upkeep when known (`running`). */
+  perYear?: { total: number; running: number | null; miles: number; years: number } | null;
+  /** Each recall for the model: the part, the risk and the fix, in NHTSA's words. */
+  recallList?: { part: string; risk: string; fix: string }[];
+  /** What the inspection list says to check on this car. */
+  inspect?: string[];
   /** What the seller's replies showed (pasted or told), with a safe reply to send for each. */
   replyTips: { title: string; suggest: string | null }[];
   priced: boolean;
@@ -121,16 +136,6 @@ export function followUps(intent: string, c: PageContext): string[] {
     .filter((q) => !(q === "What should I check when I see it?" && c.inspection));
 }
 
-/** Quick-start questions that fit what this page knows (each one is answered from the page, no AI). */
-export function starters(c: PageContext): string[] {
-  const out = ["What's next?"];
-  if (c.trust.stops.length) out.push("Is this a scam?");
-  else if (c.price || c.auctionSold || c.estimate) out.push("What should I offer?");
-  out.push("Is the price fair?", "What should I ask the seller?");
-  if (c.recalls) out.push(c.recalls === 1 ? "Is the recall fixed?" : `Are the ${c.recalls} recalls fixed?`);
-  return out.slice(0, 4);
-}
-
 /** The safe way to pay for a used car, said the same way everywhere. */
 const SAFE_PAY = [
   "Don't send any money, deposit or gift card before you've seen the car.",
@@ -177,6 +182,15 @@ function askedMiles(q: string): number | null {
 const NO_RULES: BuyerRules = { maxAsking: null, cleanTitle: false, noAccidents: false, models: [], preferColor: null };
 const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 
+/** The car against his rules plus any condition the question states; null when there are neither. */
+export function fitFor(c: PageContext, question: string): Fit | null {
+  if (!c.fitCar) return null;
+  const base = c.rules ?? NO_RULES;
+  const rules = rulesFromQuestion(question, base);
+  if (!c.rules && JSON.stringify(rules) === JSON.stringify(base)) return null;
+  return fitCheck(rules, c.fitCar);
+}
+
 /**
  * The page's answer, led by the buyer's rules: his own (Settings) plus any condition the question states ("for a
  * clean-title, no-accident buyer under $15k"). A broken rule is the first thing said, never left out; a rule that
@@ -184,13 +198,9 @@ const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
  */
 export function answerIntent(intent: string, c: PageContext, question = ""): Reply {
   const r = answerFromPage(intent, c, question);
-  if (!c.fitCar || !["price", "offer", "overview"].includes(intent)) return r;
-  const base = c.rules ?? NO_RULES;
-  const rules = rulesFromQuestion(question, base);
-  const asked = JSON.stringify(rules) !== JSON.stringify(base);
-  if (!c.rules && !asked) return r;
-  const fit = fitCheck(rules, c.fitCar);
-  if (!fit.items.length) return r;
+  if (!["price", "offer", "overview"].includes(intent)) return r;
+  const fit = fitFor(c, question);
+  if (!fit?.items.length) return r;
   const unmet = fit.items.filter((i) => i.status === "unmet");
   const unknown = fit.items.filter((i) => i.status === "unknown");
   const whose = c.rules ? "your rules" : "what you asked for";
@@ -369,14 +379,14 @@ function answerFromPage(intent: string, c: PageContext, question = ""): Reply {
         : { text: c.recalls === 0 ? "No recalls on record for this model year." : "Recalls weren't checked (no year, make and model).", points: [], actions: [] };
     case "history":
       // Stolen, flooded, totalled: the free NICB check answers exactly that, by VIN.
-      if (!c.vin && /\b(?:stolen|theft|total(?:led| loss)|flood(?:ed)?)\b/i.test(question)) {
+      if (!c.vin && /\b(?:stolen|theft|total(?:l?ed| loss)|writ(?:e|ten)[- ]?off|flood(?:ed)?)\b/i.test(question)) {
         return {
           text: "Thefts and insurance total losses are checked by VIN, and this ad doesn't have one. Ask the seller for it: a seller who won't give the VIN is a warning sign.",
           points: ["With the VIN, the free NICB VINCheck shows reported thefts and total losses (floods included). Paste the VIN here and it's added."],
           actions: [{ kind: "copy", label: "Copy a message asking for the VIN", text: "Hi, could you send me the car's VIN so I can run the history checks?" }],
         };
       }
-      if (c.nicbLink && /\b(?:stolen|theft|total(?:led| loss)|flood(?:ed)?)\b/i.test(question)) {
+      if (c.nicbLink && /\b(?:stolen|theft|total(?:l?ed| loss)|writ(?:e|ten)[- ]?off|flood(?:ed)?)\b/i.test(question)) {
         return {
           text: "Reported thefts and insurance total losses (floods included) show on the free NICB VINCheck: open it for this VIN, then paste or screenshot the result here.",
           points: [
@@ -411,8 +421,8 @@ function answerFromPage(intent: string, c: PageContext, question = ""): Reply {
         ...p.known.map((k) => `Known for this model year: ${k}. It's on your inspection list.`),
         ...(p.complaints != null
           ? [p.complaints === 0
-              ? "No owner complaints to NHTSA for this model year."
-              : `${p.complaints.toLocaleString("en-US")} owner complaint${p.complaints === 1 ? "" : "s"} to NHTSA for this model year${p.top.length ? `, most about ${p.top.slice(0, 3).map((t) => `${t.area.toLowerCase()} (${t.count})`).join(", ")}` : ""}. More cars sold means more complaints, so compare the years side by side under Safety.`]
+              ? `No owner complaints to NHTSA for ${p.who ?? "this model year"}.`
+              : `${p.complaints.toLocaleString("en-US")} owner complaint${p.complaints === 1 ? "" : "s"} to NHTSA for ${p.who ? `the ${p.who}` : "this model year"}${p.top.length ? `, most about ${p.top.slice(0, 3).map((t) => `${t.area.toLowerCase()} (${t.count})`).join(", ")}` : ""}. More cars sold means more complaints, so compare the years side by side under Safety.`]
           : []),
         "How long a used car lasts depends mostly on how it was looked after: ask for the service records, and have your mechanic check these areas.",
       ];
@@ -431,15 +441,16 @@ function answerFromPage(intent: string, c: PageContext, question = ""): Reply {
       const miles = other ?? own;
       if (!miles) return { text: "The miles aren't known yet. Tell me (\"it has 126k miles\") and I'll compare them with a typical car's.", points: [], actions: [] };
       if (!age) return { text: `${miles.toLocaleString("en-US")} miles. Without the model year, they can't be compared with a typical car's (about 13,500 a year).`, points: [], actions: [] };
-      const per = Math.round(miles / age / 100) * 100;
+      const rate = (n: number) => (c.mileage.year ? milesPerYear(n, c.mileage.year) : Math.round(n / age / 100) * 100);
+      const per = rate(miles);
       const how = per >= 20_000 ? "very high" : per >= 15_500 ? "above average" : per < 500 && age >= 4 ? "suspiciously low" : per < 8_000 ? "low" : "about average";
       return {
         text: other
           ? `${miles.toLocaleString("en-US")} miles on a car this age (about ${age} year${age === 1 ? "" : "s"}) would be about ${per.toLocaleString("en-US")} a year: ${how}. A typical car does about 13,500 a year (FHWA).`
           : `${miles.toLocaleString("en-US")} miles over about ${age} year${age === 1 ? "" : "s"} is about ${per.toLocaleString("en-US")} a year: ${how}. A typical car does about 13,500 a year (FHWA).`,
         points: [
-          ...(other && own ? [`This car has ${own.toLocaleString("en-US")} miles${own ? ` (about ${(Math.round(own / age / 100) * 100).toLocaleString("en-US")} a year)` : ""}.`] : []),
-          ...(how === "very high" ? ["That usually means rideshare, delivery or fleet use: expect more wear on brakes, suspension and the transmission, and price it as a high-mileage car."] : []),
+          ...(other && own ? [`This car has ${own.toLocaleString("en-US")} miles${own ? ` (about ${rate(own).toLocaleString("en-US")} a year)` : ""}.`] : []),
+          ...(how === "very high" ? ["Ask how it was used (the miles alone don't show it), and expect more wear on the brakes, suspension and transmission."] : []),
           ...(how === "suspiciously low" ? ["Under 500 a year can mean a rolled-back odometer: check the service records and the history report's odometer readings."] : []),
           "How it was looked after matters more than the number: ask for the service records (oil changes, transmission fluid, any timing belt), and have your mechanic check it.",
         ],

@@ -70,10 +70,14 @@ const SYSTEM = [
   ' "answer": "the answer to the QUESTION in at most 120 words, or null when there is no question", "next": "the one ALLOWED NEXT STEP most likely to settle the critical fact", "changeMind": ["what would change your decision, at most 3, each at most 20 words"]}',
 ].join("\n");
 
-export function analystMessages(facts: Fact[], question: string | null): ChatMessage[] {
-  // One line per fact, whatever the ad put in it: a quoted line break or bracket can't start a "fact" of its own.
+/** One line per fact, whatever the ad put in it: a quoted line break or bracket can't start a "fact" of its own. */
+export function factLines(facts: Fact[]): string[] {
   const data = (t: string) => t.replace(/[<>]/g, "").replace(/\[(?=[a-z]+(?::[\w-]+)?\])/gi, "(").replace(/\s+/g, " ").trim();
-  const lines = facts.map((f) => `[${f.id}] (${f.trust}${f.weight === "bad" ? ", bad news" : f.weight === "warn" ? ", needs checking" : ""}) ${data(f.text)}`);
+  return facts.map((f) => `[${f.id}] (${f.trust}${f.weight === "bad" ? ", bad news" : f.weight === "warn" ? ", needs checking" : ""}) ${data(f.text)}`);
+}
+
+export function analystMessages(facts: Fact[], question: string | null): ChatMessage[] {
+  const lines = factLines(facts);
   return [
     { role: "system", content: SYSTEM },
     { role: "user", content: `FACTS:\n<<<\n${lines.join("\n")}\n>>>\n\nALLOWED NEXT STEPS: ${allowedSteps(facts).join(", ")}${question ? `\n\nQUESTION: ${question}` : "\n\nThere is no question: give the decision and the reasons."}` },

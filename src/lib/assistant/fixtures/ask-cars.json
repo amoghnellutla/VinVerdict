@@ -1,0 +1,972 @@
+{
+ "fair": {
+  "facts": [
+   {
+    "id": "rule:title",
+    "text": "Your rule \"Clean title\": not known yet. The ad says clean; not on record yet.",
+    "trust": "computed",
+    "weight": "warn",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "rule:accidents",
+    "text": "Your rule \"No accidents\": not known yet. Not known yet: read a history report (Carfax or AutoCheck).",
+    "trust": "computed",
+    "weight": "warn",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "battery",
+    "topic": "car",
+    "trust": "official",
+    "weight": "warn",
+    "source": "The maker's published warranty",
+    "href": "https://hondanews.com/en-US/releases/2017-honda-accord-hybrid-press-kit-powertrain",
+    "text": "Hybrid battery warranty: past Honda's 8-year/100,000-mile term (130,085 miles is 30,085 past its 100,000-mile limit). Other coverage may still apply (a certified or extended warranty): ask the dealer to check by VIN, and get a battery health test before buying."
+   },
+   {
+    "id": "rule:price",
+    "text": "Your rule \"Asking $15,000 or less\": met. Asking $13,495.",
+    "trust": "computed",
+    "weight": "good",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "rule:model",
+    "text": "Your rule \"Camry Hybrid 2013+ or Accord Hybrid 2014+\": met. 2017 Accord Hybrid.",
+    "trust": "computed",
+    "weight": "good",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "breaks",
+    "topic": "car",
+    "trust": "official",
+    "weight": "info",
+    "source": "NHTSA owner complaints and the maker's bulletins",
+    "href": "https://www.nhtsa.gov/nhtsa-datasets-and-apis",
+    "text": "Owners of the 2017 Accord Hybrid report the automatic emergency braking (adaptive cruise control) to NHTSA: 21 reports (a count of reports, not a failure rate). Too few of these reports gave the miles to say when it tends to happen."
+   },
+   {
+    "id": "recalls",
+    "topic": "car",
+    "trust": "official",
+    "weight": "info",
+    "source": "NHTSA",
+    "href": "https://www.nhtsa.gov/recalls",
+    "text": "2 safety recalls on record for this model (NHTSA); check open ones for this VIN."
+   },
+   {
+    "id": "f:accident-unknown",
+    "text": "Accident history unknown. Nothing says whether it's been in an accident. Ask the seller, run the free NICB VINCheck, and get a Carfax if a dealer offers one.",
+    "trust": "computed",
+    "weight": "info",
+    "topic": "history",
+    "source": "Not checked yet"
+   },
+   {
+    "id": "price",
+    "topic": "price",
+    "trust": "computed",
+    "source": "VIN price check",
+    "weight": "info",
+    "text": "Asking $13,495. Fair price. Fair range $12,400–$14,900, most likely $13,700, before the fee (from the price check by year, model and miles (similar cars: medium confidence))."
+   },
+   {
+    "id": "price:offer",
+    "topic": "price",
+    "trust": "computed",
+    "weight": "info",
+    "source": "VinVerdict's offer",
+    "text": "Offer $12,700 to start; walk away above $13,495 (before the dealer fee)."
+   },
+   {
+    "id": "miles:per-year",
+    "topic": "car",
+    "trust": "computed",
+    "source": "VinVerdict, from the ad's miles and model year",
+    "weight": "info",
+    "text": "About 13,000 miles a year (the US average is about 13,500)."
+   },
+   {
+    "id": "miles",
+    "topic": "car",
+    "trust": "ad",
+    "source": "The ad",
+    "weight": "info",
+    "text": "130,085 miles."
+   }
+  ],
+  "fitCar": {
+   "year": 2017,
+   "make": "HONDA",
+   "model": "Accord",
+   "hybrid": true,
+   "price": 13495,
+   "fee": null,
+   "color": "silver",
+   "title": {
+    "status": "clean",
+    "from": "the ad says so"
+   },
+   "accident": {
+    "status": "unknown",
+    "from": null,
+    "adSaysNone": false
+   }
+  },
+  "car": "2017 Honda Accord Hybrid Touring",
+  "vin": null,
+  "make": "HONDA",
+  "verdict": {
+   "title": "Worth investigating",
+   "text": "Nothing wrong found in the ad and NHTSA's records, but its title and accident history aren't checked yet: get the history report before anything else."
+  },
+  "stops": [],
+  "checks": [],
+  "unknowns": [
+   "That the seller has the car and can sell it: see both in person",
+   "Accident history: not checked (open a history report)",
+   "Title records: not checked (the ad says clean; NMVTIS confirms it)",
+   "Recalls: 2 on record for the model year; whether this car is affected and repaired isn't checked",
+   "A mechanic's inspection",
+   "Ask the seller: Will they allow a mechanic's inspection?"
+  ],
+  "price": 13495,
+  "dealerFee": 0,
+  "priceHold": null,
+  "adMiles": 130085,
+  "estimate": {
+   "low": 12400,
+   "high": 14900,
+   "label": "Fair price",
+   "open": 12700,
+   "walk": 13495,
+   "confidence": "medium",
+   "basis": "similar cars"
+  },
+  "auctionSold": null,
+  "auctionDate": null,
+  "otherListing": null,
+  "leverage": [],
+  "trust": {
+   "stops": [],
+   "checks": []
+  },
+  "seller": {
+   "name": null,
+   "type": "dealer",
+   "place": null,
+   "listings": null,
+   "sellers": []
+  },
+  "replyTips": [],
+  "mileage": {
+   "miles": 130085,
+   "age": 10,
+   "year": 2017
+  },
+  "problems": {
+   "complaints": 98,
+   "who": "2017 Accord Hybrid",
+   "top": [
+    {
+     "area": "ELECTRICAL SYSTEM",
+     "count": 26,
+     "when": "Owners mostly reported it at 32,000–52,000 miles, before this car's 130,085: ask whether it happened and was fixed."
+    },
+    {
+     "area": "SERVICE BRAKES",
+     "count": 26,
+     "when": "Owners mostly reported it at 25,000–51,000 miles, before this car's 130,085: ask whether it happened and was fixed."
+    },
+    {
+     "area": "FORWARD COLLISION AVOIDANCE",
+     "count": 21,
+     "when": null
+    },
+    {
+     "area": "LANE DEPARTURE",
+     "count": 9,
+     "when": null
+    },
+    {
+     "area": "ELECTRONIC STABILITY CONTROL (ESC)",
+     "count": 7,
+     "when": "Owners mostly reported it at 32,000–50,000 miles, before this car's 130,085: ask whether it happened and was fixed."
+    },
+    {
+     "area": "ENGINE",
+     "count": 7,
+     "when": null
+    },
+    {
+     "area": "POWER TRAIN",
+     "count": 6,
+     "when": null
+    },
+    {
+     "area": "FUEL/PROPULSION SYSTEM",
+     "count": 5,
+     "when": null
+    }
+   ],
+   "known": []
+  },
+  "battery": {
+   "term": {
+    "years": 8,
+    "miles": 100000,
+    "longer": {
+     "years": 10,
+     "miles": 150000
+    },
+    "maker": "Honda",
+    "source": "hondaAccordBattery"
+   },
+   "over": true,
+   "monthsLeft": 0,
+   "milesLeft": 0,
+   "endsBy": null,
+   "miles": 130085,
+   "longerLeft": {
+    "term": {
+     "years": 10,
+     "miles": 150000,
+     "maker": "Honda",
+     "source": "hondaAccordBattery"
+    },
+    "over": true,
+    "monthsLeft": 0,
+    "milesLeft": 19915,
+    "endsBy": null,
+    "miles": 130085
+   }
+  },
+  "recallList": [
+   {
+    "part": "air bags",
+    "risk": "Air bags that deploy unintentionally during a crash increase the risk of injury.",
+    "fix": "Dealers will replace the seat weight sensors, free of charge. Owner notification letters were mailed July 7, 2026. Owners may contact Honda's customer service at 1-888-234-2138. Honda's numbers for this recall are BOL, WO9, OOA, WOM, XOH, NOC, POD, BOE, UOF, POB, EOG, AOI, QO8, TOJ, DO7, and SOK. This recall expands previous NHTSA recall number 24V064. Vehicle Identification Numbers (VINs) involved in this recall will be searchable on NHTSA.gov beginning May 29, 2026."
+   },
+   {
+    "part": "fuel system",
+    "risk": "Fuel pump failure can cause an engine stall while driving, increasing the risk of a crash.",
+    "fix": "Dealers will replace the fuel pump module, free of charge.  Owner letters were mailed September 6, 2024.  Owners may contact Honda customer service at 1-888-234-2138.  Honda's numbers for this recall are KGC and KGD.  This recall is an expansion of NHTSA recall numbers 21V-215 and 20V-314."
+   }
+  ],
+  "inspect": [
+   "No warning messages; radar and camera clean and working on the test drive.",
+   "No warning messages; radar and camera clean and working on the test drive.",
+   "Cold start, idle, leaks, smoke and coolant level, no warning lights; scan for stored codes.",
+   "Smooth, quiet acceleration with no shudder, clunk or warning light; scan for transmission codes.",
+   "Hybrid and engine warning lights stay off; it moves off on electric power at low speed; ask for the hybrid battery's health check and keep the battery cooling vent clear."
+  ],
+  "perYear": {
+   "total": 1775,
+   "running": null,
+   "miles": 12000,
+   "years": 3
+  },
+  "feedHistory": [],
+  "priced": true,
+  "historyRead": false,
+  "carfax": null,
+  "recalls": 2,
+  "nicbLink": "https://www.nicb.org/vincheck",
+  "inspection": null,
+  "sell": null,
+  "recallAreas": "air bags; fuel system",
+  "recallsChecked": false,
+  "crash": [
+   {
+    "version": "2017 Honda Accord Hybrid 4 DR FWD",
+    "overall": 5,
+    "front": 4,
+    "side": 5,
+    "rollover": 5
+   }
+  ],
+  "recallLookup": "https://owners.honda.com/recalls",
+  "sellerMessage": "Hi, I'm interested in your 2017 Honda Accord Hybrid Touring listed at $13,495. Before I come to see it, could you tell me:\n\n1. Could you send the Carfax or AutoCheck report, and the out-the-door price with every fee?\n2. Has it been in any accident, even a small one?\n3. It's past the hybrid battery warranty term. Do you have a recent hybrid battery health test, or can it be tested before I buy?\n4. Have the recalls been done? There are 2 for this model and year.\n5. Owners of the 2017 Accord Hybrid often report problems with the automatic emergency braking (adaptive cruise control). Has it had any trouble or repairs there, and do you have the records?\n6. Can my mechanic do a pre-purchase inspection before I buy?\n7. Do you have the service records?\n\nThanks!",
+  "dealer": true,
+  "otd": {
+   "total": 14695.54,
+   "state": "New York",
+   "inspection": 175
+  },
+  "fuel": null
+ },
+ "cheap": {
+  "facts": [
+   {
+    "id": "rule:title",
+    "text": "Your rule \"Clean title\": not known yet. The ad says clean; not on record yet.",
+    "trust": "computed",
+    "weight": "warn",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "rule:accidents",
+    "text": "Your rule \"No accidents\": not known yet. The ad says no accidents, but no history report confirms it yet.",
+    "trust": "computed",
+    "weight": "warn",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "battery",
+    "topic": "car",
+    "trust": "official",
+    "weight": "warn",
+    "source": "The maker's published warranty",
+    "href": "https://hondanews.com/en-US/releases/2017-honda-accord-hybrid-press-kit-powertrain",
+    "text": "Hybrid battery warranty: past Honda's 8-year/100,000-mile term (192,910 miles is 92,910 past its 100,000-mile limit). Other coverage may still apply (a certified or extended warranty): ask the dealer to check by VIN, and get a battery health test before buying."
+   },
+   {
+    "id": "f:history-price-cut",
+    "text": "Price already cut from $10,995 to $9,995. Listed at $10,995 on Nov 20, 2026. A seller who has cut the price once usually takes a little more off.",
+    "trust": "feed",
+    "weight": "warn",
+    "topic": "history",
+    "source": "Listing data (MarketCheck, Auto.dev)"
+   },
+   {
+    "id": "rule:price",
+    "text": "Your rule \"Asking $15,000 or less\": met. Asking $9,995.",
+    "trust": "computed",
+    "weight": "good",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "rule:model",
+    "text": "Your rule \"Camry Hybrid 2013+ or Accord Hybrid 2014+\": met. 2017 Accord Hybrid.",
+    "trust": "computed",
+    "weight": "good",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "price",
+    "topic": "price",
+    "trust": "computed",
+    "source": "VIN price check",
+    "weight": "good",
+    "text": "Asking $9,995. Good deal. Fair range $9,800–$13,200, most likely $11,500, before the fee (from the VIN price check (similar cars: low confidence, few comparable cars have miles like this one))."
+   },
+   {
+    "id": "breaks",
+    "topic": "car",
+    "trust": "official",
+    "weight": "info",
+    "source": "NHTSA owner complaints and the maker's bulletins",
+    "href": "https://www.nhtsa.gov/nhtsa-datasets-and-apis",
+    "text": "Owners of the 2017 Accord Hybrid report the automatic emergency braking (adaptive cruise control) to NHTSA: 21 reports (a count of reports, not a failure rate). Too few of these reports gave the miles to say when it tends to happen."
+   },
+   {
+    "id": "recalls",
+    "topic": "car",
+    "trust": "official",
+    "weight": "info",
+    "source": "NHTSA",
+    "href": "https://www.nhtsa.gov/recalls",
+    "text": "2 safety recalls on record for this model (NHTSA); check open ones for this VIN."
+   },
+   {
+    "id": "history:relisted",
+    "topic": "history",
+    "trust": "feed",
+    "weight": "info",
+    "source": "Listing history (MarketCheck)",
+    "text": "For sale 2 separate times, by 5 sellers (Harbor Toyota South, Harbor Chevrolet North, Harbor Acura, Harbor Auto Group and 1 more); 5 of them are likely stores of one dealer group (names starting \"Harbor\"), first seen 2020-10-27."
+   },
+   {
+    "id": "price:offer",
+    "topic": "price",
+    "trust": "computed",
+    "weight": "info",
+    "source": "VinVerdict's offer",
+    "text": "Offer $9,500 to start; walk away above $9,995 (before the dealer fee)."
+   },
+   {
+    "id": "miles:per-year",
+    "topic": "car",
+    "trust": "computed",
+    "source": "VinVerdict, from the ad's miles and model year",
+    "weight": "info",
+    "text": "About 19,300 miles a year (the US average is about 13,500)."
+   },
+   {
+    "id": "miles",
+    "topic": "car",
+    "trust": "ad",
+    "source": "The ad",
+    "weight": "info",
+    "text": "192,910 miles."
+   }
+  ],
+  "fitCar": {
+   "year": 2017,
+   "make": "HONDA",
+   "model": "Accord",
+   "hybrid": true,
+   "price": 9995,
+   "fee": null,
+   "color": "gray",
+   "title": {
+    "status": "clean",
+    "from": "the ad says so"
+   },
+   "accident": {
+    "status": "unknown",
+    "from": null,
+    "adSaysNone": true
+   }
+  },
+  "car": "2017 Honda Accord Hybrid Touring",
+  "vin": null,
+  "make": "HONDA",
+  "verdict": {
+   "title": "Verify before visiting",
+   "text": "Settle the points below with the seller before you travel or pay anything: any of them could change this."
+  },
+  "stops": [],
+  "checks": [
+   "Price already cut from $10,995 to $9,995"
+  ],
+  "unknowns": [
+   "That the seller has the car and can sell it: see both in person",
+   "Accident history: only the listing's own claim; open the history report to confirm",
+   "Title records: not checked (the ad says clean; NMVTIS confirms it)",
+   "Recalls: 2 on record for the model year; whether this car is affected and repaired isn't checked",
+   "A mechanic's inspection",
+   "Ask the seller: Will they allow a mechanic's inspection?"
+  ],
+  "price": 9995,
+  "dealerFee": 0,
+  "priceHold": null,
+  "adMiles": 192910,
+  "estimate": {
+   "low": 9800,
+   "high": 13200,
+   "label": "Good deal",
+   "open": 9500,
+   "walk": 9995,
+   "confidence": "low",
+   "basis": "similar cars"
+  },
+  "auctionSold": null,
+  "auctionDate": null,
+  "otherListing": null,
+  "leverage": [
+   {
+    "id": "history-price-cut",
+    "title": "Price already cut from $10,995 to $9,995"
+   }
+  ],
+  "trust": {
+   "stops": [],
+   "checks": []
+  },
+  "seller": {
+   "name": null,
+   "type": "dealer",
+   "place": null,
+   "listings": 5,
+   "sellers": [
+    "Harbor Toyota South",
+    "Harbor Chevrolet North",
+    "Harbor Acura",
+    "Harbor Auto Group",
+    "Harbor One Coastal"
+   ]
+  },
+  "replyTips": [],
+  "mileage": {
+   "miles": 192910,
+   "age": 10,
+   "year": 2017
+  },
+  "problems": {
+   "complaints": 98,
+   "who": "2017 Accord Hybrid",
+   "top": [
+    {
+     "area": "ELECTRICAL SYSTEM",
+     "count": 26,
+     "when": "Owners mostly reported it at 32,000–52,000 miles, before this car's 192,910: ask whether it happened and was fixed."
+    },
+    {
+     "area": "SERVICE BRAKES",
+     "count": 26,
+     "when": "Owners mostly reported it at 25,000–51,000 miles, before this car's 192,910: ask whether it happened and was fixed."
+    },
+    {
+     "area": "FORWARD COLLISION AVOIDANCE",
+     "count": 21,
+     "when": null
+    },
+    {
+     "area": "LANE DEPARTURE",
+     "count": 9,
+     "when": null
+    },
+    {
+     "area": "ELECTRONIC STABILITY CONTROL (ESC)",
+     "count": 7,
+     "when": "Owners mostly reported it at 32,000–50,000 miles, before this car's 192,910: ask whether it happened and was fixed."
+    },
+    {
+     "area": "ENGINE",
+     "count": 7,
+     "when": null
+    },
+    {
+     "area": "POWER TRAIN",
+     "count": 6,
+     "when": null
+    },
+    {
+     "area": "FUEL/PROPULSION SYSTEM",
+     "count": 5,
+     "when": null
+    }
+   ],
+   "known": []
+  },
+  "battery": {
+   "term": {
+    "years": 8,
+    "miles": 100000,
+    "longer": {
+     "years": 10,
+     "miles": 150000
+    },
+    "maker": "Honda",
+    "source": "hondaAccordBattery"
+   },
+   "over": true,
+   "monthsLeft": 0,
+   "milesLeft": 0,
+   "endsBy": null,
+   "miles": 192910,
+   "longerLeft": {
+    "term": {
+     "years": 10,
+     "miles": 150000,
+     "maker": "Honda",
+     "source": "hondaAccordBattery"
+    },
+    "over": true,
+    "monthsLeft": 0,
+    "milesLeft": 0,
+    "endsBy": null,
+    "miles": 192910
+   }
+  },
+  "recallList": [
+   {
+    "part": "air bags",
+    "risk": "Air bags that deploy unintentionally during a crash increase the risk of injury.",
+    "fix": "Dealers will replace the seat weight sensors, free of charge. Owner notification letters were mailed July 7, 2026. Owners may contact Honda's customer service at 1-888-234-2138. Honda's numbers for this recall are BOL, WO9, OOA, WOM, XOH, NOC, POD, BOE, UOF, POB, EOG, AOI, QO8, TOJ, DO7, and SOK. This recall expands previous NHTSA recall number 24V064. Vehicle Identification Numbers (VINs) involved in this recall will be searchable on NHTSA.gov beginning May 29, 2026."
+   },
+   {
+    "part": "fuel system",
+    "risk": "Fuel pump failure can cause an engine stall while driving, increasing the risk of a crash.",
+    "fix": "Dealers will replace the fuel pump module, free of charge.  Owner letters were mailed September 6, 2024.  Owners may contact Honda customer service at 1-888-234-2138.  Honda's numbers for this recall are KGC and KGD.  This recall is an expansion of NHTSA recall numbers 21V-215 and 20V-314."
+   }
+  ],
+  "inspect": [
+   "No warning messages; radar and camera clean and working on the test drive.",
+   "No warning messages; radar and camera clean and working on the test drive.",
+   "Cold start, idle, leaks, smoke and coolant level, no warning lights; scan for stored codes.",
+   "Smooth, quiet acceleration with no shudder, clunk or warning light; scan for transmission codes.",
+   "Hybrid and engine warning lights stay off; it moves off on electric power at low speed; ask for the hybrid battery's health check and keep the battery cooling vent clear."
+  ],
+  "perYear": {
+   "total": 1326,
+   "running": null,
+   "miles": 12000,
+   "years": 3
+  },
+  "feedHistory": [],
+  "priced": true,
+  "historyRead": false,
+  "carfax": null,
+  "recalls": 2,
+  "nicbLink": "https://www.nicb.org/vincheck",
+  "inspection": null,
+  "sell": null,
+  "recallAreas": "air bags; fuel system",
+  "recallsChecked": false,
+  "crash": [
+   {
+    "version": "2017 Honda Accord Hybrid 4 DR FWD",
+    "overall": 5,
+    "front": 4,
+    "side": 5,
+    "rollover": 5
+   }
+  ],
+  "recallLookup": "https://owners.honda.com/recalls",
+  "sellerMessage": "Hi, I'm interested in your 2017 Honda Accord Hybrid Touring listed at $9,995. Before I come to see it, could you tell me:\n\n1. Could you send the Carfax or AutoCheck report, and the out-the-door price with every fee?\n2. Has it been in any accident, even a small one?\n3. It's past the hybrid battery warranty term. Do you have a recent hybrid battery health test, or can it be tested before I buy?\n4. Have the recalls been done? There are 2 for this model and year.\n5. Owners of the 2017 Accord Hybrid often report problems with the automatic emergency braking (adaptive cruise control). Has it had any trouble or repairs there, and do you have the records?\n6. Can my mechanic do a pre-purchase inspection before I buy?\n7. Do you have the service records?\n\nThanks!",
+  "dealer": true,
+  "otd": {
+   "total": 10963.67,
+   "state": "New York",
+   "inspection": 175
+  },
+  "fuel": null
+ },
+ "bad": {
+  "facts": [
+   {
+    "id": "rule:accidents",
+    "text": "Your rule \"No accidents\": NOT met. Accident reported (Auto.dev listing data: 1 reported).",
+    "trust": "computed",
+    "weight": "bad",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "conflict:accident",
+    "topic": "history",
+    "trust": "feed",
+    "weight": "bad",
+    "source": "The ad vs Auto.dev",
+    "text": "The ad says no accidents, but Auto.dev's listing data reports 1 accident. Bad news from a feed counts until a history report shows otherwise."
+   },
+   {
+    "id": "rule:title",
+    "text": "Your rule \"Clean title\": not known yet. No title status on record yet: ask for a history report.",
+    "trust": "computed",
+    "weight": "warn",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "battery",
+    "topic": "car",
+    "trust": "official",
+    "weight": "warn",
+    "source": "The maker's published warranty",
+    "href": "https://pressroom.toyota.com/toyota-extends-battery-warranty-for-model-year-2020-hybrid-plug-in-and-fuel-cell-electric-vehicles/",
+    "text": "Hybrid battery warranty: past Toyota's 8-year/100,000-mile term (175,865 miles is 75,865 past its 100,000-mile limit). Other coverage may still apply (a certified or extended warranty): ask the dealer to check by VIN, and get a battery health test before buying."
+   },
+   {
+    "id": "f:live-accident",
+    "text": "History shows 1 accident. Auto.dev's history data for this VIN reports an accident, even though the listing says none. Get the full history report to see how bad it was, have the repair inspected, and expect to pay less.",
+    "trust": "feed",
+    "weight": "warn",
+    "topic": "history",
+    "source": "Listing data (MarketCheck, Auto.dev)"
+   },
+   {
+    "id": "f:history-turnover",
+    "text": "For sale 3 separate times in 3 years. Cars that change hands this often sometimes have a problem owners keep passing on. Ask why the last owners sold it and get the service records.",
+    "trust": "feed",
+    "weight": "warn",
+    "topic": "history",
+    "source": "Listing data (MarketCheck, Auto.dev)"
+   },
+   {
+    "id": "f:history-price-cut",
+    "text": "Price already cut from $8,995 to $7,995. Listed at $8,995 on Nov 10, 2026. A seller who has cut the price once usually takes a little more off.",
+    "trust": "feed",
+    "weight": "warn",
+    "topic": "history",
+    "source": "Listing data (MarketCheck, Auto.dev)"
+   },
+   {
+    "id": "history:relisted",
+    "topic": "history",
+    "trust": "feed",
+    "weight": "warn",
+    "source": "Listing history (MarketCheck)",
+    "text": "For sale 3 separate times, by 2 sellers (First Example Auto, Example Imports), first seen 2025-03-02. A car that keeps coming back to market can mean a problem buyers found."
+   },
+   {
+    "id": "distance",
+    "topic": "seller",
+    "trust": "ad",
+    "weight": "warn",
+    "source": "The ad",
+    "text": "300 miles from you: a long trip to see it, and harder to walk away once you're there."
+   },
+   {
+    "id": "rule:price",
+    "text": "Your rule \"Asking $15,000 or less for a 2015–2017 Camry\": met. Asking $8,694 with the $699 dealer fee.",
+    "trust": "computed",
+    "weight": "good",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "rule:model",
+    "text": "Your rule \"Camry Hybrid 2013+ or Accord Hybrid 2014+\": met. 2015 Camry Hybrid.",
+    "trust": "computed",
+    "weight": "good",
+    "topic": "rules",
+    "source": "Your rules (Settings)"
+   },
+   {
+    "id": "recalls",
+    "topic": "car",
+    "trust": "official",
+    "weight": "good",
+    "source": "NHTSA",
+    "href": "https://www.nhtsa.gov/recalls",
+    "text": "0 safety recalls on record for this model (NHTSA); check open ones for this VIN."
+   },
+   {
+    "id": "breaks",
+    "topic": "car",
+    "trust": "official",
+    "weight": "info",
+    "source": "NHTSA owner complaints and the maker's bulletins",
+    "href": "https://www.nhtsa.gov/nhtsa-datasets-and-apis",
+    "text": "Owners of the 2015 Camry Hybrid report the steering to NHTSA: 5 reports (a count of reports, not a failure rate). Too few of these reports gave the miles to say when it tends to happen."
+   },
+   {
+    "id": "history:days",
+    "topic": "history",
+    "trust": "feed",
+    "weight": "info",
+    "source": "Listing history (MarketCheck)",
+    "text": "Listed by this seller for 51 days: room to negotiate."
+   },
+   {
+    "id": "price",
+    "topic": "price",
+    "trust": "computed",
+    "source": "VIN price check",
+    "weight": "info",
+    "text": "Asking $7,995 + $699 dealer fee. Fair price. Fair range $7,200–$9,800, most likely $8,400, before the fee (from the VIN price check (similar cars: medium confidence, 2 sources agree within 12%))."
+   },
+   {
+    "id": "price:offer",
+    "topic": "price",
+    "trust": "computed",
+    "weight": "info",
+    "source": "VinVerdict's offer",
+    "text": "Offer $7,700 to start; walk away above $7,995 (before the dealer fee)."
+   },
+   {
+    "id": "price:disagree",
+    "topic": "price",
+    "trust": "computed",
+    "weight": "info",
+    "source": "Similar cars for sale",
+    "text": "Similar cars for sale says about $10,900: the middle asking price of 58 similar cars for sale in the US. These are asking prices not adjusted to this car's miles; the price check reads this VIN at its miles against cars that sold, so it's the one used."
+   },
+   {
+    "id": "miles:per-year",
+    "topic": "car",
+    "trust": "computed",
+    "source": "VinVerdict, from the ad's miles and model year",
+    "weight": "info",
+    "text": "About 14,700 miles a year (the US average is about 13,500)."
+   },
+   {
+    "id": "f:far-away",
+    "text": "300 miles away. Too far to see before buying without a trip. Get an independent inspection near the car before paying, and add travel or shipping to the cost. Never pay for a car you haven't had inspected.",
+    "trust": "ad",
+    "weight": "info",
+    "topic": "listing",
+    "source": "The ad"
+   },
+   {
+    "id": "miles",
+    "topic": "car",
+    "trust": "ad",
+    "source": "The ad",
+    "weight": "info",
+    "text": "175,865 miles."
+   }
+  ],
+  "fitCar": {
+   "year": 2015,
+   "make": "TOYOTA",
+   "model": "Camry",
+   "hybrid": true,
+   "price": 7995,
+   "fee": 699,
+   "color": "silver",
+   "title": {
+    "status": "unknown",
+    "from": null
+   },
+   "accident": {
+    "status": "reported",
+    "from": "Auto.dev listing data: 1 reported"
+   }
+  },
+  "car": "2015 Toyota Camry Hybrid",
+  "vin": null,
+  "make": "TOYOTA",
+  "verdict": {
+   "title": "Verify before visiting",
+   "text": "Settle the points below with the seller before you travel or pay anything: any of them could change this."
+  },
+  "stops": [],
+  "checks": [
+   "History shows 1 accident",
+   "For sale 3 separate times in 3 years",
+   "Price already cut from $8,995 to $7,995"
+  ],
+  "unknowns": [
+   "That the seller has the car and can sell it: see both in person",
+   "Accident history: only the listing's own claim; open the history report to confirm",
+   "Title brands (salvage, flood, rebuilt): not checked",
+   "A mechanic's inspection",
+   "Ask the seller: Will they allow a mechanic's inspection?"
+  ],
+  "price": 7995,
+  "dealerFee": 699,
+  "priceHold": null,
+  "adMiles": 175865,
+  "estimate": {
+   "low": 7200,
+   "high": 9800,
+   "label": "Fair price",
+   "open": 7700,
+   "walk": 7995,
+   "confidence": "medium",
+   "basis": "similar cars"
+  },
+  "auctionSold": null,
+  "auctionDate": null,
+  "otherListing": null,
+  "leverage": [
+   {
+    "id": "live-accident",
+    "title": "History shows 1 accident"
+   },
+   {
+    "id": "history-price-cut",
+    "title": "Price already cut from $8,995 to $7,995"
+   }
+  ],
+  "trust": {
+   "stops": [],
+   "checks": []
+  },
+  "seller": {
+   "name": "Example Imports",
+   "type": "dealer",
+   "place": "Durham, NC",
+   "listings": 3,
+   "sellers": [
+    "First Example Auto",
+    "Example Imports"
+   ]
+  },
+  "replyTips": [],
+  "mileage": {
+   "miles": 175865,
+   "age": 12,
+   "year": 2015
+  },
+  "problems": {
+   "complaints": 31,
+   "who": "2015 Camry Hybrid",
+   "top": [
+    {
+     "area": "AIR BAGS",
+     "count": 7,
+     "when": "Owners mostly reported it at up to 65,000 miles, before this car's 175,865: ask whether it happened and was fixed."
+    },
+    {
+     "area": "SERVICE BRAKES",
+     "count": 6,
+     "when": "Owners mostly reported it at 37,000–83,000 miles, before this car's 175,865: ask whether it happened and was fixed."
+    },
+    {
+     "area": "STEERING",
+     "count": 5,
+     "when": null
+    },
+    {
+     "area": "ELECTRICAL SYSTEM",
+     "count": 4,
+     "when": null
+    },
+    {
+     "area": "STRUCTURE",
+     "count": 4,
+     "when": null
+    },
+    {
+     "area": "VEHICLE SPEED CONTROL",
+     "count": 3,
+     "when": null
+    }
+   ],
+   "known": []
+  },
+  "battery": {
+   "term": {
+    "years": 8,
+    "miles": 100000,
+    "maker": "Toyota",
+    "source": "toyotaBattery"
+   },
+   "over": true,
+   "monthsLeft": 0,
+   "milesLeft": 0,
+   "endsBy": null,
+   "miles": 175865
+  },
+  "recallList": [],
+  "inspect": [
+   "Play, clunks or a notchy feel, power assist working at low speed.",
+   "12V battery and charging, every light, window, lock, screen and warning lamp.",
+   "Paint peeling or repaint, rust, water stains or a musty smell inside.",
+   "No warning messages; radar and camera clean and working on the test drive.",
+   "The airbag light goes off after start-up; check for open airbag recalls."
+  ],
+  "perYear": {
+   "total": 1309,
+   "running": null,
+   "miles": 12000,
+   "years": 3
+  },
+  "feedHistory": [
+   "History shows 1 accident",
+   "For sale 3 separate times in 3 years"
+  ],
+  "priced": true,
+  "historyRead": false,
+  "carfax": null,
+  "recalls": 0,
+  "nicbLink": "https://www.nicb.org/vincheck",
+  "inspection": null,
+  "sell": null,
+  "recallAreas": null,
+  "recallsChecked": false,
+  "crash": [
+   {
+    "version": "2015 Toyota Camry HV 4 DR FWD",
+    "overall": 5,
+    "front": 4,
+    "side": 5,
+    "rollover": 4
+   }
+  ],
+  "recallLookup": "https://www.toyota.com/recall",
+  "sellerMessage": "Hi, I'm interested in your 2015 Toyota Camry Hybrid listed at $8,694 ($7,995 + $699 dealer fee). Before I come to see it, could you tell me:\n\n1. Could you send the Carfax or AutoCheck report, and the out-the-door price with every fee?\n2. What was damaged in the accident, and do you have the repair invoice?\n3. It's past the hybrid battery warranty term. Do you have a recent hybrid battery health test, or can it be tested before I buy?\n4. Owners of the 2015 Camry Hybrid often report problems with the steering. Has it had any trouble or repairs there, and do you have the records?\n5. Can my mechanic do a pre-purchase inspection before I buy?\n6. Do you have the service records?\n\nThanks!",
+  "dealer": true,
+  "otd": {
+   "total": 9551.48,
+   "state": "New York",
+   "inspection": 175
+  },
+  "fuel": null
+ }
+}
