@@ -100,3 +100,28 @@ describe("The review's RAV4 (case D): a very low price on a recent car", () => {
     expect(evaluateScamRules({ text: D, listing: parseListing(D), now, valuePct: 0.87 }).hits.map((x) => x.id)).toContain("too-good-plus-flags");
   });
 });
+
+describe("a dealer page's own sums and crossed-out prices (Dec 30, 2026)", () => {
+  const sum = (over = "") =>
+    `2013 Toyota Camry Hybrid\n152,230 mi\n$8,500\n${over}Vehicle price\ntaxable\n$8,500.00\nFlorida title fee\nnot taxed\n$75.00\nRegistration - new plate\nincludes the $225 initial registration fee\n$289.85\nFlorida state sales tax (6%)\n6% of $8,500.00\n$510.00\nOut-the-door price\t$9,374.85`;
+  it("the out-the-door total is the same price with the state's money on top", () => {
+    expect(parseListing(sum()).price).toBe(8500);
+  });
+  it("a total its lines don't add up to stays a question", () => {
+    expect(parseListing(sum().replace("$289.85", "$189.85"))).toMatchObject({ price: null });
+  });
+  it("another price higher on the page isn't settled by the sum", () => {
+    expect(parseListing(sum("Sale price $9,100\n")).price).toBeNull();
+  });
+  it("a dealer fee inside the sum is still read as a dealer fee", () => {
+    const withFee = sum().replace("Florida title fee", "Dealer doc fee $499.00\nFlorida title fee").replace("$9,374.85", "$9,873.85");
+    expect(parseListing(withFee)).toMatchObject({ price: 8500, docFee: 499 });
+  });
+  it("an old price printed right before today's is not a second price", () => {
+    expect(parseListing("2017 Honda Accord Hybrid\nPrice\n$9,995\nVehicle Price $10,995 $9,995\n192,910 miles").price).toBe(9995);
+  });
+  it("today's price must be printed by itself too, with no condition on it", () => {
+    expect(parseListing("2017 Honda Accord Hybrid\nPrice\n$9,995\nVehicle Price $10,995 $9,995 with financing\n192,910 miles").price).not.toBe(9995);
+    expect(parseListing("2017 Honda Accord Hybrid\nPrice\n$9,995\nVehicle Price $10,995\n192,910 miles").price).toBeNull();
+  });
+});

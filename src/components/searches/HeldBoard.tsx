@@ -70,7 +70,8 @@ export type AskRow = RowOptions & {
   money: string;
   meta: string;
   /** Priced far enough under a typical price that the title has to be checked before anything else. */
-  titleFirst: boolean;
+  /** Why the title comes first (`titleDoubt`), or null. */
+  titleFirst: string | null;
   /** The message asking the seller for the VIN and the title. */
   message: string;
   url: string;
@@ -90,7 +91,7 @@ function Ask({ a }: { a: AskRow }) {
         </p>
       </div>
       <p className="nums mt-0.5 text-sm text-muted">{a.meta}</p>
-      {a.titleFirst && <p className="mt-1 text-sm">Priced like a car with a branded title: ask for a photo of the title before anything else.</p>}
+      {a.titleFirst && <p className="mt-1 text-sm">{a.titleFirst}: ask for a photo of the title before anything else.</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <CopyButton text={a.message} label="Copy a message asking for the VIN and title" className="btn btn-secondary" />
         <NotInterested id={a.id} track={a.track} />

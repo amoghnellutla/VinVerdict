@@ -207,6 +207,7 @@ describe("a Buy needs positive evidence", () => {
     expect(r.conditions).toContain("The seller explains, with records, why the dashboard in photo 26 reads 241,300 miles and the ad says 192,910");
     expect(r.conditions.join()).not.toMatch(/another listing of this VIN/);
     expect(look(192_950).call).toBe("buy"); // control
+    expect(strong({ page: { ...readPage(`${A.PAGE_TEXT}\nDocumentation fee $499`, []), pending: true }, photos: { total: 1, reads: [{ n: 26, shows: "dashboard", signs: [], lights: [], odometer: 192_950, vin: null }], findings: [] } }).call).toBe("buy-if");
   });
   it("everything on record: Buy it (control)", () => {
     const r = strong();
@@ -308,5 +309,21 @@ describe("makes as people write them", () => {
     expect(niceMake("BMW")).toBe("BMW");
     expect(niceMake("Toyota")).toBe("Toyota");
     expect(niceMake(null)).toBeNull();
+  });
+});
+
+describe("what the message asks first (Dec 30: a car with no VIN, and the message never asked for it)", () => {
+  it("the VIN, when the ad has none; the report's first condition says why", () => {
+    const r = buildReport(accord({ vin: null }));
+    expect(r.message).toMatch(/could you send me: 1\) the full VIN, with a photo of its plate/);
+    expect(r.conditions[0]).toMatch(/^The seller sends the VIN/);
+    expect(r.conditions.filter((c) => /VIN/.test(c))).toHaveLength(1);
+    expect(buildReport(accord()).message).not.toMatch(/the full VIN/);
+  });
+  it("whether it's still for sale, when the ad is marked Pending, and it's never \"Buy it\"", () => {
+    const page = { ...readPage(A.PAGE_TEXT, []), pending: true as const };
+    const r = buildReport(accord({ page }));
+    expect(r.message).toMatch(/1\) whether it's still for sale/);
+    expect(r.conditions[0]).toMatch(/still for sale/);
   });
 });

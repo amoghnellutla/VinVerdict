@@ -11,7 +11,7 @@ import { PAGE, readAll, readFirst } from "./read-all";
 import { badNews, pastOf, type Sighting } from "./review";
 import type { KnownRow } from "./known";
 import type { FoundSimilar } from "./similar";
-import { onSite } from "@/lib/host";
+import { isListingSite, onSite } from "@/lib/host";
 
 /**
  * Saved searches and what they found, in Supabase, with the logged-in owner's session (row-level security limits
@@ -116,11 +116,13 @@ export async function deleteSearch(id: number): Promise<Result<true>> {
 export type FoundRow = { id: number; search_id: number; url: string; source: string; car: MarketCar; price: number; vin: string | null; prices: { p: number; at: string }[]; first_seen: string; last_seen: string; track?: Track | null };
 /**
  * A card saved before 2026-12-11 kept TrueCar's "Dealer - City" as its city (and the site as its dealer): split on
- * reading, so older rows show the place and the dealer the way new ones are saved (lib/deal/collect `cardToCar`).
+ * reading, so older rows show the place and the dealer the way new ones are saved (lib/deal/collect `cardToCar`). One
+ * saved before 2026-12-30 with the site's own address as its dealer names no dealer.
  */
 function placeFixed(car: FoundListing["car"]): FoundListing["car"] {
   const m = car?.city ? /^(.{2,60}) - ([A-Z][A-Za-z .'-]{1,40})$/.exec(car.city) : null;
-  return m && (!car.dealer || /\./.test(car.dealer)) ? { ...car, dealer: m[1].trim(), city: m[2] } : car;
+  if (m && (!car.dealer || /\./.test(car.dealer))) return { ...car, dealer: m[1].trim(), city: m[2] };
+  return isListingSite(car?.dealer) ? { ...car, dealer: null } : car;
 }
 
 export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r.search_id, url: r.url, source: r.source, car: fewMilesFixed(pageWordsFixed(placeFixed(r.car), r.url)), price: r.price, vin: r.vin, prices: Array.isArray(r.prices) ? r.prices : [], firstSeen: r.first_seen, lastSeen: r.last_seen, track: r.track ?? null });

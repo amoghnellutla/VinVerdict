@@ -1,5 +1,7 @@
 /** "Have a look" (2026-12-30): where each car goes, what its row says, and that no price or status is borrowed. Every car here is made up. */
 import { describe, expect, it } from "vitest";
+import { readPage } from "@/lib/buyer-report/page";
+import { markedPending, PENDING_TEXT } from "./ad-words";
 import { decideAll, type Grouped } from "./best";
 import { deepTurns } from "./deep-plan";
 import type { DeepShown } from "./deep-result";
@@ -299,5 +301,33 @@ describe("what a row says about money", () => {
     const kept = cleanLedger([...Array.from({ length: 160 }, (_, k) => e(k, "gone")), e(900, "listed")]);
     expect(kept.filter((q) => q.state === "gone")).toHaveLength(150);
     expect(kept.at(-1)).toMatchObject({ state: "listed", price: 15_000 });
+  });
+});
+
+describe("a listing its seller has marked Pending (the deep check of Dec 30 went to one and didn't say it)", () => {
+  const page = (badge: string) => `Marketplace\nToys & Games\n${badge}2016 Toyota camry hybrid LE Sedan 4D\n$12,000\nListed 22 hours ago in Raleigh, NC\nClean title`;
+  const good = { history: { ...titled, accidents: 0 } as never };
+  it("can't be a pick or worth a look while it's pending, and isn't called gone", () => {
+    const plain = decided([car(301, { ...good, adText: page("") } as never)]);
+    expect(plain[0].decision.outcome).toBe("best");
+    const d = decided([car(301, { ...good, adText: page("Pending\n · ") } as never)]);
+    expect(d[0].decision).toMatchObject({ outcome: "review", code: "pending" });
+    expect(at_(d)).toEqual(["investigating"]);
+    expect(at_(decided([car(301, { adText: page("Pending\n · ") } as never)]))).toEqual(["investigating"]);
+    expect(placeOf(d[0], NOW).needs.map((n) => n.text)).toContain(PENDING_TEXT);
+  });
+  it("counts when only the deep check's page showed it", () => {
+    const d = decided([car(301, good)], checked({ open: [PENDING_TEXT] }));
+    expect(d[0].decision.code).toBe("pending");
+  });
+  it("is the badge on this car, not the word somewhere else", () => {
+    expect(markedPending(page("Pending\r\n · "))).toBe(true);
+    expect(markedPending("Pending · 2016 Toyota Camry")).toBe(true);
+    for (const t of [page(""), "Sale pending on my other car", "2016 Toyota Camry\nTitle pending\n$9,000", "Pending inspection. 2016 Toyota Camry", null]) expect(markedPending(t)).toBe(false);
+  });
+  it("is read from the page for the report too", () => {
+    const read = readPage(page("Pending\n · "));
+    expect(read.pending).toBe(true);
+    expect(readPage(page("")).pending).toBeUndefined();
   });
 });

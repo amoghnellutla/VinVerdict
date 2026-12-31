@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pageCar } from "@/lib/evidence/page-car";
+import { parseListing } from "@/lib/listing/parse";
 
 const pages = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@/lib/deal/history-link-fetch", () => ({ dealerPage: pages.get }));
@@ -104,4 +105,19 @@ it("the car's report says the fee its budget adds (seen on screen: \"none are ad
   expect(known).toContain("above this price with its dealer fee");
   expect(words({ fee: { amount: 800, source: "cap" } })).toContain("up to $800");
   expect(words({ fee: { amount: null, source: "unknown" } })).toContain("none are added");
+});
+
+describe("the price a dealer's own page gives", () => {
+  const sum = (above = "", title = "$75.00") =>
+    `2013 Toyota Camry Hybrid\n152,230 mi\n$8,500\n${above}Vehicle price\n$8,500.00\nTitle fee\n${title}\nSales tax\n$510.00\nOut-the-door price $9,085.00`;
+  it("is the car's price, not the out-the-door total, and only when the sum adds up and no other price is given", () => {
+    expect(parseListing(sum()).price).toBe(8_500);
+    expect(parseListing(sum("", "$95.00")).price).toBeNull();
+    expect(parseListing(sum("Sale price $9,100\n")).price).toBeNull();
+  });
+  it("is today's, not the old one crossed out before it, unless today's has a condition", () => {
+    const ad = (after: string) => parseListing(`2017 Honda Accord Hybrid\nPrice\n$9,995\nVehicle Price $10,995 $9,995${after}\n192,910 miles`).price;
+    expect(ad("")).toBe(9_995);
+    expect(ad(" with financing")).not.toBe(9_995);
+  });
 });

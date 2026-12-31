@@ -27,7 +27,7 @@ export const COLLECTED_KEY = "vv-collected-v1";
 
 // A listing's own page on each site: lib/deal/listing-link (Lens bundles it without the rest of this file).
 import { LISTING_LINK } from "./listing-link";
-import { onSite } from "@/lib/host";
+import { isListingSite, onSite } from "@/lib/host";
 export { LISTING_LINK };
 
 // The PC collector sets window.__vvMax to read up to 400 cards a page (it sends them 80 a call); the bookmark keeps
@@ -445,8 +445,9 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
     feesIncluded: boxed || saysIncluded(about, l.price) ? true : null,
     color: l.exteriorColor,
     // Autolist's card cuts the dealer's name short ("Bud Clary Toyota of Yaki..."), and its address names Autolist, not
-    // the dealer: no name, so the car still joins its own listing on another site (review's sameSeller).
-    dealer: /(?:^|\.)autolist\.com$/.test(host) ? null : place?.dealer ?? (verified ? /^Sold by\n(.{2,60})$/m.exec(text)?.[1].trim() : null) ?? host,
+    // the dealer: no name, so the car still joins its own listing on another site (review's sameSeller). The same for
+    // every listing site whose card doesn't name its dealer; a dealer's own website is a name.
+    dealer: /(?:^|\.)autolist\.com$/.test(host) ? null : place?.dealer ?? (verified ? /^Sold by\n(.{2,60})$/m.exec(text)?.[1].trim() : null) ?? (isListingSite(host) ? null : host),
     // A Craigslist post's own place, in its title ("(mount joy)"), when nothing else names one.
     city: place?.city ?? (head?.[2] && /^[A-Za-z .'-]{2,40}$/.test(head[2].trim()) && !SHOP.test(head[2]) ? head[2].trim().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : null),
     state: place?.state ?? null,

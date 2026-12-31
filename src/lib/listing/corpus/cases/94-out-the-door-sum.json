@@ -1,0 +1,15 @@
+{
+  "note": "A small dealer's own page (Dec 30, 2026) with its out-the-door sum printed: $8,500.00 + $75.00 title + $289.85 registration + $510.00 tax = $9,374.85. The price is $8,500, and the page promises no dealer fees.",
+  "expect": {
+    "kind": "text",
+    "price": 8500,
+    "docFee": 0,
+    "miles": 152230,
+    "year": 2013,
+    "make": "Toyota",
+    "model": "Camry",
+    "vin": "4T1BD1FK5DU090851"
+  },
+  "scam": false,
+  "origin": "real"
+}

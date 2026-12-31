@@ -9,6 +9,7 @@ import { historyLinks, type HistoryLinks } from "@/lib/deal/history-link";
 import { feeOnPage, readFee, settledFee } from "@/lib/deal/page-fee";
 import { addressVin, pageCar } from "@/lib/evidence/page-car";
 import { OTHER_CARS, pageParts } from "@/lib/evidence/page-parts";
+import { markedPending } from "@/lib/searches/ad-words";
 
 export type PageRead = {
   /** "excluded": the page says tax/title/fees come on top; "included": it says the price includes fees. */
@@ -23,6 +24,8 @@ export type PageRead = {
   links: HistoryLinks;
   /** How many photos the page says it has ("Photos (36)"), when it does. */
   photoCount?: number;
+  /** The seller has marked the listing "Pending" (./../searches/ad-words `markedPending`). */
+  pending?: true;
 };
 
 const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 };
@@ -129,6 +132,7 @@ export function readPage(text: string, links: string[] = [], car: { state?: stri
   const photoCount = Number(/\bphotos?\s*\((\d{1,3})\)/i.exec(own)?.[1] ?? 0);
   return {
     ...(photoCount ? { photoCount } : {}),
+    ...(markedPending(text) ? { pending: true as const } : {}),
     // "Excludes tax and title" and "includes the dealer's fees" can both be true: the fee is what's asked here.
     feeTerms: included ? "included" : excluded ? "excluded" : null,
     docFee,

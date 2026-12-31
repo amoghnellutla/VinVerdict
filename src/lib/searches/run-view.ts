@@ -21,7 +21,7 @@ import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
 import { MISS_TEXT } from "./match";
 import type { CollectorRun, RunFit } from "./collector-run";
-import { byCarKey, cleanTitleFrom, fraudDoubt, isPassed, newAccountDoubt, noAccidentSeen, onlyVinMissing, sameSeller, VIN_MATCH_TEXT, type Reviewed } from "./review";
+import { byCarKey, cleanTitleFrom, fraudDoubt, isPassed, newAccountDoubt, noAccidentSeen, onlyVinMissing, sameSeller, titleDoubt, VIN_MATCH_TEXT, BRANDED_COPY_FLAG, type Reviewed } from "./review";
 import { goneText } from "./listed";
 
 export type RunCar = { fit: RunFit; r: Reviewed | null };
@@ -130,11 +130,11 @@ export function leftFor(r: Reviewed): { reason: LeftReason; why: string } | null
   if (r.gone) return { reason: "sold", why: goneText(r.gone) };
   const stop = r.flags.find((f) => f.level === "stop");
   if (stop && /too cheap to trust/i.test(stop.text)) return { reason: "cheap", why: stop.text };
-  const accident = r.flags.find((f) => f.level !== "good" && /accident|record of damage|odometer|A dealer lists this same VIN/i.test(f.text));
+  const accident = r.flags.find((f) => f.level !== "good" && /accident|record of damage|odometer|A dealer lists (?:this same VIN|what looks like)/i.test(f.text));
   if (!noAccidentSeen(r) || fraudDoubt(r)) return { reason: "accident", why: accident?.text ?? "The listing or a feed reports an accident" };
   if (stop && /VIN/.test(stop.text)) return { reason: "bad-vin", why: stop.text };
   if (stop) return { reason: "warning", why: stop.text };
-  if (r.titleRisk) return { reason: "title-risk", why: LEFT_TEXT["title-risk"] };
+  if (r.titleRisk) return { reason: "title-risk", why: titleDoubt(r) === BRANDED_COPY_FLAG ? BRANDED_COPY_FLAG : LEFT_TEXT["title-risk"] };
   const vin = vinOf(r);
   if (!vin) return { reason: "no-vin", why: "No VIN in the listing: ask the seller for it, then check it here" };
   if (!isVinFormat(vin) || vinCheckDigit(vin) !== vin[8]) return { reason: "bad-vin", why: `The VIN ${vin} fails its check digit: it's mistyped or made up` };

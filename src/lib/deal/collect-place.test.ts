@@ -8,7 +8,7 @@ describe("a card's place line (live audit 2026-12-11)", () => {
   });
   it("AutoTempest's distance after the place isn't part of it", () => {
     const c = cardToCar({ u: "https://www.ebay.com/itm/123456789", t: "2023 Honda Accord Hybrid Sport\n$11,858\n75,000 mi.\nGardena, CA (2422 mi. from 08540)" }, "autotempest");
-    expect(c).toMatchObject({ city: "Gardena", state: "CA", dealer: "ebay.com" });
+    expect(c).toMatchObject({ city: "Gardena", state: "CA", dealer: null });
   });
   it("a plain place line is unchanged", () => {
     expect(cardToCar({ u: "https://www.facebook.com/marketplace/item/1/", t: "$9,500\n2014 Toyota Camry Hybrid\nEdison, NJ\n120K miles" }, "facebook")).toMatchObject({ city: "Edison", state: "NJ" });
