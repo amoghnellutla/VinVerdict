@@ -192,6 +192,7 @@ describe("the runs of Dec 27, 2026", () => {
   const read = (where: string) => cardToCar({ u: "https://www.craigslist.org/view/d/roseville-2018-honda-accord-hybrid/AbCdEf0123456789", t: body.replace("WHERE", where) }, "craigslist.org")!;
   it("a shop's name in the place's spot isn't a city; a real place still is", () => {
     expect(read("Future Ford Lincoln of Roseville").city).toBeNull();
+    expect(read("Prestige Wholesale").city).toBeNull();
     expect(read("roseville").city).toBe("Roseville");
     expect(read("Carson City").city).toBe("Carson City");
   });

@@ -7,6 +7,7 @@
 
 import { cleanDeepList, type DeepResult } from "./deep-result";
 import { cleanLedger, type ListedEntry } from "./listed";
+import { cleanRecoverRows, RECOVER_ROOM, type RecoverRow } from "./recover";
 import { cleanCounts, type WorkCounts } from "./work";
 import { cleanReport } from "@/lib/buyer-report/clean";
 import type { BuyerReport } from "@/lib/buyer-report/report";
@@ -26,7 +27,7 @@ export type RunFit = { url: string; label: string; where: string; search: string
  * `deep`: the deep checks the collector asked for during the run (lib/searches/deep-result), absent on older runs.
  * `listed`: the collector's ledger of listing pages it re-opened (lib/searches/listed), gone ones first, absent on older runs.
  */
-export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number; deep?: DeepResult[]; listed?: ListedEntry[]; reports?: BuyerReport[]; /** What the nationwide search covered (lib/profile/coverage); absent when it's off. */ coverage?: RunCoverage; /** Pages sent past what a report holds (only said when there were). */ pagesLeft?: number; /** The work ledger's counts at the end of the run (lib/searches/work). */ work?: WorkCounts; /** What could really be bought each day (lib/patient/history), carried by the PC from run to run. */ choices?: ChoiceDay[]; /** "work": deep checks between two searches, no page searched. */ kind?: "work" };
+export type CollectorRun = { at: string; pages: RunPage[]; fits: RunFit[]; deals: number; deep?: DeepResult[]; listed?: ListedEntry[]; /** What became of the cars held after an alert (./recover). */ recover?: RecoverRow[]; reports?: BuyerReport[]; /** What the nationwide search covered (lib/profile/coverage); absent when it's off. */ coverage?: RunCoverage; /** Pages sent past what a report holds (only said when there were). */ pagesLeft?: number; /** The work ledger's counts at the end of the run (lib/searches/work). */ work?: WorkCounts; /** What could really be bought each day (lib/patient/history), carried by the PC from run to run. */ choices?: ChoiceDay[]; /** "work": deep checks between two searches, no page searched. */ kind?: "work" };
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
 const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(100_000, Math.floor(v)) : 0);
@@ -49,7 +50,8 @@ export function cleanFits(raw: unknown): RunFit[] {
   });
 }
 
-export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
+/** `recover`: the held cars' records, from the work list that comes with the report. */
+export function cleanRun(raw: unknown, now = new Date(), recover: RecoverRow[] | null = null): CollectorRun | null {
   const r = raw as { pages?: unknown; fits?: unknown; deals?: unknown; deep?: unknown; listed?: unknown; reports?: unknown; workCounts?: unknown; kind?: unknown; choices?: unknown } | null;
   if (!r || typeof r !== "object" || !Array.isArray(r.pages)) return null;
   const pages: RunPage[] = r.pages.slice(0, PAGES_KEPT).flatMap((x) => {
@@ -69,7 +71,7 @@ export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
   const room = RUN_ROOM - JSON.stringify([pages, fits, listed, ...(coverage ? [coverage] : [])]).length;
   while (deep.length > 10 && JSON.stringify(deep).length > room) deep = deep.slice(0, -1);
   const choices = fitDays(cleanDays(r.choices));
-  const run: CollectorRun = { at: now.toISOString(), pages, fits, deals: int(r.deals), ...(coverage ? { coverage } : {}), ...(coverage && r.pages.length > PAGES_KEPT ? { pagesLeft: r.pages.length - PAGES_KEPT } : {}), ...(choices.length ? { choices } : {}), ...(deep.length ? { deep } : {}), ...(listed.length ? { listed } : {}), ...(work ? { work } : {}), ...(r.kind === "work" ? { kind: "work" as const } : {}) };
+  const run: CollectorRun = { at: now.toISOString(), pages, fits, deals: int(r.deals), ...(coverage ? { coverage } : {}), ...(coverage && r.pages.length > PAGES_KEPT ? { pagesLeft: r.pages.length - PAGES_KEPT } : {}), ...(choices.length ? { choices } : {}), ...(deep.length ? { deep } : {}), ...(listed.length ? { listed } : {}),  ...(work ? { work } : {}), ...(r.kind === "work" ? { kind: "work" as const } : {}) };
   // The last few buyer reports (deep check v2), newest first, only while the whole report stays well inside the stored
   // row's 200 KB limit: a run report over it isn't saved at all, so a report never costs the run.
   const reports: BuyerReport[] = [];
@@ -82,6 +84,11 @@ export function cleanRun(raw: unknown, now = new Date()): CollectorRun | null {
     reports.push(rep);
     size += n;
   }
+  // The held cars' records come last, in their own small room: they never cost the run a deep check's answer or a report.
+  const held = cleanRecoverRows(recover ?? []);
+  while (held.length && (JSON.stringify(held).length > RECOVER_ROOM || size + JSON.stringify(held).length > RUN_ROOM + RECOVER_ROOM)) held.pop();
+  // Kept when it is empty too: "nothing is held" is this run's answer, not an older run's.
+  if (recover) run.recover = held;
   if (!reports.length) return run;
   // A deep check is complete only once its report is where he can read it (lib/searches/deep-complete): these are.
   const here = new Set(reports.map((x) => `${x.key} ${x.at} ${x.by}`));

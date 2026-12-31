@@ -8,7 +8,7 @@ import { flushDue, pushConfigured, type Device, type Withdraw } from "./send";
 
 export const rpcOf = (db: SupabaseClient) => (fn: string, args: Record<string, unknown>) => db.rpc(fn, args);
 
-type Built = { notes: PhoneNotes; messages: Record<string, string>; kind?: "urgent" | "fresh" };
+type Built = { notes: PhoneNotes; messages: Record<string, string>; kind?: "urgent" | "fresh"; back?: Map<string, { at: string; line: string }> };
 
 /**
  * Notes for the owner's phone: kept in his inbox (each with when it's due and the seller message), then what's due
@@ -24,7 +24,7 @@ export async function pushNotes(db: SupabaseClient, keyHash: string, build: (tz:
     if (error || !devices.length) return null;
     const tz = validTz(devices[0].tz);
     const b = build(tz);
-    const items = toInbox({ ...b.notes, messages: b.messages }, new Date(), tz, b.kind);
+    const items = toInbox({ ...b.notes, messages: b.messages }, new Date(), tz, b.kind, b.back);
     const added = items.length ? (((await rpc("collector_push_add", { p_key_hash: keyHash, p_items: items })).data as number | null) ?? 0) : 0;
     const f = await flushDue(rpc, keyHash, devices, withdraw);
     return { devices: devices.length, added, sent: f.sent };
@@ -58,6 +58,6 @@ export async function pushItems(db: SupabaseClient, keyHash: string, items: Inbo
 }
 
 /** A collector run's notes (then the collector sends no ntfy note). */
-export function pushRun(db: SupabaseClient, keyHash: string, phone: PhoneNotes, view: RunView, withdraw?: Withdraw) {
-  return pushNotes(db, keyHash, () => ({ notes: phone, messages: noteMessages(phone, view) }), withdraw);
+export function pushRun(db: SupabaseClient, keyHash: string, phone: PhoneNotes, view: RunView, withdraw?: Withdraw, back?: Map<string, { at: string; line: string }>) {
+  return pushNotes(db, keyHash, () => ({ notes: phone, messages: noteMessages(phone, view), back }), withdraw);
 }

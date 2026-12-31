@@ -13,7 +13,7 @@ const SHORT: Record<string, string> = {
   cheap: "Too cheap to be real",
   accident: "Accident or fraud sign",
   warning: "Serious warning",
-  "title-risk": "Priced like a salvage car",
+  "title-risk": "Low price, title not checked",
   "no-vin": "No VIN",
   "bad-vin": "Bad VIN",
   "vin-unconfirmed": "VIN not confirmed yet",

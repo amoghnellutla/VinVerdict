@@ -621,7 +621,7 @@ describe("priced like a rebuilt or salvage car (Amogh's three branded Accords)",
     expect(c.titleRisk).toBe(true);
     expect(c.tier).toBeNull();
     expect(c.stop).toBe(false); // not "too risky": the owner can still check it
-    expect(c.flags.find((f) => f.text.startsWith(TITLE_RISK_FLAG))?.text).toMatch(/about \d+% \(\$[\d,]+\) under a typical price, and no clean title on record.*NICB VINCheck/);
+    expect(c.flags.find((f) => f.text.startsWith(TITLE_RISK_FLAG))?.text).toMatch(/about \d+% \(\$[\d,]+\) under a typical price\..*so do real bargains.*NICB VINCheck/);
     expect(pricedWell(r, "2026-11-01T00:00:00Z").some((d) => d.url === c.url)).toBe(false);
     expect(phoneWorthy({ ...c, tier: "great" })).toBe(false);
     expect(recommend(r, any).pick?.url).not.toBe(c.url);

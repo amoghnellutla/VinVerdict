@@ -109,6 +109,7 @@ const CL_GONE: [RegExp, string][] = [
 const EXACT_GONE: [RegExp, string][] = [
   [/\b(?:this|the) (?:listing|vehicle|car|ad)(?: you(?:['’]re| are) looking for| you requested)? is no longer available\b/i, "no longer available"],
   [/\b(?:this|the) (?:vehicle|car) has (?:already )?been sold\b/i, "this vehicle has been sold"],
+  [/\bwe['’]re sorry\W{1,4}this vehicle was sold\b/i, "this vehicle was sold"],
   [/\b(?:this|the) (?:listing|ad) has expired\b/i, "listing has expired"],
   [/\b(?:this|the) vehicle is no longer in (?:our )?(?:stock|inventory)\b/i, "no longer in stock"],
   // CarGurus, a line of its own above "Similar cars to consider" (Dec 30: the page answers 200 and names no car).
@@ -148,9 +149,24 @@ function stamped(text: string, vin: string | null | undefined): boolean {
   });
 }
 
+// A dealer page whose own price box says Sold where the price goes: "Price / Sold / Mileage / 92,541" (Dec 31: 8 pages of one dealer
+// platform, all still in a national feed at their old prices, and all read as listed). Only the page's first price label, near its top
+// and right under a line naming a car: a list of other cars further down has price labels of its own.
+const PRICE_LABEL = /^(?:(?:asking|sale|our|internet|dealer|list) )?price:?$/i;
+const PRICE_SOLD = /^(?:(?:asking|sale|our|internet|dealer|list) )?price\s*:?\s*sold\W*$/i;
+function pricedSold(text: string, model: string | null | undefined): boolean {
+  const ls = lines(text).slice(0, 80);
+  const i = ls.findIndex((l) => PRICE_LABEL.test(l) || PRICE_SOLD.test(l));
+  if (i < 0 || !(PRICE_SOLD.test(ls[i]) || /^sold\W*$/i.test(ls[i + 1] ?? ""))) return false;
+  const m = (model ?? "").toLowerCase().trim();
+  const above = ls.slice(Math.max(0, i - 4), i);
+  return above.some((l) => /\b(?:19|20)\d\d\b/.test(l) && (!m || l.toLowerCase().includes(m))) && !ls.slice(0, i).some((l) => PRICE.test(l) || /\b(?:similar|related|recommended|featured|you may)\b/i.test(l));
+}
+
 /** The words at the top of a listing's own page, or stamped beside its VIN, that say the car is gone, or null. */
 export function goneWords(text: string, model: string | null | undefined, vin?: string | null): string | null {
   if (stamped(text, vin)) return "its own page is marked sold";
+  if (pricedSold(text, model)) return "its own page says Sold where the price goes";
   // Craigslist dealers' tools write it with no-break spaces.
   const top = text.slice(0, TOP).replace(/[^\S\n]+/g, " ");
   for (const [re, said] of EXACT_GONE) if (re.test(top)) return said;

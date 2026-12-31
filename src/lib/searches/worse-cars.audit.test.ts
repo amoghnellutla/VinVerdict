@@ -34,7 +34,7 @@ describe("a car cheaper than cars that should ask less", () => {
     expect(r).toMatchObject({ typical: null, below: null, tier: null, stop: false });
     const d = decide(r, { now: NOW });
     expect(d.outcome).toBe("checking");
-    expect(d.concerns).toContain("Priced like a car with a branded title");
+    expect(d.concerns).toContain("Price is unusually low, and its title isn't on record yet");
     expect(phoneWorthy(r, { now: NOW })).toBe(false);
   });
   it("still gets a free deep check: a real bargain looks the same until its title is read", () => {

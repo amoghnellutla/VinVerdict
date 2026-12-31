@@ -3933,6 +3933,18 @@ def schedule_fix(start: str) -> str:
             f"Set-ScheduledTask -TaskName '{TASK}' -Settings $s -Trigger $g | Out-Null; (Get-ScheduledTask -TaskName '{TASK}').Triggers[0].StartBoundary")
 
 
+def start_kept(said: str, start: str) -> bool:
+    """Whether Windows kept the start time as that moment, with its place from UTC. It rewrites "12:00:00Z" as
+    "07:00:00-05:00", which holds the hour in UTC through a clock change all the same (its own list of run times over
+    March 2028 says so); a time with nothing after it is the PC's own clock, and moves."""
+    from datetime import datetime
+    try:
+        kept, asked = (datetime.fromisoformat(x.strip().replace("Z", "+00:00")) for x in (said, start))
+        return kept.tzinfo is not None and kept == asked
+    except ValueError:
+        return False
+
+
 def schedule(on: bool) -> int:
     if os.name != "nt":
         print("Scheduling is for Windows; on another system use cron to run this script every 6 hours.")
@@ -3957,7 +3969,7 @@ def schedule(on: bool) -> int:
     f = subprocess.run(["powershell", "-NoProfile", "-Command", fix], capture_output=True, text=True)
     said = (f.stdout or "").strip()
     if f.returncode == 0:
-        print(f"First run: {start} (UTC)." if said.endswith("Z") else f"The start time couldn't be set in UTC (Windows says {said or 'nothing'}): the runs will move by an hour when the clocks change.")
+        print(f"First run: {start} (UTC)." if start_kept(said, start) else f"The start time couldn't be set in UTC (Windows says {said or 'nothing'}): the runs will move by an hour when the clocks change.")
     print("Scheduled every 6 hours while this PC is on; a run missed while it slept runs when it wakes, on battery too."
           if f.returncode == 0 else "Scheduled every 6 hours while this PC is on and plugged in (couldn't set catch-up runs: " + f.stderr.strip()[:120] + ")")
     print(schedule_flush())

@@ -51,8 +51,9 @@ const WAIT_MS = 4_000;
  */
 export async function dealerFindings(search: Pick<SavedSearch, "id" | "name">, reviewed: Reviewed[], aside?: Map<number, string>): Promise<Map<number, DealerFinding>> {
   const perSite = new Map<string, number>();
-  const open = boardGroups([{ search: { id: search.id, name: search.name }, reviewed }])
-    .checking.filter((x) => (x.decision.code.startsWith("history") || x.decision.code === "title-missing" || x.decision.code === "fees-missing" || x.decision.code.startsWith("deep")))
+  const groups = boardGroups([{ search: { id: search.id, name: search.name }, reviewed }]);
+  // The ones held for their title alone come after: their dealer's page is where "rebuilt", or a free report, is said.
+  const open = [...groups.checking.filter((x) => (x.decision.code.startsWith("history") || x.decision.code === "title-missing" || x.decision.code === "fees-missing" || x.decision.code.startsWith("deep"))), ...groups.titles]
     .flatMap((x) => {
       const url = dealerUrls(x.r)[0];
       const vin = (x.r.vin ?? x.r.car.vin ?? "").toUpperCase();

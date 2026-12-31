@@ -40,6 +40,15 @@ describe("a private ad whose car is a dealer's", () => {
     expect(leftFor(r)!.why).toBe(said(out));
     expect(decide(r, { now: NOW })).toMatchObject({ outcome: "review", reason: said(out) });
   });
+  it("names the dealer when a copy on another site names none, in whatever order they came", () => {
+    const copy = () => row("https://www.facebook.com/marketplace/item/9/", 4_950, { feesIncluded: true }, null);
+    for (const out of [cars(copy(), own(), ad()), cars(own(), copy(), ad())]) expect(said(out)).toContain("Example Wheels, $5,398");
+  });
+  it("miles shown but impossible are said as that, not as missing", () => {
+    const flags = (adText: string | null, year = 2018) => cars(ad({ miles: null, year, adText } as never))[0].flags.map((f) => f.text).join("\n");
+    expect(flags("2018 Toyota Camry LE\n$7,100\nDriven 300 miles\nAbout this vehicle")).toMatch(/The ad says 300 miles, which can't be right for a 2018/);
+    expect(flags("2018 Toyota Camry LE\n$7,100\nAbout this vehicle")).toContain("Miles not shown");
+  });
   it("the dealer's own ad carries no such doubt", () => {
     expect(fraudDoubt(cars(own(), ad()).find((r) => r.car.seller === "dealer")!)).toBe(false);
   });

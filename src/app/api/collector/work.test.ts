@@ -209,6 +209,25 @@ describe("the work list", () => {
     const again = await ask({ op: "run", since: ago(0.5), work: b.work, report: { pages: [{ search: "Camry", where: "cars.com", read: 3, fit: 1 }], fits: [], deep: cheaper } });
     expect(urls(again.phone)).toEqual([good.url]);
   });
+  it("a car told of, taken back and back again keeps its record; no second note goes out while that's switched off", async () => {
+    const good = row(1, 12_100, { first: 60, car: { feesIncluded: true, cleanTitle: true, history: { accidents: 0, title: "clean", owners: 1, provider: "AutoCheck", asOf: ago(5 * 24).slice(0, 10), channel: "history-section", vin: vin(1) } } });
+    const deep = [deepOk({ ...good, alsoOn: [] } as unknown as Reviewed, ago(5))];
+    const run = async (work: unknown) => ask({ op: "run", since: ago(0.5), work, report: { pages: [{ search: "Camry", where: "cars.com", read: 3, fit: 1 }], fits: [], deep } });
+    const mine = (w: { url: string; state: string }[]) => w.find((x) => x.url === good.url && x.state !== "superseded") as unknown as { told?: true; recover?: { back?: string; said?: true } };
+    // Told of while its record was good, then that record isn't on file any more.
+    st.rows = [...market(), good];
+    const told = (await run((await work({ deep })).work)).work;
+    st.rows = [...market(), { ...good, car: { ...good.car, cleanTitle: null, history: null } }];
+    const held = (await work({ work: told, deep })).work;
+    expect(mine(held)).toMatchObject({ told: true, recover: { since: expect.any(String), lacks: expect.arrayContaining(["an accident history"]) } });
+    expect(mine(held).recover!.back).toBeUndefined();
+    st.rows = [...market(), good];
+    const back = (await work({ work: held, deep })).work;
+    expect(mine(back).recover!.back).toBeTruthy();
+    const got = await run(back);
+    expect([...got.phone.urgent, ...got.phone.digest]).toEqual([]);
+    expect(mine(got.work).recover).toMatchObject({ back: mine(back).recover!.back, said: true });
+  });
   it("a pick checked in this run is told by its report's note, or by the run when his inbox didn't take that", async () => {
     const good = row(1, 12_100, { first: 60, car: { feesIncluded: true, cleanTitle: true, history: { accidents: 0, title: "clean", owners: 1, provider: "AutoCheck", asOf: ago(5 * 24).slice(0, 10), channel: "history-section", vin: vin(1) } } });
     st.rows = [...market(), good];

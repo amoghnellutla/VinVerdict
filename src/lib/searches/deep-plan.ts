@@ -14,7 +14,7 @@ import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision } from "./
 import { listedKey, resting, type Ledger } from "./listed";
 import { LOOK_ON } from "./look-flag";
 import { awaitsLook } from "./place";
-import { byCarKey, TOO_CHEAP, titleDoubt, type Reviewed } from "./review";
+import { byCarKey, TOO_CHEAP, titleDoubt, titleOpen, type Reviewed } from "./review";
 import { listingKey } from "./run-view";
 import { milesBetween, type Point } from "@/lib/geo/distance";
 
@@ -111,6 +111,14 @@ export const NEAR_MISSES_A_DAY = 2;
  * Dec 25, 2026 8 of 903 cars had one and none was ever deep-checked, because most were fairly priced ("Have a look").
  */
 export const TITLED_A_DAY = 3;
+/**
+ * Cars held for one open question, their title (./review `titleOpen`), checked a day behind the Great deals: the check reads
+ * the seller's own page for the VIN, the title's words and a free history report. The rest wait behind the first
+ * plausible ones. It never makes one a pick: only a record of the title does.
+ */
+export const TITLE_ASKS_A_DAY = 3;
+/** Whether an offer is held for its title alone, so its research goes on. */
+export const asksTitle = (r: Reviewed, d: Decision): boolean => d.code === "title-risk" && titleOpen(r);
 /** They go after this many plausible cars: a long line can't keep them out, and they never delay the best of it. */
 const NEAR_AFTER = 5;
 
@@ -156,7 +164,7 @@ export function openable(r: Reviewed, now: Date, ledger?: Ledger, walled?: Set<s
  * known (`ready`), together with a new AI review and report: so they all rest on the same evidence, and one offer isn't paid
  * for twice (independent review, 2026-12-26). `rev`: that evidence (`evidenceRev`). `extra`: past the day's 20 it waits.
  */
-export type Turn = { r: Reviewed; why: "ready" | "titled" | "great" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
+export type Turn = { r: Reviewed; why: "ready" | "titled" | "great" | "title" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
 
 /** Whether another car still listed at this very address has the deep check kept for it (one is kept per address). */
 export function sharedWith(r: Reviewed, board: Reviewed[], answers: DeepResult[]): boolean {
@@ -234,6 +242,12 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
   // One that asks too much is checked behind the first plausible ones: it can only become one to wait for.
   const titledLine = titled.filter((r) => !!openable(r, now, i.ledger, i.walled) && wanted(r, false));
   const titledFirst = titledLine.filter((r) => r.tier !== "overpay").slice(0, titledLeft);
+  const asking = decided.filter(({ r, d }) => asksTitle(r, d) && !!vinOfCar(r)).map((x) => x.r).sort(fresh);
+  // Counted by the lane they ran in: a car its check settled has left `asking`, and still used one of the day's places.
+  const askingLeft = Math.max(0, TITLE_ASKS_A_DAY - new Set(i.answers.filter((d) => d.lane === "title" && d.at.slice(0, 10) === today).map((d) => d.key)).size);
+  // One place a VIN: two sellers' ads of it ask the same question about the same title.
+  const asked = new Set<string>();
+  const askingLine = asking.filter((r) => !!openable(r, now, i.ledger, i.walled) && wanted(r, false)).filter((r) => !asked.has(vinOfCar(r)) && !!asked.add(vinOfCar(r)));
   const openVins = new Set(i.board.filter((r) => vinOfCar(r) && !r.maybeSold && openable(r, now, i.ledger, i.walled)).map(vinOfCar));
   const seen = new Set<string>();
   /** The offer on a link that opens. With none, a Great deal is still checked without its page, unless another ad of the VIN can be read. */
@@ -251,13 +265,15 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
     // One priced like a bargain keeps its name: a run's first look checks those only.
     ...titledFirst.flatMap((r) => turn(isGreat.has(r) ? "great" : "titled", true)(r)),
     ...great.filter((r) => wanted(r, false)).flatMap(turn("great", true)),
+    ...askingLine.slice(0, askingLeft).flatMap(turn("title", true)),
     ...i.run.filter((r) => wanted(r, false)).flatMap(turn("run", true)),
     ...line.slice(0, NEAR_AFTER).flatMap(turn("plausible", true)),
     ...titledLine.filter((r) => !titledFirst.includes(r)).flatMap(turn("titled", true)),
+    ...askingLine.slice(askingLeft).flatMap(turn("title", true)),
     ...near.filter((r) => openable(r, now, i.ledger, i.walled) && wanted(r, false)).sort(fresh).slice(0, Math.max(0, nearLeft)).flatMap(turn("near", true)),
     ...line.slice(NEAR_AFTER).flatMap(turn("plausible", true)),
     ...ready.filter((r) => again(r, true)).flatMap(turn("again", false)),
-    ...[...titled, ...great, ...plausible].filter((r) => again(r, false)).flatMap(turn("again", true)),
+    ...[...titled, ...great, ...asking, ...plausible].filter((r) => again(r, false)).flatMap(turn("again", true)),
   ];
 }
 
