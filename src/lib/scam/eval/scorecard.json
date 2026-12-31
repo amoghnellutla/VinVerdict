@@ -2,38 +2,38 @@
   "generated": "2026-12-30",
   "definition": "Flagged = VinVerdict says 'Stop before proceeding' because of the listing or the payment. Baseline = flags any ad mentioning a payment app, shipping, a deposit, a wire, escrow or the seller being away.",
   "vinverdict": {
-    "cases": 149,
+    "cases": 151,
     "scams": 39,
-    "legit": 110,
+    "legit": 112,
     "tp": 39,
     "fp": 0,
     "fn": 0,
-    "tn": 110,
+    "tn": 112,
     "precision": 1,
     "recall": 1,
     "falseAlarmRate": 0
   },
   "baseline": {
-    "cases": 149,
+    "cases": 151,
     "scams": 39,
-    "legit": 110,
+    "legit": 112,
     "tp": 34,
-    "fp": 32,
+    "fp": 34,
     "fn": 5,
     "tn": 78,
-    "precision": 0.515,
+    "precision": 0.5,
     "recall": 0.872,
-    "falseAlarmRate": 0.291
+    "falseAlarmRate": 0.304
   },
   "byOrigin": {
     "real": {
-      "cases": 21,
+      "cases": 23,
       "scams": 1,
-      "legit": 20,
+      "legit": 22,
       "tp": 1,
       "fp": 0,
       "fn": 0,
-      "tn": 20,
+      "tn": 22,
       "precision": 1,
       "recall": 1,
       "falseAlarmRate": 0
@@ -100,18 +100,18 @@
     "falseAlarmRate": 0
   },
   "learned": {
-    "trainedOn": 149,
+    "trainedOn": 151,
     "crossValidated": {
-      "cases": 149,
+      "cases": 151,
       "scams": 39,
-      "legit": 110,
+      "legit": 112,
       "tp": 37,
-      "fp": 18,
+      "fp": 17,
       "fn": 2,
-      "tn": 92,
-      "precision": 0.673,
+      "tn": 95,
+      "precision": 0.685,
       "recall": 0.949,
-      "falseAlarmRate": 0.164
+      "falseAlarmRate": 0.152
     },
     "heldOut": {
       "cases": 25,
@@ -138,18 +138,18 @@
       "falseAlarmRate": 0.385
     },
     "topFeatures": [
-      "to you",
-      "it to",
       "i'm out",
       "so i",
       "will ship",
+      "to you",
       "a $#",
       "agent",
       "and i'll",
       "buyer protection",
       "days to",
       "for work",
-      "i am"
+      "i am",
+      "i will"
     ]
   },
   "misses": []

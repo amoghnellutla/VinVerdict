@@ -2056,5 +2056,131 @@
     "from": "!/^Asking \\$[\\d,]+(?: \\+ \\$[\\d,]+ dealer fee)?$/.test(t)",
     "to": "!!t",
     "about": "The row's most important open question is just the price again."
+  },
+  {
+    "name": "price-otd-sum-not-checked",
+    "file": "src/lib/listing/parse.ts",
+    "from": "if (sums.has(over) && priceCandidates",
+    "to": "if (priceCandidates",
+    "about": "A dealer page's out-the-door sum settles the price even when its lines don't add up."
+  },
+  {
+    "name": "price-otd-hides-second-price",
+    "file": "src/lib/listing/parse.ts",
+    "from": ".every((x) => x.n === price / 100 || ",
+    "to": ".some(() => true) || [].every((x: { n: number }) => ",
+    "about": "A different price higher on the page is dropped because an out-the-door sum below adds up."
+  },
+  {
+    "name": "price-crossed-out-with-condition",
+    "file": "src/lib/listing/parse.ts",
+    "from": "(?:if|with|w/|when|after|cash|down|financ)))`);",
+    "to": "(?:nothing)))`);",
+    "about": "\"$10,995 $9,995 with financing\" is taken as an old price and today's cash price."
+  },
+  {
+    "name": "pending-still-a-pick",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": "if (pending) return out(",
+    "to": "if (false as boolean) return out(",
+    "about": "A listing its seller has marked Pending is still a pick."
+  },
+  {
+    "name": "pending-from-deep-check-lost",
+    "file": "src/lib/searches/eligibility.ts",
+    "from": " || !!ctx.deep?.open?.includes(PENDING_TEXT)",
+    "to": "",
+    "about": "The deep check's own page said Pending, and the board doesn't hold the car for it."
+  },
+  {
+    "name": "pending-any-word",
+    "file": "src/lib/searches/ad-words.ts",
+    "from": "[·•][^\\S\\n]*(?:19|20)\\d\\d\\b/i",
+    "to": "/i",
+    "about": "\"Pending inspection\" or \"sale pending on my other car\" is taken for the seller's Pending badge."
+  },
+  {
+    "name": "site-address-as-dealer",
+    "file": "src/lib/deal/collect.ts",
+    "from": "(isListingSite(host) ? null : host)",
+    "to": "host",
+    "about": "A listing site's own address is kept as the dealer's name, so a car's copy there looks like another dealer's."
+  },
+  {
+    "name": "old-site-address-as-dealer",
+    "file": "src/lib/searches/store.ts",
+    "from": "isListingSite(car?.dealer) ? { ...car, dealer: null } : car",
+    "to": "car",
+    "about": "A row saved with the site's address as its dealer still reads as another dealer's car."
+  },
+  {
+    "name": "nameless-copy-by-rounded-miles",
+    "file": "src/lib/searches/review.ts",
+    "from": "sameCar(k, r) && sureOfIt(k, r)",
+    "to": "sameCar(k, r)",
+    "about": "A copy with rounded miles, no dealer and no place is joined to whichever car of its year costs about the same."
+  },
+  {
+    "name": "branded-copy-unsaid",
+    "file": "src/lib/searches/review.ts",
+    "from": "branded.find((b) => b.url !== f.url && looksSame(f, b))",
+    "to": "undefined as FoundListing | undefined",
+    "about": "An ad left out for a branded title never warns about the same car's quiet copy on another site."
+  },
+  {
+    "name": "rounded-copy-any-price",
+    "file": "src/lib/searches/review.ts",
+    "from": "Math.abs(a.price - b.price) <= 0.1 * Math.max(a.price, b.price)",
+    "to": "true",
+    "about": "Miles rounded to a thousand in the same town tie two cars at any price."
+  },
+  {
+    "name": "branded-copy-only-a-flag",
+    "file": "src/lib/searches/review.ts",
+    "from": "pageWords?.level === \"check\" || !!copy;",
+    "to": "pageWords?.level === \"check\";",
+    "about": "A car whose other ad says salvage carries the words but isn't held for its title."
+  },
+  {
+    "name": "dealers-car-unsaid",
+    "file": "src/lib/searches/review.ts",
+    "from": "dealers.find((d) => d.url !== f.url && looksSame(f, d))",
+    "to": "undefined as FoundListing | undefined",
+    "about": "A private ad with no VIN isn't tied to the dealer's ad for the same car."
+  },
+  {
+    "name": "dealers-car-still-a-pick",
+    "file": "src/lib/searches/review.ts",
+    "from": " || f.text.startsWith(DEALER_COPY_FLAG));",
+    "to": ");",
+    "about": "A private ad whose car is a dealer's carries the words but can still be recommended."
+  },
+  {
+    "name": "dealers-car-any-town",
+    "file": "src/lib/searches/review.ts",
+    "from": "townOf(a) != null && townOf(a) === townOf(b) && (rounded(100)",
+    "to": "(rounded(100)",
+    "about": "Rounded miles in two different towns tie a private seller's car to a dealer's."
+  },
+  {
+    "name": "cheaper-than-worse-unsaid",
+    "file": "src/lib/searches/review.ts",
+    "from": "!!worse && f.price < worse.middle",
+    "to": "false",
+    "about": "A nearly new car asking less than worn ones is called a good deal, with no word about its title."
+  },
+  {
+    "name": "cheaper-than-newer",
+    "file": "src/lib/searches/review.ts",
+    "from": "x.year <= c.year! && x.miles >= c.miles! + MORE_MILES",
+    "to": "x.miles >= c.miles! + MORE_MILES",
+    "about": "An older car is accused for asking less than newer ones."
+  },
+  {
+    "name": "cheaper-than-prices-with-fees",
+    "file": "src/lib/searches/review.ts",
+    "from": "&& (c.feesIncluded === true || !x.fees)",
+    "to": "",
+    "about": "A price without the dealer's fees is set against prices that include them."
   }
 ]

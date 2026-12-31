@@ -14,7 +14,7 @@ import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision } from "./
 import { listedKey, resting, type Ledger } from "./listed";
 import { LOOK_ON } from "./look-flag";
 import { awaitsLook } from "./place";
-import { byCarKey, TOO_CHEAP, type Reviewed } from "./review";
+import { byCarKey, TOO_CHEAP, titleDoubt, type Reviewed } from "./review";
 import { listingKey } from "./run-view";
 import { milesBetween, type Point } from "@/lib/geo/distance";
 
@@ -77,6 +77,8 @@ export function promising(r: Reviewed, d: Decision): "great" | "plausible" | nul
   if (d.outcome !== "checking" && d.outcome !== "best") return null;
   if (r.tier === "great") return "great";
   if (d.gates && SPEC_GATES.every((id) => d.gates!.find((g) => g.id === id)?.state === "pass")) return "plausible";
+  // Too cheap for its miles to be rated (./review `askedByWorse`): its title has to be read either way.
+  if (!r.titleRisk && titleDoubt(r)) return "plausible";
   return r.tier === "good" || !!d.price.held || d.code === "no-typical" || readyForDeep(d) || d.outcome === "best" ? "plausible" : null;
 }
 

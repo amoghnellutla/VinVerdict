@@ -22,6 +22,7 @@ import { fullCheck, type PriceDone } from "@/lib/verdict/full-check";
 import { checkText } from "./check-text";
 import { aiFacts, aiVerdict } from "./deep-ai";
 import { deepDone } from "./deep-done";
+import { markedPending, PENDING_TEXT } from "./ad-words";
 import { openQuestions } from "./deep-open";
 import { decodedName } from "@/lib/profile/spec";
 import { deepFrom, type DeepResult } from "./deep-result";
@@ -164,7 +165,7 @@ export async function deepCheck(
   const name = carName(c) || "This car";
   const result = deepFrom({
     key, url: r.url, name, price: r.price, at: now.toISOString(), miles: c.miles ?? null,
-    verdict, facts: fc.facts, answer: fc.answer, fit: fc.fitCar, priced: !!done?.sources, priceTried: !o.noPrice, rev: o.rev, note, vin, open: openQuestions(fc.facts),
+    verdict, facts: fc.facts, answer: fc.answer, fit: fc.fitCar, priced: !!done?.sources, priceTried: !o.noPrice, rev: o.rev, note, vin, open: [...(markedPending(pageText) ? [PENDING_TEXT] : []), ...openQuestions(fc.facts)],
   });
 
   const ans = fc.answer;

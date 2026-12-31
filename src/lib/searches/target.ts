@@ -27,7 +27,7 @@ import type { DeepShown } from "./deep-result";
 import { decide, type Decision } from "./eligibility";
 import type { SearchInput } from "./match";
 import { baseModel, trainPriceModels } from "./price-model";
-import { reviewFound, sameSeller, type Reviewed } from "./review";
+import { BRANDED_COPY_FLAG, reviewFound, sameSeller, titleDoubt, type Reviewed } from "./review";
 import { listingKey } from "./run-view";
 import type { FoundListing } from "./store";
 
@@ -83,7 +83,7 @@ const seenOf = (found: FoundListing[], o: Options): Options => {
 };
 /** At a new price an ad without a VIN can read as another ad's car: that ad's price then stands for both. */
 const MIXED = "it couldn't be told apart from another listing";
-const stopOf = (r: Reviewed) => r.flags.find((f) => f.level === "stop")?.text ?? (r.titleRisk ? "it would be priced like a car with a branded title, with no clean title on record" : null);
+const stopOf = (r: Reviewed) => r.flags.find((f) => f.level === "stop")?.text ?? (titleDoubt(r) === BRANDED_COPY_FLAG ? "another ad for what looks like this car says its title is branded" : r.titleRisk ? "it would be priced like a car with a branded title, with no clean title on record" : null);
 
 const learnedAt = (i: Input, at: ReturnType<typeof repriced>) => (i.training ? trainPriceModels(at(i.training), i.options.now) : {});
 

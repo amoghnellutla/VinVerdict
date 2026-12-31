@@ -13,7 +13,7 @@ import { confidenceOf, type HistoryFacts } from "@/lib/evidence/history-facts";
 import { suspicious, type Decision } from "@/lib/searches/eligibility";
 import type { DeepShown } from "@/lib/searches/deep-result";
 import { listedKey, siteOf, type Ledger } from "@/lib/searches/listed";
-import { dealerOf, DEALER_TOO_FLAG, NEW_ACCOUNT_FLAG, ODOMETER_FLAG, TITLE_RISK_FLAG, VIN_MATCH_TEXT, type Reviewed, type Sighting } from "@/lib/searches/review";
+import { BRANDED_COPY_FLAG, dealerOf, DEALER_COPY_FLAG, DEALER_TOO_FLAG, NEW_ACCOUNT_FLAG, ODOMETER_FLAG, TITLE_RISK_FLAG, VIN_MATCH_TEXT, type Reviewed, type Sighting } from "@/lib/searches/review";
 import { listingKey } from "@/lib/searches/run-view";
 import { policyRev, type BuyerPolicy } from "./policy";
 import type { Evidence, Gate } from "./types";
@@ -195,7 +195,7 @@ function listingFacts(x: Reviewed, r: Reviewed, now: Date): Observation[] {
   }
   for (const y of w?.records ?? []) if (y.auction) out.push(observation({ id: `auction:${y.site}`, field: "auction", value: "auction record", origin: y.site, scope: "vehicle", vin, observedAt: w!.at, effectiveAt: y.date, eventId: y.date ? `event: ${y.site} auction ${y.date}` : null }));
   for (const f of x.flags ?? []) {
-    const about = [ODOMETER_FLAG, DEALER_TOO_FLAG, NEW_ACCOUNT_FLAG, TITLE_RISK_FLAG].find((p) => f.text.startsWith(p));
+    const about = [ODOMETER_FLAG, DEALER_TOO_FLAG, DEALER_COPY_FLAG, NEW_ACCOUNT_FLAG, TITLE_RISK_FLAG, BRANDED_COPY_FLAG].find((p) => f.text.startsWith(p));
     if (f.level === "good" || (f.level !== "stop" && !about)) continue;
     // What makes one seller suspicious is said about that seller only; miles that went down are the car's.
     if (!own && about !== ODOMETER_FLAG) continue;

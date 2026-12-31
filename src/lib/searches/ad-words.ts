@@ -19,6 +19,15 @@ const PAID = /\b(?:paid(?: off)?|released|satisfied|cleared|removed|lien[- ]free
 /** A dent the ad itself names is cosmetic damage the seller admits, which his rules leave out like any other. */
 const DENT = /\b(?:(?:minor|small|tiny|slight|big|large|few|some) )?dent(?:s|ed)?\b(?![- ]?(?:repair|removal|protection|free))/i;
 
+/**
+ * Facebook's "Pending" badge, right before the listing's own title ("Pending / · 2014 Toyota camry hybrid"): the seller has
+ * marked it as being sold to someone. It can fall through, so the car isn't gone, but it can't be a pick either (the deep
+ * check of Dec 30 went to one and never said it). Only the badge: "sale pending" in a list of other cars isn't this car's.
+ */
+const PENDING = /(?:^|\n)[^\S\n]*(?:sale )?pending[^\S\n]*\n?[^\S\n]*[·•][^\S\n]*(?:19|20)\d\d\b/i;
+export const markedPending = (text: string | null | undefined): boolean => PENDING.test((text ?? "").replace(/\r/g, ""));
+export const PENDING_TEXT = 'The seller has marked it "Pending": someone else may be buying it';
+
 /** This many had it before today's owner, at most, as his rule has it. */
 const MOST_BEFORE = 3;
 

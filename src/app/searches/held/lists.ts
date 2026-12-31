@@ -12,7 +12,7 @@ import { headlineBody } from "@/lib/searches/deep-result";
 import { freeReport } from "@/lib/searches/eligibility";
 import { goneText } from "@/lib/searches/listed";
 import { noLongerListed } from "@/lib/searches/listed-plan";
-import { byCarKey, sellerMessage, type Reviewed } from "@/lib/searches/review";
+import { byCarKey, sellerMessage, titleDoubt, type Reviewed } from "@/lib/searches/review";
 import { reportHref } from "@/lib/searches/run-view";
 
 /**
@@ -45,7 +45,7 @@ export function heldLists({ items, deep, deepOf, view, notes, now }: {
       const o = otdAt(price);
       return o ? Math.round(o.total) : null;
     };
-    return { ...base({ search, r }), id: r.id, track: r.track ?? null, money: usd(r.price), meta: meta({ search, r }), titleFirst: r.titleRisk, message: sellerMessage(r, items.find((i) => i.search.id === search.id)?.reviewed ?? [], total) };
+    return { ...base({ search, r }), id: r.id, track: r.track ?? null, money: usd(r.price), meta: meta({ search, r }), titleFirst: titleDoubt(r), message: sellerMessage(r, items.find((i) => i.search.id === search.id)?.reviewed ?? [], total) };
   };
   // Cars that lack only the deep check come under their own heading (the next checks are theirs).
   const ready = new Set(groups.ready);

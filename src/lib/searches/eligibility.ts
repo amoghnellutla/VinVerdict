@@ -42,11 +42,12 @@ import { knownCost, offerDoubt, priceCard, ratingHeld, sideOf, type PriceCard, t
 import { feeIsExact } from "@/lib/deal/fees";
 import { chargesTotal, isDealerFee } from "@/lib/deal/price-terms";
 import { accidentsText, confidenceOf, dateWords, type Confidence, type HistoryFacts, type UseLabel } from "@/lib/evidence/history-facts";
+import { markedPending, PENDING_TEXT } from "./ad-words";
 import { deepState, deepWords, type DeepState } from "./deep-complete";
 import type { DeepShown } from "./deep-result";
 import { yearlyMiles } from "./match";
 import { listingCheck } from "./listing-check";
-import { badNews, fraudDoubt, isPassed, newAccountDoubt, ODOMETER_FLAG, sameSeller, saysAsMuch, VIN_MATCH_TEXT, VIN_PARTIAL_FLAG, type Reviewed, type Sighting } from "./review";
+import { badNews, fraudDoubt, isPassed, newAccountDoubt, ODOMETER_FLAG, sameSeller, saysAsMuch, titleDoubt, VIN_MATCH_TEXT, VIN_PARTIAL_FLAG, type Reviewed, type Sighting } from "./review";
 import { listingKey } from "./run-view";
 import { DEEP_NEXT, gateRev, profileGates } from "@/lib/profile/gates";
 import { NATIONWIDE_SEDAN, policyRev, type BuyerPolicy } from "@/lib/profile/policy";
@@ -71,7 +72,7 @@ export type Outcome = "unavailable" | "excluded" | "review" | "checking" | "best
 export type ReasonCode =
   | "gone" | "not-confirmed"
   | "outside-search" | "passed" | "branded" | "accident-rule" | "stop" | "deep-skip" | "overpriced"
-  | "accident" | "odometer" | "mileage-basis" | "title-risk" | "new-account" | "web-damage" | "taxi" | "use-conflict" | "two-sellers" | "charges-over-limit" | "deep-against"
+  | "accident" | "odometer" | "mileage-basis" | "title-risk" | "new-account" | "web-damage" | "taxi" | "use-conflict" | "two-sellers" | "pending" | "charges-over-limit" | "deep-against"
   | "no-vin" | "vin-no-answer" | "vin-partial" | "vin-not-matched" | "listing-unchecked" | "no-miles" | "no-typical" | "conditional-price"
   | "history-stale" | "history-unread" | "history-missing" | "one-source" | "title-missing" | "fees-missing" | "price-unsettled" | "offer-stale"
   | "policy-fail" | "policy-conflict" | "policy-pending"
@@ -549,12 +550,15 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   if (title.state === "branded") concerns.push("Branded title reported");
   if (totalLoss) concerns.push(`${naming(totalLoss)} reports a total loss`);
   if (odoDoubt) concerns.push(odo);
-  if (r.titleRisk) concerns.push("Priced like a car with a branded title");
+  const titleAsk = titleDoubt(r);
+  if (titleAsk) concerns.push(titleAsk);
   if (newAccountDoubt(r)) concerns.push("A new Facebook account selling well under typical");
   if (taxiNote) concerns.push(taxiNote);
   if (useNote && gates?.find((g) => g.id === "use")?.state !== "pass") concerns.push(useNote);
   if (overWithCharges) concerns.push(`${money(r.price)} plus ${money(required)} in required charges is ${money(r.price + required)}, over your ${money(r.budget!)} limit`);
   if (basis) concerns.push(basis.text);
+  const pending = [r, ...(r.merged ?? [])].some((x) => markedPending(x.car.adText)) || !!ctx.deep?.open?.includes(PENDING_TEXT);
+  if (pending) concerns.push(PENDING_TEXT);
   if (price.doubt) concerns.push(condition && condition !== "a printed copy of the page" ? `${price.doubt}: the cash price isn't given` : price.doubt);
   if (price.unsettled) concerns.push(price.note!);
   if (r.research?.verdict === "problem") concerns.push(r.research.headline);
@@ -602,12 +606,13 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   // Not worth more checking at this price; a car with accidents reported says that first.
   if (overpay) return { ...out("excluded", "overpriced", "Priced over most similar cars", "Only if the price comes down"), ...behindPrice() };
   if (odoDoubt) return out("review", "odometer", odo, "Ask for the title, an odometer photo and the service records before going");
-  if (r.titleRisk) return out("review", "title-risk", "Priced like a car with a branded title", "Check the title first: NICB VINCheck (free) and a photo of the title");
+  if (r.titleRisk) return out("review", "title-risk", titleDoubt(r)!, "Check the title first: NICB VINCheck (free) and a photo of the title");
   if (newAccountDoubt(r)) return out("review", "new-account", "A new Facebook account selling well under typical", "See the car and the seller's ID matching the title before paying anything");
   if (r.research?.verdict === "damage") return out("review", "web-damage", r.research.headline, "Ask for the damage and repair records");
   if (taxiNote) return out("review", "taxi", taxiNote, "Ask for the full history: when it was a taxi, for how long, and its service records");
   if (useNote && !policy) return out("review", "use-conflict", useNote, "Ask the seller for the full history: how the car was used, and by whom");
   if (price.twoSellers) return out("review", "two-sellers", price.note!, "Ask the seller to show the title in their name, and why the same VIN is listed elsewhere");
+  if (pending) return out("review", "pending", PENDING_TEXT, "Ask if it's still for sale before anything else");
   if (overWithCharges) return out("review", "charges-over-limit", concerns.find((c) => c.includes("required charges"))!, "Ask for an itemized cash price without the add-ons, in writing");
   if (basis) return out("review", "mileage-basis", basis.text, "Decide which figure your limit is about: the report's rate for its owner, or the miles over the model year's age");
   if (deep.state === "against") return out("review", "deep-against", "The deep check says don't buy it as listed", "Open its deep check for what has to change first");

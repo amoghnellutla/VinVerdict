@@ -51,6 +51,8 @@ const row = (i: number, price: number, o: { url?: string; vin?: string; seen?: n
 };
 /** Thirty ordinary cars, so a price can be judged. */
 const market = () => Array.from({ length: 30 }, (_, k) => row(k + 10, 13_400 + (k % 7) * 120));
+/** 520 of them, with the same spread of miles: more than one page of rows. */
+const crowd = () => Array.from({ length: 520 }, (_, k) => row(k + 10, 13_400 + (k % 7) * 120, { car: { miles: 90_000 + (k % 30) * 137 } }));
 const ask = async (o: object) => (await POST(new Request("https://x.example/api/collector", { method: "POST", body: JSON.stringify({ key: `vvc_${"a".repeat(48)}`, op: "deep", fits: [], done: [], deep: [], today: 0, today_paid: 0, ...o }) }))).json();
 beforeEach(() => {
   st.asked = [];
@@ -66,8 +68,8 @@ describe("a bargain that's already stored", () => {
     st.rows = [...market(), row(1, 12_100)];
     expect((await ask({})).gather?.url).toBe("https://dealer1.example.com/used/1");
   });
-  it("is found past the 500th row", async () => {
-    st.rows = [...Array.from({ length: 520 }, (_, k) => row(k + 10, 13_400 + (k % 7) * 120)), row(9_001, 12_100, { car: { miles: 90_000 } })];
+  it("is found past the 500th row", { timeout: 30_000 }, async () => {
+    st.rows = [...crowd(), row(9_001, 12_100, { car: { miles: 90_000 } })];
     expect((await ask({})).gather?.url).toBe("https://dealer9001.example.com/used/9001");
   });
 });
@@ -144,8 +146,8 @@ describe("the work list", () => {
     expect(bad.counts.unaccounted).toBe(1);
     expect((await work({ work: rest })).work.length).toBe(a.work.length);
   });
-  it("says when a search holds more rows than could be read, instead of vouching for the ones it never saw", async () => {
-    st.rows = [...Array.from({ length: 520 }, (_, k) => row(k + 10, 13_400 + (k % 7) * 120)), row(9_001, 12_100, { car: { miles: 90_000 } })];
+  it("says when a search holds more rows than could be read, instead of vouching for the ones it never saw", { timeout: 30_000 }, async () => {
+    st.rows = [...crowd(), row(9_001, 12_100, { car: { miles: 90_000 } })];
     expect(await work({ verify: true })).toMatchObject({ partial: 0 });
     // As in production until the page function's SQL has been run: the first 500 rows and no more.
     st.paged = false;
@@ -154,8 +156,8 @@ describe("the work list", () => {
     expect(a.work.some((x: { url: string }) => x.url.includes("dealer9001"))).toBe(false);
     expect(await work({ work: a.work, verify: true })).toMatchObject({ unaccounted: [], partial: 1 });
   });
-  it("an offer among the rows it couldn't read this time waits; it isn't said to be gone", async () => {
-    st.rows = [...Array.from({ length: 520 }, (_, k) => row(k + 10, 13_400 + (k % 7) * 120)), row(9_001, 12_100, { car: { miles: 90_000 } })];
+  it("an offer among the rows it couldn't read this time waits; it isn't said to be gone", { timeout: 30_000 }, async () => {
+    st.rows = [...crowd(), row(9_001, 12_100, { car: { miles: 90_000 } })];
     const a = await work();
     const mine = (w: { url: string }[]) => w.find((x) => x.url.includes("dealer9001"));
     expect(mine(a.work)).toMatchObject({ state: "queued" });

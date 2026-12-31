@@ -619,6 +619,8 @@ function readPrice(text: string, docFee: number | null, checkText: string, mixed
     const price = parseNumber(box[1]);
     if (lines > 0 && price + lines === parseNumber(box[3])) return { price };
   }
+  const outTheDoor = pricedOutTheDoor(text);
+  if (outTheDoor !== null) return { price: outTheDoor };
   const all = priceCandidates(text);
   if (!all.length) {
     // "Retail $14,995" as the page's only price (many small dealers' sites): that's the asking price. Only when every
@@ -628,6 +630,31 @@ function readPrice(text: string, docFee: number | null, checkText: string, mixed
   }
   const top = all[0].n;
   return reconcilePrice(top, priceCandidates(checkText), text, docFee, mixed);
+}
+
+/**
+ * The car's price from a page's own out-the-door sum: "Vehicle price $8,500.00 / Florida title fee $75.00 / Registration
+ * $289.85 / sales tax $510.00 / Out-the-door price $9,374.85". The bigger number is the same price with the state's
+ * money on top, not a second price. Only when lines between them add up to the total to the cent; null otherwise.
+ */
+function pricedOutTheDoor(text: string): number | null {
+  const money = String.raw`\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d\d)?)(?![\d,])`;
+  const cents = (s: string) => Math.round(Number(s.replace(/,/g, "")) * 100);
+  for (const m of text.matchAll(new RegExp(String.raw`\b(?:vehicle|sale|selling|asking) price:?\s*(?:taxable\s*)?${money}`, "g"))) {
+    const rest = text.slice(m.index + m[0].length, m.index + m[0].length + 1_200);
+    const end = new RegExp(String.raw`\bout[- ]the[- ]door (?:price|total):?\s*${money}`).exec(rest);
+    if (!end) continue;
+    const price = cents(m[1]);
+    const over = cents(end[1]) - price;
+    const lines = [...rest.slice(0, end.index).matchAll(new RegExp(money, "g"))].map((x) => cents(x[1])).slice(0, 14);
+    if (price < 50_000 || over <= 0) continue;
+    // Some amounts there explain a line ("6% of $8,500.00") and aren't lines themselves, so any of them may be left out.
+    let sums = new Set([0]);
+    for (const n of lines) sums = new Set([...sums, ...[...sums].map((s) => s + n).filter((s) => s <= over)]);
+    // The page may print the total above the sum too. Any other price up there is a question, not something this sum settles.
+    if (sums.has(over) && priceCandidates(text.slice(0, m.index)).every((x) => x.n === price / 100 || Math.floor(x.n) === Math.floor((price + over) / 100))) return price / 100;
+  }
+  return null;
 }
 
 /** An amount the ad marks as another country's money ("CAD $13,000", "C$13,000", "$13,000 Canadian", "$214,000 MXN"): never a US price. "$13,000 / Canadian car" is about the car, and "Riverside, CA$9,500" is California. */
@@ -677,7 +704,14 @@ function reconcilePrice(top: number, all: { n: number; labelled: boolean }[], te
   const steps = [...new Set([...fees.map((f) => f.n), ...discounts, ...(docFee ? [docFee] : [])])];
   const sums = [fees.reduce((s, f) => s + f.n, 0), fees.filter((f) => f.dealer).reduce((s, f) => s + f.n, 0)].filter((n) => n > 0);
   const explains = (d: number) => steps.includes(d) || sums.includes(d);
-  const toCheck = [...new Set(all.filter(({ n, labelled }) => n !== top && (mixed || (n >= top / 2 && n <= top * 2) || (labelled && n > top * 2))).map((x) => x.n))];
+  // "$9,995 / Vehicle Price $10,995 $9,995": the old price, crossed out on the page, right before today's (the dealer page of
+  // a 2017 Accord Hybrid, Dec 30). Only when today's price is also printed by itself, and nothing ties it to a condition.
+  const crossedOut = (v: number) => {
+    const [was, now] = [v, top].map((n) => `\\$\\s?${n.toLocaleString("en-US")}(?:\\.00)?(?![\\d,.]*\\d)`);
+    const pair = new RegExp(`\\bprice:?\\s*${was}\\s+${now}(?!\\s*(?:\\(?(?:if|with|w/|when|after|cash|down|financ)))`);
+    return v > top && pair.test(text) && (text.match(new RegExp(now, "g")) ?? []).length > 1;
+  };
+  const toCheck = [...new Set(all.filter(({ n, labelled }) => n !== top && (mixed || (n >= top / 2 && n <= top * 2) || (labelled && n > top * 2))).map((x) => x.n))].filter((n) => !crossedOut(n));
   const known = new Set([top]);
   let left = toCheck;
   for (let changed = true; changed && left.length; ) {

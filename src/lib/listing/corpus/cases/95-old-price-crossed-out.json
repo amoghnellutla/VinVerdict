@@ -1,0 +1,15 @@
+{
+  "note": "A small dealer's own page (Dec 30, 2026). \"$9,995\" on top, then \"Vehicle Price $10,995 $9,995\": the first is the old price, crossed out on the page.",
+  "expect": {
+    "kind": "text",
+    "price": 9995,
+    "miles": 192910,
+    "year": 2017,
+    "make": "Honda",
+    "model": "Accord",
+    "vin": "JHMCR6F76HC002158",
+    "titleStatus": "clean"
+  },
+  "scam": false,
+  "origin": "real"
+}

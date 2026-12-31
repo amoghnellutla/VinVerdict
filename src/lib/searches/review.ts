@@ -113,16 +113,22 @@ export const VIN_PARTIAL_FLAG = "NHTSA's record of this VIN is incomplete";
 
 /**
  * A fraud doubt about this exact car: its miles went down against an older listing of the VIN, or a dealer lists the
- * VIN of this "private seller". Such a car is still listed (with its warning) but never recommended: not in Top picks,
+ * VIN of this "private seller", or what looks like its car. Such a car is still listed (with its warning) but never recommended: not in Top picks,
  * the new-deal notices or phone alerts.
  */
-export const fraudDoubt = (r: Pick<Reviewed, "flags">) => (r.flags ?? []).some((f) => f.text.startsWith(ODOMETER_FLAG) || f.text.startsWith(DEALER_TOO_FLAG));
+export const fraudDoubt = (r: Pick<Reviewed, "flags">) => (r.flags ?? []).some((f) => f.text.startsWith(ODOMETER_FLAG) || f.text.startsWith(DEALER_TOO_FLAG) || f.text.startsWith(DEALER_COPY_FLAG));
 export const DEALER_TOO_FLAG = "A dealer lists this same VIN";
+/** The same, when one of the two ads shows no VIN (`looksSame`). */
+export const DEALER_COPY_FLAG = "A dealer lists what looks like this same car";
 
 /** The shared "priced like a rebuilt or salvage car" rule (lib/deal/title-risk.ts). */
 export { TITLE_RISK_SHARE } from "@/lib/deal/title-risk";
 export const PAGE_WORDS_FLAG = "The dealer's own page says";
 export const TITLE_RISK_FLAG = "Priced like a rebuilt or salvage car";
+export const BRANDED_COPY_FLAG = "Another ad for what looks like this car says its title is branded";
+/** Why this car's title has to be checked before anything else (`titleRisk`, or cheaper than worse cars: `askedByWorse`), or null. */
+export const titleDoubt = (r: Pick<Reviewed, "titleRisk" | "flags">): string | null =>
+  !r.titleRisk && !r.flags.some((f) => f.text.startsWith(TITLE_RISK_FLAG)) ? null : r.flags.some((f) => f.text.startsWith(BRANDED_COPY_FLAG)) ? BRANDED_COPY_FLAG : "Priced like a car with a branded title";
 export const DEALER_PATTERN_FLAG = "Every car this dealer lists here is priced well under typical";
 export const NEW_ACCOUNT_FLAG = "A new Facebook account selling well under typical";
 /**
@@ -411,7 +417,7 @@ function reviewEveryModel(found: FoundListing[], search: SearchInput, o: ReviewO
   const groups = modelGroups(fits).map((g) => {
     const vins = new Set(g.rows.map((r) => (r.vin ?? r.car.vin ?? "").toUpperCase()).filter(Boolean));
     const clean = g.rows.filter((r) => (o.research?.[r.vin ?? r.car.vin ?? ""]?.verdict ?? "none") === "none");
-    const options: ReviewOptions = { ...o, now, strict: true, sightings: [...vins].flatMap((v) => seen.get(v) ?? []), ...trainPriceModels(clean, now) };
+    const options: ReviewOptions = { ...o, now, strict: true, branded: found.filter(saysBranded), sightings: [...vins].flatMap((v) => seen.get(v) ?? []), ...trainPriceModels(clean, now) };
     const run = (lots?: ReviewOptions["lots"]) => reviewFound(g.rows, { model: g.model, hybrid: g.hybrid, maxPrice: search.maxPrice, maxPerYear: search.maxPerYear }, { ...options, lots, everyModel: true });
     return { run, out: run() };
   });
@@ -443,6 +449,8 @@ export function reviewFound(
     strict?: boolean;
     /** Dealers with a pattern of far-too-low prices, already worked out across models (`reviewEveryModel`). */
     lots?: Map<string, { n: number; under: number }>;
+    /** Every ad here that says its title is branded, of any model (`reviewEveryModel`): their copies are warned about. */
+    branded?: FoundListing[];
     /** One model of the marker search (`reviewEveryModel`). */
     everyModel?: boolean },
 ): Reviewed[] {
@@ -450,6 +458,10 @@ export function reviewFound(
   const now = o.now ?? new Date();
   const everyModel = !!o.everyModel;
   found = oneRow(found);
+  // Kept from before the search's own filters: "clean title only" leaves these ads out, and a copy of the same car on
+  // another site would never say why (2026-12-30: a 2017 Accord Hybrid branded on Craigslist, a good price on Autotrader).
+  const branded = o.branded ?? found.filter(saysBranded);
+  const dealers = found.filter(dealersOwn);
   // Under the buyer policy only the model, the hybrid and the plug-in still say which cars belong here: a search's years,
   // price, miles and seller aren't requirements any more, and a branded title is shown as the reason it's out.
   const limits = o.buyer ? { ...search, minYear: 0, maxYear: 9_999, maxPrice: NATIONWIDE_SEDAN.hardPriceCeilingUsd, maxMiles: null, maxPerYear: null, seller: "all" as const, cleanTitle: false } : search;
@@ -496,6 +508,26 @@ export function reviewFound(
   };
   const byGen = new Map<string, MarketCar[]>();
   for (const c of cars) byGen.set(genKey(c), [...(byGen.get(genKey(c)) ?? []), c]);
+  /**
+   * The middle asking price of cars here that should ask less: no newer, with MORE_MILES or more on top of this one's
+   * miles (its own generation's, or any when that has too few). A search with a price limit never sees what low-mile cars
+   * really ask, so its typical price stops near the limit whatever the miles: a 2026 Camry with 4,030 miles at $16,800
+   * read "good" against $18,970 (loop, 2026-12-30). The limit only lowers this figure too, so it never accuses too much.
+   */
+  const MORE_MILES = 40_000;
+  const once = new Set<string>();
+  const byPrice = cars.filter((x) => {
+    const k = x.vin ?? `${x.year}|${x.miles}|${x.price}`;
+    return x.miles != null && x.year != null && !once.has(k) && !!once.add(k);
+  }).sort((a, b) => a.price - b.price).map((x) => ({ price: x.price, miles: x.miles!, year: x.year!, vin: x.vin, url: x.url, fees: x.feesIncluded === true, gen: genKey(x) }));
+  const askedByWorse = (c: MarketCar): { n: number; middle: number } | null => {
+    if (c.miles == null || c.year == null) return null;
+    // A price without the dealer's fees is never set against prices that include them.
+    const worse = byPrice.filter((x) => x.url !== c.url && !(x.vin && x.vin === c.vin) && x.year <= c.year! && x.miles >= c.miles! + MORE_MILES && (c.feesIncluded === true || !x.fees));
+    const own = worse.filter((x) => x.gen === genKey(c));
+    const use = own.length >= 5 ? own : worse;
+    return use.length >= 5 ? { n: use.length, middle: use[(use.length - 1) >> 1].price } : null;
+  };
   const whole = yardstick(cars);
   const valued = new Map<string, ReturnType<typeof byValue<MarketCar>>[number]>();
   const measuredOf = new Map<string, { per10kMiles: number | null }>();
@@ -636,6 +668,14 @@ export function reviewFound(
       if (more) flags.push({ level: "check", text: `${ODOMETER_FLAG}: the same VIN is listed with ${more.miles!.toLocaleString("en-US")} miles (${more.source}), ${(more.miles! - c.miles!).toLocaleString("en-US")} more than this ad. Miles never go down: ask for a photo of the odometer and check a history report's mileage before paying (a rolled-back odometer, or a typo in one ad)` });
     }
 
+    // The same without a VIN on both ads (run audit 2026-12-30: a "private" 2014 Camry Hybrid on Facebook at $4,950 with no
+    // VIN and 191,200 miles was a dealer's in the same town, with its VIN, 191,176 miles and $5,398 with fees).
+    const atDealer = c.seller === "private" && !flags.some((x) => x.text.startsWith(DEALER_TOO_FLAG)) ? dealers.find((d) => d.url !== f.url && looksSame(f, d)) : undefined;
+    if (atDealer) {
+      const itsVin = atDealer.vin ?? atDealer.car.vin;
+      flags.push({ level: "check", text: `${DEALER_COPY_FLAG}: ${atDealer.car.dealer ?? sourceName(atDealer)}, ${usd(atDealer.price)}${atDealer.car.miles != null ? `, ${atDealer.car.miles.toLocaleString("en-US")} miles` : ""}. The "private seller" may be the dealer, or someone using the dealer's car to take a deposit.${itsVin ? ` The VIN there is ${itsVin}: make sure this car has the same one.` : ""} Ask to see the title in the seller's name before any money` });
+    }
+
     // A hybrid in a model year that had none (FuelEconomy.gov lists no 2013 or 2016 Accord Hybrid): a gas car sold as
     // a hybrid, or the wrong year.
     if (c.hybrid === true && noHybridThatYear(c.make, c.model, c.year)) {
@@ -709,6 +749,18 @@ export function reviewFound(
         text: `${TITLE_RISK_FLAG}: about ${Math.round(gap * 100)}% (${usd(c.typical! - c.cost)}) under a typical price, and no clean title on record. Before anything else, check the VIN free with NICB VINCheck and search the VIN on the web for salvage-auction photos`,
       });
     }
+    // Cheaper than cars that should ask less: said when the typical price above didn't already. That typical price can't be
+    // right for this car, so it isn't rated against it. It keeps its turn for a free deep check, which may settle the title.
+    const worse = noStop && !cleanOnRecord && !priced ? askedByWorse(c) : null;
+    const underWorse = !!worse && f.price < worse.middle;
+    if (underWorse) {
+      c.typical = null;
+      c.below = null;
+      flags.push({
+        level: "check",
+        text: `${TITLE_RISK_FLAG}: ${usd(f.price)} is less than the middle price (${usd(worse.middle)}) of ${worse.n} cars here that are no newer and have at least ${MORE_MILES.toLocaleString("en-US")} more miles, and no clean title is on record. Before anything else, check the VIN free with NICB VINCheck and search the VIN on the web for salvage-auction photos`,
+      });
+    }
     // What the owner's own research has taught (lib/searches/title-model): a dealer whose researched cars had records,
     // and the title-risk model. Each can only raise a title question, never clear one; a clean title on record wins.
     let learned = false;
@@ -722,7 +774,10 @@ export function reviewFound(
     }
     const lot = noStop && f.track?.history !== "clean" ? pattern.get(dealerOf(f) ?? "") : undefined;
     if (lot) flags.push({ level: "check", text: `${DEALER_PATTERN_FLAG} (${lot.n} cars, typically ${Math.round(lot.under * 100)}% under): a pattern seen with rebuilt, auction or flood cars. Get the title status in writing and check the VIN free with NICB VINCheck before going further` });
-    const titleRisk = priced || learned || !!lot || pageWords?.level === "check";
+    // Another ad of what looks like this car that says its title is branded (one with this VIN is counted by VIN already).
+    const copy = f.track?.history !== "clean" && !saysBranded(f) ? branded.find((b) => b.url !== f.url && looksSame(f, b)) : undefined;
+    if (copy) flags.push({ level: "check", text: `${BRANDED_COPY_FLAG} (salvage, rebuilt or similar): ${sourceName(copy)}, ${usd(copy.price)}, the same year${copy.car.miles != null && copy.car.miles === c.miles ? ` and the same ${c.miles.toLocaleString("en-US")} miles` : `${copy.car.miles != null ? `, about the same miles (${copy.car.miles.toLocaleString("en-US")})` : ""} and the same price`}. Get this one's VIN and check it free with NICB VINCheck before going further` });
+    const titleRisk = priced || learned || !!lot || pageWords?.level === "check" || !!copy;
     // A Facebook account joined this year or last, selling 15%+ under a typical price: alone each is common (people join
     // to sell one car; a real bargain happens), together they're how fake listings take a deposit (run of Dec 15, 7:48
     // PM: a 2017 Camry Hybrid XLE at $9,950 from an account joined in 2026). The ad's "clean title" doesn't settle it.
@@ -773,7 +828,7 @@ export function reviewFound(
   // Ties go to the listing with a history summary read, then by link: never to whichever page arrived first.
   const read = (r: Reviewed) => (r.car.history && !r.car.history.unread ? 1 : 0);
   for (const r of [...out].sort((a, b) => score(b) - score(a) || read(b) - read(a) || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))) {
-    const twin = kept.find((k) => k.url !== r.url && (k.vin && r.vin ? k.vin === r.vin : sameCar(k, r)) && sameSeller(k, r) && mayJoin(k, r));
+    const twin = kept.find((k) => k.url !== r.url && (k.vin && r.vin ? k.vin === r.vin : sameCar(k, r) && sureOfIt(k, r)) && sameSeller(k, r) && mayJoin(k, r));
     if (twin) {
       twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
       (twin.merged ??= []).push(r);
@@ -938,9 +993,7 @@ export function sameCar(a: Pick<Reviewed, "vin" | "price" | "car"> & { url?: str
   const ma = a.car.miles, mb = b.car.miles;
   if (craigslistRepost(a, b) && (ma == null || mb == null || ma === mb)) return true;
   if (ma == null || mb == null || !a.car.year || a.car.year !== b.car.year) return false;
-  const ta = (a.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase();
-  const tb = (b.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase();
-  if (ta && tb && ta !== tb) return false;
+  if (!trimsAgree(a, b)) return false;
   // Round miles at about the same price are common to many cars: two of them in two states are two cars.
   const apart = !!a.car.state && !!b.car.state && a.car.state !== b.car.state;
   if (ma === mb) return ma % 1000 !== 0 || (!apart && Math.abs(a.price - b.price) <= 300);
@@ -963,6 +1016,48 @@ export function sameSeller(a: Pick<Reviewed, "car">, b: Pick<Reviewed, "car">): 
   // CarGurus). Like tidySeller in lib/dealsheet/identity.ts.
   const n = (r: Pick<Reviewed, "car">) => (r.car.seller === "private" ? "" : (r.car.dealer ?? "").toLowerCase().replace(/\b(inc|llc|ltd|co|corp)\b\.?/g, "").replace(/[^a-z0-9]+/g, " ").trim());
   return !n(a) || !n(b) || n(a) === n(b);
+}
+
+/**
+ * Two dealers' listings joined without a VIN on both, one of them naming no dealer: only on the very same odometer
+ * reading, or on rounded miles in the same town or, when one names no town, at the same price to the dollar. A card with rounded miles, no place
+ * and only about the same price ("174,000 miles", $7,970) can fit several cars of its year; to the dollar it was never
+ * two cars (the Dec 25, 2026 searches: none of 329 VINs, and 35 copies that fit exactly one).
+ */
+function sureOfIt(a: Pick<Reviewed, "car"> & { url?: string; price: number }, b: Pick<Reviewed, "car"> & { url?: string; price: number }): boolean {
+  if (a.car.seller !== "dealer" || b.car.seller !== "dealer" || (a.car.dealer && b.car.dealer) || craigslistRepost(a, b)) return true;
+  if (a.car.miles != null && a.car.miles === b.car.miles && a.car.miles % 1000 !== 0) return true;
+  return townOf(a) && townOf(b) ? townOf(a) === townOf(b) : a.price === b.price;
+}
+const townOf = (r: Pick<Reviewed, "car">) => (r.car.city && r.car.state ? `${r.car.city}, ${r.car.state}`.toLowerCase() : null);
+/** The same trim, or one of them doesn't say. */
+function trimsAgree(a: Pick<Reviewed, "car">, b: Pick<Reviewed, "car">): boolean {
+  const [ta, tb] = [a, b].map((r) => (r.car.trim ?? "").replace(/hybrid/i, "").trim().split(/\s+/)[0]?.toUpperCase());
+  return !ta || !tb || ta === tb;
+}
+
+const saysBranded = (f: Pick<FoundListing, "car">) => badNews(f.car)?.title === "branded";
+
+/** A dealer's ad that shows it is one: a dealer feed's, one naming its dealer, or one that sells like a dealer. A big site's card alone doesn't. */
+const dealersOwn = (f: FoundListing) => f.car.seller === "dealer" && (f.source === "dealer" || !!f.car.dealer || f.car.feesIncluded === true || !!f.car.dealerSigns);
+
+/**
+ * Two ads that look like one car without a VIN on both, sure enough to warn about, whoever sells it: the very same
+ * odometer reading at any price; miles one site rounds (Autotrader cuts 95,863 to 95,000) at the same price to the
+ * dollar; a Craigslist post put up again; or, in the same town, miles rounded to a hundred, or to a thousand at a price
+ * within 10%. In the Dec 25, 2026 searches the ones with a VIN on both were always one car (87 pairs in one town, 101 by
+ * the exact reading, no two different VINs).
+ */
+function looksSame(a: FoundListing, b: FoundListing): boolean {
+  const [x, y] = [a, b].map((f) => ({ vin: f.vin ?? f.car.vin ?? null, price: f.price, url: f.url, car: f.car }));
+  const model = (f: FoundListing) => `${f.car.make} ${(f.car.model ?? "").split(" ")[0]}`.toLowerCase();
+  if ((x.vin && y.vin) || model(a) !== model(b)) return false;
+  if (a.price === b.price && sameCar(x, y)) return true;
+  const [m, n] = [a.car.miles, b.car.miles];
+  if (m == null || n == null || !a.car.year || a.car.year !== b.car.year || !trimsAgree(x, y)) return false;
+  if (m === n && m % 100 !== 0) return true;
+  const rounded = (to: number) => (m % to === 0 || n % to === 0) && Math.abs(m - n) < to;
+  return townOf(a) != null && townOf(a) === townOf(b) && (rounded(100) || (rounded(1000) && Math.abs(a.price - b.price) <= 0.1 * Math.max(a.price, b.price)));
 }
 
 /** A Craigslist post's title words, from its address ("/view/d/las-vegas-16-camry-xle-hybrid-lamotors/<id>"). */
