@@ -49,6 +49,7 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -931,6 +932,83 @@ def remote_ask(now: float | None = None) -> tuple[str, int] | None:
     if isinstance(hold, (int, float)) and now < hold - 30:
         return ("snooze", max(1, int((hold - now + 59) // 60)))
     return None
+
+
+RUN_MARK = HOME / "run-going.json"  # the search going now: when it started and its process
+STOPPED = HOME / "run-stopped.json"  # a search that never finished, until the owner has been told
+
+
+def run_stopped(why: str | None = None) -> None:
+    """Keeps a search that never finished for tell_stopped: this one (`why`), or an earlier one whose process is gone
+    without having ended (a crash, the PC turned off). One that's still going is left alone."""
+    m = load(RUN_MARK, None)
+    if not isinstance(m, dict) or not isinstance(m.get("at"), (int, float)):
+        return
+    pid = m.get("pid")
+    if why is None and isinstance(pid, int) and running(pid) and time.time() - m["at"] < 3 * 3600:
+        return
+    try:
+        save(RUN_MARK, {"at": m["at"], "why": why})
+        os.replace(RUN_MARK, STOPPED)
+    except OSError:
+        pass
+
+
+def run_began() -> None:
+    run_stopped()  # what an earlier one left, told when this one ends
+    try:
+        save(RUN_MARK, {"at": time.time(), "pid": os.getpid()})
+    except OSError:
+        pass
+
+
+def run_ended(why: str | None = None) -> None:
+    """This search ended by itself (`why`: what stopped it short, None when it finished)."""
+    if why:
+        run_stopped(why)
+    try:
+        RUN_MARK.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def tell_stopped(cfg: dict | None, now: float | None = None) -> bool:
+    """
+    Tells the owner, once, that a search never finished: on the PC and on the phone. Without it "no new cars" and "no
+    search" look the same (the 7 AM run of 2026-12-31 failed and nothing said so). A phone that can't be reached is
+    tried again at the next search or delivery, for a day. The 7 AM search and delivery start together: the one that
+    takes the file tells.
+    """
+    now = time.time() if now is None else now
+    mine = STOPPED.with_name(f"{STOPPED.name}.{os.getpid()}")
+    try:
+        os.replace(STOPPED, mine)
+    except OSError:
+        return False
+    m = load(mine, None)
+    try:
+        mine.unlink(missing_ok=True)
+    except OSError:
+        pass
+    if not isinstance(m, dict) or not isinstance(m.get("at"), (int, float)) or now - m["at"] > 24 * 3600:
+        return False
+    at = time.strftime("%I:%M %p", time.localtime(m["at"])).lstrip("0")
+    day = "" if time.localtime(m["at"])[:3] == time.localtime(now)[:3] else "yesterday's "
+    why = m.get("why") if isinstance(m.get("why"), str) else "it crashed, or the PC was turned off or restarted"
+    said = f"{'The ' if not day else day.capitalize()}{at} car search didn't finish: {why}. New cars may have been missed. The next search runs at its usual time."
+    print(said)
+    if not m.get("shown"):
+        notify(said)
+    if cfg and cfg.get("phone") and not phone_send(cfg, {
+        "title": "A car search didn't finish", "message": said, "tags": ["warning"],
+        "click": str(cfg.get("base", "https://vinverdict.vercel.app")).rstrip("/") + "/searches#last-run",
+        "priority": 2 if quiet_hours(time.localtime(now).tm_hour) else 3,
+    }) and not STOPPED.exists():
+        try:
+            save(STOPPED, {**m, "shown": True})
+        except OSError:
+            pass
+    return True
 
 
 def note_asked(what: str) -> None:
@@ -3156,8 +3234,6 @@ def run(view: str = "hidden") -> int:
     got = reach(cfg)
     if "error" in got:
         print("VinVerdict said:", got["error"])
-        if got["error"].startswith("no internet"):
-            notify("No internet, so this car search stopped. The next one runs at its usual time.")
         return 1
     searches = got.get("searches", [])
     # The nationwide search names no car: its own queries take turns (nation_start), and it's never searched like the others.
@@ -3902,6 +3978,8 @@ def flush() -> int:
                 print("No internet: the notes wait for the next run or delivery.")
                 return 1
             time.sleep(10)
+    run_stopped()
+    tell_stopped(cfg)
     if "error" in got:
         print("VinVerdict said:", got["error"])
     else:
@@ -4181,6 +4259,10 @@ def main() -> int:
         if own_python():
             return subprocess.call([windowless_python(), str(Path(__file__).resolve()), *sys.argv[1:]])
         print(NO_PLAYWRIGHT)
+        if not a.work:
+            run_began()
+            run_ended("the Python it runs on can't open pages")
+            tell_stopped(load(CONFIG, None))
         return 1
     if not lock_after_read():
         print("Another collector run is going (a snoozed and a catch-up run can meet): this one stops.")
@@ -4223,8 +4305,19 @@ def main() -> int:
             note_asked("started" if choice == "start" else "started by itself (no answer)")
         started = time.time()
         sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
+        run_began()
         try:
-            code = run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
+            try:
+                code = run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
+                run_ended("it couldn't get your searches from VinVerdict (often no internet)" if code == 1 else None)
+            except KeyboardInterrupt:  # stopped by hand: the owner knows
+                run_ended()
+                raise
+            except Exception as e:
+                traceback.print_exc()  # in the run's log before it's archived
+                run_ended(f"it crashed ({type(e).__name__})")
+                code = 1
+            tell_stopped(load(CONFIG, None))
             if audit_due(load(CONFIG, None), load(AUDIT, None), time.time()):
                 audit()
             return code

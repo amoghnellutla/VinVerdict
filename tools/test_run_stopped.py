@@ -1,0 +1,120 @@
+"""A search that never finished is told once, on the PC and the phone (the 7 AM run of 2026-12-31 failed in silence)."""
+import io
+import os
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+os.environ["VV_COLLECTOR_HOME"] = tempfile.mkdtemp(prefix="vv-collector-test-")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auto_collect as ac  # noqa: E402
+
+CFG = {"key": "k", "phone": "topic", "base": "https://example.test"}
+
+
+class RunStopped(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        self.pc, self.phone, self.reached = [], [], True
+        for name, value in {
+            "HOME": home, "CONFIG": home / "c.json", "LOG": home / "last-run.log", "REPORT": home / "last-run.html", "RUNS": home / "runs",
+            "LOCK": home / "lock", "RUN_MARK": home / "run-going.json", "STOPPED": home / "run-stopped.json",
+            "READING": home / "reading", "WORKING": home / "working", "AUDIT": home / "audit.json",
+            "notify": self.pc.append, "phone_send": lambda cfg, m: self.phone.append(m) or self.reached,
+            "has_playwright": lambda: True, "running": lambda pid: pid == os.getpid(), "audit_due": lambda *a: False,
+        }.items():
+            p = mock.patch.object(ac, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        ac.save(ac.CONFIG, CFG)
+
+    def main(self, run, *argv):
+        out, streams = io.StringIO(), (sys.stdout, sys.stderr)
+        try:
+            with mock.patch.object(ac, "run", run), mock.patch.object(sys, "argv", ["auto_collect.py", *argv]), redirect_stdout(out), redirect_stderr(out):
+                return ac.main()
+        finally:
+            log = getattr(sys.stdout, "file", None)
+            sys.stdout, sys.stderr = streams
+            if log:
+                log.close()
+
+    def tell(self, now=None):
+        with redirect_stdout(io.StringIO()):
+            return ac.tell_stopped(CFG, now)
+
+    def test_a_finished_search_says_nothing(self):
+        self.assertEqual(self.main(lambda view: 0), 0)
+        self.assertEqual((self.pc, self.phone), ([], []))
+        self.assertFalse(ac.RUN_MARK.exists() or ac.STOPPED.exists())
+
+    def test_a_crash_is_told_once_and_its_reason_is_in_the_kept_log(self):
+        def crash(view):
+            raise ValueError("secret words")
+        self.assertEqual(self.main(crash), 1)
+        self.assertEqual((len(self.pc), len(self.phone)), (1, 1))
+        self.assertIn("it crashed (ValueError)", self.phone[0]["message"])
+        self.assertNotIn("secret words", self.phone[0]["message"])
+        kept = "".join(f.read_text(encoding="utf-8") for f in ac.RUNS.glob("*.log"))
+        self.assertIn("ValueError: secret words", kept)
+        self.assertFalse(self.tell())
+        self.assertFalse(ac.LOCK.exists())
+
+    def test_a_search_that_got_no_searches_is_told(self):
+        self.assertEqual(self.main(lambda view: 1), 1)
+        self.assertIn("couldn't get your searches", self.phone[0]["message"])
+
+    def test_a_python_that_cannot_search_is_told(self):
+        with mock.patch.object(ac, "has_playwright", lambda: False), mock.patch.object(ac, "own_python", lambda: None):
+            self.assertEqual(self.main(lambda view: 0, "--ask"), 1)
+        self.assertIn("can't open pages", self.phone[0]["message"])
+
+    def test_a_killed_search_is_told_by_the_next_one(self):
+        ac.save(ac.RUN_MARK, {"at": time.time() - 3600, "pid": 1})
+        self.assertEqual(self.main(lambda view: 0), 0)
+        self.assertEqual(len(self.phone), 1)
+        self.assertIn("the PC was turned off or restarted", self.phone[0]["message"])
+
+    def test_a_killed_search_is_told_by_the_delivery(self):
+        ac.save(ac.RUN_MARK, {"at": time.time() - 3600, "pid": 1})
+        with mock.patch.object(ac, "api", lambda *a, **k: {}), mock.patch.object(ac, "flush_body", lambda: {}), mock.patch.object(ac, "flush_digest", lambda cfg: None), redirect_stdout(io.StringIO()):
+            ac.flush()
+        self.assertEqual(len(self.phone), 1)
+
+    def test_a_search_still_going_is_left_alone(self):
+        ac.save(ac.RUN_MARK, {"at": time.time() - 3600, "pid": os.getpid()})
+        ac.run_stopped()
+        self.assertFalse(self.tell())
+        self.assertTrue(ac.RUN_MARK.exists())
+
+    def test_one_stopped_by_hand_says_nothing(self):
+        def by_hand(view):
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.main(by_hand)
+        ac.run_stopped()
+        self.assertFalse(self.tell())
+
+    def test_a_phone_out_of_reach_is_tried_again_and_the_pc_is_told_once(self):
+        self.reached = False
+        self.main(lambda view: 1)
+        self.assertTrue(self.tell())
+        self.reached = True
+        self.assertTrue(self.tell())
+        self.assertFalse(self.tell())
+        self.assertEqual((len(self.pc), len(self.phone)), (1, 3))
+
+    def test_one_from_days_ago_is_not_news(self):
+        ac.save(ac.STOPPED, {"at": time.time() - 25 * 3600, "why": None})
+        self.assertFalse(self.tell())
+        self.assertEqual((self.pc, self.phone), ([], []))
+
+
+if __name__ == "__main__":
+    unittest.main()
