@@ -63,6 +63,14 @@ export const PROVIDERS: readonly Provider[] = [
   },
 ];
 
+/**
+ * The order for a buyer's question: he's waiting, so the quickest first (measured 2026-12-31: Gemini about 1.2 s, Groq
+ * about 0.9 s but fewer free tokens a minute, GLM about 10 s). The same free models as everywhere else.
+ */
+export const ASK_ORDER: readonly Provider[] = (["gemini", "groq", "glm"] as const).map((id) => PROVIDERS.find((p) => p.id === id)!);
+/** A question's whole wait, and the longest on one service: an answer in about 3 seconds, and at worst about 11. */
+export const ASK_TIME = { deadlineMs: 11_000, perProviderMs: 4_500 } as const;
+
 export const PROVIDER_NAME: Record<ProviderId, string> = { glm: "GLM (Z.ai)", gemini: "Gemini (Google)", groq: "Groq" };
 
 /**

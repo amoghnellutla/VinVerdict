@@ -62,6 +62,8 @@ describe("his rules", () => {
     expect(rulesFromQuestion("is it a good deal for a clean-title, no-accident buyer under $15k?", none)).toMatchObject({ maxAsking: 15_000, cleanTitle: true, noAccidents: true });
     expect(rulesFromQuestion("budget of 12,500", none).maxAsking).toBe(12_500);
     expect(rulesFromQuestion("what should I offer?", none)).toEqual(none);
+    // The seller's floor isn't his budget.
+    for (const q of ["dealer wont go under 9995, still worth it?", "they won't sell it below $9,995", "he can't come under 9,995"]) expect(rulesFromQuestion(q, none), q).toEqual(none);
   });
 
   it("checks rules field by field", () => {

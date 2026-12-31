@@ -240,8 +240,8 @@
   {
     "name": "ai-ad-writes-facts",
     "file": "src/lib/verdict/analyst.ts",
-    "from": ".replace(/\\s+/g, \" \").trim();\n  const lines",
-    "to": ";\n  const lines",
+    "from": ".replace(/\\s+/g, \" \").trim();\n  return facts",
+    "to": ";\n  return facts",
     "about": "the ad's text can write a fact line of its own"
   },
   {
@@ -2343,5 +2343,180 @@
     "from": "`${base},${base} Hybrid`",
     "to": "model",
     "about": "Auto.dev is asked for a hybrid under one of its two names."
+  },
+  {
+    "name": "ask-offers-ruled-out",
+    "file": "src/lib/assistant/cars.ts",
+    "from": "const live = all.filter((c) => c.section !== \"excluded\");",
+    "to": "const live = all;",
+    "about": "Ask about your cars offers a car that's ruled out."
+  },
+  {
+    "name": "ask-stale-first",
+    "file": "src/lib/assistant/cars.ts",
+    "from": "Number(a.stale) - Number(b.stale)",
+    "to": "0",
+    "about": "Ask about your cars puts a car not seen for days first."
+  },
+  {
+    "name": "ask-low-price-praised",
+    "file": "src/lib/assistant/cars.ts",
+    "from": "c.under != null && c.under >= LOW",
+    "to": "false",
+    "about": "A price far under typical is given with no word about its title."
+  },
+  {
+    "name": "ask-ai-invents-price",
+    "file": "src/lib/assistant/cars-ai.ts",
+    "from": "r[k] > 0 && said.has(r[k])",
+    "to": "r[k] > 0",
+    "about": "The AI's own price limit narrows a question that had none."
+  },
+  {
+    "name": "ask-ai-sees-cars",
+    "file": "src/lib/assistant/cars-ai.ts",
+    "from": "listed(pool.map((c) => c.model), 40))}\n\"trim\"",
+    "to": "pool)}\n\"trim\"",
+    "about": "The found cars are sent to the AI."
+  },
+  {
+    "name": "ask-anyone",
+    "file": "src/app/actions/ask-cars.ts",
+    "from": "if (!who) return",
+    "to": "if (false) return",
+    "about": "Ask about your cars answers someone who isn't the owner."
+  },
+  {
+    "name": "ask-barred-is-wanted",
+    "file": "src/lib/assistant/cars.ts",
+    "from": "  return { wanted, names: out };",
+    "to": "  return { wanted: q, names: out };",
+    "about": "\"Not black\" is read as black."
+  },
+  {
+    "name": "ask-drops-a-number",
+    "file": "src/lib/assistant/cars.ts",
+    "from": "set({ maxPrice: v });\n    else other.push(cap[0].trim());",
+    "to": "set({ maxPrice: v });",
+    "about": "A limit the box can't use is dropped without a word."
+  },
+  {
+    "name": "ask-miles-as-price",
+    "file": "src/lib/assistant/cars.ts",
+    "from": "if (odd) other.push(odd[0].trim());",
+    "to": "if (odd) set({ maxPrice: money(odd[1]) });",
+    "about": "\"With 80k miles\" is read as a price."
+  },
+  {
+    "name": "ask-ai-hides-unread",
+    "file": "src/app/actions/ask-cars.ts",
+    "from": "!(gained && used.some((u) => u.length > 2 && t.toLowerCase().includes(u.toLowerCase())))",
+    "to": "!gained",
+    "about": "The AI's answer hides what the box couldn't use."
+  },
+  {
+    "name": "ai-dealer-named-is-attribution",
+    "file": "src/lib/ai/claims.ts",
+    "from": "told = TELLS.test(text) ||",
+    "to": "told = /dealer|seller|ad\\b|listing/i.test(text) ||",
+    "about": "\"A clean title car from a dealer\" shows as if somebody had said so."
+  },
+  {
+    "name": "ask-seller-mechanic-counts",
+    "file": "src/lib/assistant/facts.ts",
+    "from": "look?.whose === \"mine\" && look.result",
+    "to": "look?.result",
+    "about": "The seller's or dealer's mechanic is recorded as the buyer's own inspection."
+  },
+  {
+    "name": "ask-no-problems-is-a-finding",
+    "file": "src/lib/assistant/inspected.ts",
+    "from": "const rest = x.replace(NONE, \" \");",
+    "to": "const rest = x;",
+    "about": "\"My mechanic found no problems\" is read as a problem found."
+  },
+  {
+    "name": "ask-whole-car-to-the-ai",
+    "file": "src/lib/assistant/topics.ts",
+    "from": "  return openQuestion(q) ? \"whole\" : null;",
+    "to": "  return null;",
+    "about": "\"Thoughts on this one?\" goes to the AI instead of the page's own answer."
+  },
+  {
+    "name": "ai-all-clear-unproven",
+    "file": "src/lib/ai/risky.ts",
+    "from": "  if (allClear(s, known)) return true;\n",
+    "to": "",
+    "about": "The AI may say the title can be trusted, or there's nothing to worry about, with no record."
+  },
+  {
+    "name": "ask-ai-answer-before-the-warning",
+    "file": "src/lib/assistant/reply.ts",
+    "from": "const first = warning(c, question);",
+    "to": "const first = warning(c, question) && null;",
+    "about": "An AI's answer about a car with a reported accident is shown with no warning in front."
+  },
+  {
+    "name": "ask-money-moves-unwarned",
+    "file": "src/lib/assistant/topics.ts",
+    "from": " || moneyMoves(q)",
+    "to": "",
+    "about": "Money asked for in words the deposit list doesn't have gets no warning."
+  },
+  {
+    "name": "ai-ad-word-vouched-for",
+    "file": "src/lib/ai/claims.ts",
+    "from": "[...t.matchAll(VOUCHES)].some(",
+    "to": "[...t.matchAll(VOUCHES)].slice(0, 0).some(",
+    "about": "The ad's clean title is said to be really so, or on record, with no record behind it."
+  },
+  {
+    "name": "ask-holding-fee-unwarned",
+    "file": "src/lib/assistant/topics.ts",
+    "from": "\\b(?:hold(?:ing)?|reservation) (?:fee|payment|money)\\b|",
+    "to": "",
+    "about": "A holding fee before the car is seen gets no deposit warning."
+  },
+  {
+    "name": "ask-seller-wants-money-unwarned",
+    "file": "src/lib/assistant/route.ts",
+    "from": "...(wantsMoney || claim ? { asks: { intent: null } } : {})",
+    "to": "",
+    "about": "Money the seller wants first is noted as their words, with no warning."
+  },
+  {
+    "name": "ask-barred-not-left-out",
+    "file": "src/lib/assistant/cars.ts",
+    "from": " && !q.not.some((t) => isBarred(c, t))",
+    "to": "",
+    "about": "\"Anything but a Camry\" lists Camrys."
+  },
+  {
+    "name": "ask-deposit-unwarned",
+    "file": "src/app/actions/ask-cars.ts",
+    "from": "(paysFirst(question) ? {",
+    "to": "(false ? {",
+    "about": "A question about a deposit gets a list of cars and no warning."
+  },
+  {
+    "name": "ask-dealers-check-is-his",
+    "file": "src/lib/assistant/inspected.ts",
+    "from": "result === \"passed\" && !hisPass(sentence)",
+    "to": "false",
+    "about": "\"Inspected by a shop the seller picked, no issues\" ticks off the buyer's own inspection."
+  },
+  {
+    "name": "ask-pass-needs-a-yes",
+    "file": "src/lib/assistant/facts.ts",
+    "from": "now: facts.filter((f) => !unsure(f)), pass:",
+    "to": "now: facts, pass:",
+    "about": "A clean inspection is recorded from the wording of a message, with no yes from the buyer."
+  },
+  {
+    "name": "ask-old-pass-comes-back",
+    "file": "src/lib/assistant/store.ts",
+    "from": ".flatMap(confirmed)",
+    "to": "",
+    "about": "A clean inspection an earlier version saved from words alone still ticks the inspection off for a week."
   }
 ]

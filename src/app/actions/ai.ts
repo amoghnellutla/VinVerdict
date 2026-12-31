@@ -1,14 +1,15 @@
 "use server";
 
 import { aiJson } from "@/lib/ai/client";
-import { ASK_LIMITS, askMessages, checkAsk, type AskAnswer, type AskTurn } from "@/lib/ai/ask";
+import { askMessages, checkAsk, type AskAnswer } from "@/lib/ai/ask";
+import { ASK_LIMITS, type AskTurn } from "@/lib/ai/ask-limits";
+import { ASK_ORDER, ASK_TIME, PROVIDER_NAME } from "@/lib/ai/providers";
 import { checkDealerRead, dealerMessages, jsonLdListing, mergeDealer, pageHasVin, pageText, relevantText, type DealerPage } from "@/lib/ai/dealer-check";
 import { checkHistoryRead, HISTORY_IMAGE, HISTORY_LIMITS, historyMessages, type AiHistory } from "@/lib/ai/history-read";
 import { checkDash, dashMessages, type DashRead } from "@/lib/ai/dash-read";
 import { checkListingRead, LISTING_READ_LIMIT, listingReadMessages, type ListingRead } from "@/lib/ai/listing-read";
 import { checkDealRead, DEAL_READ_LIMIT, dealReadMessages, type AiDealRead } from "@/lib/ai/dealsheet-read";
 import { redactDealSheet } from "@/lib/dealsheet/redact";
-import { PROVIDER_NAME } from "@/lib/ai/providers";
 import { ANALYST_LIMITS, analystMessages, checkVerdict, parseFacts, type Verdict } from "@/lib/verdict/analyst";
 import { account, privileged } from "@/lib/plan/entitlements";
 import { clientIp } from "@/lib/client-ip";
@@ -17,6 +18,7 @@ import { verifyTurnstile } from "@/lib/guest/turnstile";
 import { rateLimit } from "@/lib/rate-limit";
 import { allowedUrl, safeFetchPage } from "@/lib/net/safe-fetch";
 import { redact } from "@/lib/report/redact";
+import { plain } from "@/lib/ai/guard";
 import { checkVin, normalizeVin } from "@/lib/vin";
 
 /**
@@ -55,20 +57,35 @@ async function gate(token: unknown): Promise<AiError | null> {
 const BUSY = "The free AI services are busy or out of today's free use. Copy the full report into your own AI assistant instead, or try again later.";
 const UNSET = "AI mode isn't set up on this site yet. Copy the full report into your own AI assistant instead.";
 
-export async function askCarAction(input: { report: unknown; question: unknown; earlier: unknown; token: unknown }): Promise<AskState> {
-  const report = str(input.report, ASK_LIMITS.report);
+/**
+ * A question about the car (lib/ai/ask.ts). `lead` is the first sentence code already wrote and shows: then the AI adds
+ * only the why. Without it the AI answers from the same facts. Every sentence is checked against the facts here, before
+ * it's returned. Phone numbers and emails are taken out of the facts, the question and the conversation first.
+ */
+export async function askCarAction(input: { facts: unknown; question: unknown; lead: unknown; notes: unknown; earlier: unknown; selling?: unknown; token: unknown }): Promise<AskState> {
+  const parsed = parseFacts(input.facts);
+  if (!parsed) return { status: "error", message: "Run a check first: questions are answered from what it found." };
+  const facts = parsed.map((f) => ({ ...f, text: redact(f.text).text }));
   const question = redact(str(input.question, ASK_LIMITS.question).trim()).text;
-  if (!report.startsWith("---\nreport: VinVerdict\n")) return { status: "error", message: "Run a check first: questions are answered from its report." };
+  const lead = redact(plain(input.lead, ASK_LIMITS.lead)).text || null;
+  const notes = (Array.isArray(input.notes) ? input.notes : []).slice(0, ASK_LIMITS.notes).map((n) => redact(plain(n, ASK_LIMITS.lead)).text).filter(Boolean);
   if (question.length < 3) return { status: "error", message: "Type a question about this car." };
   const earlier: AskTurn[] = (Array.isArray(input.earlier) ? input.earlier : [])
     .slice(-ASK_LIMITS.turns)
-    .map((t) => ({ q: redact(str((t as AskTurn)?.q, ASK_LIMITS.question)).text, a: str((t as AskTurn)?.a, ASK_LIMITS.turnText) }))
+    .map((t) => ({ q: redact(str((t as AskTurn)?.q, ASK_LIMITS.question)).text, a: redact(str((t as AskTurn)?.a, ASK_LIMITS.turnText)).text }))
     .filter((t) => t.q && t.a);
 
   const blocked = await gate(input.token);
   if (blocked) return blocked;
 
-  const r = await aiJson({ messages: askMessages(report, question, earlier), validate: (raw) => checkAsk(raw, report, question), maxTokens: 900 });
+  const dropped: string[] = [];
+  const r = await aiJson({
+    messages: askMessages(facts, question, { lead, notes, earlier, selling: input.selling === true }),
+    validate: (raw) => checkAsk(raw, facts, question, lead, notes, (p) => dropped.push(p)),
+    maxTokens: 500, providers: ASK_ORDER, ...ASK_TIME,
+  });
+  // Why sentences were left out, counted; never the sentences.
+  if (dropped.length) console.warn(`ask: left out ${dropped.length} (${[...new Set(dropped)].join(", ")})`);
   if (!r.ok) return { status: "error", message: r.reason === "unconfigured" ? UNSET : BUSY };
   return { status: "ok", provider: PROVIDER_NAME[r.provider], ...r.data };
 }

@@ -234,7 +234,8 @@ export function fitCheck(rules: BuyerRules, car: FitCar): Fit {
  */
 export function rulesFromQuestion(q: string, base: BuyerRules): BuyerRules {
   const r = { ...base };
-  const money = /(?:under|below|less than|at most|max(?:imum)?|no more than|up to|budget(?: of)?|≤)\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|K|thousand)?/.exec(q);
+  // "They won't go under 9,995" is the seller's floor, not his budget.
+  const money = /(?<!\b(?:go|come|drop|sell|take|budge|move|lower|anything)(?: it| any)? )(?:under|below|less than|at most|max(?:imum)?|no more than|up to|budget(?: of)?|≤)\s*\$?\s*(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(k|K|thousand)?/.exec(q);
   if (money) {
     const n = Number(money[1].replace(/,/g, "")) * (money[2] ? 1_000 : 1);
     if (n >= 500 && n <= 500_000) {

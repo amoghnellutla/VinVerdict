@@ -114,10 +114,11 @@ describe("the critical fact the AI names", () => {
 });
 
 describe("answers to a question about the car", () => {
-  const report = "# Report\n\n## At a glance\nAsking $11,200. Salvage auction search: not finished.\n\n## 1. History\nAutoCheck reports at least 1 accident.";
-  const ask = (answer: string) => checkAsk({ answer, claims: [], unknowns: [], next: "", actions: [], facts: [] }, report, "Is it a good car?");
+  const fact = (id: string, text: string, trust: Fact["trust"]): Fact => ({ id, text, trust, weight: "info", topic: "history", source: "", href: null });
+  const facts = [fact("price", "Asking $11,200.", "ad"), fact("auction", "Salvage auction search: not finished.", "computed"), fact("history", "AutoCheck reports at least 1 accident.", "record")];
+  const ask = (answer: string) => checkAsk({ answer }, facts, "Is it a good car?");
   it.each(["It is safe to buy.", "I'm 95% confident it's fine.", "It was verified by three sources.", "No salvage auction record exists for this car."])("refused: %s", (a) => expect(ask(a)).toBeNull());
-  it.each(["AutoCheck reports at least 1 accident, so read the full report first.", "The salvage auction search didn't finish.", "In general, if the inspection shows no problems, offer a little less."])("kept: %s", (a) => expect(ask(a)?.answer).toBe(a));
+  it.each(["AutoCheck reports at least 1 accident, so read the full report first.", "The salvage auction search didn't finish.", "In general, if the inspection shows no problems, offer a little less."])("kept: %s", (a) => expect(ask(a)?.why).toEqual([a]));
 });
 
 describe("lines about one car (lineProblems, for the board's review)", () => {

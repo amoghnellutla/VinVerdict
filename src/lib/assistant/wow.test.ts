@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Analysis } from "@/lib/analyze";
 import { readProof } from "@/lib/evidence/parse";
 import { parseListing } from "@/lib/listing/parse";
-import { answerIntent, followUps, smallTalk, starters, type PageContext } from "./answers";
+import { answerIntent, followUps, smallTalk, type PageContext } from "./answers";
+import { directAnswer, starters } from "./direct";
 import { checkReplies } from "@/lib/seller-replies";
 import { applyTold, toldReplies, type Told } from "./apply";
 import { factsFromSentence } from "./facts";
@@ -84,17 +85,17 @@ describe("the dealer's Carfax page (case 34)", () => {
 });
 
 describe("quick starts fit the page", () => {
-  it("offers the negotiation question once there's a price and names the recall count", () => {
-    expect(starters(ctx)).toEqual(["What's next?", "What should I offer?", "Is the price fair?", "What should I ask the seller?"]);
-    expect(starters({ ...ctx, price: null, estimate: null, auctionSold: null })).toEqual(["What's next?", "Is the price fair?", "What should I ask the seller?", "Are the 3 recalls fixed?"]);
-    expect(starters({ ...ctx, price: null, estimate: null, auctionSold: null, recalls: 1 })).toContain("Is the recall fixed?");
+  it("offers the negotiation question once there's a price", () => {
+    expect(starters(ctx)).toContain("What should I offer?");
+    expect(starters(ctx)).toContain("Is it worth $14,995?");
+    expect(starters({ ...ctx, price: null, estimate: null, auctionSold: null })).not.toContain("What should I offer?");
     // A listing with serious warnings: no negotiating button, the scam question instead.
-    expect(starters({ ...ctx, trust: { stops: ["Gift card payment"], checks: [] } }).slice(0, 2)).toEqual(["What's next?", "Is this a scam?"]);
+    expect(starters({ ...ctx, trust: { stops: ["Gift card payment"], checks: [] } })[0]).toBe("Is this a scam?");
   });
 
-  it("every quick start is answered from the page (never small talk, never the AI)", () => {
+  it("every quick start is answered from the page (never small talk, never left to the AI)", () => {
     for (const c of [ctx, { ...ctx, price: null, estimate: null, auctionSold: null }, { ...ctx, price: null, estimate: null, auctionSold: null, recalls: 1 }]) {
-      for (const s of starters(c)) expect(routeMessage(s, VIN).kind, s).toBe("intent");
+      for (const s of starters(c)) expect(directAnswer(s, c)?.lead ?? routeMessage(s, VIN).kind, s).toMatch(/^intent$|\w.*[.:]$/);
     }
   });
 

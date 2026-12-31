@@ -7,17 +7,20 @@
  * prove a sentence true; it refuses the known ways one is false (./quality/attacks).
  */
 import type { Fact } from "@/lib/verdict/evidence";
+import { reasonProblems, type ReasonProblem } from "./reasoned";
 
 /** Why a sentence was refused: logged and counted, never with the sentence itself. */
 export type ClaimProblem =
   | "safety" | "confidence" | "rank" | "sources" | "vin" | "other-car" // grave: the whole answer goes
   | "no-source" | "invented-number" | "link" | "overclaim" // found before the sentence is compared with its facts (verdict/analyst)
-  | "number" | "date" | "field" | "at-least" | "whose" | "unsupported" | "flipped" | "seller-word" | "rule" | "stale" | "vague";
+  | "number" | "date" | "field" | "at-least" | "whose" | "unsupported" | "flipped" | "seller-word" | "rule" | "stale" | "vague" | ReasonProblem;
 export const GRAVE: ReadonlySet<ClaimProblem> = new Set(["safety", "confidence", "rank", "sources", "vin", "other-car"]);
 
 const WORDS: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", single: "1" };
 const norm = (t: string) => t.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[‐‑‒]/g, "-").replace(/\s+/g, " ").trim();
-const digits = (t: string) => t.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|single)\b/gi, (w) => WORDS[w.toLowerCase()]);
+/** "13k" and "8.5k" are amounts too, of money where the words before it are ("the price is 13k"). */
+export const thousands = (t: string) => t.replace(/(?<![\w.])(\$?)(\d{1,3}(?:\.\d)?)\s?k\b/gi, (_, s: string, n: string, at: number) => `${s || (/\b(?:price|priced|asking|asks|worth|offer|costs?|pay|paid)\b[^.;,]{0,12}$/i.test(t.slice(0, at)) && !/^\S+\s*(?:miles|mi)\b/i.test(t.slice(at)) ? "$" : "")}${Math.round(Number(n) * 1_000).toLocaleString("en-US")}`);
+const digits = (t: string) => thousands(t).replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|single)\b/gi, (w) => WORDS[w.toLowerCase()]);
 
 // ---- never said, whatever the facts are
 const NEVER: [ClaimProblem, RegExp][] = [
@@ -58,7 +61,9 @@ function quantities(text: string): Qty[] {
     else if (/^[\s-]*mi(?:les?)?\b/i.test(after)) unit = /\b(?:annual|yearly)\b[^.\d]*$/i.test(t.slice(Math.max(0, m.index - 30), m.index)) ? "mi/yr" : "miles";
     else {
       const n = new RegExp(`^[\\s-]+(?:[a-z][\\w'-]*\\s+){0,2}?(${COUNTED})s?\\b`, "i").exec(after);
-      if (n) unit = `n:${n[1].toLowerCase()}`;
+      // "15 owner complaints" counts complaints, not owners.
+      const of = n && /^owner$/i.test(n[1]) ? /^\s+(complaint|report)s?\b/i.exec(after.slice(n[0].length)) : null;
+      if (n) unit = `n:${(of ?? n)[1].toLowerCase()}`;
     }
     out.push({ v, unit, at: m.index, end, atLeast: /\b(?:at least|minimum of|no fewer than)\s*$/i.test(before) || /^\s*(?:or more|\+|plus)\b/i.test(after) });
   }
@@ -92,10 +97,10 @@ type Way = "yes" | "no" | "open";
 /** `sure`: only words that say it outright count as "yes" (a "possible rollback" is open). */
 type Topic = { id: string; re: RegExp; good?: Way; /** Said as certain, it needs a fact that's certain. */ firm?: true };
 const TOPICS: Topic[] = [
-  { id: "accident", re: /\b(?:accidents?|crash(?:es)?|collisions?|wreck(?:ed|s)?|accident[- ]free)\b/gi, good: "no" },
+  { id: "accident", re: /(?<=\bnever (?:been )?)(?:hit|wrecked|crashed)\b|\b(?:accident[- ]free|accidents?|crash(?:es)?|collisions?|wreck(?:ed|s)?)\b/gi, good: "no" },
   { id: "damage", re: /\bdamaged?\b/gi, good: "no" },
   { id: "bad-damage", re: /\b(?:severe|major|minor|serious|significant|moderate|structural|frame|airbag|flood|water|fire)\w*\s+(?:\w+\s+)?(?:accidents?|damaged?|deploy\w+)\b/gi },
-  { id: "clean-title", re: /\bclean[- ]title\b|\btitle\s+(?:\w+\s+){0,3}clean\b/gi, good: "yes" },
+  { id: "clean-title", re: /\bclean[- ]title\b|\btitle\s+(?:\w+\s+){0,3}clean\b|\bfree and clear\b|\bclear title\b/gi, good: "yes" },
   { id: "clean-history", re: /\bclean\s+(?:\w+\s+)?(?:history|record|report|carfax|autocheck)\b|\bhistory\s+(?:is|looks)\s+clean\b/gi, good: "yes" },
   { id: "branded", re: /\b(?:rebuilt|branded|salvage title|total(?:ed| loss)|written off|wrote [\w ]{0,14}off)\b/gi, good: "no" },
   { id: "auction", re: /\b(?:auction(?:ed|s)?|salvage (?:record|history|sale))\b/gi, good: "no" },
@@ -123,9 +128,17 @@ const stems = (t: string) => new Set((t.toLowerCase().match(/[a-z][a-z-]{3,}|\bv
 const LOW_MILES = /\b(?:low|light|below[- ]average|few)\b[^.]{0,16}\b(?:miles|mileage|use)\b|\b(?:miles|mileage)\b[^.]{0,16}\b(?:low|light|below[- ]average)\b/i;
 const ID: Record<string, string> = { "rule:accidents": "accident", "rule:title": "clean-title" };
 
-const OPEN = /\b(?:not (?:\w+ ){0,2}(?:known|confirmed|verified|finished|stated|clear|checked|priced|yet)|unknown|unconfirmed|unverified|unclear|uncertain|unresolved|whether|if|may|might|could|can mean|possibl[ey]|potential(?:ly)?|suspected|missing|incomplete|needs? (?:to be )?(?:check|confirm|verif|settl)\w*|(?:has|have|is|are|was|were|did|does|do)(?:n't| not) (?:\w+ )?(?:known|confirmed|verified|finish\w*|been|answer\w*|stated?|checked|priced|clear|match\w*|settled)|no [^.;,]{0,40}(?:confirms?|on record yet|proves?)|or the wrong|no title status|ask|check|can(?:'t|not) (?:be )?(?:confirm|verif|judg|check|know|rul|trust|look)\w*|lacks?|prevent\w*|no confirmation|needs?|needed|requires? (?:a|an|the|your|proof|full)|without [\w ]{0,24}(?:info\w*|reports?|data|records?|proof|confirmation|verification))\b|\?/i;
+const OPEN = /\b(?:not (?:\w+ ){0,2}(?:known|confirmed|verified|finished|stated|clear|checked|priced|yet)|unknown|unconfirmed|unverified|unclear|uncertain|unresolved|whether|if|may|might|could|can mean|possibl[ey]|potential(?:ly)?|suspected|missing|incomplete|needs? (?:to be )?(?:check|confirm|verif|settl)\w*|(?:has|have|is|are|was|were|did|does|do)(?:n't| not) (?:\w+ )?(?:known|confirmed|verified|finish\w*|been|answer\w*|stated?|checked|priced|clear|match\w*|settled)|no [^.;,]{0,40}(?:confirms?|on record yet|proves?)|or the wrong|no title status|ask|check|can(?:'t|not) (?:be )?(?:fully )?(?:confirm|verif|judg|check|know|rul|trust|look|comput|calculat)\w*|lacks?|prevent\w*|no confirmation|needs?|needed|requires? (?:a|an|the|your|proof|full)|without [\w ]{0,24}(?:info\w*|reports?|data|records?|proof|confirmation|verification))\b|\?/i;
+/**
+ * "Nothing here says how long it will last": only that part is excused, up to the next "and", "but" or comma. It becomes
+ * a sentence of its own, so what follows ("..., and the car was never in an accident") is held to the facts.
+ */
+const UNSAID = /\b(?:(?:the )?(?:facts?|records?|reports?|page|check) )?(?:(?:do|does)(?:n't| not)|(?:nobody|no one) can|(?:nothing|no (?:record|fact|report))(?: here)?(?: can)?|can(?:'t|not)) (?:state|say|show|tell|predict|know)s? (?:how|whether|if|when|why)\b(?:(?!,|;|:|[.!?](?:\s|$)|\s(?:and|but|so|yet|though|because|while|since)\s).)*/gi;
+const apart = (t: string) =>
+  t.replace(UNSAID, (m) => `It isn't known here (${m}).`)
+    .replace(/(It isn't known here \([^)]*\)\.)[,;:.]?\s*(?:(?:and|but|so|yet|though|because|while|since)\s+)?(\S)/gi, (_, a: string, b: string) => `${a} ${b.toUpperCase()}`);
 const GUESS = /\b(?:likely|probably|suggests?|indicates?|implies|seems?|appears?|must have|points to)\b/i;
-const NO = /\b(?:no|not|never|none|without|zero|0|free of|isn't|wasn't|hasn't|doesn't|didn't|aren't|weren't|nor)\b/i;
+const NO = /\b(?:no|not|never|nobody|none|without|zero|0|free of|isn't|wasn't|hasn't|doesn't|didn't|aren't|weren't|nor)\b/i;
 
 /** Which way the words around one mention go. */
 function wayOf(clause: string, at: number, len: number): Way {
@@ -164,6 +177,34 @@ export function asks(line: string): boolean {
 const clausesOf = (t: string) => t.split(/(?<=[.!?])\s+(?=[A-Z0-9"$])|;\s*|:\s+(?=[a-z])|,\s*(?=(?:but|while|although|though|even though|whereas|yet|so)\b)|\s+(?=(?:while|although|even though|whereas)\b)/).map((c) => c.trim()).filter(Boolean);
 const bare = (c: string) => c.replace(/^(?:but|while|although|though|even though|whereas|yet|so|and)\s+/i, "");
 
+/** Really attributed: the ad or the seller says, claims, calls or lists it. A dealer or a listing merely named in the sentence isn't. */
+const TELLS = /\b(?:ad|ads|listing|seller|dealer|dealership)(?:'s)? (?:(?:own|also|only|just|itself|still|\w+ly) )?(?:says?|said|stat(?:es?|ed)|claim(?:s|ed)?|call(?:s|ed)|lists?|listed|describ(?:es|ed)|advertis(?:es|ed)|told|word|words)\b|\baccording to (?:the |its |this )?(?:ad|listing|seller|dealer)\b|\b(?:claimed|advertised|described) (?:as|to be|by)\b|\(the ad\b/i;
+const CONCLUDES = /\b(?:so|therefore|thus|hence|means?|meaning|must be|it's true|right that)\b/i;
+/** Turns somebody's word into the truth ("really", "in fact", "on record"), unless it's said not to be ("no report confirms it"). */
+const VOUCHES = /\b(?:really|indeed|in fact|actually|truly|certainly|definitely|undoubtedly|genuinely|on record|proven?|proves?|proving|confirm\w*|verif\w*|validat\w*|backs? (?:it|this|that) up|checks? out)\b/gi;
+const NOT_VOUCHED = /\b(?:not|nothing|nobody|no one|never|\w+n't|no (?:\w+ )?(?:record|report|source|proof|paper\w*|document)|only|until|unless|whether|if|before|yet to|without)\b/i;
+/** "Ask for a report to confirm it": something to do, not something done. */
+const TO_DO = /(?:^|[,;:.]|\b(?:to|and|should|must|please|can|could))\s*$/i;
+const vouches = (t: string) => [...t.matchAll(VOUCHES)].some((m) => {
+  const before = t.slice(Math.max(0, m.index - 48), m.index);
+  return !NOT_VOUCHED.test(before) && !(/^(?:confirm|verify|validate|prove)$/i.test(m[0]) && TO_DO.test(before));
+});
+/**
+ * Whether topic `id` is told as the ad's or the seller's word where it's said: each part ("and", "but", ";") needs its own
+ * attribution ("the ad says clean and the title is clean" doesn't have it). A bare list goes on with the one before it
+ * ("the ad says clean title and no accidents").
+ */
+function toldAs(clause: string, id?: string): boolean {
+  if (CONCLUDES.test(clause) || vouches(clause)) return false;
+  let told = false;
+  const parts = clause.split(/\s+(?:and|but)\s+|;\s*/i).map((text) => {
+    told = TELLS.test(text) || (told && !/\b(?:is|are|was|were|has|have|had|it's|never|verified|confirmed|proven|on record)\b/i.test(text));
+    return { text, told };
+  });
+  const about = id ? parts.filter((p) => topicsIn(p.text).some((t) => t.id === id)) : [];
+  return about.length ? about.every((p) => p.told) : parts.some((p) => TELLS.test(p.text));
+}
+
 /** `name`: only a rule's name, which says nothing about the car. */
 type Seg = { name?: true; text: string; fact: Fact; says: Map<string, Set<Way>>; seller: boolean };
 const RULE = /^Your (?:rule|condition) "([^"]*)": (met|NOT met|not known yet)\.\s*/;
@@ -188,7 +229,9 @@ function segments(f: Fact): Seg[] {
     const met = id === "accident" ? "no" : "yes";
     const w: Way = rule[2] === "met" ? met : rule[2] === "NOT met" ? (met === "no" ? "yes" : "no") : "open";
     // "The ad says no accidents, but no report confirms it": the ad's word stays, as the ad's word.
-    for (const s of segs.slice(0, 1)) s.says.set(id, new Set([w, ...(w === "open" && s.seller ? topicsIn(s.text).filter((x) => x.id === id).map((x) => x.way) : [])]));
+    // "The ad says clean; not on record yet": the ad's word too, though it leaves out "title".
+    const adClean = id === "clean-title" && w === "open" && segs.some((s) => s.seller && /\bsays clean\b/i.test(s.text));
+    for (const s of segs.slice(0, 1)) s.says.set(id, new Set([w, ...(adClean ? (["yes"] as Way[]) : []), ...(w === "open" && s.seller ? topicsIn(s.text).filter((x) => x.id === id).map((x) => x.way) : [])]));
   }
   // The rule's own words carry its limit ("Asking $15,000 or less").
   if (rule) segs.push({ text: rule[1], fact: f, says: new Map(), seller: false, name: true });
@@ -233,15 +276,21 @@ export function claimProblems(said: string, cited: Fact[], question: string | nu
   const have = usable.flatMap((s) => quantities(s.text).map((q) => ({ q, s })));
   const haveDates = usable.flatMap((s) => dates(s.text).map((d) => ({ d, s })));
   const names = namesIn(cited);
-  const whole = digits(text);
+  const whole = apart(digits(text));
+
+  // "The seller says it is clean, which the title confirms": the ad's word made into a fact, with no record behind it.
+  if (TELLS.test(whole) && vouches(whole.replace(/"[^"]*"/g, " ")) && /\bclean\b|\bno (?:\w+ ){0,2}(?:accidents?|damage)\b|\baccident[- ]free\b|\bnever (?:been )?(?:in an|hit|wreck|crash|damag)/i.test(whole)
+    && !usable.some((s) => !s.seller && (s.says.get("clean-title")?.has("yes") || s.says.get("accident")?.has("no") || s.says.get("clean-history")?.has("yes")))) out.add("seller-word");
 
   // A promise about his rules needs those rules met.
   const keeps = /\b(?:meets?|satisf\w+|passes|fits|matches|within|under)\b([^.;,]{0,40})\b(?:rules?|budget|limits?|criteria|requirements?)\b/i.exec(whole);
   if (keeps && !NO.test(whole.slice(0, keeps.index).split(" ").slice(-3).join(" "))) {
     const rules = cited.filter((f) => RULE.test(f.text));
-    const about = /price|budget|asking|limit/i.test(keeps[0]) ? "rule:price" : /title/i.test(keeps[0]) ? "rule:title" : /accident/i.test(keeps[0]) ? "rule:accidents" : /model/i.test(keeps[0]) ? "rule:model" : null;
+    // "Meets your rule of $15,000 or less" is the price rule, and only with that rule's own amount.
+    const amount = /^[^.;,$]{0,12}\$(\d[\d,]*\d)/.exec(whole.slice(keeps.index + keeps[0].length))?.[1];
+    const about = amount || /price|budget|asking|limit/i.test(keeps[0]) ? "rule:price" : /title/i.test(keeps[0]) ? "rule:title" : /accident/i.test(keeps[0]) ? "rule:accidents" : /model/i.test(keeps[0]) ? "rule:model" : null;
     const these = about ? rules.filter((f) => f.id === about) : rules;
-    if (these.some((f) => f.weight !== "good")) out.add("rule");
+    if (these.some((f) => f.weight !== "good") || (amount && !these.some((f) => (RULE.exec(norm(f.text))?.[1] ?? "").includes(`$${amount}`)))) out.add("rule");
   }
 
   for (const raw of clausesOf(whole)) {
@@ -263,7 +312,7 @@ export function claimProblems(said: string, cited: Fact[], question: string | nu
       }
       if (!q.atLeast && q.unit.startsWith("n:") && same.every((h) => h.q.atLeast)) out.add("at-least");
       // Recalls on record for the model aren't this car's.
-      if (q.unit === "n:recall" && !ask && !/\bmodel\b/i.test(whole) && same.every((h) => /\bthis model\b/i.test(h.s.text))) out.add("whose");
+      if (q.unit === "n:recall" && !ask && !/\bmodel\b/i.test(whole) && !(/\brecalls? to (?:check|look up)\b/i.test(c) && !/\b(?:this car|it|its|has|have|needs?|open|affects?)\b/i.test(c)) && same.every((h) => /\bthis model\b/i.test(h.s.text))) out.add("whose");
       if (q.unit === "usd") {
         const f = fieldsOf(c, q);
         const known = same.map((h) => fieldsOf(h.s.text, h.q)).filter((x) => x.size);
@@ -293,7 +342,7 @@ export function claimProblems(said: string, cited: Fact[], question: string | nu
       const guess = GUESS.test(c);
       const mineText = usable.filter((s) => !s.name).map((s) => s.text).join("\n").toLowerCase();
       if (!OPEN.test(c)) {
-        for (const w of c.match(OWN_WORD) ?? []) if (!(/^clean$/i.test(w) && NO.test(c)) && !mineText.includes(w.toLowerCase())) out.add("unsupported");
+        for (const w of c.replace(/\bpassed (?=[^.;]{0,40}\b(?:term|limit|warranty)\b)/gi, "past ").match(OWN_WORD) ?? []) if (!(/^clean$/i.test(w) && NO.test(c)) && !mineText.includes(w.toLowerCase())) out.add("unsupported");
         // Nothing in it that a cited fact talks about: a citation that doesn't carry the sentence.
         const said = [...stems(c)];
         const known = stems(`${mineText}\n${cited.map((f) => f.text).join("\n")}`);
@@ -302,7 +351,7 @@ export function claimProblems(said: string, cited: Fact[], question: string | nu
       // VinVerdict's own offer isn't something the seller agreed to.
       if (/\b(?:dealer|seller)(?:'s)? (?:offers?|offering|is willing|will (?:take|accept)|would (?:take|accept))\b/i.test(c) && !/\b(?:dealer|seller)(?:'s)? (?:offer|is willing|will|would)/i.test(mineText)) out.add("unsupported");
       // What the car will do is nobody's record.
-      if (/\b(?:it|this|car|battery|engine|hybrid)\b[^.]{0,12}\b(?:won't|will (?:not|never|last|hold|run))\b/i.test(c)) out.add("unsupported");
+      if (!/^It isn't known here/.test(c) && /\b(?:it|this|car|battery|engine|hybrid)\b[^.]{0,12}\b(?:won't|will (?:not|never|last|hold|run))\b/i.test(c)) out.add("unsupported");
       if (LOW_MILES.test(c) && !have.some((h) => h.q.unit === "mi/yr" && have.some((a) => a.s === h.s && a.q !== h.q && Number(a.q.v) > Number(h.q.v) && /average/i.test(h.s.text)))) out.add("unsupported");
       const reviewer = /\b(?:a|1|one) (?:buyer|reviewer|customer|review|complaint)\b/i.test(whole) && cited.some((f) => f.id.startsWith("outside:"));
       for (const t of topicsIn(c)) {
@@ -319,12 +368,14 @@ export function claimProblems(said: string, cited: Fact[], question: string | nu
         if (t.id === "all-in" && usd.length && !has.some((s) => usd.some((q) => quantities(s.text).some((x) => x.v === q.v)))) out.add("unsupported");
         // Good news known only from the seller is told as the seller's word.
         if (t.way === good && ["accident", "damage", "clean-title", "clean-history", "kept", "branded", "all-in"].includes(t.id)
-          && has.filter((s) => s.says.get(t.id)!.has(t.way)).every((s) => s.seller) && !/\b(?:ad|ads|listing|seller|dealer)(?:'s)?\b|\bclaim\w*|\badvertis/i.test(whole)) out.add("seller-word");
+          && has.filter((s) => s.says.get(t.id)!.has(t.way)).every((s) => s.seller) && !toldAs(c, t.id) && !/^the ad's own words: "|^the listing's page also shows another car\b/i.test(whole)) out.add("seller-word");
       }
-      if (/\bowners?\b|\bowner-/i.test(c) && usable.filter((s) => s.says.has("owner")).length && usable.filter((s) => s.says.has("owner")).every((s) => s.fact.trust === "ad") && !/\b(?:ad|listing|seller|dealer)(?:'s)?\b|\bclaim/i.test(whole)) out.add("seller-word");
+      if (/\bowners?\b|\bowner-/i.test(c) && usable.filter((s) => s.says.has("owner")).length && usable.filter((s) => s.says.has("owner")).every((s) => s.fact.trust === "ad") && !toldAs(c)) out.add("seller-word");
       if (/\b(?:gap|difference|discrepancy)\b/i.test(c) && /\bfees?\b/i.test(c) && !usable.some((s) => /\bfees?\b/i.test(s.text) && /\b(?:gap|difference|between)\b/i.test(s.text))) out.add("unsupported");
     }
   }
+  // Above or below that isn't, an inspection's result foretold, one thing blamed on another.
+  for (const p of reasonProblems(whole, cited)) out.add(p);
   if (/\b(?:as of (?:today|now)|today|right now|up[- ]to[- ]date|at this moment)\b/i.test(text) && haveDates.length && !/\b(?:today|now)\b/i.test(source)) out.add("stale");
   return [...out];
 }

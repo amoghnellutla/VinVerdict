@@ -147,6 +147,14 @@ describe("breaksFact", () => {
     );
     expect(breaksFact(null)).toBeNull();
   });
+  it("says \"most\" only of the part reported most, and counts every part, most first", () => {
+    const r = breaksFor(DATA, camry(110_000))!;
+    expect(r.items[0].part.toLowerCase()).toContain("electrical");
+    expect(breaksFact(r)).toMatch(/^Owners of the 2014 Camry Hybrid report the electrical/);
+    expect(breaksQuestion(r)).toContain("often report");
+    expect(breaksQuestion(r)).not.toContain("most often");
+    expect(r.counts!.map((x) => x.n)).toEqual([11, 8, 6, 3]);
+  });
 });
 
 describe("what a bulletin asks", () => {

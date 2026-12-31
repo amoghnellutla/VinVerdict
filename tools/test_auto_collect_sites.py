@@ -50,5 +50,19 @@ class Autolist(unittest.TestCase):
         self.assertEqual(ac.listing_site("https://www.autolist.com/listings/1HGCR6F75EA007880"), "autolist")
 
 
+class SlowPages(unittest.TestCase):
+    def test_only_a_page_that_ran_out_of_time_is_tried_again_and_a_dozen_at_most(self):
+        late = Exception("Page.goto: Timeout 45000ms exceeded.")
+        self.assertTrue(ac.retry_slow(late, 0))
+        self.assertFalse(ac.retry_slow(late, ac.SLOW_TRIES))
+        self.assertFalse(ac.retry_slow(Exception("Target page, context or browser has been closed"), 0))
+
+
+class PageWord(unittest.TestCase):
+    def test_a_page_that_refused_is_never_called_read(self):
+        self.assertIn("couldn't be read (a bot check)", ac.page_word({"error": "a bot check"}))
+        self.assertIn("was read", ac.page_word({"error": None}))
+
+
 if __name__ == "__main__":
     unittest.main()

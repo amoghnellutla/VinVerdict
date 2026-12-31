@@ -227,6 +227,19 @@
       "why": "Answers his question from the same facts; decides nothing"
     },
     {
+      "id": "ask-the-cars",
+      "action": {
+        "file": "src/app/actions/ask-cars.ts",
+        "name": "askCarsAction"
+      },
+      "auto": "not",
+      "runsIn": null,
+      "mandatory": false,
+      "cost": "free; a rate-limited AI only when code can't read the question",
+      "whenItFails": "nothing depends on it",
+      "why": "Looks up the cars already found and says what the board decided about each; decides nothing"
+    },
+    {
       "id": "saved-rules",
       "action": {
         "file": "src/app/actions/rules.ts",

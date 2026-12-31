@@ -42,10 +42,10 @@ const keyOf = (r: Reviewed) => vinOf(r) || listingKey(r.url).toUpperCase();
 const sentence = (t: string) => `${t.replace(/[.\s]+$/, "")}.`;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
 
-type Placed = { x: Grouped; p: Place };
+export type Placed = { x: Grouped; p: Place };
 
 /** Each car's offers together, the one that says the most for it first, then the cheapest. */
-function byCar(decided: Grouped[], now: Date): Placed[][] {
+export function byCar(decided: Grouped[], now: Date): Placed[][] {
   const cars = new Map<string, Placed[]>();
   const seen = new Set<string>();
   for (const x of decided) {
@@ -62,7 +62,7 @@ function byCar(decided: Grouped[], now: Date): Placed[][] {
 const mpgWords = (m: { low: number; high: number } | null) => (m ? `${m.low === m.high ? m.low : `${m.low} to ${m.high}`} MPG` : null);
 
 /** The price with every charge known to come on top; a state's limit is only the most a dealer may add. */
-function moneyWords(r: Reviewed, charges: number): string {
+export function moneyWords(r: Reviewed, charges: number): string {
   const fee = r.car.feesIncluded ? 0 : r.car.fee?.amount ?? 0;
   const more = r.car.feesIncluded ? charges : charges + fee || r.cost - r.price;
   return more > 0 ? `${usd(r.price)} + ${fee && r.car.fee?.source === "cap" ? "up to " : ""}${usd(more)} fees` : usd(r.price);
