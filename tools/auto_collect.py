@@ -102,6 +102,8 @@ PAGES_PER_RUN = int(os.environ.get("VV_PAGES", str(ALL)))
 LISTINGS_PER_RUN = int(os.environ.get("VV_LISTINGS", str(ALL)))
 # Past this many seconds a run opens no more search pages or listings: what's left is first in line in the next one.
 RUN_MOST = int(os.environ.get("VV_RUN_MOST", str(3 * 3600)))
+# The last part of it is for opening the cars found: pages alone could use it all, and no car's own words would be read.
+PAGES_MOST = RUN_MOST * 5 // 6
 
 
 def load(path: Path, default):
@@ -3286,7 +3288,7 @@ def wide_reach(x: dict) -> tuple[str, int]:
         return "", 0
     missed = len(area - wide)
     said = f"Craigslist's {len(x['pages'])} wide pages had {len(wide)} cars, {len(wide - area)} of them on none of the area pages read; the area pages had {missed} the wide ones didn't."
-    return said, missed if len(x["pages"]) == len(pj.WIDE) and missed >= 2 and missed * 20 > len(area) else 0
+    return said, missed if len(x["pages"]) == len(pj.WIDE) and not x.get("cut") and missed >= 3 and missed * 10 > len(area) else 0
 
 
 ROWS_SENT = 300  # what VinVerdict keeps of a run's pages (collector-run.ts PAGES_KEPT)
@@ -3552,7 +3554,8 @@ def nation_end(nation, state: dict, report: list[dict], closed=()) -> dict | Non
     # The run's report holds only so many cars: the best priced of these, after his other searches'. The rest are saved
     # all the same, and get their deep check from the board's own line.
     others = len({listing_key(k["url"]) for r in report if not r.get("nation") for k in r.get("kept") or []})
-    every = sorted((k for r in rows for k in r["kept"]), key=lambda k: k["share"])
+    # Each car once: the wide pages overlap, and one on four of them took four of the report's places.
+    every = list({listing_key(k["url"]): k for k in sorted((k for r in rows for k in r["kept"]), key=lambda k: k["share"], reverse=True)}.values())[::-1]
     keep = {id(k) for k in every[:max(0, RUN_FITS_READ - others)]}
     if len(every) > len(keep):
         print(f"  {len(every) - len(keep)} of its {len(every)} cars aren't listed in this run's report (they're saved, and in line like the others).")
@@ -4021,7 +4024,7 @@ def run(view: str = "hidden") -> int:
 
         for n, (s, kind, hub, url) in enumerate(todo, 1):
             site = site_of(kind, hub)
-            if time.monotonic() - run_from > RUN_MOST:
+            if time.monotonic() - run_from > PAGES_MOST:
                 LIVE.left(url, "the run's time is up")
                 continue  # first in line next time
             if s.get("job"):
@@ -4072,6 +4075,8 @@ def run(view: str = "hidden") -> int:
                     cl_reach.setdefault(s["name"], {"wide": set(), "area": set(), "pages": set()})["wide" if hub in pj.WIDE and there else "area"].update(listing_key(c["u"]) for c in named)
                     if hub in pj.WIDE and there:
                         cl_reach[s["name"]]["pages"].add(hub)
+                        # A full page shows its newest only: an older car it lacks is no surprise.
+                        cl_reach[s["name"]]["cut"] = cl_reach[s["name"]].get("cut") or len(items) >= tv.SOURCES["craigslist"].cap
                     plain_read(s, hub, url, items, named, not report[-1].get("error") if report else True)
                     if shown:
                         show_read(win, head, sub, f"page {n} of {len(todo)}", url, items, named, kept)
@@ -4096,7 +4101,7 @@ def run(view: str = "hidden") -> int:
             if missed:
                 LIVE.issue("wide-missed", "craigslist", f"{missed} of {len(x['area'])} cars the area pages had")
         for s, kind, hub, url in again:
-            if time.monotonic() - run_from > RUN_MOST:
+            if time.monotonic() - run_from > PAGES_MOST:
                 LIVE.left(url, "the run's time is up")
                 continue
             if site_of(kind, hub) in told:

@@ -80,10 +80,21 @@ class RunStopped(unittest.TestCase):
     def test_the_area_pages_check_the_wide_ones(self):
         all_six = set(ac.pj.WIDE)
         self.assertEqual(ac.wide_reach({"wide": set("abcd"), "area": set("abe"), "pages": all_six})[1], 0)
-        said, missed = ac.wide_reach({"wide": set("ab"), "area": set("abef"), "pages": all_six})
-        self.assertEqual(missed, 2)
-        self.assertIn("the area pages had 2 the wide ones didn't", said)
+        said, missed = ac.wide_reach({"wide": set("ab"), "area": set("abefg"), "pages": all_six})
+        self.assertEqual(missed, 3)
+        self.assertEqual(ac.wide_reach({"wide": set("ab"), "area": set("abefg"), "pages": all_six, "cut": True})[1], 0)
+        self.assertIn("the area pages had 3 the wide ones didn't", said)
         self.assertEqual(ac.wide_reach({"wide": set(), "area": set("abef"), "pages": {"widewest"}})[1], 0)
+
+    def test_a_car_on_four_pages_takes_one_place_in_the_report(self):
+        nation = mock.MagicMock()
+        nation.coverage.return_value = {"sources": []}
+        page = lambda n: {"nation": "craigslist", "where": "w", "kept": [{"url": f"https://www.craigslist.org/view/d/car/{i}", "label": "c", "share": i / 1000 + n / 100_000} for i in range(400)]}  # noqa: E731
+        rows = [page(n) for n in range(4)]
+        with redirect_stdout(io.StringIO()):
+            ac.nation_end(nation, {}, rows)
+        got = [k["url"] for r in rows for k in r["kept"]]
+        self.assertEqual((len(got), len(set(got))), (min(400, ac.RUN_FITS_READ),) * 2)
 
     def test_a_long_report_keeps_what_went_wrong(self):
         cl = [{"url": f"https://a{n}.craigslist.org/search"} for n in range(400)]

@@ -978,7 +978,28 @@ class Wide(unittest.TestCase):
         self.assertEqual(t.room_now(t.todo[0]), 1)
         for j in list(t.todo):
             t.read(j, NOW, 50, {"added": t.room_now(j)})
-        self.assertEqual((t.room, t.room_now()), (0, 0))
+        self.assertGreaterEqual(t.room, 0)
+
+    def test_little_room_still_reaches_every_kind_of_page(self):
+        for room in (40, 100, 350, 400):
+            t = pj.Turns({}, {**PLAN, "room": room}, NOW, 100_000, "s")
+            got = {}
+            for j in list(t.todo):
+                n = min(5, t.room_now(j))
+                got[t._kind(j)] = got.get(t._kind(j), 0) + n
+                t.read(j, NOW, 50, {"added": n})
+            self.assertEqual(set(got), {"wide", "budget", "cl", "fb", "web"})
+            self.assertGreaterEqual(min(got.values()), min(3, room // 8), (room, got))
+            self.assertLessEqual(sum(got.values()), room)
+
+    def test_lists_cut_by_years_are_spread_over_the_day(self):
+        splits = {j["base"]: [[2010, 2012], [2013, 2015], [2016, 2018], [2019, 2028]] for j in pj.jobs_of(PLAN) if j["hub"] in pj.WIDE}
+        t = pj.Turns({}, PLAN, NOW, 100_000, "s")
+        t.all = pj.jobs_of(PLAN, splits)
+        n = sum(j["hub"] in pj.WIDE for j in t.all)
+        mine = [j for j in t.pick(NOW) if j["hub"] in pj.WIDE]
+        self.assertGreater(n, 1000)
+        self.assertLess(len(mine), n / 2)
 
     def test_a_refusal_in_the_middle_leaves_the_rest_first_in_line(self):
         st = {}

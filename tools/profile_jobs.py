@@ -139,6 +139,7 @@ def is_low(q: dict) -> bool:
 WIDE = {"widecentral": ("wichita", "67202"), "wideeast": ("philadelphia", "19103"), "widesouth": ("atlanta", "30303"), "widewest": ("reno", "89501"),
         "widealaska": ("anchorage", "99501"), "widehawaii": ("honolulu", "96813")}
 WIDE_MILES = 1000
+WIDE_RUN = 320
 # The two with few cars of their own: their area's page already shows them all to the nationwide search.
 WIDE_MAIN = ("widecentral", "wideeast", "widesouth", "widewest")
 
@@ -301,6 +302,7 @@ class Turns:
         self.asks = profile.get("asks") if isinstance(profile.get("asks"), dict) else {}
         # The first new-car room is a guess for a server that didn't say.
         self.room = profile["room"] if _num(profile.get("room")) is not None else 100
+        self.room_start, self.room_used = self.room, {}  # what the run began with, and what each kind of page took of it
         self.cars = {"read": 0, "saved": 0, "noRoom": 0, "ruledOut": 0, "cut": 0, "unread": 0}
         keys = {j["key"] for j in self.all}
         self.m["done"] = {k: t for k, t in self.m["done"].items() if k in keys and isinstance(t, (int, float))}
@@ -365,7 +367,9 @@ class Turns:
         seen = set()
         # The circles first: a page of theirs is hundreds of areas', the ones read longest ago first, each about once a day.
         wide = sorted([j for j in free if j["hub"] in WIDE and now - self.last(j) > 20 * HOUR], key=lambda j: (self.last(j), j["key"]))
-        out = list(wide)
+        # A list cut short is several jobs (by years), so there can be four times as many: then they're spread over the day's
+        # runs, and the other sites keep their time.
+        out = wide[:max(WIDE_RUN, math.ceil(sum(j["hub"] in WIDE for j in self.all) / 3))]
         areas: dict[str, list] = {}
         for j in free:
             if j["kind"] == "cl" and j["hub"] not in WIDE:
@@ -462,14 +466,24 @@ class Turns:
         ms = job.get("models")
         return job if not ms else {**job, "q": ms[(int(self.m["cursor"].get(job["key"], 0)) + job.get("first", 0)) % len(ms)]}
 
+    def _kind(self, job: dict) -> str:
+        """Whose part of the room a page uses: the circles', the budget lane's, or its kind's (areas, Facebook, the big sites)."""
+        return "wide" if job["hub"] in WIDE else "budget" if job.get("lane") == "budget" else job["kind"]
+
     def room_now(self, job: dict | None = None) -> int:
         """How many new cars this page may add: an even share of the room left, so the first pages can't use it all. A budget
-        search's share is three times as big. Never nothing while there is room, however many pages are left: a car that isn't saved
-        is never compared, and with more pages than room the first ones saved none at all."""
+        search's share is three times as big. Never nothing while its kind has room, however many pages are left: a car that
+        isn't saved is never compared, and with more pages than room the first ones saved none at all. Each kind still to come
+        keeps a part of its own, or the hundreds of Craigslist pages, which go first, would leave the other sites none."""
         left = [j for j in self.todo if j["key"] not in self.run["end"]]
         low = bool(job) and job.get("lane") == "budget"
+        mine = self._kind(job) if job else None
+        kinds = {self._kind(j) for j in self.todo}
+        part = self.room_start // (len(kinds) + 1)
+        kept = sum(max(0, part - self.room_used.get(k, 0)) for k in {self._kind(j) for j in left} - {mine}) if job else 0
+        free = self.room - kept
         shares = sum(LANE_ROOM if j["lane"] == "budget" else 1 for j in left)
-        return min(100, self.room, max(1, self.room * (LANE_ROOM if low else 1) // max(1, shares))) if self.room > 0 else 0
+        return min(100, free, max(1, self.room * (LANE_ROOM if low else 1) // max(1, shares))) if free > 0 else 0
 
     def _source(self, job: dict, now: float, **add) -> None:
         s = self.run["sources"].setdefault(job["site"], {"tried": 0, "read": 0, "listings": 0})
@@ -498,6 +512,7 @@ class Turns:
         src.pop("nextRetry", None)
         added = _num(got.get("added")) or 0
         self.room = max(0, self.room - added)
+        self.room_used[self._kind(job)] = self.room_used.get(self._kind(job), 0) + added
         for a, b in (("read", cards), ("saved", added), ("noRoom", _num(got.get("over")) or 0), ("unread", _num(got.get("unread")) or 0), ("ruledOut", sum(v for v in (got.get("out") or {}).values() if _num(v)))):
             self.cars[a] += b
         if job.get("lane") == "budget":
