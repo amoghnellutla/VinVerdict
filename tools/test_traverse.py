@@ -325,7 +325,21 @@ class Paged(Base):
         site = Site(list(range(150)))
         site.as_page = lambda n: min(n, 2)
         end = self.go(site, self.job(q="make=honda&q=2"))
-        self.assertEqual((end["stop"], end["distinct"]), ("stuck-cursor" if end["stop"] == "stuck-cursor" else "same-page", 60))
+        self.assertEqual((end["state"], end["stop"], end["distinct"]), ("partial", "same-page", 60))
+        site = Site(list(range(150)))
+        site.extra = lambda n: ("", "")
+        cars = site.cars
+        page0 = site.page
+
+        def part_again(path):  # page 3 is some of page 2's cars, under a pager that says 3
+            out = page0(path)
+            if site.asked[-1] != 3:
+                return out
+            lis = re.findall(r"<li class=\"card\">.*?</li>", out[1], re.S)
+            return 200, out[1].replace("".join(lis), "".join(card(i) for i in cars[30:50])), {}
+        site.page = part_again
+        end = self.go(site, self.job(q="make=honda&q=4"))
+        self.assertEqual((end["state"], end["stop"], end["distinct"]), ("partial", "stuck-cursor", 60))
         site = Site()
         page = site.page
         site.page = lambda path: (200, page(path)[1].replace(">2<", ">2<", 1), {}) if "page=" not in path else (200, page("/list?make=honda&q=3&page=1")[1].replace("aria-current=page", "").replace('aria-label="Page 2"', 'aria-label="Page 2" aria-current=page'), {})
@@ -372,8 +386,7 @@ class Paged(Base):
         site = Site()
         site.fail[2] = (0, "", {})
         end = self.go(site, patience=1.2)
-        self.assertEqual((end["state"], end["distinct"]), ("partial", 30))
-        self.assertIn(end["stop"], ("timeout", "stuck-cursor", "same-page", "incomplete-render"))
+        self.assertEqual((end["state"], end["stop"], end["distinct"]), ("partial", "timeout", 30))
 
     def test_a_site_that_gives_one_page_a_turn(self):
         site = Site()

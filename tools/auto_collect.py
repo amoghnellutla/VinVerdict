@@ -33,6 +33,9 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
                                                       just-found listing is promising)
   python tools/auto_collect.py --flush                send the due notifications now: the installed app's, and from 12 PM the ntfy digest (the 7 AM / 12 PM task)
   python tools/auto_collect.py --report               open the last run's report: every page searched and listing found
+VV_TRAVERSE (or "traverse" in collector.json): "on" reads each results page to the end of its list (tools/traverse.py), at
+most VV_EXTRA_PAGES (16) more pages a run; "watch" reads the old way and records how much of each list that was; "off" is
+the old way alone.
 The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
 """
 
@@ -407,7 +410,8 @@ def cl_url(s: dict, site: str) -> str:
 
 # ---- Craigslist without the browser (2026-12-13) ----------------------------------------------------------------
 # A Craigslist search page's plain HTML lists every result (the San Francisco page for "toyota": 358), where the
-# browser's reader stopped at 80 cards. Read with a plain request, a few seconds apart: every Craigslist page every
+# browser's reader stopped at 80 cards. Not every result of a wide search: 312 of a 1,049-car one, with no total and no
+# next page (2027-01-01), so a page of 300 or more is recorded as cut short. Read with a plain request, a few seconds apart: every Craigslist page every
 # run, in about 5 minutes, and none of the run's browser pages spent on it. A refusal (403, 429, Craigslist's "This
 # IP has been automatically blocked") stops the plain reads for the run; the rest go through the browser as before.
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

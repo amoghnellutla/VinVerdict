@@ -572,6 +572,7 @@ class Reader:
         self.src = Source("?")
         self._code = self._retry = None
         self._heard = None
+        self._asked = False  # a page was asked for; with no code for it yet, it hasn't answered
         self.still = 2  # looks at the bottom with nothing new before a list is taken to be all there
         self.behind_login = False  # the site shows a list's start only, to whoever isn't logged in (Facebook)
 
@@ -658,11 +659,19 @@ class Reader:
                         self._code, self._retry = r.status, (r.headers or {}).get("retry-after")
                 except Exception:
                     pass
-            self._heard = (self.page, heard)
+            def asked(r):
+                try:
+                    if r.is_navigation_request() and r.frame == r.frame.page.main_frame:
+                        self._asked = True
+                except Exception:
+                    pass
+            self._heard = (self.page, heard, asked)
             self.page.on("response", heard)
+            self.page.on("request", asked)
         elif self._heard:
             try:
                 self._heard[0].remove_listener("response", self._heard[1])
+                self._heard[0].remove_listener("request", self._heard[2])
             except Exception:
                 pass
             self._heard = None
@@ -856,12 +865,14 @@ class Reader:
                 return refused
             sign = self._sign(boxes)
             changed = sign != was and (sign or look["none"])
-            same = same + 1 if changed and sign == last and not look["busy"] else 0
+            same = same + 1 if changed and sign == last else 0
             last = sign
-            if same >= 2:
+            if same >= (10 if look["busy"] else 2):  # some pages keep a spinner turning for good
                 break
         if look is None:
             return "timeout"
+        if (sign == was or not boxes) and self._asked and self._code is None:
+            return "timeout"  # asked for, and no answer came
         if not boxes and not look["none"]:
             return "incomplete-render"
         at = self._step(w)["active"]
@@ -885,13 +896,13 @@ class Reader:
 
     def _next(self, w: Walk, go: dict, first: bool = False) -> str | None:
         """One step: pressed, waited for, and checked that it went where it said."""
-        was, was_url = self._sign(self._here(w)[0]), self.page.url
+        was, was_url, t = self._sign(self._here(w)[0]), self.page.url, time.monotonic()
         self._code = self._retry = None
+        self._asked = False
         if go["how"] != "more":
             self.rest()
         expect = w.n + 1
         w.cursor = go.get("href") or w.cursor
-        t = time.monotonic()
         # Found again after the pause: the page may have changed under it.
         now = self._step(w)["go"]
         bad = self._click(now or go) or self._arrive(w, was, was_url, expect if go["how"] != "more" else None, go["how"])
@@ -1079,9 +1090,9 @@ class Reader:
         first, n = self.page.url, int(kept["n"])
         was = self._sign(self._here(w)[0])
         self._code = self._retry = None
+        t = time.monotonic()
         self.rest()
         w.n, w.cursor = n, kept["url"]
-        t = time.monotonic()
         bad = self._open(kept["url"]) or self._arrive(w, was, first, None, "number")
         self.budget.spent += time.monotonic() - t
         if bad in REFUSED or bad == "timeout":
