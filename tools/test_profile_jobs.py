@@ -756,6 +756,27 @@ class Craigslist(unittest.TestCase):
                 self.assertEqual(ac.cl_read(self.URL), ([], there))
 
 
+class CraigslistTowns(unittest.TestCase):
+    """The town and state Craigslist knows, not what the seller typed (2027-01-02: a car in Coquitlam, Canada, fit his search)."""
+    def page(self, rows):
+        li = "".join(f'<li class="cl-static-search-result" title="x"><a href="https://www.craigslist.org/view/d/a/{i}"><div class="title">{t}</div><div class="details"><div class="price">{p}</div><div class="location">{said}</div></div></a></li>' for i, (t, p, said, _, _) in enumerate(rows))
+        ld = ac.json.dumps({"itemListElement": [{"item": {"name": t.replace("&amp;", "&"), "offers": {"price": p.replace("$", "").replace(",", "").replace(" ", "") + ".00", "availableAtOrFrom": {"address": {"addressLocality": town, "addressRegion": reg, "addressCountry": ""}}}}} for t, p, _, town, reg in rows]})
+        return f'<script type="application/ld+json" id="ld_searchpage_results">{ld}</script>{li}'
+
+    def test_each_card_says_its_town_and_state(self):
+        got = [c["t"].split("\n") for c in ac.cl_cards(self.page([
+            ("2014 Toyota Camry XLE Hybrid", "$13,888", "333 North Road", "Coquitlam", "BC"), ("2013 Camry SE", "$13,070", "Call 510-256-3207", "Pleasanton", "CA"),
+            ("Camry &amp; more", "$6 490", "Montreal", "Roxboro", "QC"), ("2015 Camry", "$9,000", "", "Coeur d'Alene", "ID")]))]
+        self.assertEqual([g[2] for g in got], ["Coquitlam, BC", "Pleasanton, CA", "Roxboro, QC", "Coeur d'Alene, ID"])
+        self.assertEqual(got[1][3], "Call 510-256-3207")
+
+    def test_a_town_is_never_guessed(self):
+        alike = ac.cl_cards(self.page([("2014 Camry", "$9,000", "", "Vancouver", "WA"), ("2014 Camry", "$9,000", "", "Vancouver", "BC"), ("2016 Camry", "$8,000", "here", "", "")]))
+        self.assertEqual([c["t"] for c in alike], ["2014 Camry\n$9,000", "2014 Camry\n$9,000", "2016 Camry\n$8,000\nhere"])
+        for bad in ("", "{", "[]", '{"itemListElement":[{"item":null}]}'):
+            self.assertEqual(ac.cl_places(f'<script type="application/ld+json">{bad}</script>'), {})
+
+
 class CraigslistWhole(unittest.TestCase):
     """A page that may be cut short is read on by model year (2027-01-02: 267 of 537 around Reno, and nothing on it said so)."""
     URL = "https://www.craigslist.org/search/area/reno?cat=cta&query=Camry+hybrid&min_auto_year=2013&max_auto_year=2020&postal=89501&search_distance=1000"

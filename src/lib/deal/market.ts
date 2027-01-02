@@ -37,7 +37,7 @@ export type MarketCar = {
   /** The listing itself says the title is branded (salvage, rebuilt, flood...): only from its own words. */
   titleBranded?: true;
   /** What the ad's own title line ruled the car out by for the nationwide search (lib/profile/card): kept, since the line itself isn't stored. */
-  adSays?: "manual" | "body";
+  adSays?: "manual" | "body" | "abroad";
   /** A Facebook or Craigslist listing that sells like a dealer's (it offers financing, its seller's reviews name a dealership): what was seen. */
   dealerSigns?: string;
   /** A Facebook seller's reviews say a car they sold had a salvage, rebuilt or flood title (`reviewsSayBranded`). */
@@ -146,12 +146,21 @@ export function withVinPowertrain(lists: MarketCar[][], byVin: Record<string, bo
 export const HYBRID_BADGE = /\b(?:ct|es|gs|hs|is|lc|ls|nx|rx|ux) ?\d{3}h\b/i;
 const ELECTRIFIED = /\b(hybrid|hev|phev|plug-?in|electric|ev)\b|\b(?:ct|es|gs|hs|is|lc|ls|nx|rx|ux) ?\d{3}h\b/i;
 
+/**
+ * "Non-Hybrid", "not a hybrid": words that name a gasoline car (2027-01-02: "Toyota Camry 2019 L sedan Non-Hybrid" was kept as a
+ * hybrid). Not "non hybrid battery", which is about a part.
+ */
+const NOT_HYBRID = /\b(?:non|not(?: an?)?|isn['’]?t(?: an?)?)[\s-]*hybrid\b(?! *(?:batter|system|issue|part))/gi;
+/** The words without the ones that say it's no hybrid. */
+export const withoutNotHybrid = (text: string): string => text.replace(NOT_HYBRID, " ");
+
 /** Hybrid from the feed's own words: a powertrain code, a fuel type, or "Hybrid" in the model, trim or series. */
 export function hybridFrom(...words: (string | null | undefined)[]): boolean | null {
-  const text = words.filter(Boolean).join(" ");
-  if (!text) return null;
+  const all = words.filter(Boolean).join(" ");
+  if (!all) return null;
+  const text = withoutNotHybrid(all);
   if (/\b(HEV|PHEV|BEV|MHEV)\b/.test(text) || ELECTRIFIED.test(text)) return true;
-  if (/\b(combustion|gasoline|unleaded|diesel|gas)\b/i.test(text)) return false;
+  if (text !== all || /\b(combustion|gasoline|unleaded|diesel|gas)\b/i.test(text)) return false;
   return null;
 }
 

@@ -487,6 +487,8 @@ The server checks a page's cards against the saved ones by address (`savedAt`, `
 
 **Craigslist pages that are cut short** (`tools/auto_collect.py` `cl_whole`). A results page with `CL_FULL` (200) posts or more may be missing some and doesn't say so; it's asked for again in halves by model year, at most `CL_PARTS` pages. A refusal in between keeps what was read and ends Craigslist for the run.
 
+**Cars abroad, and real towns** (`src/lib/geo/abroad.ts`; `auto_collect.py` `cl_places`). A Craigslist card's town and state come from the list the page carries for search engines, before the seller's own words. A place in Canada or Mexico marks the car `adSays: "abroad"`: it fits no search, corrects a listing saved earlier, and its price joins no comparison. A listing's card and its opened page fill each other's town and map point (`match.ts` `stickyAdverse`).
+
 **Deep check from the website** (`own-deep.ts`, `actions/deep-check.ts`, `DeepCheckButton.tsx`). Runs `deepCheck` on the stored listing, without opening its page, and keeps the answer in `found_listings.track.deep`, cut to fit (`own-deep-size.ts`). `deepAnswers` reads it with the PC's; the PC's own reading of the page at the same price wins.
 
 **Speed** (`lib/kept.ts`, `searches/signature.ts`). The reviewed cars stay in the server's memory for up to five minutes and only while a few small reads show that nothing changed. NHTSA's batch decode uses `fetch` with `force-cache`, because "use cache" entries don't outlive a release.

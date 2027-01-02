@@ -6,6 +6,7 @@
  * here. Pure.
  */
 import type { MarketCar } from "@/lib/deal/market";
+import { abroad } from "@/lib/geo/abroad";
 import { NATIONWIDE_SEDAN } from "./policy";
 import { notSearched, seedNamed } from "./seeds";
 
@@ -43,9 +44,9 @@ function named(c: Pick<MarketCar, "make" | "model" | "trim" | "url">, title: str
   return [c.model, c.trim, line.slice(0, 160), slug].filter(Boolean).join(" | ");
 }
 
-export type ProfileMiss = "year" | "manual" | "body" | "title" | "model" | "powertrain";
+export type ProfileMiss = "year" | "manual" | "body" | "title" | "model" | "powertrain" | "abroad";
 /** Why the car can't be one of the profile's, by what its ad says; null when nothing it says rules it out. */
-export function whyNotProfile(c: Pick<MarketCar, "year" | "make" | "model" | "trim" | "url" | "titleBranded" | "adText" | "adSays"> & { hybrid?: boolean | null }, title = ""): ProfileMiss | null {
+export function whyNotProfile(c: Pick<MarketCar, "year" | "make" | "model" | "trim" | "url" | "titleBranded" | "adText" | "adSays"> & { hybrid?: boolean | null; state?: string | null }, title = ""): ProfileMiss | null {
   if (c.year != null && c.year < NATIONWIDE_SEDAN.modelYearMin) return "year";
   const page = c.adText ?? "";
   const say = named(c, title || page.slice(0, 400));
@@ -61,6 +62,7 @@ export function whyNotProfile(c: Pick<MarketCar, "year" | "make" | "model" | "tr
     if ((make && c.model && NEVER_SEDAN[make]?.test(model)) || OTHER_BODY.test(say) || NAMESAKE.test(say) || (OTHER_BODY.test(field) && !SEDAN.test(field))) return "body";
   }
   if (NATIONWIDE_SEDAN.requireCleanTitle && c.titleBranded) return "title";
+  if (abroad(c)) return "abroad";
   // Last, so a manual or a branded car is still said to be one.
   const said = title || page.slice(0, 200);
   const why = notSearched(c, said);

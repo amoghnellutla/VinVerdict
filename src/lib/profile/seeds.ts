@@ -7,6 +7,7 @@
  * by themselves. Pure.
  */
 import { alwaysHybrid } from "@/lib/cars/generations";
+import { withoutNotHybrid } from "@/lib/deal/market";
 
 export type Seed = {
   make: string;
@@ -143,7 +144,7 @@ export function notSearched(c: { year: number | null; make: string | null; model
   if (!mine.length) return "model";
   const inYears = mine.filter((x) => { const [from, to] = seedYears(x, now); return c.year == null || (c.year >= from && c.year <= to); });
   if (!inYears.length) return "year";
-  const hybrid = c.hybrid === true || alwaysHybrid(c.make, c.model, c.year) || /\bhybrid\b|\bes ?\d{3}h\b/i.test(`${c.model} ${c.trim ?? ""} ${title.split("\n").slice(0, 2).join(" ")}`);
+  const hybrid = c.hybrid === true || alwaysHybrid(c.make, c.model, c.year) || /\bhybrid\b|\bes ?\d{3}h\b/i.test(withoutNotHybrid(`${c.model} ${c.trim ?? ""} ${title.split("\n").slice(0, 2).join(" ")}`));
   return hybrid || inYears.some((x) => !x.hybrid) ? null : "powertrain";
 }
 
