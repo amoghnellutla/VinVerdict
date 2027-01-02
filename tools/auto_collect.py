@@ -4076,7 +4076,7 @@ def run(view: str = "hidden") -> int:
                     if hub in pj.WIDE and there:
                         cl_reach[s["name"]]["pages"].add(hub)
                         # A full page shows its newest only: an older car it lacks is no surprise.
-                        cl_reach[s["name"]]["cut"] = cl_reach[s["name"]].get("cut") or len(items) >= tv.SOURCES["craigslist"].cap
+                        cl_reach[s["name"]]["cut"] = cl_reach[s["name"]].get("cut") or (getattr(items, "boxes", None) or len(items)) >= tv.SOURCES["craigslist"].cap
                     plain_read(s, hub, url, items, named, not report[-1].get("error") if report else True)
                     if shown:
                         show_read(win, head, sub, f"page {n} of {len(todo)}", url, items, named, kept)

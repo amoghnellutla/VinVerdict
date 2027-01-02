@@ -992,6 +992,16 @@ class Wide(unittest.TestCase):
             self.assertGreaterEqual(min(got.values()), min(3, room // 8), (room, got))
             self.assertLessEqual(sum(got.values()), room)
 
+    def test_a_site_that_refused_keeps_no_room(self):
+        t = pj.Turns({}, {**PLAN, "room": 100}, NOW, 100_000, "s")
+        wide, face = next(j for j in t.todo if j["hub"] in pj.WIDE), next(j for j in t.todo if j["site"] == "facebook" and j["lane"] != "budget")
+        t.read(wide, NOW, 50, {"added": 20})
+        t.room = 64  # all that's left is what the four other kinds keep
+        left = next(j for j in t.todo if j["hub"] in pj.WIDE and j["key"] not in t.run["end"])
+        self.assertEqual(t.room_now(left), 0)
+        t.refused(face, NOW, "HTTP 403")
+        self.assertEqual(t.room_now(left), 1)
+
     def test_lists_cut_by_years_are_spread_over_the_day(self):
         splits = {j["base"]: [[2010, 2012], [2013, 2015], [2016, 2018], [2019, 2028]] for j in pj.jobs_of(PLAN) if j["hub"] in pj.WIDE}
         t = pj.Turns({}, PLAN, NOW, 100_000, "s")

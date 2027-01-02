@@ -480,7 +480,9 @@ class Turns:
         mine = self._kind(job) if job else None
         kinds = {self._kind(j) for j in self.todo}
         part = self.room_start // (len(kinds) + 1)
-        kept = sum(max(0, part - self.room_used.get(k, 0)) for k in {self._kind(j) for j in left} - {mine}) if job else 0
+        # A site that refused has no pages to come this run: what was kept for it goes to the others.
+        gone = {k.split("|")[0] for k, how in self.run["end"].items() if how == "refused"}
+        kept = sum(max(0, part - self.room_used.get(k, 0)) for k in {self._kind(j) for j in left if j["site"] not in gone} - {mine}) if job else 0
         free = self.room - kept
         shares = sum(LANE_ROOM if j["lane"] == "budget" else 1 for j in left)
         return min(100, free, max(1, self.room * (LANE_ROOM if low else 1) // max(1, shares))) if free > 0 else 0
