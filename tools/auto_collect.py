@@ -3283,7 +3283,7 @@ def rows_to_send(rows: list[dict], most: int = ROWS_SENT) -> list[dict]:
     was refused or failed, and every other site, always gets there."""
     if len(rows) <= most:
         return rows
-    dull = lambda r: not r.get("error") and "craigslist.org" in str(r.get("url"))  # noqa: E731
+    dull = lambda r: not r.get("error") and (urllib.parse.urlsplit(str(r.get("url"))).hostname or "").endswith(".craigslist.org")  # noqa: E731
     keep = set(sorted(range(len(rows)), key=lambda i: (not rows[i].get("error"), dull(rows[i]), i))[:most])
     return [r for i, r in enumerate(rows) if i in keep]
 

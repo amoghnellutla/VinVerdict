@@ -1,6 +1,6 @@
 /** What the nationwide search may say about its own reach: only what its runs report, nothing filled in. */
 import { describe, expect, it } from "vitest";
-import { cleanRun } from "@/lib/searches/collector-run";
+import { cleanRun, PAGES_KEPT } from "@/lib/searches/collector-run";
 import { carGone, classifyListingPage, goneKind, ledgerOf, nextEntry, strictLedger, type ListedEntry } from "@/lib/searches/listed";
 import { steadyGroups } from "@/lib/searches/vin-info";
 import { cleanCoverage, coverageOf } from "./coverage";
@@ -69,7 +69,7 @@ describe("coverage", () => {
     const page = { search: "Nationwide", where: "AutoTempest", url: null, read: 1, fit: 0, new: 0 };
     expect(cleanRun({ pages: [page], fits: [], coverage: base }, now)!.coverage!.slot).toBe("2026-12-28T06Z");
     expect(cleanRun({ pages: [page], fits: [] }, now)).not.toHaveProperty("coverage");
-    expect(cleanRun({ pages: Array(160).fill(page), fits: [], coverage: base }, now)).toMatchObject({ pagesLeft: 10 });
+    expect(cleanRun({ pages: Array(PAGES_KEPT + 10).fill(page), fits: [], coverage: base }, now)).toMatchObject({ pagesLeft: 10 });
     expect(JSON.stringify(cleanCoverage({ ...base, sources: Array(500).fill(base.sources[0]) }, now)).length).toBeLessThan(20_000);
   });
 });
