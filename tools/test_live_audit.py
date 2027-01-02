@@ -105,6 +105,7 @@ class Rules(Base):
             "cars-not-read": lambda a: a.record(self.record(cards=40, parseFailed=10)),
             "count-mismatch": lambda a: a.record(self.record(cards=40)),
             "filters-changed": lambda a: a.record(self.record(filters="mismatch:price")),
+            "no-towns": lambda a: a.issue("no-towns", "craigslist", "30 of 30 cards"),
             "nothing-fits": lambda a: a.sent({"op": "add", "search": 14, "items": [{"u": CG}] * 20}, {"matched": 0, "over": 0, "added": 0}, 50),
             "model-missed": lambda a: a.models({"autotempest": {"honda-civic": [300, 290], "scion-ia": [40, 0]}}),
             "not-saved": lambda a: a.sent({"op": "add", "search": 14, "items": [{"u": CG}]}, {"error": "HTTP 500"}, 50),
