@@ -1,12 +1,13 @@
 /**
  * What a search card or a listing's page can already rule out for the nationwide profile. Only what is KNOWN to fail: a
  * model year before the policy's first, a manual gearbox, a body that isn't a sedan, a branded title in the ad's own
- * words. Everything not stated stays unknown and the car stays found: the profile's gates settle it later. The price,
- * the miles and the seller are never a reason here. Pure.
+ * words, and a car that isn't on the owner's list of models and years (./seeds). Everything else not stated stays unknown
+ * and the car stays found: the profile's gates settle it later. The price, the miles and the seller are never a reason
+ * here. Pure.
  */
 import type { MarketCar } from "@/lib/deal/market";
 import { NATIONWIDE_SEDAN } from "./policy";
-import { seedNamed } from "./seeds";
+import { notSearched, seedNamed } from "./seeds";
 
 /** Models never sold here as a sedan, by make: the specification's hatches, and the usual SUVs, trucks and vans a body search returns. */
 const NEVER_SEDAN: Record<string, RegExp> = {
@@ -40,9 +41,9 @@ function named(c: Pick<MarketCar, "make" | "model" | "trim" | "url">, title: str
   return [c.model, c.trim, line.slice(0, 160), slug].filter(Boolean).join(" | ");
 }
 
-export type ProfileMiss = "year" | "manual" | "body" | "title";
+export type ProfileMiss = "year" | "manual" | "body" | "title" | "model" | "powertrain";
 /** Why the car can't be one of the profile's, by what its ad says; null when nothing it says rules it out. */
-export function whyNotProfile(c: Pick<MarketCar, "year" | "make" | "model" | "trim" | "url" | "titleBranded" | "adText" | "adSays">, title = ""): ProfileMiss | null {
+export function whyNotProfile(c: Pick<MarketCar, "year" | "make" | "model" | "trim" | "url" | "titleBranded" | "adText" | "adSays"> & { hybrid?: boolean | null }, title = ""): ProfileMiss | null {
   if (c.year != null && c.year < NATIONWIDE_SEDAN.modelYearMin) return "year";
   const page = c.adText ?? "";
   const say = named(c, title || page.slice(0, 400));
@@ -51,14 +52,20 @@ export function whyNotProfile(c: Pick<MarketCar, "year" | "make" | "model" | "tr
     const field = FIELD_TRANS.exec(page)?.[1] ?? "";
     if ((MANUAL.test(say) && !AUTO.test(say)) || (/^(?:[4-7][- ]?sp(?:ee)?d\.? )?manual\b(?! (?:mode|shift))/i.test(field) && !AUTO.test(field) && !AUTO.test(say))) return "manual";
   }
-  const make = (c.make ?? "").toLowerCase(), model = (c.model ?? "").toLowerCase().trim();
+  const make = (c.make ?? "").toLowerCase(), model = `${c.model ?? ""} ${c.trim ?? ""}`.toLowerCase().trim();
   if (c.adSays === "body") return "body";
   if (!SEDAN.test(say)) {
     const field = FIELD_BODY.exec(page)?.[1] ?? "";
-    if ((make && model && NEVER_SEDAN[make]?.test(model)) || OTHER_BODY.test(say) || (OTHER_BODY.test(field) && !SEDAN.test(field))) return "body";
+    if ((make && c.model && NEVER_SEDAN[make]?.test(model)) || OTHER_BODY.test(say) || (OTHER_BODY.test(field) && !SEDAN.test(field))) return "body";
   }
   if (NATIONWIDE_SEDAN.requireCleanTitle && c.titleBranded) return "title";
-  return null;
+  // Last, so a manual or a branded car is still said to be one.
+  const said = title || page.slice(0, 200);
+  const why = notSearched(c, said);
+  if (why !== "model") return why;
+  // "Yaris" for a Yaris iA: its title says which.
+  const whole = namedCar(c, said);
+  return whole === c ? why : notSearched(whole, said);
 }
 
 /**

@@ -19,8 +19,17 @@ describe("a card against the nationwide profile", () => {
     ["2015 Honda Fit EX", "body"],
     ["2019 Toyota RAV4 LE", "body"],
     ["2013 Honda Accord Coupe EX", "body"],
+    // Not on the owner's list, whatever its MPG (2027-01-02: "the nationwide search is searching random cars").
+    ["2017 Audi A4 Premium sedan", "model"],
+    ["2016 BMW 328d sedan", "model"],
+    ["2014 Dodge Dart SXT", "model"],
+    ["2016 Chevrolet Cruze LT sedan", "model"],
+    ["2015 Nissan Versa S Plus", "model"],
+    ["2024 Toyota Crown XLE", "model"],
+    ["2019 Toyota Camry LE", "powertrain"],
+    ["2012 Toyota Corolla LE", "year"],
   ])("%s is out: %s", (title, why) => expect(whyNotProfile(car(title), title)).toBe(why));
-  it.each(["2010 Toyota Corolla LE Sedan 4D", "2016 Mazda3 i Touring", "2015 Nissan Versa S Plus", "2017 Honda Civic LX sedan with manual mode automatic", "2012 Dodge Charger SE", "2014 Kia Forte LX 6-speed", "2024 Toyota Crown XLE"])(
+  it.each(["2014 Toyota Corolla LE Sedan 4D", "2016 Mazda3 i Touring", "2018 Toyota Yaris iA", "2017 Honda Civic LX sedan with manual mode automatic", "2015 Lexus ES 300h", "2015 Honda Civic EX 6-speed", "2025 Toyota Camry XLE"])(
     "%s stays: nothing it says rules it out",
     (title) => expect(whyNotProfile(car(title), title)).toBeNull(),
   );
@@ -32,7 +41,7 @@ describe("a card against the nationwide profile", () => {
     expect(whyNot(car("2016 Honda Civic LX", { cleanTitle: null }), marker)).toBeNull();
   });
   it("an opened page's own gearbox and body fields count", () => {
-    const page = (f: string) => ({ ...car("2013 Volkswagen Jetta SE"), adText: `2013 Volkswagen Jetta SE\n${f}\nRuns great` });
+    const page = (f: string) => ({ ...car("2013 Honda Civic LX"), adText: `2013 Honda Civic LX\n${f}\nRuns great` });
     expect(whyNotProfile(page("transmission: manual"))).toBe("manual");
     expect(whyNotProfile(page("transmission: automatic\nMazda manual included"))).toBeNull();
     expect(whyNotProfile(page("type: hatchback"))).toBe("body");

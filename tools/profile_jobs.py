@@ -162,14 +162,14 @@ def jobs_of(profile: dict, splits: dict | None = None) -> list[dict]:
     budget = budget_of(profile)
     regions = [r for r in profile.get("regions") or [] if isinstance(r, dict) and isinstance(r.get("hub"), str) and re.fullmatch(r"[a-z]+", r["hub"])]
 
-    def add(kind: str, site: str, hub: str, q: dict, states: list) -> None:
+    def add(kind: str, site: str, hub: str, q: dict, states: list, rank: int = 0) -> None:
         base = f"{site}|{hub}|{q['id']}" if kind != "web" else f"{site}|{q['id']}"
         parts = (splits or {}).get(base) or [[q["minYear"], q["maxYear"]]]
         for y0, y1 in parts:
             # A new model year joins the newest part by itself.
             y1 = q["maxYear"] if [y0, y1] == parts[-1] else y1
             key = base if len(parts) == 1 else f"{base}#{y0}"
-            out.append({"key": key, "base": base, "kind": kind, "site": site, "hub": hub, "q": {**q, "minYear": y0, "maxYear": y1}, "states": states, "lane": "budget" if is_low(q) else "nationwide"})
+            out.append({"key": key, "base": base, "kind": kind, "site": site, "hub": hub, "q": {**q, "minYear": y0, "maxYear": y1}, "states": states, "lane": "budget" if is_low(q) else "nationwide", **({"rank": rank} if rank else {})})
 
     def turns(kind: str, site: str, hub: str, name: str, models: list, states: list, **more) -> None:
         """One job that asks for the next of `models` each time."""
@@ -177,7 +177,9 @@ def jobs_of(profile: dict, splits: dict | None = None) -> list[dict]:
         out.append({"key": key, "base": key, "kind": kind, "site": site, "hub": hub, "q": models[0], "models": models, "states": states, "lane": "nationwide", **more})
 
     # The lane's own: on Craigslist the models he doesn't search by name, from private sellers; on Facebook one such model at a time.
-    low = next((q for q in qs if q["kind"] == "body" and is_low(q)), None)
+    # A plan of named models alone (2027-01-02: only the cars he asked for) has no "any sedan" search to take the years from.
+    bodies = [q for q in qs if q["kind"] == "body"]
+    low = next((q for q in bodies if is_low(q)), None) if bodies else next((q for q in qs if q["kind"] == "words"), None)
     names, each = [], []
     if budget and low:
         names = [{"id": f"budget-names-{k}", "kind": "words", "hybrid": None, "minYear": low["minYear"], "maxYear": low["maxYear"], "minPrice": None, "maxPrice": budget["max"], "words": w, "seller": "private"} for k, w in enumerate(budget["words"], 1)]
@@ -192,6 +194,7 @@ def jobs_of(profile: dict, splits: dict | None = None) -> list[dict]:
         for hub in WIDE_MAIN:
             for q in [*(q for q in qs if q["kind"] in ("model", "words")), *names]:
                 add("cl", "craigslist", hub, q, [])
+    fbs = 0
     for n, r in enumerate(regions):
         states = [x for x in r.get("states") or [] if isinstance(x, str) and re.fullmatch(r"[A-Z]{2}", x)]
         if r.get("kind") == "cl":
@@ -208,7 +211,12 @@ def jobs_of(profile: dict, splits: dict | None = None) -> list[dict]:
                     add("fb", "facebook", r["hub"], q, states)
             # One more job a hub, which asks for the next model each time.
             models = [q for q in qs if q["kind"] == "model"]
-            if models:
+            fbs += 1
+            if models and not bodies:
+                # Few models, so each is a search of its own. Every hub starts at another one: a run's first pages are of them all.
+                for k, q in enumerate(models):
+                    add("fb", "facebook", r["hub"], q, states, rank=(k - fbs) % len(models))
+            elif models:
                 turns("fb", "facebook", r["hub"], "models", models, states)
             if each:
                 turns("fb", "facebook", r["hub"], "budget", each, states, lane="budget", first=n)
@@ -251,7 +259,7 @@ def url_of(job: dict, zip_: str = "66952") -> str:
         return f"https://www.truecar.com/used-cars-for-sale/listings/body-sedan/year-{y0}-{y1}/?" + enc({
             **some(price_low=lo, price_high=hi), **({"fuel_type[]": "Hybrid"} if hyb else {}), "searchRadius": 5000, "sort[]": "price_asc"})
     if site == "autolist":
-        f = {**({"body_type": "sedan"} if body else {"make": make, "model": f"{model}{' Hybrid' if hyb else ''}"}), "year_min": y0, "year_max": y1,
+        f = {**({"body_type": "sedan"} if body else {"make": make, "model": model if named.get("model") else f"{model}{' Hybrid' if hyb else ''}"}), "year_min": y0, "year_max": y1,
              **some(price_min=lo, price_max=hi), **({"fuel_type": "Hybrid"} if body and hyb else {}), "radius": "any", "sort_filter": "price:asc"}
         return "https://www.autolist.com/listings#" + enc(f, quote_via=urllib.parse.quote)
     raise ValueError(site)
@@ -354,6 +362,10 @@ class Turns:
                 self.m[k] = {}
         self.by, self.pages, self.slot = by, pages, slot
         self.profile = profile
+        # Another list of cars than the one that filled the line of listings to open: those pages would be of cars nobody asked for.
+        if (_num(profile.get("rev")) or 1) > (_num(self.m.get("rev")) or 1):
+            self.m["line"] = {}
+        self.m["rev"] = profile.get("rev")
         self.all = jobs_of(profile, self.m["split"])
         low = [j["q"]["maxPrice"] for j in self.all if j["lane"] == "budget"]
         self.budget = {"max": max(low), "except": (budget_of(profile) or {}).get("except") or list(FAVORITES)} if low else None
@@ -457,10 +469,10 @@ class Turns:
                 break  # nothing else is due
         web = [j for j in free if j["kind"] != "cl"]
         # Among equals, a site that gets one page a run goes first: its searches need a run each.
-        waiting = sorted(web, key=lambda j: (self.last(j), j["site"] not in SITE_LIMIT, j["key"]))
+        waiting = sorted(web, key=lambda j: (self.last(j), j["site"] not in SITE_LIMIT, j.get("rank", 0), j["key"]))
         # The Facebook areas of the states read longest ago.
         late = lambda j: min((self.m["states"].get(s, 0) for s in j["states"]), default=0)  # noqa: E731
-        far = sorted([j for j in web if j["states"]], key=lambda j: (late(j), self.last(j), j["key"]))
+        far = sorted([j for j in web if j["states"]], key=lambda j: (late(j), self.last(j), j.get("rank", 0), j["key"]))
         # Nothing is known of a job never read, so it comes by need; the best givers come back at most once a day.
         good = sorted([j for j in web if self.m["yield"].get(j["key"], 0) > 0 and now - self.last(j) > 20 * HOUR], key=lambda j: (-self.m["yield"][j["key"]], self.last(j), j["key"]))
         n: dict[str, int] = {}
@@ -650,14 +662,21 @@ class Turns:
         by its card, so its own page is opened for the price. And cards that name one of the models and no year ("HONDA CIVIC"):
         a private seller's short title, whose page says the year. Nothing is guessed. Returns how many joined the line."""
         line, n = self.m["line"], 0
-        names = {re.sub(r"[^a-z0-9]+", " ", q["model"].lower()).strip() for j in self.all if (q := j["q"]).get("kind") == "model" and q.get("model")}
+        norm = lambda x: re.sub(r"[^a-z0-9]+", " ", str(x).lower()).strip()  # noqa: E731
+        # A model wanted only as a hybrid must say so. The words searches know the models' other names ("mazda 3").
+        asked = [j["q"] for j in self.all]
+        models = {(norm(q["model"]), bool(q.get("hybrid"))) for q in asked if q["kind"] == "model"}
+        models |= {(norm(w), False) for q in asked if q["kind"] == "words" for w in q["words"] if isinstance(w, str)}
+        any_sedan = any(q["kind"] == "body" for q in asked)
         for c in cards:
             title = str(c.get("t") or "").split("\n")[0]
             year = re.search(r"\b(20[1-9]\d)\b", title)
-            words = f" {re.sub(r'[^a-z0-9]+', ' ', title.lower()).strip()} "
+            words = f" {norm(title)} "
+            hyb = " hybrid " in words or bool(re.search(r" (?:es ?)?\d{3}h ", words))
+            said = {m.split()[0] for m, only in models if f" {m} " in words and (hyb or not only)}
             # One model only: a title that lists several is a parts ad or a dealer's.
-            bare = not re.search(r"\b(?:19|20)\d\d\b|(?<!\d)'?\d\d(?!\d)", title) and len(words) <= 42 and len({m.split()[0] for m in names if f" {m} " in words}) == 1
-            if isinstance(c.get("u"), str) and c["u"] not in line and (bare or (year and price_of(c.get("t") or "") == math.inf)):
+            bare = not re.search(r"\b(?:19|20)\d\d\b|(?<!\d)'?\d\d(?!\d)", title) and len(words) <= 42 and len(said) == 1
+            if isinstance(c.get("u"), str) and c["u"] not in line and (bare or (year and (said or any_sedan) and price_of(c.get("t") or "") == math.inf)):
                 line[c["u"]] = {"s": 1.0, "at": now, **({"np": 1} if price_of(c.get("t") or "") == math.inf else {})}
                 n += 1
         return n

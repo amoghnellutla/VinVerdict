@@ -1,13 +1,13 @@
 /**
  * What the collector asks the listing sites for the nationwide profile (tools/auto_collect.py builds each site's
- * address from these and turns through them): one query per seed car, and body and price-band queries that need no model
- * name, so a sedan nobody thought of is found too. The bands only cut a long result list into parts that can be read to
- * their end: nothing is ever ruled out for its price. The first two lists overlap on purpose. `budget` is what the
- * collector's budget lane asks for on top, in every run (tools/profile_jobs.py). Pure.
+ * address from these and turns through them): one query for each model of the owner's own list (./seeds), and their names
+ * for Craigslist's title search. Nothing else: until 2027-01-02 it also asked for 45 models he never named and for "any
+ * sedan", and his own models were still waiting behind them. No query has a price. `budget` is what the collector's budget
+ * lane asks for on top, in every run (tools/profile_jobs.py). Pure.
  */
 import { NATIONWIDE_SEDAN } from "./policy";
 import { CL_AREAS, FB_AREAS, STATES_AND_DC } from "./regions";
-import { seedId, SEEDS, seedYears, type Seed } from "./seeds";
+import { SEARCHED, seedId, seedYears, type Seed } from "./seeds";
 
 export type ProfileQuery = {
   id: string;
@@ -47,42 +47,42 @@ export function budgetMax(raw: string | undefined = process.env.BUDGET_DISCOVERY
   const n = /^\d{4,5}$/.test(raw?.trim() ?? "") ? Number(raw) : NaN;
   return n >= 1_000 && n <= 12_000 ? n : BUDGET_MAX;
 }
-/** Where the body queries are cut. Discovery only. */
-export const bands = (low = BUDGET_MAX): [number | null, number | null][] => [[null, low], [low, 15_000], [15_000, null]];
 const FAVORITES = ["accord", "camry"];
 /** A model first sold fewer years ago than this isn't asked for at the budget price (its other queries have no price). */
 const BUDGET_AGE = 8;
 /** Model names in one Craigslist search: few enough that an area's list ends before Craigslist's own limit. */
 export const WORDS_EACH = 12;
 
-// A name of one or two letters finds everything, so the body queries cover it.
-const namesOf = (seeds: readonly Seed[]) => [...new Set(seeds.flatMap((x) => [x.model, ...(x.also ?? [])]).map((x) => x.toLowerCase()))].filter((x) => x.replace(/[^a-z0-9]/g, "").length >= 3);
+// A model he wants only as a hybrid is asked for with that word (its own query finds the titles that say it elsewhere). A
+// name of one or two letters finds everything: those models have a longer one (`also`).
+const namesOf = (seeds: readonly Seed[]) => {
+  const plain = new Set(seeds.filter((x) => !x.hybrid).map((x) => x.model));
+  const names = seeds.flatMap((x) => [...(x.model.length < 3 || (x.hybrid && plain.has(x.model)) ? [] : [x.hybrid ? `${x.model} hybrid` : x.model]), ...(x.also ?? [])]);
+  return [...new Set(names.map((x) => x.toLowerCase()))];
+};
 const sets = (names: string[]) => Array.from({ length: Math.ceil(names.length / WORDS_EACH) }, (_, k) => names.slice(k * WORDS_EACH, (k + 1) * WORDS_EACH));
 
-export function profileQueries(now = new Date(), low = budgetMax()): ProfileQuery[] {
-  const newest = now.getUTCFullYear() + 1;
-  const years = { minYear: NATIONWIDE_SEDAN.modelYearMin, maxYear: newest };
-  const models = SEEDS.map((x): ProfileQuery => {
+export function profileQueries(now = new Date()): ProfileQuery[] {
+  const models = SEARCHED.map((x): ProfileQuery => {
     const [minYear, maxYear] = seedYears(x, now);
     return { id: seedId(x), kind: "model", make: x.make, model: x.model, hybrid: x.hybrid, minYear, maxYear, minPrice: null, maxPrice: null, ...(x.sites ? { sites: x.sites } : {}) };
   });
-  const bodies = [null, true].flatMap((hybrid) => bands(low).map(([minPrice, maxPrice]): ProfileQuery => ({
-    id: `sedan${hybrid ? "-hybrid" : ""}-${minPrice == null ? "low" : maxPrice == null ? "high" : "mid"}`, kind: "body", hybrid, ...years, minPrice, maxPrice,
-  })));
-  // Each name once, in the seeds' order.
-  const words = sets(namesOf(SEEDS)).map((names, k): ProfileQuery => ({ id: `names-${k + 1}`, kind: "words", hybrid: null, ...years, minPrice: null, maxPrice: null, words: names }));
-  return [...models, ...bodies, ...words];
+  const years = { minYear: NATIONWIDE_SEDAN.modelYearMin, maxYear: now.getUTCFullYear() + 1 };
+  // "cars-", not the "names-" of the longer list before: the collector remembers each search by its id, and these are new ones.
+  const words = sets(namesOf(SEARCHED)).map((names, k): ProfileQuery => ({ id: `cars-${k + 1}`, kind: "words", hybrid: null, ...years, minPrice: null, maxPrice: null, words: names }));
+  return [...models, ...words];
 }
 
 export function profileBudget(now = new Date(), maxPrice = budgetMax()): ProfileBudget {
-  const old = SEEDS.filter((x) => !FAVORITES.includes(x.model.toLowerCase()) && x.from <= now.getUTCFullYear() + 1 - BUDGET_AGE);
+  const old = SEARCHED.filter((x) => !FAVORITES.includes(x.model.toLowerCase()) && x.from <= now.getUTCFullYear() + 1 - BUDGET_AGE);
   return { maxPrice, except: FAVORITES, models: old.map(seedId), words: sets(namesOf(old)) };
 }
 
 /** What op "searches" gives a collector that understands the profile, with its marker search. */
 export function profilePlan(now = new Date()): ProfilePlan {
   return {
-    rev: 1,
+    // A new number empties the collector's line of listings to open, which was filled by another list of cars.
+    rev: 2,
     queries: profileQueries(now),
     budget: profileBudget(now),
     regions: [

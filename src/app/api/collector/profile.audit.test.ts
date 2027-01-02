@@ -52,7 +52,8 @@ describe("who gets the marker search", () => {
   });
   it("a new one gets it with its queries, its areas and room for new cars", async () => {
     const m = (await ask({ op: "searches", profile: 1 })).searches.find((s: { id: number }) => s.id === 9);
-    expect(m.profile.queries.length).toBeGreaterThan(60);
+    expect([...new Set(m.profile.queries.filter((q: { kind: string }) => q.kind === "model").map((q: { make: string }) => q.make))].sort()).toEqual(["Honda", "Lexus", "Mazda", "Scion", "Toyota"]);
+    expect(m.profile.queries.some((q: { kind: string }) => q.kind === "body")).toBe(false);
     expect(new Set(m.profile.regions.flatMap((r: { states: string[] }) => r.states)).size).toBe(51);
     expect(m.profile).toMatchObject({ stored: 0, room: 400 });
   });
