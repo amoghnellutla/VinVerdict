@@ -12,7 +12,7 @@ export const CL_AREAS: Record<StateCode, string[]> = {
   KY: ["louisville"], LA: ["neworleans"], ME: ["maine"], MD: ["baltimore"], MA: ["boston"], MI: ["detroit"], MN: ["minneapolis"], MS: ["jackson"], MO: ["stlouis", "kansascity"], MT: ["billings"],
   NE: ["omaha"], NV: ["lasvegas"], NH: ["nh"], NJ: ["cnj"], NM: ["albuquerque"], NY: ["newyork"], NC: ["charlotte", "raleigh"], ND: ["fargo"], OH: ["cleveland", "columbus"], OK: ["oklahomacity"],
   OR: ["portland"], PA: ["philadelphia", "pittsburgh"], RI: ["providence"], SC: ["columbia"], SD: ["siouxfalls"], TN: ["nashville"], TX: ["dallas", "houston", "austin", "sanantonio"], UT: ["saltlakecity"],
-  VT: ["burlington"], VA: ["richmond"], WA: ["seattle"], WV: ["charlestonwv"], WI: ["milwaukee"], WY: ["wyoming"],
+  VT: ["vermont"], VA: ["richmond"], WA: ["seattle"], WV: ["charlestonwv"], WI: ["milwaukee"], WY: ["wyoming"],
 };
 export const STATES_AND_DC = Object.keys(CL_AREAS) as StateCode[];
 

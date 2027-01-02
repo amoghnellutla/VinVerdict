@@ -51,6 +51,19 @@ class Rules(Base):
         self.assertEqual(a.counts(), {"yours": [2, 2]})
         self.assertEqual({k: a.n[k] for k in ("pages", "cars", "saved", "refused")}, {"pages": 2, "cars": 60, "saved": 2, "refused": 0})
 
+    def test_a_lost_car_is_told_and_one_read_beside_the_boxes_isnt(self):
+        for cards, told in ((24, False), (25, False), (26, True)):
+            a = self.audit()
+            a.record(self.record(got=25, cards=cards))
+            self.assertEqual("count-mismatch" in self.codes(a), told, cards)
+
+    def test_a_wrong_address_isnt_a_slow_page(self):
+        a = self.audit()
+        u = "https://www.craigslist.org/search/area/nowhere?cat=cta"
+        a.planned([("yours", u)])
+        a.visit(u, u, 404, 200, "read", "HTTPError")
+        self.assertEqual(self.codes(a), {"page-error"})
+
     def test_every_rule_names_its_planted_fault(self):
         def usual(a, n):
             a.book["usual"]["truecar|camry||abc"] = [30, 28, 33, 30]
@@ -86,6 +99,7 @@ class Rules(Base):
             "login": lambda a: a.visit("https://www.facebook.com/marketplace", "https://www.facebook.com/login/?next=x", 200, 50),
             "sent-elsewhere": lambda a: a.visit(CG, "https://ads.example.com/", 200, 50),
             "page-error": lambda a: (a.planned([("yours", CG)]), a.visit(CG, CG, 404, 50)),
+            "wide-missed": lambda a: a.issue("wide-missed", "craigslist", "3 of 20 cars the area pages had"),
             "load-failed": lambda a: a.visit(CG, "", None, 45000, error="TimeoutError"),
             "no-cars": lambda a: usual(a, 0),
             "fewer-cars": lambda a: usual(a, 6),

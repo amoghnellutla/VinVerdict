@@ -58,6 +58,44 @@ class RunStopped(unittest.TestCase):
         self.assertTrue(ac.RUN_MARK.exists())
         self.assertFalse(ac.STOPPED.exists())
 
+    def test_a_wrong_address_is_told_apart_from_a_slow_page(self):
+        seen = []
+        u = ac.cl_url({"model": "Camry", "minYear": 2013, "maxYear": 2020}, "nowhere")
+        gone = ac.urllib.error.HTTPError(u, 404, "Not Found", {}, None)
+        with mock.patch.object(ac.LIVE, "visit", lambda *a: seen.append(a[2])), mock.patch.object(ac.urllib.request, "urlopen", side_effect=gone), self.assertRaises(ac.urllib.error.HTTPError):
+            ac.cl_read(u)
+        self.assertEqual(seen, [404])
+
+    def test_a_wide_page_must_say_how_far_it_reaches(self):
+        u = ac.cl_url({"model": "Camry", "minYear": 2013, "maxYear": 2020}, "widewest")
+        self.assertIn("postal=89501&search_distance=1000", u)
+        for landed, there in (("https://www.craigslist.org/search/city/reno-nv?radius=1000&sort=date", True), ("https://www.craigslist.org/search/area/reno?sort=date", False)):
+            r = mock.MagicMock()
+            r.__enter__.return_value = r
+            r.read.return_value = b'<ol class="cl-static-search-results"></ol>'
+            r.geturl.return_value = landed
+            with mock.patch.object(ac.urllib.request, "urlopen", return_value=r):
+                self.assertEqual(ac.cl_read(u)[1], there)
+
+    def test_the_area_pages_check_the_wide_ones(self):
+        all_six = set(ac.pj.WIDE)
+        self.assertEqual(ac.wide_reach({"wide": set("abcd"), "area": set("abe"), "pages": all_six})[1], 0)
+        said, missed = ac.wide_reach({"wide": set("ab"), "area": set("abefg"), "pages": all_six})
+        self.assertEqual(missed, 3)
+        self.assertEqual(ac.wide_reach({"wide": set("ab"), "area": set("abefg"), "pages": all_six, "cut": True})[1], 0)
+        self.assertIn("the area pages had 3 the wide ones didn't", said)
+        self.assertEqual(ac.wide_reach({"wide": set(), "area": set("abef"), "pages": {"widewest"}})[1], 0)
+
+    def test_a_car_on_four_pages_takes_one_place_in_the_report(self):
+        nation = mock.MagicMock()
+        nation.coverage.return_value = {"sources": []}
+        page = lambda n: {"nation": "craigslist", "where": "w", "kept": [{"url": f"https://www.craigslist.org/view/d/car/{i}", "label": "c", "share": i / 1000 + n / 100_000} for i in range(400)]}  # noqa: E731
+        rows = [page(n) for n in range(4)]
+        with redirect_stdout(io.StringIO()):
+            ac.nation_end(nation, {}, rows)
+        got = [k["url"] for r in rows for k in r["kept"]]
+        self.assertEqual((len(got), len(set(got))), (min(400, ac.RUN_FITS_READ),) * 2)
+
     def test_a_long_report_keeps_what_went_wrong(self):
         cl = [{"url": f"https://a{n}.craigslist.org/search"} for n in range(400)]
         web = [{"url": f"https://www.autotrader.com/{n}"} for n in range(60)]

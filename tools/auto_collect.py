@@ -91,7 +91,7 @@ CL_SITES = [
 # Every other area the nationwide search reads (2027-01-02): a plain page each, a few seconds. The fast lane keeps to CL_SITES.
 CL_MORE = [
     "bham", "anchorage", "littlerock", "hartford", "delaware", "honolulu", "boise", "desmoines", "wichita", "louisville", "neworleans", "maine",
-    "jackson", "billings", "omaha", "nh", "cnj", "albuquerque", "fargo", "oklahomacity", "providence", "columbia", "siouxfalls", "burlington",
+    "jackson", "billings", "omaha", "nh", "cnj", "albuquerque", "fargo", "oklahomacity", "providence", "columbia", "siouxfalls", "vermont",
     "richmond", "charlestonwv", "milwaukee", "wyoming",
 ]
 # No number of pages ends a run (Amogh, 2027-01-02: "dont keep a limit at all. read all the listings"). A list is read to its
@@ -102,6 +102,8 @@ PAGES_PER_RUN = int(os.environ.get("VV_PAGES", str(ALL)))
 LISTINGS_PER_RUN = int(os.environ.get("VV_LISTINGS", str(ALL)))
 # Past this many seconds a run opens no more search pages or listings: what's left is first in line in the next one.
 RUN_MOST = int(os.environ.get("VV_RUN_MOST", str(3 * 3600)))
+# The last part of it is for opening the cars found: pages alone could use it all, and no car's own words would be read.
+PAGES_MOST = RUN_MOST * 5 // 6
 
 
 def load(path: Path, default):
@@ -491,7 +493,7 @@ def cl_url(s: dict, site: str) -> str:
         q["purveyor"] = "owner"
     elif s.get("seller") == "dealer":
         q["purveyor"] = "dealer"
-    return f"https://www.craigslist.org/search/area/{site}?" + urllib.parse.urlencode(q)
+    return pj.cl_page(site, q)
 
 
 # ---- Craigslist without the browser (2026-12-13) ----------------------------------------------------------------
@@ -556,7 +558,7 @@ def cl_read(url: str) -> tuple[list[dict], bool]:
         status, why = 403, str(e)
         raise
     except Exception as e:
-        status, why = None, type(e).__name__
+        status, why = getattr(e, "code", None), type(e).__name__  # a 404 is a wrong address, not a slow page
         raise
     finally:
         LIVE.visit(url, url, status, round((time.monotonic() - t) * 1000), "read", why if status is None else "")
@@ -569,7 +571,9 @@ def _cl_read(url: str) -> tuple[list[dict], bool]:
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             body = r.read(6_000_000).decode("utf-8", "replace")
-            there = "/search/area/" in r.geturl()
+            # A circle's page (profile_jobs.WIDE) is answered at the city's own address, and has to say how far it reaches: one
+            # that lost its miles is only that city's.
+            there = f"radius={pj.WIDE_MILES}" in r.geturl() if "search_distance=" in url else "/search/area/" in r.geturl()
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
             raise ClLimited(f"HTTP {e.code}", (e.headers or {}).get("Retry-After")) from e
@@ -1638,6 +1642,7 @@ class Status:
 
 CITY = {"newyork": "New York", "nyc": "New York", "washingtondc": "Washington, DC", "stlouis": "St. Louis", "kansascity": "Kansas City",
         "sanantonio": "San Antonio", "saltlakecity": "Salt Lake City", "lasvegas": "Las Vegas", "losangeles": "Los Angeles", "la": "Los Angeles",
+        "widecentral": "the middle of the US", "wideeast": "the whole East", "widesouth": "the whole South", "widewest": "the whole West", "widealaska": "all of Alaska", "widehawaii": "all of Hawaii",
         "sandiego": "San Diego", "sfbay": "the SF Bay Area", "sanfrancisco": "San Francisco"}
 SITE_NAME = {"autotempest": "AutoTempest", "autotrader": "Autotrader", "carvana": "Carvana", "truecar": "TrueCar", "offerup": "OfferUp", "autolist": "Autolist"}
 
@@ -3275,6 +3280,17 @@ def send_checks(cfg: dict, state: dict, checks: list[dict], only: tuple | None =
 RUN_FITS_READ = 400  # as many of a run's listings as VinVerdict reviews (lib/searches/collector-run cleanFits)
 
 
+def wide_reach(x: dict) -> tuple[str, int]:
+    """How Craigslist's 1,000-mile pages did against its areas' own, for one search, and how many cars they missed: 0 unless
+    all six were read and it's more than the odd post that came or went in between."""
+    wide, area = x["wide"], x["area"]
+    if not x["pages"]:
+        return "", 0
+    missed = len(area - wide)
+    said = f"Craigslist's {len(x['pages'])} wide pages had {len(wide)} cars, {len(wide - area)} of them on none of the area pages read; the area pages had {missed} the wide ones didn't."
+    return said, missed if len(x["pages"]) == len(pj.WIDE) and not x.get("cut") and missed >= 3 and missed * 10 > len(area) else 0
+
+
 ROWS_SENT = 300  # what VinVerdict keeps of a run's pages (collector-run.ts PAGES_KEPT)
 
 
@@ -3538,7 +3554,8 @@ def nation_end(nation, state: dict, report: list[dict], closed=()) -> dict | Non
     # The run's report holds only so many cars: the best priced of these, after his other searches'. The rest are saved
     # all the same, and get their deep check from the board's own line.
     others = len({listing_key(k["url"]) for r in report if not r.get("nation") for k in r.get("kept") or []})
-    every = sorted((k for r in rows for k in r["kept"]), key=lambda k: k["share"])
+    # Each car once: the wide pages overlap, and one on four of them took four of the report's places.
+    every = list({listing_key(k["url"]): k for k in sorted((k for r in rows for k in r["kept"]), key=lambda k: k["share"], reverse=True)}.values())[::-1]
     keep = {id(k) for k in every[:max(0, RUN_FITS_READ - others)]}
     if len(every) > len(keep):
         print(f"  {len(every) - len(keep)} of its {len(every)} cars aren't listed in this run's report (they're saved, and in line like the others).")
@@ -3644,7 +3661,7 @@ def run(view: str = "hidden") -> int:
         queue = with_parts(queue, turns)
     queue.sort(key=lambda x: page_due(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
     # All of them every run; the one read longest ago first, so if Craigslist stops answering midway it isn't always the same ones left.
-    cl_pages = sorted(((s, "cl", site, cl_url(s, site)) for s in searches for site in [*CL_SITES, *CL_MORE]), key=lambda x: page_turn(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
+    cl_pages = sorted(((s, "cl", site, cl_url(s, site)) for s in searches for site in [*(pj.WIDE if CL_SITES else ()), *CL_SITES, *CL_MORE]), key=lambda x: (x[2] not in pj.WIDE, page_turn(state, f"{x[0]['id']}|{x[1]}|{x[2]}")))
     his = cl_pages + queue[:PAGES_PER_RUN]
     # The market sampler's pages that waited longest (stale first), after the searches' own pages.
     market = market_queue(next((s.get("zip") for s in searches if s.get("zip")), None) or "08540")
@@ -3684,6 +3701,7 @@ def run(view: str = "hidden") -> int:
         still_walled: list[str] = []
         slow = 0  # pages that didn't load in time and get a second try (retry_slow)
         cl_plain = True
+        cl_reach: dict[str, dict] = {}  # by search: what Craigslist's wide pages had, and its areas' own (wide_reach)
         # Pages a site's bot check refused, tried once more at the end of the run (retry_wall).
         again: list[tuple[dict, str, str, str]] = []
         # Facebook logged out (fb_logged_in): said once, and on each Facebook page of the report.
@@ -4006,7 +4024,7 @@ def run(view: str = "hidden") -> int:
 
         for n, (s, kind, hub, url) in enumerate(todo, 1):
             site = site_of(kind, hub)
-            if time.monotonic() - run_from > RUN_MOST:
+            if time.monotonic() - run_from > PAGES_MOST:
                 LIVE.left(url, "the run's time is up")
                 continue  # first in line next time
             if s.get("job"):
@@ -4032,7 +4050,9 @@ def run(view: str = "hidden") -> int:
             try:
                 if kind == "cl" and cl_plain:
                     try:
-                        items = cl_static(url)
+                        items, there = cl_read(url)
+                        if hub in pj.WIDE and not there:
+                            LIVE.issue("filters-changed", "craigslist", f"{hub}: it no longer says it reaches {pj.WIDE_MILES} miles")
                     except ClLimited as e:
                         cl_plain = False
                         if nation:
@@ -4052,6 +4072,11 @@ def run(view: str = "hidden") -> int:
                     if len(named) < len(items):
                         print(f"  {where_of(kind, hub)}: {len(items)} on the page, {len(named)} name the {s.get('model')}")
                     kept = take(s, kind, hub, url, named)
+                    cl_reach.setdefault(s["name"], {"wide": set(), "area": set(), "pages": set()})["wide" if hub in pj.WIDE and there else "area"].update(listing_key(c["u"]) for c in named)
+                    if hub in pj.WIDE and there:
+                        cl_reach[s["name"]]["pages"].add(hub)
+                        # A full page shows its newest only: an older car it lacks is no surprise.
+                        cl_reach[s["name"]]["cut"] = cl_reach[s["name"]].get("cut") or (getattr(items, "boxes", None) or len(items)) >= tv.SOURCES["craigslist"].cap
                     plain_read(s, hub, url, items, named, not report[-1].get("error") if report else True)
                     if shown:
                         show_read(win, head, sub, f"page {n} of {len(todo)}", url, items, named, kept)
@@ -4069,8 +4094,14 @@ def run(view: str = "hidden") -> int:
         truecar_went(state, "truecar" in walled, sum(1 for r in report if "truecar" in str(r.get("where", "")) and r.get("read")))
         # The pages a bot check refused, once more: the site's home page first (as a person arrives), then its pages.
         tried: set[str] = set()
+        for name, x in cl_reach.items():
+            said, missed = wide_reach(x)
+            if said:
+                print(f"{name}: {said}")
+            if missed:
+                LIVE.issue("wide-missed", "craigslist", f"{missed} of {len(x['area'])} cars the area pages had")
         for s, kind, hub, url in again:
-            if time.monotonic() - run_from > RUN_MOST:
+            if time.monotonic() - run_from > PAGES_MOST:
                 LIVE.left(url, "the run's time is up")
                 continue
             if site_of(kind, hub) in told:

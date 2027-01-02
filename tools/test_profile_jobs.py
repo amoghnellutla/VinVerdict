@@ -947,6 +947,112 @@ class Budget(unittest.TestCase):
             self.assertEqual(len(pj.jobs_of({**PLAN, "budget": bad})), 891)
 
 
+WIDE_MAIN, pj.WIDE_MAIN = pj.WIDE_MAIN, ()  # the other tests count an area's pages; `Wide` has the circles, and plays whole rounds with them
+
+
+class Wide(unittest.TestCase):
+    """Craigslist's 1,000-mile pages: every model in every town, about once a day."""
+
+    def setUp(self):
+        p = patch.object(pj, "WIDE_MAIN", WIDE_MAIN)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_every_search_is_read_within_a_few_runs_and_areas_keep_their_turn(self):
+        st, now, seen = {}, NOW, set()
+        for r in range(8):
+            t = pj.Turns(st, PLAN, now, 100_000, pj.slot_of(now))
+            for j in list(t.todo):
+                t.read(j, now, 20, {"added": min(t.room_now(j), 1)})
+                seen.add(j["key"])
+            self.assertTrue(r or t.run["end"])
+            t.finish(now)
+            now += 6 * 3600
+        self.assertEqual({j["key"] for j in pj.jobs_of(PLAN)} - seen, set())
+        row = next(w for w in pj.Turns(st, PLAN, now, 100_000, "z").waits(now) if w["id"] == "craigslist")
+        self.assertEqual(row["regions"]["total"], len({r["hub"] for r in PLAN["regions"] if r["kind"] == "cl"}))
+
+    def test_more_pages_than_room_still_saves_from_the_first(self):
+        t = pj.Turns({}, {**PLAN, "room": 100}, NOW, 100_000, "s")
+        self.assertGreater(len(t.todo), 100)
+        self.assertEqual(t.room_now(t.todo[0]), 1)
+        for j in list(t.todo):
+            t.read(j, NOW, 50, {"added": t.room_now(j)})
+        self.assertGreaterEqual(t.room, 0)
+
+    def test_little_room_still_reaches_every_kind_of_page(self):
+        for room in (40, 100, 350, 400):
+            t = pj.Turns({}, {**PLAN, "room": room}, NOW, 100_000, "s")
+            got = {}
+            for j in list(t.todo):
+                n = min(5, t.room_now(j))
+                got[t._kind(j)] = got.get(t._kind(j), 0) + n
+                t.read(j, NOW, 50, {"added": n})
+            self.assertEqual(set(got), {"wide", "budget", "cl", "fb", "web"})
+            self.assertGreaterEqual(min(got.values()), min(3, room // 8), (room, got))
+            self.assertLessEqual(sum(got.values()), room)
+
+    def test_a_site_that_refused_keeps_no_room(self):
+        t = pj.Turns({}, {**PLAN, "room": 100}, NOW, 100_000, "s")
+        wide, face = next(j for j in t.todo if j["hub"] in pj.WIDE), next(j for j in t.todo if j["site"] == "facebook" and j["lane"] != "budget")
+        t.read(wide, NOW, 50, {"added": 20})
+        t.room = 64  # all that's left is what the four other kinds keep
+        left = next(j for j in t.todo if j["hub"] in pj.WIDE and j["key"] not in t.run["end"])
+        self.assertEqual(t.room_now(left), 0)
+        t.refused(face, NOW, "HTTP 403")
+        self.assertEqual(t.room_now(left), 1)
+
+    def test_lists_cut_by_years_are_spread_over_the_day(self):
+        splits = {j["base"]: [[2010, 2012], [2013, 2015], [2016, 2018], [2019, 2028]] for j in pj.jobs_of(PLAN) if j["hub"] in pj.WIDE}
+        t = pj.Turns({}, PLAN, NOW, 100_000, "s")
+        t.all = pj.jobs_of(PLAN, splits)
+        n = sum(j["hub"] in pj.WIDE for j in t.all)
+        mine = [j for j in t.pick(NOW) if j["hub"] in pj.WIDE]
+        self.assertGreater(n, 1000)
+        self.assertLess(len(mine), n / 2)
+
+    def test_a_refusal_in_the_middle_leaves_the_rest_first_in_line(self):
+        st = {}
+        t = pj.Turns(st, PLAN, NOW, 100_000, pj.slot_of(NOW))
+        for j in t.todo[:10]:
+            t.read(j, NOW, 20)
+        rest = {j["key"] for j in t.todo[10:] if j["hub"] in pj.WIDE}
+        t.refused(t.todo[10], NOW, "HTTP 403")
+        t.finish(NOW)
+        later = NOW + 48 * 3600
+        again = [j["key"] for j in pj.Turns(st, PLAN, later, 100_000, pj.slot_of(later)).todo]
+        self.assertLessEqual(rest - {t.todo[10]["key"]}, set(again[:len(rest) + 10]))
+
+    def test_every_model_around_every_circle_and_no_state_called_covered(self):
+        jobs = [j for j in pj.jobs_of(PLAN) if j["hub"] in pj.WIDE]
+        models = [q for q in pj.queries_of(PLAN) if q["kind"] == "model"]
+        self.assertTrue(models)
+        for hub in pj.WIDE_MAIN:
+            self.assertEqual({j["q"]["id"] for j in jobs if j["hub"] == hub and j["q"]["kind"] == "model"}, {q["id"] for q in models})
+        self.assertFalse(any(j["states"] for j in jobs))
+        u = urllib.parse.urlsplit(pj.url_of(next(j for j in jobs if j["hub"] == "wideeast" and j["q"]["kind"] == "model")))
+        q = dict(urllib.parse.parse_qsl(u.query))
+        self.assertEqual((u.path, q["postal"], q["search_distance"]), ("/search/area/philadelphia", "19103", "1000"))
+        self.assertTrue(q["query"])
+
+    def test_words_name_the_make_only_where_the_model_says_too_little(self):
+        w = lambda make, model, hybrid=None: pj.cl_words({"make": make, "model": model, "hybrid": hybrid})  # noqa: E731
+        self.assertEqual([w("Honda", "Civic"), w("Toyota", "Camry", True), w("Audi", "A4"), w("BMW", "3 Series")], ["Civic", "Camry hybrid", "Audi A4", "BMW 3 Series"])
+
+    def test_they_go_first_and_come_back_after_twenty_hours(self):
+        st = {}
+        t = pj.Turns(st, PLAN, NOW, 100_000, pj.slot_of(NOW))
+        n = sum(j["hub"] in pj.WIDE for j in t.all)
+        self.assertTrue(all(j["hub"] in pj.WIDE for j in t.todo[:n]))
+        areas = sum(j["kind"] == "cl" and j["hub"] not in pj.WIDE for j in t.todo)
+        self.assertEqual(areas, len({j["hub"] for j in t.all if j["kind"] == "cl" and j["hub"] not in pj.WIDE}))
+        for j in list(t.todo):
+            t.read(j, NOW, 20)
+        t.finish(NOW)
+        again = lambda h: sum(j["hub"] in pj.WIDE for j in pj.Turns(st, PLAN, NOW + h * 3600, 100_000, pj.slot_of(NOW + h * 3600)).todo)  # noqa: E731
+        self.assertEqual((again(6), again(24)), (0, n))
+
+
 class Bears(unittest.TestCase):
     """No fixed number: what a site answers to the end doubles, what it refuses halves, until every search is read."""
 
