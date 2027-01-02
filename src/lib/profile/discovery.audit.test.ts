@@ -120,7 +120,7 @@ describe("access isn't sale", () => {
 describe("what's kept, and what isn't", () => {
   const car = (model: string, year: number, price: number) => ({ price, car: { make: "Toyota", model, year, hybrid: null } });
   it("room shrinks as the store fills and never reaches zero", () => {
-    expect([roomFor(0, false), roomFor(5_600, false), roomFor(9_000, false), roomFor(500, true)]).toEqual([400, 100, 40, 60]);
+    expect([roomFor(0, false), roomFor(5_600, false), roomFor(9_000, false), roomFor(500, true)]).toEqual([1_000, 100, 40, 60]);
   });
   it("every car is kept or counted", () => {
     const rows = [...Array.from({ length: 9 }, (_, i) => car("Camry", 2015, 9_000 + i)), car("Corolla", 2016, 20_000)];

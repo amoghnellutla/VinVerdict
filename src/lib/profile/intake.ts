@@ -10,7 +10,7 @@ import { baseModel } from "@/lib/searches/price-model";
 /** Cars kept for the marker search at once (those seen in the last 21 days). */
 export const STORE_MAX = 6_000;
 const ROOMY = 4_500;
-export const RUN_NEW = 400;
+export const RUN_NEW = 1_000;
 /**
  * New cars this run may add. `cut`: the stored ones couldn't be read to their end (20261226_collector_reads.sql not run),
  * so how many there are isn't known and few are added.

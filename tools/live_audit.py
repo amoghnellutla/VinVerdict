@@ -55,6 +55,7 @@ ISSUES: dict[str, tuple[str, str, str]] = {
     "page-error": ("fix", "Search pages didn't load.", "The address may be out of date: open it by hand."),
     "load-failed": ("watch", "A page didn't load in time.", "Slow site or connection. A lot of them: the PC's connection."),
     "no-cars": ("fix", "A search page that usually shows cars showed none.", "The site's page may have changed: compare it with the reader in collect.ts."),
+    "wide-missed": ("fix", "Craigslist's wide pages missed cars its area pages had.", "The 1,000-mile pages (WIDE in profile_jobs.py) may be cut short or reach less far: keep the area pages until it's clear why."),
     "fewer-cars": ("watch", "A search page showed far fewer cars than usual.", "The page may not have finished loading, or the site changed its filters or layout."),
     "cars-not-read": ("fix", "Cars on the page couldn't be read.", "The reader in collect.ts misses this card layout."),
     "count-mismatch": ("fix", "The cars counted on a page don't add up.", "extracted + skipped + unread should equal the cards on the page (coverage record)."),
@@ -277,10 +278,10 @@ class LiveAudit:
             elif re.search(r"/login|/checkpoint", urllib.parse.urlsplit(final or "").path):
                 self.waiting = None
                 self.issue("login", site)
+            elif status is not None and status >= 400 and (plan or how == "read"):
+                self.issue("page-error", site, f"HTTP {status}: {key}")
             elif error:
                 self.issue("load-failed", site, error)
-            elif plan and not ok:
-                self.issue("page-error", site, f"HTTP {status}: {key}")
             elif landed != site and not final.startswith("about:"):
                 self.issue("sent-elsewhere", site, f"to {landed}")
             if not plan and how == "opened":

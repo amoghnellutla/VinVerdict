@@ -86,6 +86,7 @@ class Rules(Base):
             "login": lambda a: a.visit("https://www.facebook.com/marketplace", "https://www.facebook.com/login/?next=x", 200, 50),
             "sent-elsewhere": lambda a: a.visit(CG, "https://ads.example.com/", 200, 50),
             "page-error": lambda a: (a.planned([("yours", CG)]), a.visit(CG, CG, 404, 50)),
+            "wide-missed": lambda a: a.issue("wide-missed", "craigslist", "3 of 20 cars the area pages had"),
             "load-failed": lambda a: a.visit(CG, "", None, 45000, error="TimeoutError"),
             "no-cars": lambda a: usual(a, 0),
             "fewer-cars": lambda a: usual(a, 6),
