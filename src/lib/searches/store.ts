@@ -7,7 +7,7 @@ import type { AttachedReport, SavedSearch, SearchInput, SearchMarket, Track } fr
 import type { CollectorRun } from "./collector-run";
 import { cleanHistoryFacts } from "@/lib/evidence/history-facts";
 import { keepPageReads } from "./match";
-import { PAGE, readAll, readFirst } from "./read-all";
+import { PAGE, readAgain, readAll, readFirst, THIN } from "./read-all";
 import { badNews, pastOf, type Sighting } from "./review";
 import type { KnownRow } from "./known";
 import type { FoundSimilar } from "./similar";
@@ -137,7 +137,12 @@ export async function listFound(searchId: number, days = 21): Promise<Result<Fou
   const db = await createSupabase();
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   const rows = (count: boolean) => db.from("found_listings").select("*", count ? { count: "exact" } : undefined).eq("search_id", searchId).gte("last_seen", since);
-  const all = await readAll<FoundRow>((after) => rows(after == null).gt("id", after ?? 0).order("id").limit(PAGE), undefined, (from, to) => rows(false).order("id").range(from, to));
+  const page = (after: number, cols: string) => db.from("found_listings").select(cols).eq("search_id", searchId).gte("last_seen", since).gt("id", after);
+  // A list this server has read is asked only for what changed (./read-all); what's answered is still only what this login may read.
+  const all = await readAgain<FoundRow>(`login|${searchId}|${days}`, {
+    thin: (after) => page(after, THIN).order("id").limit(PAGE),
+    full: (after, ids) => (ids ? page(after, "*").in("id", ids) : page(after, "*")).order("id").limit(PAGE),
+  }, () => readAll<FoundRow>((after) => rows(after == null).gt("id", after ?? 0).order("id").limit(PAGE), undefined, (from, to) => rows(false).order("id").range(from, to)));
   if (!all.rows) return fail(all.error);
   return { ok: true, value: all.rows.map(foundFrom).sort((a, b) => Date.parse(b.lastSeen) - Date.parse(a.lastSeen) || b.id - a.id) };
 }

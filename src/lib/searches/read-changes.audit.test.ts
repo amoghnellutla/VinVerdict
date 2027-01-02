@@ -1,6 +1,6 @@
 /** A long list read again asks the database for what changed, and is the very list a plain read gives. A made-up database that counts what it sends. */
 import { beforeEach, describe, expect, it } from "vitest";
-import { collectorFound } from "./read-all";
+import { collectorFound, PAGE, readAgain, readAll, THIN } from "./read-all";
 
 type Row = { id: number; url: string; price: number; car: object; vin: string | null; track: object | null; last_seen: string };
 let table: Row[] = [];
@@ -80,5 +80,39 @@ describe("a long list read again", () => {
     KEY.good = "z";
     expect((await collectorFound<Row>(db, "a", search)).rows).toEqual([]);
     KEY.good = "a";
+  });
+});
+
+describe("his pages' list read again", () => {
+  /** What the database lets this login read, as its row rules do. */
+  let mine = true;
+  const see = (after: number, cols: string, ids: number[] | null) => {
+    let rows = mine ? [...table].filter((r) => r.id > after).sort((x, y) => x.id - y.id) : [];
+    if (ids) rows = rows.filter((r) => ids.includes(r.id));
+    const data = JSON.stringify(rows.slice(0, PAGE).map((r) => (cols === "*" ? r : Object.fromEntries(cols.split(",").map((c) => [c, r[c as keyof Row]])))));
+    sent += data.length;
+    return Promise.resolve({ data: JSON.parse(data), error: broken && cols !== "*" ? { message: "no" } : null });
+  };
+  const list = () => readAgain<Row>(`login|${search}`, { thin: (a) => see(a, THIN, null), full: (a, ids) => see(a, "*", ids) }, () => readAll<Row>((a) => see(a ?? 0, "*", null)));
+
+  it("is the list as it is now, after each kind of change, and sends little", async () => {
+    expect((await list()).rows).toEqual(truth());
+    const whole = sent;
+    table[1_200] = { ...table[1_200], price: 5, last_seen: stamp() };
+    table[1_300] = { ...table[1_300], track: { history: "problem" } };
+    table = table.filter((r) => r.id % 7 !== 0);
+    table.push(row(9_001));
+    sent = 0;
+    expect((await list()).rows).toEqual(truth());
+    expect(sent).toBeLessThan(whole / 8);
+    broken = true;
+    expect((await list()).rows).toEqual(truth());
+  });
+
+  it("a login that may read none of it gets none of it", async () => {
+    await list();
+    mine = false;
+    expect((await list()).rows).toEqual([]);
+    mine = true;
   });
 });
