@@ -548,6 +548,17 @@ class Pages(unittest.TestCase):
         self.assertEqual((nation.pool, nation.pool_room, nation.room), (None, 0, self.marker["profile"]["room"]))
         self.assertEqual(ac.nation_best({}, self.state, self.marker, nation, slot), 0)
 
+    def test_a_private_seller_s_title_with_no_year_gets_its_page_opened(self):
+        nation, slot = ac.nation_start({}, self.state, self.marker)
+        for j in nation.all:
+            if j["q"].get("kind") == "model":
+                j["q"]["model"] = {"Civic 1": "Civic", "Civic 2": "Corolla", "Civic 3": "Civic Hybrid"}.get(j["q"]["model"], "Accord")
+        u = lambda n: f"https://portland.craigslist.org/mlt/cto/d/x/720000000{n}.html"  # noqa: E731
+        said = ["HONDA CIVIC\n$4,200", "Toyota Corolla\n$3,900", "Honda Civic Hybrid\n$5,000", "Honda Civic  Toyota Corolla\n$100", "Car For Sale\n$3,000", "'09 Honda Civic\n$3,000", "2008 Honda Civic\n$3,000",
+                "Honda Civic wheels and tires and a set of seats too\n$300"]
+        nation.unpriced([{"u": u(i), "t": t} for i, t in enumerate(said)], NOW)
+        self.assertEqual(set(nation.m["line"]), {u(0), u(1), u(2)})
+
     def test_a_page_vinverdict_didnt_take_isnt_read(self):
         nation, slot = ac.nation_start({}, self.state, self.marker)
         self.answers = [{"error": "busy"}]
