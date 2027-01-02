@@ -23,12 +23,25 @@ export function SearchedSummary({ view }: { view: SearchedView }) {
               <li key={x.lane} className="grid gap-x-6 py-2 sm:grid-cols-[11rem_1fr]">
                 <p className="font-semibold">{x.name}</p>
                 <div className="min-w-0">
-                  <p><span className={TONE[x.tone]}>{x.state}.</span>{x.detail && ` ${x.detail}`}{x.lane === "nationwide" && x.tone === "muted" && <> <Link href="/settings#nationwide" className="link">Nationwide rules in Settings</Link></>}</p>
+                  <p><span className={TONE[x.tone]}>{x.state}.</span>{x.detail && ` ${x.detail}`}{x.lane === "nationwide" && x.state === "Switched off" && <> <Link href="/settings#nationwide" className="link">Nationwide rules in Settings</Link></>}</p>
                   {x.last && <p className="text-sm text-muted">{x.last}</p>}
                 </div>
               </li>
             ))}
           </ul>
+        )}
+        {view.nation && (
+          <div className="space-y-2">
+            <p><span className="font-semibold">Nationwide, as a whole:</span> {view.nation.say} {view.nation.round}</p>
+            {view.nation.waits.length > 0 && (
+              <>
+                <p className="font-semibold">When each site was last read for it</p>
+                <ul className="space-y-1">
+                  {view.nation.waits.map((w) => <li key={w.site}><span className={w.tone === "warn" ? "text-warn" : ""}>{w.site}:</span> {w.text}</li>)}
+                </ul>
+              </>
+            )}
+          </div>
         )}
         {view.note && <p className="text-muted">{view.note}</p>}
         {view.blocker && <p><span className="font-semibold">Main blocker:</span> {view.blocker}</p>}

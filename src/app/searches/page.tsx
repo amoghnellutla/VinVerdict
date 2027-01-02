@@ -60,7 +60,7 @@ async function Searches() {
       <section aria-label="Your PC">
         <YourPc />
         <Suspense fallback={null}>
-          <Searched any={r.value.some((s) => s.active)} />
+          <Searched any={r.value.some((s) => s.active)} nation={r.value.some((s) => s.active && isProfileSearch(s))} />
         </Suspense>
       </section>
       <Suspense fallback={null}>
@@ -133,10 +133,10 @@ async function BestSoFar({ searches }: { searches: SavedSearch[] }) {
 }
 
 /** What each search covered, and whether one is missing: from the stored runs and the clock, so it's said with the PC off. */
-async function Searched({ any }: { any: boolean }) {
+async function Searched({ any, nation }: { any: boolean; nation: boolean }) {
   const runs = await runsOnce();
   // Nothing is claimed while the runs can't be read: the run card below says so.
-  return any && runs.ok ? <SearchedSummary view={searchedView(runs.value)} /> : null;
+  return any && runs.ok ? <SearchedSummary view={searchedView(runs.value, new Date(), nation)} /> : null;
 }
 
 /**

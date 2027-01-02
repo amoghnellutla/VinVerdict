@@ -68,6 +68,32 @@ class CoverRun(unittest.TestCase):
         ac.send_run(CFG, [row], {}, CFG["base"], "2027-01-01T00:00:00Z", [], {})
         return 0
 
+    def test_a_whole_run_with_the_nationwide_search_after_his_own(self):
+        import test_profile_jobs as tp
+        w = tp.WholeRun("go")
+        w.setUp()
+        self.addCleanup(w.doCleanups)
+        ac.cover_begin(time.time())
+        real = w.api
+
+        def api(cfg, b, **k):
+            got = real(cfg, b, **k)
+            ac.COVER.answered(b, got)
+            return got
+
+        with mock.patch.object(ac, "api", api):
+            w.go()
+        ac.cover_end()
+        r = self.report()
+        low, rest = (next(x for x in r["lanes"] if x["lane"] == k) for k in ("budget", "nationwide"))
+        self.assertEqual((r["nationwide"], r["nation"]["worker"], r["nation"]["reach"], low["state"], rest["state"]), ("on", "finished", "partial", "pages-read", "pages-read"))
+        self.assertEqual(low["planned"]["planned"] + rest["planned"]["planned"], 60)
+        self.assertTrue(low["offers"]["submitted"] and rest["offers"]["submitted"])
+        cl = next(x for x in r["nation"]["waits"] if x["id"] == "craigslist")["regions"]
+        self.assertEqual(len(cl["last"]), cl["total"])
+        sent = w.of("run")[-1]["report"]["lanes"]["lanes"]
+        self.assertEqual([x["lane"] for x in sent if x["lane"] in ("camry", "budget", "nationwide", "market")], ["camry", "budget", "nationwide", "market"])
+
     def test_a_search_leaves_its_report_and_tells_vinverdict_what_each_search_covered(self):
         self.assertEqual(self.main(self.a_search), 0)
         r = self.report()

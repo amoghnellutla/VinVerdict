@@ -3279,7 +3279,7 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
     room, got, kept = nation.room_now(job), {"added": 0, "over": 0, "unread": 0, "out": {}, "opens": []}, []
     for i in range(0, len(cards), 80):
         part = [{**c, "read_at": now, **({"o": 1} if listing_key(c["u"]) in seen else {})} for c in cards[i:i + 80]]
-        r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **slot.stamp()})
+        r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **({"lane": job["lane"]} if job.get("lane") else {}), **slot.stamp()})
         if r.get("stale"):
             slot.lost()
         if r.get("error"):
@@ -3835,6 +3835,8 @@ def run(view: str = "hidden") -> int:
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
     covered = nation_end(nation, state, report, walled)
+    if COVER and covered:
+        COVER.nationwide(covered, lambda: nation.waits(time.time(), all_regions=True))
     try:
         out = send_run(cfg, report, deals, base, since, deep, state, coverage=covered, token=slot.token if covered else None)
         if out is not None and covered:

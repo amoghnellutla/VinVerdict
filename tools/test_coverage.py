@@ -299,7 +299,7 @@ class Nationwide(Case):
             self.assertEqual((x["state"], x["offers"], x["distinct"], x["next"]), ("switched-off", None, None, None))
         text = cv.markdown(r)
         self.assertIn("**The nationwide search is switched off**", text)
-        self.assertIn("| Nationwide sedan | Switched off | - | - | - | - | - | never recorded | - |", text)
+        self.assertIn("| Nationwide, every price | Switched off | - | - | - | - | - | never recorded | - |", text)
 
     def test_on_but_not_given_to_an_old_collector(self):
         self.assertEqual(self.causes(self.run_of(nationwide="on"))["nationwide-not-given"], 1)
@@ -317,6 +317,83 @@ class Nationwide(Case):
         r = self.run_of(searches=None, why="it couldn't get your searches from VinVerdict (often no internet)")
         self.assertEqual((r["nationwide"], self.lane(r, "nationwide")["state"], r["finished"]), ("unknown", "unknown", False))
         self.assertIn("run-stopped", self.causes(r))
+
+
+def nation(**more):
+    """The nationwide search's account of a run (profile_jobs.Turns.coverage), made up."""
+    low = {"max": 4000, "state": "partial", "jobs": {"planned": 5, "read": 3, "failed": 1, "refused": 1, "left": 0, "toEnd": 1}, "cars": {"cars": 90, "saved": 8, "noRoom": 0, "opened": 4}, "waiting": 12, "noPrice": 2,
+           "lastSuccess": NOW, "general": NOW, "hybrid": None, "others": None, "nextRetry": None, "next": "2027-01-02T06:00:00Z", "waits": [], **more.pop("budget", {})}
+    return {"rev": 1, "by": "pc", "slot": "2027-01-02T00Z", "worker": "finished", "reach": "partial", "jobs": {"planned": 60, "read": 40, "failed": 12, "refused": 1, "left": 7, "toEnd": 2}, "cars": {"read": 900, "saved": 70},
+            "round": {"total": 812, "read": 120, "never": 692, "oldest": None, "next": "2027-01-09T06:00:00Z", "full": None}, "budget": low,
+            "sources": [{"id": "facebook", "tried": 1, "read": 0, "listings": 0, "lastSuccess": None, "nextRetry": "2027-01-02T06:00:00Z", "why": "asked to log in"}, {"id": "craigslist", "tried": 9, "read": 8, "listings": 80, "lastSuccess": NOW, "nextRetry": None, "why": "VinVerdict didn't save it (call 555-0100)"}], **more}
+
+
+WAITS = [{"id": "craigslist", "jobs": 300, "never": 210, "typical": 18.2, "worst": 96.0, "next": None, "retry": None, "regions": {"total": 3, "never": 1, "typical": 12.0, "worst": 30.5, "oldest": ["yuma", "bham"], "last": {"yuma": None, "bham": NOW, "nyc": NOW}}},
+         {"id": "facebook", "jobs": 20, "never": 20, "typical": None, "worst": None, "next": "2027-01-09T06:00:00Z", "retry": "2027-01-02T06:00:00Z"}]
+
+
+class NationwideRun(Case):
+    """The nationwide search's part of a run, right after his own searches."""
+    def ran(self, c=None, **more):
+        c = c or self.begin(searches=(CAMRY, MARKER), nationwide="on")
+        c.nationwide(nation(**more), lambda: WAITS)
+        return c.finish()
+
+    def test_finishing_the_list_and_covering_the_country_are_said_apart(self):
+        r = self.ran()
+        self.assertEqual([x["lane"] for x in r["lanes"]], ["camry", "accord", "budget", "nationwide", "market", "dealer"])
+        self.assertEqual([(self.lane(r, x)["state"], self.lane(r, x)["planned"]["planned"], self.lane(r, x)["planned"]["read"]) for x in ("budget", "nationwide")], [("partial", 5, 3), ("partial", 55, 37)])
+        text = cv.markdown(r)
+        self.assertIn("The PC got to the end of its list for this run; only part of it was covered. 40 of 60 pages read (2 to the end of their list)", text)
+        self.assertIn("**The PC stopped before the end of its list**", cv.markdown(self.ran(self.begin(at=AT + 21600, searches=(CAMRY, MARKER), nationwide="on"), worker="stopped")))
+
+    def test_waits_by_site_and_region_with_never_read_apart_from_zero(self):
+        r = self.ran()
+        text = cv.markdown(r)
+        self.assertIn("| All | Craigslist | 300 | 210 | 18 h | 4 days | 3 | 1 | 12 h / 30 h | yuma, bham | not within 15 days | - |", text)
+        self.assertIn("| All | Facebook | 20 | 20 | - | - | - | - | - | - | 2027-01-09 06:00 UTC | 2027-01-02 06:00 UTC |", text)
+        self.assertEqual(r["nation"]["waits"][0]["regions"]["last"], {"yuma": None, "bham": NOW, "nyc": NOW})
+
+    def test_low_prices_resting_is_not_a_missing_turn_and_says_when(self):
+        rest = {"state": "cooling-down", "jobs": {"planned": 0, "read": 0, "failed": 0, "refused": 0, "left": 0, "toEnd": 0}, "nextRetry": "2027-01-02T20:00:00Z", "lastSuccess": "2027-01-01T13:00:00Z"}
+        r = self.ran(budget=rest)
+        b = self.lane(r, "budget")
+        self.assertEqual((b["state"], b["next"], b["lastSuccess"], b["lastSlot"]), ("cooling-down", "2027-01-02T20:00:00Z", "2027-01-01T13:00:00Z", "2027-01-01T12Z"))
+        self.assertNotIn("no-budget-turn", self.causes(r))
+        # The same with nobody asking to be left alone is a fault.
+        r = self.ran(self.begin(at=AT + 21600, searches=(CAMRY, MARKER), nationwide="on"), budget={**rest, "state": "not-run", "nextRetry": None})
+        self.assertEqual(self.causes(r)["no-budget-turn"], 1)
+
+    def test_a_page_that_failed_is_never_a_success(self):
+        j = {"planned": 2, "read": 0, "failed": 2, "refused": 0, "left": 0, "toEnd": 0}
+        self.assertEqual([cv.nation_state(j, "read"), cv.nation_state({**j, "read": 2, "failed": 0}), cv.nation_state({**j, "read": 2, "failed": 0, "toEnd": 2}), cv.nation_state({"planned": 2, "left": 2})], ["failed", "pages-read", "complete", "not-run"])
+
+    def test_a_search_split_by_year_keeps_its_name(self):
+        r, bad = cv.clean(job(name="craigslist|boston|names-1#2015"))
+        self.assertEqual((r["job"], bad), ("craigslist|boston|names-1#2015", []))
+
+    def test_a_wait_that_is_over_isnt_said_as_one_to_come(self):
+        r = self.ran(sources=[{"id": "autotempest", "tried": 0, "read": 0, "listings": 0, "lastSuccess": None, "nextRetry": "2026-12-31T00:00:00Z"}])
+        self.assertNotIn("2026-12-31", cv.markdown(r))
+
+    def test_no_words_from_an_error_get_in(self):
+        self.assertEqual([s["why"] for s in self.ran()["nation"]["sources"]], ["login", "save-failed"])
+        for p in (self.home / "runs").glob("*"):
+            self.assertNotIn("555", p.read_text(encoding="utf-8"))
+
+    def test_an_opened_page_goes_with_the_lane_its_card_came_in_by(self):
+        c = self.begin(searches=(CAMRY, MARKER), nationwide="on")
+        u = [{"u": "https://www.cars.com/v/1"}]
+        c.answered({"op": "add", "search": 9, "lane": "budget", "items": u}, {"ends": ["new"], "added": 1})
+        c.answered({"op": "add", "search": 9, "items": [{**u[0], "p": 1}]}, {"ends": ["out:title"], "added": 0})
+        o = self.lane(self.ran(c), "budget")["offers"]
+        self.assertEqual((o["submitted"], o["accepted"], o["excluded"], o["opened"]["ofThisRun"]), (1, 0, 1, 1))
+
+    def test_an_error_in_its_account_never_stops_the_run(self):
+        c = self.begin(searches=(CAMRY, MARKER), nationwide="on")
+        c.nationwide(nation(), lambda: 1 / 0)
+        self.assertTrue(c.finish()["finished"])
+        self.assertIn("ZeroDivisionError", "".join(self.said))
 
 
 class Missed(Case):

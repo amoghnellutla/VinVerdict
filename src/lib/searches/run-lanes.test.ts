@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cleanCoverage } from "@/lib/profile/coverage";
 import { cleanRun, type CollectorRun } from "./collector-run";
 import { cleanLanes, heartbeat, searchedView } from "./run-lanes";
 
@@ -76,5 +77,66 @@ describe("in words", () => {
     expect(audit).toContain("37 offers known to be unseen, over 1 search");
     expect(audit).toContain("- high: page-sum (3)");
     expect(audit).not.toMatch(/https?:|08540|%/);
+  });
+});
+
+describe("the nationwide search, straight after his own in the same run", () => {
+  const AT = "2027-01-02T06:50:00Z", LATER = new Date("2027-01-02T07:30:00Z");
+  const jobs = (planned: number, read: number, failed = 0, refused = 0, toEnd = 0) => ({ planned, read, failed, refused, left: planned - read - failed - refused, toEnd });
+  const waits = [
+    { id: "craigslist", jobs: 300, never: 210, typical: 18.2, worst: 96, next: null, retry: null, regions: { total: 100, never: 30, typical: 12, worst: 30.5, oldest: ["yuma", "bham"] } },
+    { id: "facebook", jobs: 20, never: 20, typical: null, worst: null, next: "2027-01-09T06:00:00Z", retry: "2027-01-02T12:00:00Z" },
+  ];
+  const cov = (o: object = {}, low: object = {}) => cleanCoverage({
+    rev: 1, by: "pc", slot: "2027-01-02T06Z", state: "partial", worker: "finished", reach: "partial", jobs: jobs(60, 40, 12, 1, 2), cars: { read: 900, saved: 70, noRoom: 5, ruledOut: 40 }, round: { total: 812, read: 120, never: 692, oldest: null, next: "2027-01-09T06:00:00Z" }, sources: [], waits,
+    budget: { max: 4000, state: "partial", jobs: jobs(5, 3, 1, 1, 1), cars: { cars: 90, saved: 8, noRoom: 0, opened: 4 }, waiting: 12, noPrice: 2, lastSuccess: "2027-01-02T06:30:00Z", general: null, hybrid: null, others: null, nextRetry: null, next: "2027-01-02T12:00:00Z", waits, ...low }, ...o,
+  }, LATER)!;
+  const nation = (o: object = {}) => cleanLanes(sent({ slot: "2027-01-02T06Z", nationwide: "on", lanes: [lane({ lane: "market" }), lane({ lane: "nationwide", sent: 800, fit: 70 }), lane({ lane: "budget", sent: 90, fit: 8 }), lane()], ...o }), LATER)!;
+  const view = (c = cov(), on = true) => searchedView([run(AT, { lanes: nation(), coverage: c })], LATER, on);
+
+  it("comes after his searches and before prices, its low prices first, counted apart", () => {
+    const v = view();
+    expect(v.lanes.map((x) => x.lane)).toEqual(["camry", "budget", "nationwide", "market"]);
+    expect(v.lanes[1]).toMatchObject({ state: "Partly read", last: "Last worked Sat, Jan 2, 1:30 AM", detail: "3 of 5 planned pages read, 1 to the end of its list, 1 showed nothing, 1 refused. 8 of 90 offers fit. 16 of 20 compared on price. 90 cars read, 8 new saved, 4 listings opened. 12 listings wait to be opened. Its next turn is about Sat, Jan 2, 7:00 AM." });
+    expect(v.lanes[2].detail).toMatch(/^37 of 55 planned pages read, 1 to the end of its list, 11 showed nothing, 7 left for later\. 70 of 800 offers fit/);
+  });
+  it("getting through the list and covering the country are two things", () => {
+    expect(view().nation!.say).toMatch(/^The PC got through its whole nationwide list\. It covered part of what was planned, not the whole country: 40 of 60 planned pages read/);
+    expect(view(cov({ worker: "stopped" })).nation!.say).toMatch(/^The PC stopped before the end/);
+    expect(view(cov({ jobs: jobs(5, 0, 5) }, { jobs: jobs(5, 0, 5), state: "read" })).lanes[1]).toMatchObject({ state: "Couldn't be read", tone: "warn" });
+  });
+  it("each site says how long it has waited, and never read isn't zero hours", () => {
+    expect(view().nation!.waits).toEqual([
+      { site: "Craigslist", tone: "plain", text: "read 18 hours ago typically, 4 days at the longest; 210 of 300 searches never yet; regions: 12 hours typically, 31 hours at the longest, 30 of 100 never; the last one waiting isn't due within 15 days." },
+      { site: "Facebook", tone: "warn", text: "none of its 20 searches has been read yet; left alone until Sat, Jan 2, 7:00 AM." },
+    ]);
+  });
+  it("low prices whose sites all asked to be left alone say until when", () => {
+    const x = view(cov({}, { state: "cooling-down", jobs: jobs(0, 0), nextRetry: "2027-01-02T20:00:00Z", waiting: 0 })).lanes[1];
+    expect(x).toMatchObject({ state: "Left alone, as its sites asked", tone: "warn" });
+    expect(x.detail).toContain("The first of its sites can be asked again after Sat, Jan 2, 3:00 PM.");
+  });
+  it("switched on since the last search: that one is neither missed nor failed, and the next one takes it", () => {
+    const before = run("2027-01-02T00:32:00Z", { lanes: cleanLanes(sent(), NOW)! });
+    const v = searchedView([before], new Date("2027-01-02T05:00:00Z"), true);
+    expect(v.lanes.at(-1)).toEqual({ lane: "nationwide", name: "Nationwide", state: "Not part of this search", tone: "muted", last: "", detail: "It was switched off then, so nothing was missed or failed. It's on now: the next search takes it right after your own." });
+    expect([v.missed, v.nation]).toEqual([null, null]);
+    expect(v.audit).toContain("; nationwide switched off");
+    // The collector from before this report: nothing is claimed about why.
+    expect(searchedView([run("2027-01-02T00:32:00Z")], new Date("2027-01-02T05:00:00Z"), true).lanes).toMatchObject([{ state: "Not part of this search", detail: "It's on now: the next search takes it right after your own." }]);
+    expect(searchedView([before], NOW).lanes.at(-1)!.state).toBe("Switched off");
+  });
+  it("an older collector's nationwide run shows its pages and says what it doesn't know", () => {
+    const v = searchedView([run(AT, { coverage: cov({ waits: undefined, budget: undefined, worker: undefined, reach: undefined }) })], LATER, true);
+    expect(v.lanes).toMatchObject([{ lane: "nationwide", state: "Partly read" }]);
+    expect(v.nation!.waits).toEqual([]);
+    expect(v.audit).toContain("How long each site has waited isn't known");
+  });
+  it("the file has the waits by site and region, and how each search ended", () => {
+    const { audit } = view();
+    expect(audit).toContain("| All | Craigslist | 300 | 210 | 18.2 | 96 | 100 | 30 | 12 | 30.5 | yuma bham | - | not within 15 days | - |");
+    expect(audit).toContain("| Low prices | Facebook | 20 | 20 | none read | none read |");
+    expect(audit).toContain("nationwide: list finished, coverage partial, 40 of 60 pages read");
+    for (const line of audit.split("\n").filter((l) => l.startsWith("| All") || l.startsWith("| Searches |"))) expect(line.split("|")).toHaveLength(16);
   });
 });

@@ -35,7 +35,9 @@ KEEP_REPORTS = 60  # two weeks at 4 runs a day
 # A run that starts this long after its slot did was late (the PC was asleep, or it was snoozed).
 LATE_S = 3600
 LANES = ("camry", "accord", "budget", "nationwide", "market", "dealer")
-LANE_NAME = {"camry": "Camry", "accord": "Accord", "budget": "Low-price searches", "nationwide": "Nationwide sedan", "market": "Market prices", "dealer": "Dealer search", "other": "Other searches"}
+LANE_NAME = {"camry": "Camry", "accord": "Accord", "budget": "Nationwide, low prices", "nationwide": "Nationwide, every price", "market": "Market prices", "dealer": "Dealer search", "other": "Other searches"}
+# The order a run works in: his own searches, the nationwide search straight after them, then prices and dealers.
+ORDER = ("camry", "accord", "other", "budget", "nationwide", "market", "dealer")
 METHODS = ("first", "next", "number", "more", "scroll", "feed")
 PAGE_STATUS = ("ok", "empty", "partial", "blocked", "failed")
 JOB_STATES = ("complete", "end-unknown-total", "partial", "blocked", "failed", "not-run")
@@ -56,7 +58,7 @@ SITE_NAME = {"truecar": "TrueCar", "craigslist": "Craigslist", "facebook": "Face
 
 CODE = re.compile(r"[a-z0-9][a-z0-9.:+_-]{0,39}")
 HEX = re.compile(r"[0-9a-f]{12}")
-JOB = re.compile(r"[\w .:|/@$+-]{1,80}")
+JOB = re.compile(r"[\w .:|/@$+#-]{1,80}")  # "craigslist|boston|names-1#2015": a search split by year
 RUN = re.compile(r"\d{4}-\d\d-\d\d_\d{4,6}")
 SLOT = re.compile(r"\d{4}-\d\d-\d\dT(?:00|06|12|18)Z")
 
@@ -414,6 +416,65 @@ def job_rows(pages: list[dict], jobs: list[dict], defects: Defects) -> list[dict
     return out
 
 
+# Why a site gave the nationwide search nothing, from the collector's own words (they can hold an error's text, which stays out).
+REFUSALS = (("bot check", "blocked"), ("log in", "login"), ("HTTP 403", "http-403"), ("HTTP 429", "http-429"), ("showed no cars", "showed-nothing"), ("didn't save", "save-failed"))
+
+
+def nation_record(c: dict, waits: list) -> dict:
+    """The nationwide search's own account of the run (profile_jobs.Turns: coverage and waits with every region), as counts,
+    codes and times only."""
+    code = lambda v: v if isinstance(v, str) and CODE.fullmatch(v) else None  # noqa: E731
+    at = lambda v: v if secs(v) is not None else None  # noqa: E731
+    hours = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e6 else None  # noqa: E731
+    of = lambda v: v if isinstance(v, dict) else {}  # noqa: E731
+    rows = lambda v: [x for x in v if isinstance(x, dict) and code(x.get("id"))] if isinstance(v, list) else []  # noqa: E731
+    nums = lambda v: {k: n for k, n in of(v).items() if CODE.fullmatch(str(k).lower()) and _n(n) is not None}  # noqa: E731
+
+    def waiting(v) -> list[dict]:
+        out = []
+        for w in rows(v):
+            x = {"id": w["id"], "jobs": _n(w.get("jobs")), "never": _n(w.get("never")), "typical": hours(w.get("typical")), "worst": hours(w.get("worst")), "next": at(w.get("next")), "retry": at(w.get("retry"))}
+            if r := of(w.get("regions")):
+                x["regions"] = {"total": _n(r.get("total")), "never": _n(r.get("never")), "typical": hours(r.get("typical")), "worst": hours(r.get("worst")), "oldest": [h for h in r.get("oldest") or [] if code(h)],
+                                **({"last": {h: at(t) for h, t in of(r["last"]).items() if code(h)}} if "last" in r else {})}
+            if m := nums(w.get("models")):
+                x["models"] = m
+            out.append(x)
+        return out
+
+    b, rnd = of(c.get("budget")), of(c.get("round"))
+    return {
+        "kind": "nation", "slot": c.get("slot") if SLOT.fullmatch(str(c.get("slot"))) else None, "worker": c.get("worker") if c.get("worker") in ("finished", "stopped") else None, "reach": c.get("reach") if c.get("reach") in ("complete", "partial", "none") else None,
+        "jobs": nums(c.get("jobs")), "cars": nums(c.get("cars")), "round": {**nums(rnd), "next": at(rnd.get("next")), "full": at(rnd.get("full"))},
+        "sources": [{"id": s["id"], **{k: _n(s.get(k)) for k in ("tried", "read", "listings")}, "lastSuccess": at(s.get("lastSuccess")), "nextRetry": at(s.get("nextRetry")),
+                     "why": next((k for w, k in REFUSALS if w in s["why"]), "failed") if isinstance(s.get("why"), str) else None} for s in rows(c.get("sources"))],
+        "waits": waiting(waits),
+        "budget": {"max": _n(b.get("max")), "state": b.get("state") if b.get("state") in ("read", "partial", "failed", "cooling-down", "not-run") else None, "jobs": nums(b.get("jobs")), "cars": nums(b.get("cars")), "waiting": _n(b.get("waiting")), "noPrice": _n(b.get("noPrice")),
+                   **{k: at(b.get(k)) for k in ("lastSuccess", "general", "hybrid", "others", "nextRetry", "next")}, "waits": waiting(b.get("waits"))} if b else None,
+    }
+
+
+def nation_jobs(nat: dict, lane: str) -> dict | None:
+    """The lane's own part of the nationwide search's pages: the low-price ones, or all the others. None when it wasn't said."""
+    low = (nat.get("budget") or {}).get("jobs")
+    if lane == "budget":
+        return low or None
+    mine = nat.get("jobs") or None
+    return mine and {k: max(0, n - (low or {}).get(k, 0)) for k, n in mine.items()}
+
+
+def nation_state(jobs: dict, said: str | None = None) -> str:
+    """One word for its pages of this run. A page that couldn't be read is never a success, whatever became of the rest."""
+    planned, read = jobs.get("planned", 0), jobs.get("read", 0)
+    if read and read == planned:
+        return "complete" if jobs.get("toEnd") == planned else "pages-read"
+    if read:
+        return "partial"
+    if said == "cooling-down":
+        return said
+    return "failed" if jobs.get("failed", 0) + jobs.get("refused", 0) else "not-run"
+
+
 def lane_state(rows: list[dict], offers: dict | None) -> str:
     """One word for a lane's searches of this run."""
     if not rows:
@@ -457,7 +518,7 @@ def build(records: list[dict], before: dict | None = None, kept: dict | None = N
     rows = job_rows(pages, jobs, defects)
     ends = {i: c for i, c in stages["items"]} if stages.get("items") is not None else None
     shown = set(stages.get("shown") or []) if stages.get("shown") is not None else None
-    nationwide = plan.get("nationwide", "unknown")
+    nationwide, nat = plan.get("nationwide", "unknown"), one("nation")
     if nationwide == "not-given":
         defects.add("nationwide-not-given", 1, "the nationwide search, as it's on", "a collector without it")
     started, at = start.get("at"), end.get("at") or (records[-1].get("at") if records else None) or start.get("at")
@@ -467,7 +528,7 @@ def build(records: list[dict], before: dict | None = None, kept: dict | None = N
 
     lanes, gaps_known, gaps_unknown, budget = [], [], Counter(), []
     accepted_all: dict[str, set[str]] = {}
-    for lane in [*LANES, "other"]:
+    for lane in ORDER:
         mine = [r for r in rows if r["lane"] == lane]
         sent = [r for r in many("sent") if r["lane"] == lane]
         offers = offers_of(lane, sent, defects)
@@ -505,25 +566,34 @@ def build(records: list[dict], before: dict | None = None, kept: dict | None = N
             state = "no-search"
         else:
             state = lane_state(mine, offers)
-        if lane == "budget" and nationwide == "on" and not mine and not sent:
+        own = nation_jobs(nat, lane) if lane in ("budget", "nationwide") and not off else None
+        low = (nat.get("budget") or {}) if lane == "budget" and not off else {}
+        if own and not mine:
+            # No record of its pages: what the nationwide search itself counted.
+            state = nation_state(own, low.get("state"))
+        resting = state == "cooling-down" and low.get("nextRetry")
+        if lane == "budget" and nationwide == "on" and not mine and not sent and not (own or {}).get("planned") and not resting:
             defects.add("no-budget-turn", 1, "one low-price search or more", "none, and no reason", str(start.get("slot")))
         good = [r for r in mine if r["pages"] and (r["savedAt"] or (r["state"] in TO_THE_END and not r["distinct"]))]
         saved = [s["at"] for s in sent if not s.get("opened") and any(i[2] in ACCEPTED or i[2].startswith(("out", "near")) for i in s["items"])]
         now_ok = max([*(r["savedAt"] or r["attemptedAt"] for r in good if r["savedAt"] or r["attemptedAt"]), *saved, *(d["at"] for d in dealer if d["ran"])], default=None)
         was = (kept.get("lanes") or {}).get(lane) or {}
+        if low.get("lastSuccess") and low["lastSuccess"] > (now_ok or was.get("lastSuccess") or ""):
+            # Its own memory goes back further than these reports.
+            was = {**was, "lastSuccess": low["lastSuccess"], "slot": slot_name(secs(low["lastSuccess"]))}
         tried = max([*(r["attemptedAt"] for r in mine if r["attemptedAt"] and r["state"] != "not-run"), *(s["at"] for s in sent if not s.get("opened")), *(d["at"] for d in dealer if d["ran"])], default=None)
         last = {"at": now_ok, "slot": start.get("slot")} if now_ok else {"at": was.get("lastSuccess"), "slot": was.get("slot")}
         retries = [r["nextRetry"] for r in mine if r["nextRetry"]]
         # The next scheduled time, or later when every site of the lane asked to be left alone past it.
         coming = iso(slot_start(secs(at) or time.time()) + SLOT_S)
-        nxt = None if state in ("switched-off", "no-search") else max(coming, min(retries)) if retries and len(retries) == len(mine) else coming
+        nxt = None if state in ("switched-off", "no-search") else max(coming, min(retries)) if retries and len(retries) == len(mine) else max(coming, low["nextRetry"]) if resting else low.get("next") or coming
         found = len(set().union(*(r["_ids"] for r in mine))) if mine and any(r["pages"] for r in mine) and all(r["pagesRecorded"] or not r["pages"] for r in mine) else None
         w = (work.get("lanes") or {}).get(lane)
         if state == "unknown" and lane == "other":
             continue
         lanes.append({
             "lane": lane, "state": state, "searches": dict(Counter(r["state"] for r in mine)), "pagesRecorded": bool(mine) and any(r["pagesRecorded"] for r in mine), "sources": source_rows(mine), "distinct": found,
-            "offers": {k: v for k, v in offers.items() if k != "_ids"} if offers else None, "comparison": compared, "shown": None if shown is None or not offers else len(ids & shown), "deep": w,
+            "offers": {k: v for k, v in offers.items() if k != "_ids"} if offers else None, "comparison": compared, "shown": None if shown is None or not offers else len(ids & shown), "deep": w, "planned": own,
             "lastAttempt": tried or was.get("lastAttempt"), "lastSuccess": last["at"], "lastSlot": last["slot"], "next": nxt,
         })
         for r in mine:
@@ -554,7 +624,7 @@ def build(records: list[dict], before: dict | None = None, kept: dict | None = N
 
     return {
         "rev": REV, "run": start.get("run"), "slot": start.get("slot"), "worker": start.get("worker", "pc"), "version": start.get("version", "unknown"), "started": started, "ended": at if end else None, "finished": finished,
-        "late": start.get("late"), "unobserved": u, "nationwide": nationwide, "pagesRecorded": bool(pages), "lanes": lanes,
+        "late": start.get("late"), "unobserved": u, "nationwide": nationwide, "pagesRecorded": bool(pages), "lanes": lanes, "nation": {k: v for k, v in nat.items() if k != "kind"} or None,
         "waiting": {k: work.get(k) for k in ("ofThisRun", "ofEarlierRuns", "oldest", "oldestLane", "overdue", "unaccounted")} if work else None,
         "alerted": stages.get("alerted"), "missedOffers": sorted(gaps_known, key=lambda g: -g["unseen"]), "notMeasurable": [{"lane": a, "source": b, "why": c, "n": n} for (a, b, c), n in gaps_unknown.most_common()],
         "budget": budget, "searches": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows], "trend": trend(rows, lanes, before), "defects": history(defects.rows(), kept.get("defects") or {}, bool(pages or jobs)),
@@ -593,7 +663,7 @@ def history(rows: list[dict], known: dict, pages: bool) -> list[dict]:
 
 
 # ---- In words ---------------------------------------------------------------------------------------------------------
-STATE_TEXT = {"complete": "Read to the end", "partial": "Partial", "blocked": "Blocked", "failed": "Failed", "not-run": "Not searched this run", "switched-off": "Switched off", "no-search": "No active search", "read": "Read, its pages weren't recorded", "searched": "Searched", "unknown": "Unknown: nothing was recorded"}
+STATE_TEXT = {"complete": "Read to the end", "partial": "Partial", "blocked": "Blocked", "failed": "Failed", "not-run": "Not searched this run", "switched-off": "Switched off", "no-search": "No active search", "cooling-down": "Nothing read: its sites asked to be left alone", "pages-read": "Every planned page read", "read": "Read, its pages weren't recorded", "searched": "Searched", "unknown": "Unknown: nothing was recorded"}
 WHY_TEXT = {"recent": "searched in the last 20 hours", "quota": "the month's free lookups are kept for deep checks", "unread": "what's already saved couldn't be read", "feed-only-counted": "the feed is only counted, not saved", "not-said": "VinVerdict didn't say why",
             "no-room-to-save": "offers over this run's room, not saved", "deep-checks": "today's deep checks are used up", "budget": STOP_TEXT["budget"], "cap": STOP_TEXT["cap"], "cooling-down": STOP_TEXT["cooling-down"]}
 
@@ -623,6 +693,49 @@ def source_line(lane: dict, s: dict) -> str:
     return ". ".join(said) + "."
 
 
+WHY_NOT = {**STOP_TEXT, "showed-nothing": "the page showed no cars", "failed": "the page couldn't be read"}
+
+
+def span(h: float | None) -> str:
+    """Hours as read: days from three days on."""
+    return "unknown" if h is None else f"{h / 24:.0f} days" if h >= 72 else f"{h:.0f} h" if h >= 1 else "under 1 h"
+
+
+def wait_rows(name: str, waits: list[dict]) -> list[str]:
+    """How long each site's searches, and its regions, have gone since they were last read and saved."""
+    out = []
+    for w in waits:
+        g = w.get("regions") or {}
+        out.append("| " + " | ".join([name, SITE_NAME.get(w["id"], w["id"]), say(w["jobs"]), say(w["never"]), span(w["typical"]) if w["typical"] is not None else "-", span(w["worst"]) if w["worst"] is not None else "-",
+                                      *([say(g["total"]), say(g["never"]), f"{span(g['typical'])} / {span(g['worst'])}" if g["worst"] is not None else "-", ", ".join(g["oldest"]) or "-"] if g else ["-"] * 4),
+                                      when(w["next"]) if w["next"] else "not within 15 days", when(w["retry"]) if w["retry"] else "-"]) + " |")
+    return out
+
+
+def nation_lines(n: dict, now: str = "") -> list[str]:
+    """What the nationwide search did after his own searches. Getting through its list and covering the country are two things."""
+    j, b, c, rnd = n["jobs"], n["budget"], n["cars"], n["round"]
+    did = {"finished": "The PC got to the end of its list for this run", "stopped": "**The PC stopped before the end of its list**"}.get(n["worker"], "Whether the PC got to the end of its list isn't known")
+    much = {"complete": "every planned search was read to its end", "partial": "only part of it was covered", "none": "no page was read"}.get(n["reach"], "how much was covered isn't known")
+    out = [f"{did}; {much}. {say(j.get('read'))} of {say(j.get('planned'))} pages read ({say(j.get('toEnd'))} to the end of their list), {say(j.get('failed'))} showed nothing, {say(j.get('refused'))} refused, {say(j.get('left'))} left. {say(c.get('read'))} cards read, {say(c.get('saved'))} new saved.",
+           "", f"This round: {say(rnd.get('read'))} of {say(rnd.get('total'))} searches read, {say(rnd.get('never'))} never yet. The last ones get their turn " + (f"around {when(rnd['next'])}." if rnd["next"] else "later than can be worked out.") + (f" The last full round ended {when(rnd['full'])}." if rnd["full"] else " No round has been finished yet.")]
+    if b:
+        x, k = b["jobs"], b["cars"]
+        out += ["", f"Low prices (up to ${say(b['max'])}): {STATE_TEXT[nation_state(x, b['state'])].lower()}. {say(x.get('read'))} of {say(x.get('planned'))} pages read, {say(k.get('cars'))} cards read, {say(k.get('saved'))} new saved, {say(k.get('opened'))} listings opened, {say(b['waiting'])} waiting to be opened, {say(b['noPrice'])} without a price on their card."
+                + (f" Its sites asked to be left alone, the first one until {when(b['nextRetry'])}." if b["nextRetry"] else ""),
+                f"Last read: every sedan {when(b['general'])}, hybrids {when(b['hybrid'])}, other models {when(b['others'])}."]
+    for s in n["sources"]:
+        # A time that has gone by isn't one it's still left alone until.
+        s = {**s, "nextRetry": s["nextRetry"] if (s["nextRetry"] or "") > now else None}
+        if s["why"] or (not s["tried"] and s["nextRetry"]):
+            out.append(f"- {SITE_NAME.get(s['id'], s['id'])}: {say(s['read'])} of {say(s['tried'])} pages read" + (f" ({WHY_NOT[s['why']]})" if s["why"] else "") + (f"; left alone until {when(s['nextRetry'])}" if s["nextRetry"] else "") + ".")
+    if n["waits"]:
+        out += ["", "Time since each site's searches were last read and saved. One never read has no time, so it's counted apart. Every region's own time is in the .json, under `nation`.", "",
+                "| Searches | Site | How many | Never read | Typical | Longest | Regions | Never read | Typical / longest | Waited longest | Last one's turn | Left alone until |", "|---|---|---|---|---|---|---|---|---|---|---|---|",
+                *wait_rows("All", n["waits"]), *wait_rows("Low prices", (b or {}).get("waits") or [])]
+    return out
+
+
 def markdown(r: dict) -> str:
     """The report in one page."""
     out = [f"# What the {when(r['slot'])} search covered", "",
@@ -647,6 +760,8 @@ def markdown(r: dict) -> str:
             say(x["distinct"]), say(o.get("submitted")), say(o.get("accepted"), o.get("submitted")), say(c.get("compared"), c.get("of")) if x["comparison"] else "not compared here" if x["lane"] == "market" else "unknown",
             say(d.get("doneNow"), d.get("promising")) if x["deep"] else "unknown"]), when(x["lastSuccess"]), when(x["next"]) if x["next"] else "-"]) + " |")
     out += ["", "The same car can be in two searches, so the rows don't add up to a number of cars. \"Deep checks done\" is out of the promising offers in line, older ones included."]
+    if r.get("nation"):
+        out += ["", "## The nationwide search", "", *nation_lines(r["nation"], r["ended"] or r["started"] or "")]
     sites = [f"- {LANE_NAME[x['lane']]}: {source_line(x, s)}" for x in r["lanes"] for s in x["sources"]]
     if sites:
         out += ["", "## By site", "", *sites]
@@ -757,6 +872,7 @@ class RunCoverage:
         self.key_of, self.print = key_of or (lambda u: u), say
         self.records: list[dict] = []
         self.lanes: dict[str, str] = {}
+        self.sent: dict[str, str] = {}  # which lane an offer came in with, for when its own page is opened
         self.base = {"run": time.strftime("%Y-%m-%d_%H%M", time.localtime(started)), "slot": slot_name(started), "worker": worker, "version": version if CODE.fullmatch(version) else "unknown"}
         self.file = self.runs / f"coverage-{self.base['slot']}-{self.base['run']}.jsonl"
         self.done = False
@@ -841,6 +957,14 @@ class RunCoverage:
         except Exception as e:
             self._trouble(e)
 
+    def nationwide(self, covered: dict, waits) -> None:
+        """The nationwide search's own account, once its part of the run is over. `waits`: asked for here, so an error in it stays here."""
+        try:
+            if not self.done and isinstance(covered, dict):
+                self._put(nation_record(covered, waits()))
+        except Exception as e:
+            self._trouble(e)
+
     def _id(self, url) -> str | None:
         return offer_id(self.key_of(url)) if isinstance(url, str) and url else None
 
@@ -865,7 +989,10 @@ class RunCoverage:
         items = [x for x in asked.get("items") or [] if isinstance(x, dict)]
         if not items:
             return
+        opened = all(x.get("p") == 1 for x in items)
         lane = asked["lane"] if asked.get("lane") in LANES else self._lane(asked.get("search"))
+        if opened and lane == "nationwide":
+            lane = self.sent.get(self._id(items[0].get("u")) or "", lane)
         ends = got.get("ends") if isinstance(got.get("ends"), list) and len(got["ends"]) == len(items) else None
         kept = {self.key_of(u) for u in got.get("kept") or [] if isinstance(u, str)}
         rows = []
@@ -880,8 +1007,10 @@ class RunCoverage:
                 code = "saved" if self.key_of(x.get("u") or "") in kept else "out:not-said"  # a VinVerdict from before `ends`
             else:
                 code = "unsaid"
+            if oid and not opened:
+                self.sent.setdefault(oid, lane)
             rows.append([oid or offer_id(f"no-link-{k}-{len(self.records)}"), site_of(x.get("u") or ""), code])
-        self._put({"kind": "sent", "lane": lane, "at": iso(time.time()), "items": rows, "added": _n(got.get("added")), **({"opened": True} if all(x.get("p") == 1 for x in items) else {})})
+        self._put({"kind": "sent", "lane": lane, "at": iso(time.time()), "items": rows, "added": _n(got.get("added")), **({"opened": True} if opened else {})})
 
     def _market(self, asked: dict, got: dict) -> None:
         self._add({"lane": "market", "items": asked.get("items")}, {**got, "kept": got.get("kept") if isinstance(got.get("kept"), list) else None})
