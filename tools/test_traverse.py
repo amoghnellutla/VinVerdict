@@ -476,6 +476,21 @@ class OnePage(Base):
         self.ctx.new_cdp_session(self.page).send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 1172, "deviceScaleFactor": 0, "mobile": False, "scale": 0.5})
         self.test_lists_side_by_side_each_to_its_own_end()
 
+    def test_a_press_that_landed_isnt_made_again(self):
+        self.page.set_content("<button id='b' onclick='window.n = (window.n || 0) + 1'>Load more</button>")
+        b = self.page.query_selector("#b")
+
+        class Slow:  # the press lands, then waits for an answer that doesn't come
+            def click(s, timeout):
+                b.click()
+                raise TimeoutError("Timeout exceeded")
+
+            def __getattr__(s, name):
+                return getattr(b, name)
+
+        tv.press(self.page, Slow())
+        self.assertEqual(self.page.evaluate("window.n"), 1)
+
     def test_a_load_more_button_that_does_nothing(self):
         site = Site()
         site.raw = lambda path: html(f'<h2>90 results</h2><ul>{"".join(card(i) for i in range(30))}</ul><button>Load more</button>')

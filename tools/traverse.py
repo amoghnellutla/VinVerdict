@@ -386,10 +386,18 @@ def year_first(t: str) -> str:
 
 
 def press(page, el, timeout: int = 2500) -> None:
-    """Presses a button as a person would: with the mouse, or from the keyboard where the mouse can't reach it."""
+    """Presses a button as a person would: with the mouse, or from the keyboard where the mouse can't reach it. Never twice:
+    a press that landed on a page slow to answer also ends in a timeout, and a second one would skip a page."""
+    el.evaluate("(e) => { window.__vvPressed = false; e.addEventListener('click', () => { window.__vvPressed = true; }, { once: true, capture: true }); }")
     try:
         el.click(timeout=timeout)
     except Exception:
+        try:
+            landed = page.evaluate("() => window.__vvPressed !== false")
+        except Exception:
+            landed = True  # the page is on its way to the next one
+        if landed:
+            return
         el.focus()
         if not el.evaluate("(e) => document.activeElement === e"):
             raise
