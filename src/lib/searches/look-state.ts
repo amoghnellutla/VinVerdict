@@ -44,20 +44,21 @@ function orderOf(rows: LookRow[], sort: LookSort): string[] {
  *  - pending      no accidents reported, something else missing; `pendingHigh` the ones over 200,000
  *  - first        "Check these first", when nothing is verified; taken out of the next one
  *  - unconfirmed  nobody has confirmed the history; `unpriced` the ones too few cars compare with, `worn` the ones over 200,000
+ *  - noprice      the ad's number can't be the price (a down payment), so nobody knows what it costs
  *  - waiting      costs too much for now
  */
-export type Part = "main" | "high" | "pending" | "pendingHigh" | "first" | "unconfirmed" | "unpriced" | "worn" | "waiting";
-export const PARTS: Part[] = ["main", "high", "pending", "pendingHigh", "first", "unconfirmed", "unpriced", "worn", "waiting"];
+export type Part = "main" | "high" | "pending" | "pendingHigh" | "first" | "unconfirmed" | "unpriced" | "noprice" | "worn" | "waiting";
+export const PARTS: Part[] = ["main", "high", "pending", "pendingHigh", "first", "unconfirmed", "unpriced", "noprice", "worn", "waiting"];
 export const PART_TEXT: Record<Part, string> = {
   main: "Have a look", high: "Higher mileage", pending: "No accidents reported · other checks pending", pendingHigh: "Higher mileage", first: "Check these first",
-  unconfirmed: "History unconfirmed", unpriced: "Price not judged yet", worn: "Higher mileage", waiting: SECTION_TEXT.waiting,
+  unconfirmed: "History unconfirmed", unpriced: "Price not judged yet", noprice: "Price not stated", worn: "Higher mileage", waiting: SECTION_TEXT.waiting,
 };
 
 /** How he left the board: all that's kept in the tab (keys and choices, nothing about a car). `shown`: the lists he opened. */
 export type LookPrefs = { filters: LookFilter[]; sort: LookSort; open: string | null; all: boolean; shown: Part[] };
-export const START: LookPrefs = { filters: [], sort: "default", open: null, all: false, shown: [] };
-/** Goes up when what's stored means something else. Version 1 (to 2027-01-01) had no number, a "Cash price" sort and a filter that changed which cars were listed. */
-const VERSION = 2;
+export const START: LookPrefs = { filters: [], sort: "default", open: null, all: false, shown: ["pending", "unconfirmed", "unpriced"] };
+/** Goes up when what's stored means something else. Version 1 (to 2027-01-01) had no number, a "Cash price" sort and a filter that changed which cars were listed. Since version 3 the two small groups start open, with the cars too few others compare with. */
+const VERSION = 3;
 const OLD_SORT: Record<string, LookSort> = { price: "cost" };
 
 export const writePrefs = (p: LookPrefs): string => JSON.stringify({ v: VERSION, ...p });
@@ -73,7 +74,7 @@ export function readPrefs(raw: string | null): LookPrefs {
       sort: SORTS.find((s) => s === (old && typeof v.sort === "string" ? OLD_SORT[v.sort] ?? v.sort : v.sort)) ?? START.sort,
       open: typeof v.open === "string" ? v.open : null,
       all: v.all === true,
-      shown: old ? (v.waiting === true ? ["waiting"] : []) : PARTS.filter((p) => Array.isArray(v.shown) && v.shown.includes(p)),
+      shown: old ? [...START.shown, ...(v.waiting === true ? ["waiting" as const] : [])] : PARTS.filter((p) => Array.isArray(v.shown) && v.shown.includes(p)),
     };
   } catch {
     return START;
@@ -86,7 +87,7 @@ export function partOf(r: LookRow, filters: LookFilter[]): Part | null {
   if (r.section === "look") return r.high ? "high" : "main";
   if (r.section === "waiting") return "waiting";
   if (r.group === "pending") return r.high ? "pendingHigh" : "pending";
-  if (r.group === "unconfirmed") return r.first ? "first" : r.high ? "worn" : r.unpriced ? "unpriced" : "unconfirmed";
+  if (r.group === "unconfirmed") return r.first ? "first" : r.noPrice ? "noprice" : r.high ? "worn" : r.unpriced ? "unpriced" : "unconfirmed";
   return null;
 }
 /** Lists always in sight. The others count as seen once he opens them. */
@@ -151,7 +152,7 @@ export function refreshed(prev: LookList, view: LookView, p: LookPrefs): LookLis
     const next = latest.get(r.key);
     const now = next ? partOf(next, p.filters) : null;
     // Overtaken in "Check these first", it's still listed just below: no news, unless he was reading it.
-    if (!part || now === part || (now && p.open !== r.key && part === "first" && now === "unconfirmed")) return [];
+    if (!part || now === part || (now && p.open !== r.key && ((part === "first" && now === "unconfirmed") || (part === "unconfirmed" && now === "first")))) return [];
     const why = !next ? view.left[r.key] ?? "It isn't in the latest results" : partOf(next, []) !== partOf(r, []) ? wentTo(next) : "It doesn't match your filters any more";
     return [{ key: r.key, name: r.name, why, report: r.report, part }];
   });

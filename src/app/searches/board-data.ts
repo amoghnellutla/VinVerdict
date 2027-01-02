@@ -26,6 +26,9 @@ import { listingKey } from "@/lib/searches/run-view";
 import { listCollectorRuns, listFound, listSearches, listTraining, vinSightings } from "@/lib/searches/store";
 import { profileRule, searchRule, type ValueRule } from "@/lib/searches/target";
 import { vinInfo } from "@/lib/searches/vin-info";
+import { ownDeeps } from "@/lib/searches/own-deep";
+import { signatures } from "@/lib/searches/signature";
+import { keptFor } from "@/lib/kept";
 
 /**
  * What Best so far, the run card and a car's report are worked out from, read once a request (React `cache`), shared
@@ -48,9 +51,31 @@ const once = (make: () => ValueRule) => {
  * twins), from what's stored only. Shared by "Best for you" and the last run's card in one request (React `cache`).
  */
 /** The market table's last 90 days, read once a request (each generation's asking prices). */
-export const genRowsOnce = cache(() => listGenRows(90));
+export const genRowsOnce = cache(async () => {
+  const sig = await signedOnce();
+  // Ninety days of asking prices: a run's few new ones don't move their middle, so they're read again every half hour.
+  return sig ? keptFor(`market|${sig.who}`, "", () => listGenRows(90), (v) => (v.ok ? 30 * 60_000 : 0)) : listGenRows(90);
+});
+
+/** What's stored, as it stands now (lib/searches/signature), once a request: what was worked out from the same is used again. */
+const signedOnce = cache(async () => {
+  const s = await searchesOnce();
+  return s.ok ? signatures(s.value.map((x) => x.id)) : null;
+});
+const searchesOnce = cache(() => listSearches());
 
 export const reviewActive = cache(async (searches: SavedSearch[]) => {
+  const [sig, mine] = await Promise.all([signedOnce(), rulesOnce()]);
+  if (!sig) return reviewNow(searches);
+  const whole = (items: Awaited<ReturnType<typeof reviewNow>>) => {
+    const rows = items.flatMap((i) => i.reviewed);
+    // A read that failed is tried again on the next page; VINs NHTSA hasn't answered for, in a minute.
+    return !rows.length || rows.some((r) => r.unread) ? 0 : rows.some((r) => r.vinStatus === "no-answer") ? 60_000 : 5 * 60_000;
+  };
+  return keptFor(`review|${sig.who}`, JSON.stringify([sig.his, sig.runs, searches.map(({ lastDealerRun: _d, lastCollectorRun: _c, ...s }) => { void _d; void _c; return s; }), mine]), () => reviewNow(searches), whole, sig.cars);
+});
+
+async function reviewNow(searches: SavedSearch[]) {
   // With the nationwide profile on every search is read: one left out would keep every car from being a pick (`missed`).
   const policy = policyFor(searches);
   const active = searches.filter((s) => s.active).slice(0, policy ? undefined : 5);
@@ -115,14 +140,17 @@ export const reviewActive = cache(async (searches: SavedSearch[]) => {
   const priced = await withWorth(items.flatMap((i) => i.reviewed), { zip, prefs, now, fuelPrice });
   let at = 0;
   return items.map(({ input, ...i }) => ({ ...i, reviewed: priced.slice(at, (at += i.reviewed.length)), rule: once(() => profileRule({ ...input, reviewed: priced, prefs, zip, fuelPrice })) }));
-});
+}
 
 /** The collector's last 5 run reports, and his saved rules, read once a request. */
-export const runsOnce = cache(() => listCollectorRuns(6));
+export const runsOnce = cache(async () => {
+  const sig = await signedOnce();
+  return sig ? keptFor(`runs|${sig.who}`, sig.runs, () => listCollectorRuns(6), (v) => (v.ok ? 10 * 60_000 : 0)) : listCollectorRuns(6);
+});
 export const rulesOnce = cache(() => myRulesAction());
 /** His buyer policy, or null while it's off (lib/profile/policy). */
 export const policyOnce = cache(async () => {
-  const s = await listSearches();
+  const s = await searchesOnce();
   return s.ok ? policyFor(s.value) : null;
 });
 /** The collector's ledger of re-opened listing pages, from its stored run reports (each listing's newest check). */
@@ -136,9 +164,12 @@ export const ledgerOnce = cache(async () => {
  * stored runs (the collector re-sends each for a week), with his saved rules applied again: they always win.
  */
 export const deepAnswers = cache(async () => {
-  const [r, mine, policy] = await Promise.all([runsOnce(), rulesOnce(), policyOnce()]);
+  const [r, mine, policy, own] = await Promise.all([runsOnce(), rulesOnce(), policyOnce(), ownDeeps()]);
   // His rules couldn't be read: no answer counts (a deep check judged without them could back a car they rule out).
-  return newestAnswers(r.ok && mine ? r.value.flatMap((run) => cleanDeepList(run.report.deep)).map((d) => withRules(d, rulesUnder(policy, mine?.rules ?? null))) : []);
+  const pc = r.ok ? r.value.flatMap((run) => cleanDeepList(run.report.deep)) : [];
+  // One he asked for here reads what's stored, not the page: it never stands over the PC's own reading of the same listing at the same price.
+  const asked = own.filter((d) => !pc.some((x) => x.key === d.key && x.price === d.price && x.done?.pageRead === true));
+  return newestAnswers(r.ok && mine ? [...pc, ...asked].map((d) => withRules(d, rulesUnder(policy, mine?.rules ?? null))) : []);
 });
 
 /** The deep checks as links, by listing, VIN and the VIN's other found listings, for cars known only by an address. A failed read adds none. */

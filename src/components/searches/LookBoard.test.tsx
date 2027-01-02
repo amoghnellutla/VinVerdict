@@ -25,13 +25,14 @@ const seven = ["A", "B", "C", "D", "E", "F", "G"].map((k) => lookRow(k));
 const names = (html: string) => [...html.matchAll(/<h[34] class="min-w-0[^>]*>([^<]+)</g)].map((m) => m[1].slice(-1)).join("");
 
 describe("Have a look", () => {
-  it("seven cars: three shown, all seven reachable, the count is the cars", () => {
-    const html = draw(lookView(seven));
-    expect(names(html)).toBe("ABC");
-    expect(text(html)).toContain("Have a look 7 cars");
-    expect(text(html)).toContain("Show all (7)");
-    expect(names(draw(lookView(seven), { all: true }))).toBe("ABCDEFG");
-    expect(text(draw(lookView(seven.slice(0, 3))))).not.toContain("Show all");
+  it("twelve cars: ten shown, all twelve reachable, the count is the cars", () => {
+    const twelve = [..."ABCDEFGHIJKL"].map((k) => lookRow(k));
+    const html = draw(lookView(twelve));
+    expect(names(html)).toBe("ABCDEFGHIJ");
+    expect(text(html)).toContain("Have a look 12 cars");
+    expect(text(html)).toContain("Show all (12)");
+    expect(names(draw(lookView(twelve), { all: true }))).toBe("ABCDEFGHIJKL");
+    expect(text(draw(lookView(seven)))).not.toContain("Show all");
   });
 
   it("a closed row: car, its price with fees and what that leaves out, miles first, its evidence, its listing, its report and one button", () => {
@@ -142,10 +143,23 @@ describe("Have a look", () => {
     expect(t).toContain("Excluded : A record says rental use.");
     expect(t).toContain("An excluded one isn't a recommendation.");
   });
-  it("a long list shows twenty, then twenty more: never every car at once", () => {
+  it("a long list shows 25, then the rest at a tap: never every car at once", () => {
     const html = draw(lookView(Array.from({ length: 45 }, (_, k) => lead(String(k)))), { shown: ["unconfirmed"] });
-    expect(html.match(/<h3/g)).toHaveLength(20);
-    expect(text(html)).toContain("Show 20 more (25 not shown)");
+    expect(html.match(/<h3/g)).toHaveLength(25);
+    expect(text(html)).toContain("Show 20 more (20 not shown)");
+  });
+
+  it("the nationwide cars are in a part of their own, and every row there has its place, its paste and its deep check", () => {
+    const at = { section: "investigating", group: "unconfirmed", fill: "2018 Toyota Yaris iA\nVIN X" } as const;
+    const html = renderToStaticMarkup(<LookBoard view={lookView([lookRow("A")])} nation={lookView([lookRow("N", { ...at, first: true }), lookRow("P", { ...at, noPrice: true, total: "Price not stated", totalNote: "the ad shows $895" })])} onWatch={onWatch} start={START} />);
+    const [own, nation] = html.split('<section id="nationwide-reliable"');
+    expect(text(own)).toContain("Nationwide: best reliable cars (2)");
+    expect(text(own)).not.toContain("Yaris iA N");
+    expect(text(nation)).toMatch(/Nationwide: best reliable cars 2 cars.*Check these first.*Yaris iA N.*Price not stated 1/);
+    expect(text(nation)).toContain("Price not stated the ad shows $895");
+    expect(nation.match(/>Deep check</g)).toHaveLength(2);
+    expect(nation.match(/href="\/#listing=/g)).toHaveLength(2);
+    expect(html.match(/<section class="card"/g)).toHaveLength(1);
   });
 
   it("filters that hide everything say so, with one way back", () => {

@@ -221,7 +221,7 @@ describe("Facebook bait without miles (real run, Dec 2026)", () => {
     const r = reviewFound([...dealers, bait], search, { vins: {}, sightings: [], now: NOW });
     const b = r.find((x) => x.id === 1)!;
     expect(b.stop).toBe(true);
-    expect(b.flags.find((f) => f.level === "stop")!.text).toMatch(/too cheap to trust/);
+    expect(b.flags.find((f) => f.level === "stop")!.text).toMatch(/can.t be what this car costs/);
     expect(r[r.length - 1].id).toBe(1);
   });
 });

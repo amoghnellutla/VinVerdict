@@ -15,9 +15,10 @@ export const COLLECTOR_CUT = 500;
 /**
  * Every row, a page at a time, each page starting after the last row's id (a row added or updated meanwhile never shifts
  * a page). Done at the exact count the first page gave, or at an empty page; a failed page or more than `max` rows is an
- * error, never part of the rows.
+ * error, never part of the rows. `at`: the same list from a place in it: the pages after the first are then asked for together,
+ * and read one after another only when what came isn't every row (one was taken off or added in between).
  */
-export async function readAll<T extends { id: number }>(page: (after: number | null) => PromiseLike<Answer>, max = 20_000): Promise<{ rows: T[]; error: null } | { rows: null; error: Err }> {
+export async function readAll<T extends { id: number }>(page: (after: number | null) => PromiseLike<Answer>, max = 20_000, at?: (from: number, to: number) => PromiseLike<Answer>): Promise<{ rows: T[]; error: null } | { rows: null; error: Err }> {
   const rows: T[] = [];
   let total: number | null = null;
   while (rows.length < max) {
@@ -25,6 +26,11 @@ export async function readAll<T extends { id: number }>(page: (after: number | n
     if (r.error || !Array.isArray(r.data)) return { rows: null, error: r.error ?? { message: "no rows in the answer" } };
     if (!rows.length) total = r.count ?? null;
     rows.push(...(r.data as T[]));
+    if (at && rows.length === PAGE && total != null && total > PAGE && total <= max) {
+      const rest: Answer[] = await Promise.all(Array.from({ length: Math.ceil(total / PAGE) - 1 }, (_, k) => at((k + 1) * PAGE, (k + 2) * PAGE - 1)));
+      const all: Map<number, T> = new Map([...rows, ...rest.flatMap((x) => (!x.error && Array.isArray(x.data) ? (x.data as T[]) : []))].map((x) => [x.id, x]));
+      if (all.size === total) return { rows: [...all.values()], error: null };
+    }
     if (!r.data.length || (total != null && rows.length >= total)) return { rows, error: null };
   }
   return { rows: null, error: { message: `more than ${max} rows` } };

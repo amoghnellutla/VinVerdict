@@ -476,3 +476,11 @@ The server checks a page's cards against the saved ones by address (`savedAt`, `
 
 ## Have a look (`lib/searches/place.ts`, `look-rank.ts`, `look.ts`)
 `place.ts` decides a car's section and group, `look-rank.ts` the order (versioned, 40/15/30/15, a clearly better car first), and `look.ts` builds the rows. `inBoardOrder` is the one order for the board, Ask about your cars, reports and alerts; `look-where.ts` gives all of them the same cost at home. `look-report.ts` writes have-a-look-audit.md and fails when surfaces disagree, a no-accident record has no place, a positive label has no stored report, or the low-budget search is missing. `LEAD_MILES` (130,000) is both the line for an earlier deep check and for "Check these first".
+
+**Two parts, one place per car** (2027-01-02). `app/searches/load.ts` `lookParts` builds two `lookView`s: his own searches' cars, and the ones only the marker search found that are on his list (`profile/seeds.ts` `notSearched`). `above` holds the cars the page already shows under Best so far; they are matched by `carNames` (the VIN and every address) and not listed again. Only the first 40 rows of a list carry everything (`WHOLE`); the rest link to their report.
+
+**A price that isn't one** (`real-price.ts`). `priceReader(rows)` learns what each model asks for its age and miles from the cars themselves and returns `NotPrice` for a number far under (or over) it. `reviewFound` sets `notPrice`; the price models, comparisons, costs, drops and messages all leave such a number out.
+
+**Deep check from the website** (`own-deep.ts`, `actions/deep-check.ts`, `DeepCheckButton.tsx`). Runs `deepCheck` on the stored listing, without opening its page, and keeps the answer in `found_listings.track.deep`, cut to fit (`own-deep-size.ts`). `deepAnswers` reads it with the PC's; the PC's own reading of the page at the same price wins.
+
+**Speed** (`lib/kept.ts`, `searches/signature.ts`). The reviewed cars stay in the server's memory for up to five minutes and only while a few small reads show that nothing changed. NHTSA's batch decode uses `fetch` with `force-cache`, because "use cache" entries don't outlive a release.

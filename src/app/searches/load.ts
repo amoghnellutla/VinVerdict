@@ -9,9 +9,10 @@ import { NO_FACTS } from "@/lib/profile/facts";
 import { underPause } from "@/lib/profile/guard-store";
 import { factsWith, PARTS, type ProfileParts } from "@/lib/profile/parts";
 import { isProfileSearch, policyFor } from "@/lib/profile/policy";
+import { notSearched } from "@/lib/profile/seeds";
 import { profileBoard, type ProfileBoard, type ProfileInput } from "@/lib/profile/view";
 import { optionsOf } from "@/lib/searches/car-options";
-import { lookView, type Target } from "@/lib/searches/look";
+import { carNames, lookView, ownAndNation, type Target } from "@/lib/searches/look";
 import { lookAudit, type LookAuditInput } from "@/lib/searches/look-report";
 import { whereOf } from "@/lib/searches/look-where";
 import type { LookView } from "@/lib/searches/look-types";
@@ -63,6 +64,7 @@ export async function loadProfile(searches: SavedSearch[], parts: ProfileParts =
   })();
   const audit = runs.ok ? auditOf(runs.value.map((r) => r.report)) : null;
   const input: ProfileInput = {
+    his: (x) => !isProfileSearch(searches.find((s) => s.id === x.search.id) ?? { make: "", model: "" }) || onList(x, b.now),
     policy, now: b.now, decided, ranked: b.view.ranked, facts: of, sources, coverage: b.view.coverage,
     options: (r) => optionsOf(r, b.deep, b.now),
     until: (key) => b.view.picks.find((p) => p.key === key)?.until ?? null,
@@ -81,8 +83,27 @@ export { LOOK_ON } from "@/lib/searches/look-flag";
  * `target`: the price a car that asks too much would pass at, by its own search's rule (lib/searches/target). Its order is
  * the same with and without the nationwide policy (lib/searches/look-rank).
  */
-export function lookOf(b: Awaited<ReturnType<typeof loadBoard>>, next: string | null = null, target: (x: Grouped) => Target | null = b.target): LookView {
-  return lookView({ decided: b.view.groups.every, now: b.now, next, target, where: b.where, queued: b.queued });
+export function lookOf(b: Awaited<ReturnType<typeof loadBoard>>, next: string | null = null, target: (x: Grouped) => Target | null = b.target, decided: Grouped[] = b.view.groups.every, above?: ReadonlySet<string>): LookView {
+  return lookView({ decided, above, now: b.now, next, target, where: b.where, queued: b.queued, options: (r) => optionsOf(r, b.deep, b.now) });
+}
+
+/** A model and year on his reliable list. A hybrid whose ad doesn't say so stays: its own checks settle that. */
+const onList = (x: Grouped, now: Date) => !["model", "year"].includes(notSearched(x.r.car, x.r.car.adText ?? "", now) ?? "");
+
+/**
+ * The same board in two parts (the owner, 2027-01-02): the cars his own searches found, and under them, in a part of its own,
+ * the ones only the nationwide search of his reliable list did. A car both found is his own search's, with all its offers,
+ * so none is in both. `shown`: the keys of the cars the page already has above this, which aren't listed again (2027-01-02: one
+ * car was under Best so far and here). `nation` is null while the nationwide search is off.
+ */
+export function lookParts(b: Awaited<ReturnType<typeof loadBoard>>, searches: SavedSearch[], next: string | null = null, shown: string[] = []): { own: LookView; nation: LookView | null } {
+  const keys = new Set(shown);
+  const above = new Set(b.view.groups.every.filter((x) => carNames(x.r).some((k) => keys.has(k))).flatMap((x) => carNames(x.r)));
+  const wide = new Set(searches.filter(isProfileSearch).map((s) => s.id));
+  const [own, rest] = ownAndNation(b.view.groups.every, wide);
+  // Older searches kept models he never asked for: this part is his list, model and year, and nothing else.
+  const nation = rest.filter((x) => onList(x, b.now));
+  return { own: lookOf(b, next, b.target, own, above), nation: b.policy && wide.size ? lookOf(b, next, b.target, nation, above) : null };
 }
 
 /**

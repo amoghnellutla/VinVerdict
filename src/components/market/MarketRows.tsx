@@ -31,7 +31,7 @@ export function MarketRows({ rows, deep = {} }: { deep?: Record<string, DeepOpti
               Seen {day(x.firstSeen)}
               {day(x.lastSeen) !== day(x.firstSeen) ? ` to ${day(x.lastSeen)}` : ""}.
             </span>
-            <CarOptions className="" car={`${carName(x.car, { make: true })}, ${usd(x.price)}`} url={x.url} fill={carFill({ name: carName(x.car, { make: true }), price: x.price, miles: x.miles, vin: x.vin, place: where, url: x.url })} deep={linkedDeep(deep, x.url, x.vin)} />
+            <CarOptions className="" car={`${carName(x.car, { make: true })}, ${usd(x.price)}`} url={x.url} place={where ? false : null} fill={carFill({ name: carName(x.car, { make: true }), price: x.price, miles: x.miles, vin: x.vin, place: where, url: x.url })} deep={linkedDeep(deep, x.url, x.vin)} />
           </li>
         );
       })}

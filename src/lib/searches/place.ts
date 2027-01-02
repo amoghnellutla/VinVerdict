@@ -25,13 +25,14 @@ import { adWords } from "./ad-words";
 import { deepState, type DeepState } from "./deep-complete";
 import type { DeepShown } from "./deep-result";
 import { ageOf, confirmedWords, POLICY, type Decision } from "./eligibility";
+import { NOT_PRICE_FLAG } from "./real-price";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 
 export type Section = "best" | "look" | "waiting" | "investigating" | "excluded";
 /** Why it isn't further up, as a code: counts and tests go by it, people read the text. */
 export type PlaceCode =
   | "best" | "hard-fail" | "taken-down" | "use" | "owners" | "auction" | "service" | "damage"
-  | "review" | "not-confirmed" | "vin" | "link" | "miles" | "listing" | "records-unread" | "spec" | "conflict" | "price-open" | "fees" | "title" | "lien" | "research"
+  | "review" | "not-confirmed" | "vin" | "link" | "miles" | "listing" | "records-unread" | "spec" | "conflict" | "not-a-price" | "price-open" | "fees" | "title" | "lien" | "research"
   | "overpriced" | "accidents-open" | "price-unknown" | "policy-open" | "deep-open" | "price-check" | "better-car" | "wear";
 export type Need = { code: PlaceCode; text: string; /** What VinVerdict does about it by itself, or null when only he or the seller can. */ next: string; /** Two records disagree about which car this is, or about the same fact. */ apart?: true };
 export type Group = "pending" | "unconfirmed";
@@ -164,7 +165,8 @@ function missing({ r, decision: d, deep }: Car, now: Date): Need[] {
   // A summary on its page that names another VIN is another car's (a recommended one's, often): it proves nothing here.
   const own = (r.vin ?? r.car.vin ?? "").toUpperCase();
   if (own && [r, ...(r.merged ?? [])].some((x) => x.car.history?.vin && x.car.history.vin.toUpperCase() !== own)) disagree("conflict", "A history summary on its page is for another VIN", "Its page is read again");
-  if (d.price.doubt || d.price.twoSellers) disagree("price-open", d.price.doubt ?? d.price.note ?? "Two sellers list it", "Ask why the same VIN is listed twice");
+  if (r.notPrice) add("not-a-price", r.flags.find((f) => f.text.startsWith(NOT_PRICE_FLAG))?.text.replace(/ Ask for the full cash price$/, "") ?? "Its price isn't stated", "Ask for the full cash price");
+  else if (d.price.doubt || d.price.twoSellers) disagree("price-open", d.price.doubt ?? d.price.note ?? "Two sellers list it", "Ask why the same VIN is listed twice");
   else if (d.price.unsettled) add("price-open", d.price.note ?? "Its price isn't settled", "Ask for the cash price, itemized");
   if (bad("fees")) add("fees", "The dealer's fee isn't stated", "Its page is read again for it");
   // Under his nationwide policy its own title rule decides (a loan, who holds the title, how old the report may be).
@@ -291,9 +293,11 @@ const HOLDS = new Set<PlaceCode>(["review", "lien", "conflict", "records-unread"
 function groupOf(r: Reviewed, d: Decision, needs: Need[], titled: boolean): Group | null {
   // A price far under the others is a reason to check the title first. With no accidents on record that's the one thing missing; with nothing on record it's a warning.
   const risky = d.code === "title-risk" || r.titleRisk;
+  // A reported or disputed accident is never listed as one to look at, whatever else is missing (the owner, 2027-01-02).
+  if (d.accident.state === "reported" || d.accident.state === "conflict") return null;
   if (needs.some((n) => n.apart || (HOLDS.has(n.code) && !(d.code === "title-risk" && n.text === d.reason)))) return null;
   if (cleanRecord(d)) return "pending";
-  if (risky || r.maybeSold || r.stop || !r.car.miles || needs.some((n) => n.code === "link")) return null;
+  if (risky || r.maybeSold || (r.stop && !r.notPrice) || !r.car.miles || needs.some((n) => n.code === "link")) return null;
   // Not judged dear: a fair price or better, or too few cars like it to say. The second is said on its row and listed apart.
   return titled || r.tier !== "overpay" ? "unconfirmed" : null;
 }

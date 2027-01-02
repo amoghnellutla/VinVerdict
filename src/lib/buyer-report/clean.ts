@@ -67,6 +67,7 @@ function cleanAlt(v: unknown): Alt | null {
     note: text(a.note, 160),
     ...(typeof a.vin === "string" && /^[A-HJ-NPR-Z0-9]{17}$/i.test(a.vin) ? { vin: a.vin.toUpperCase() } : {}),
     ...(a.titleOnRecord === true ? { titleOnRecord: true } : {}),
+    ...(text(a.place, 80) ? { place: text(a.place, 80) } : {}),
   };
 }
 
@@ -118,6 +119,7 @@ export function cleanReport(raw: unknown): BuyerReport | null {
     // The listing's own address: https only (an http one is kept out, and the page just doesn't link it).
     url: https(r.url) ?? "",
     name: text(r.name, 120) || "This car",
+    ...(text(r.place, 80) ? { place: text(r.place, 80) } : {}),
     price,
     miles: whole(r.miles, 1_000_000),
     vin,

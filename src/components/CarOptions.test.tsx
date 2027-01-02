@@ -27,7 +27,7 @@ import type { CarReport } from "@/lib/searches/car-report";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
 // The chips open on a tap: here every group's cars are drawn with the real chip row's options.
 vi.mock("@/components/searches/RunControls", () => ({
-  LeftChips: ({ groups }: { groups: ChipGroup[] }) => <ul>{groups.flatMap((g) => g.cars.map((c) => <li key={c.key}><CarOptions car={c.text} url={c.url} fill={c.fill} deep={c.deepLink ?? null} /></li>))}</ul>,
+  LeftChips: ({ groups }: { groups: ChipGroup[] }) => <ul>{groups.flatMap((g) => g.cars.map((c) => <li key={c.key}><CarOptions car={c.text} url={c.url} place={c.place ?? null} fill={c.fill} deep={c.deepLink ?? null} /></li>))}</ul>,
   NotInterested: () => null,
 }));
 const { HeldBoard } = await import("./searches/HeldBoard");
@@ -36,6 +36,8 @@ const { RunFound } = await import("./searches/RunFound");
 
 const NOW = new Date("2026-12-25T18:00:00Z");
 const URL1 = "https://www.facebook.com/marketplace/item/123456/?ref=search&x=a%20b#frag";
+/** A car with no deep check has the button that runs it. */
+const BUTTON = ">Deep check<";
 const count = (html: string, s: string) => html.split(s).length - 1;
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 /** Every paste link's text, read the way the checker reads it. */
@@ -51,24 +53,24 @@ const found = { url: URL1, alsoOn: [], vin: null, price: 12_000, car: { year: 20
 
 describe("the three options on a car", () => {
   it("names the car in every link, and pastes the address when nothing more is known", () => {
-    const html = renderToStaticMarkup(<CarOptions car="2016 Camry <b>" url={URL1} deep={{ href: "/reports/car?vin=X#deep", note: null }} />);
-    expect(text(html).trim()).toBe("Open the listing : 2016 Camry &lt;b&gt; Deep check results : 2016 Camry &lt;b&gt; Paste in VinVerdict : 2016 Camry &lt;b&gt;");
+    const html = renderToStaticMarkup(<CarOptions place={null} car="2016 Camry <b>" url={URL1} deep={{ href: "/reports/car?vin=X#deep", note: null }} />);
+    expect(text(html).trim()).toBe("Location not stated Open the listing : 2016 Camry &lt;b&gt; Deep check results : 2016 Camry &lt;b&gt; Paste in VinVerdict : 2016 Camry &lt;b&gt;");
     expect(pasted(html)).toEqual([URL1]);
   });
-  it("no deep check: plain words, never a dead link; an incomplete one is linked and says so", () => {
-    const none = renderToStaticMarkup(<CarOptions car="c" url={URL1} deep={null} />);
-    expect(none).toContain("Not deep-checked yet");
+  it("no deep check: a button that runs it, never a dead link; an incomplete one is linked and says so", () => {
+    const none = renderToStaticMarkup(<CarOptions place={null} car="c" url={URL1} deep={null} />);
+    expect(none).toContain(BUTTON);
     expect(none).not.toContain("Deep check results");
-    expect(text(renderToStaticMarkup(<CarOptions car="c" url={URL1} deep={{ href: "/x#deep", note: "incomplete" }} />))).toContain("(incomplete)");
+    expect(text(renderToStaticMarkup(<CarOptions place={null} car="c" url={URL1} deep={{ href: "/x#deep", note: "incomplete" }} />))).toContain("(incomplete)");
   });
   it("a visitor's page says nothing about deep checks", () => {
-    expect(renderToStaticMarkup(<CarOptions car="c" url={URL1} />)).not.toMatch(/deep/i);
+    expect(renderToStaticMarkup(<CarOptions place={null} car="c" url={URL1} />)).not.toMatch(/deep/i);
   });
   it("only a web address becomes a link; a taken-down car keeps its options and says so", () => {
-    const bad = renderToStaticMarkup(<CarOptions car="c" url="javascript:alert(1)" deep={null} />);
+    const bad = renderToStaticMarkup(<CarOptions place={null} car="c" url="javascript:alert(1)" deep={null} />);
     expect(bad).not.toContain("<a ");
     expect(bad).not.toContain("javascript");
-    const gone = renderToStaticMarkup(<CarOptions car="c" url={URL1} deep={null} gone />);
+    const gone = renderToStaticMarkup(<CarOptions place={null} car="c" url={URL1} deep={null} gone />);
     expect(gone).toContain("Taken down");
     expect(count(gone, "<a ")).toBe(2);
   });
@@ -136,7 +138,8 @@ describe("every surface gives every car its options", () => {
       expect(pasted(html), k).toContain(`fill ${k}`);
     }
     expect(count(html, "Deep check results")).toBe(1);
-    expect(count(html, "Not deep-checked yet")).toBe(keys.length - 1);
+    // One has its answer, and one taken down has nothing left to check.
+    expect([count(html, BUTTON), count(html, "Not deep-checked yet")]).toEqual([keys.length - 2, 1]);
     expect(count(html, "Taken down")).toBe(1);
     expect(html).toContain("Paste a report");
   });
@@ -155,7 +158,7 @@ describe("every surface gives every car its options", () => {
     const cars = view.worth.length + view.askTitle.length + view.left.reduce((n, g) => n + g.cars.length, 0);
     expect(cars).toBeGreaterThan(1);
     expect(pasted(html)).toHaveLength(cars);
-    expect(count(html, "Deep check results") + count(html, "Not deep-checked yet")).toBe(cars);
+    expect(count(html, "Deep check results") + count(html, BUTTON)).toBe(cars);
     expect(count(html, "Deep check results")).toBe(1);
   });
   it("a search's results: every car, in every list, and an auction lot", () => {
@@ -167,7 +170,7 @@ describe("every surface gives every car its options", () => {
     // One link that opens each card's listing, and its options with it.
     expect(count(html, "Open the listing")).toBeGreaterThan(0);
     expect(pasted(html)).toHaveLength(count(html, "Open the listing") + count(html, "No link to its listing") + 1);
-    expect(count(html, "Deep check results") + count(html, "Not deep-checked yet")).toBe(pasted(html).length);
+    expect(count(html, "Deep check results") + count(html, BUTTON)).toBe(pasted(html).length);
     expect(html).toContain("Open the lot on GSA Auctions");
     expect(pasted(html).find((t) => t?.includes("gsaauctions"))).not.toContain("$500");
   });
@@ -177,7 +180,7 @@ describe("every surface gives every car its options", () => {
     expect(pasted(html)).toEqual(["2020 Camry, $13,300, 118k mi\nhttps://e.example/1", "2020 Camry, $13,300, 118k mi\nhttps://e.example/2"]);
     expect(html).toContain('id="deep-n2"');
     expect(html).toContain('href="#deep-n2"');
-    expect(count(html, "Not deep-checked yet")).toBe(1);
+    expect(count(html, BUTTON)).toBe(1);
   });
   it("the buyer's report: the car itself and each car beside it", () => {
     const report = buildReport(accordInput({}));
@@ -189,9 +192,9 @@ describe("every surface gives every car its options", () => {
   });
   it("the car's own report", () => {
     const rep: CarReport = { name: "2016 Camry", vin: null, revision: "1", at: NOW.toISOString(), pending: [], verdict: { outcome: "checking", head: "h", reasons: [], change: "c" }, price: null, topics: [], message: "" };
-    const html = renderToStaticMarkup(<CarReportView rep={rep} listing={{ url: URL1, fill: "facts", deepLink: null }} />);
+    const html = renderToStaticMarkup(<CarReportView rep={rep} listing={{ url: URL1, fill: "facts", deepLink: null, place: null }} />);
     expect(pasted(html)).toEqual(["facts"]);
-    expect(html).toContain("Not deep-checked yet");
+    expect(html).toContain(BUTTON);
   });
   it("the market table", () => {
     const x = { url: URL1, source: "s", vin: null, price: 1, miles: 2, car: found.car, prices: [], firstSeen: NOW.toISOString(), lastSeen: NOW.toISOString() } as never;

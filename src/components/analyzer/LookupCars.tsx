@@ -23,7 +23,7 @@ export function PricesOnly() {
 export const carTitle = (c: MarketCar) => carName(c);
 /** A found car's options: open it, or paste it in the box at the top of this page. */
 export const Options = ({ c, children }: { c: MarketCar; children?: ReactNode }) => (
-  <CarOptions car={carTitle(c)} url={c.url} fill={carFill({ name: carTitle(c), price: c.price, miles: c.miles, vin: c.vin, place: [c.city, c.state].filter(Boolean).join(", "), url: c.url })}>{children}</CarOptions>
+  <CarOptions car={carTitle(c)} url={c.url} place={[c.city, c.state].filter(Boolean).join(", ") || null} fill={carFill({ name: carTitle(c), price: c.price, miles: c.miles, vin: c.vin, place: [c.city, c.state].filter(Boolean).join(", "), url: c.url })}>{children}</CarOptions>
 );
 
 /** Where a car's out-the-door cost and distance come from (the buyer's state and ZIP). */

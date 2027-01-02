@@ -16,7 +16,7 @@ const TONE: Record<CarReport["verdict"]["outcome"], string> = { best: "text-good
 const QUICK = new Set<Topic["id"]>(["decision", "value", "history", "budget", "dealer"]);
 
 /** `listing`: the car's own listing, its paste and its deep check, for its options under the name. `until`: how long a "best" answer holds on a page left open. */
-export function CarReportView({ rep, until = null, attach, listing }: { rep: CarReport; until?: string | null; attach?: ReactNode; listing: { url: string; fill?: string; deepLink: DeepOption | null; taken?: boolean } }) {
+export function CarReportView({ rep, until = null, attach, listing }: { rep: CarReport; until?: string | null; attach?: ReactNode; listing: { url: string; fill?: string; deepLink: DeepOption | null; taken?: boolean; place: string | null } }) {
   const at = new Date(rep.at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York", timeZoneName: "short" });
   return (
     <>
@@ -27,7 +27,7 @@ export function CarReportView({ rep, until = null, attach, listing }: { rep: Car
         </p>
         <h1 className="mt-1 text-2xl font-semibold [text-wrap:balance]">{rep.name}</h1>
         {rep.vin && <p className="nums text-sm text-muted [overflow-wrap:anywhere]">VIN {rep.vin}</p>}
-        <CarOptions car={rep.name} url={listing.url} fill={listing.fill} deep={listing.deepLink} gone={listing.taken} />
+        <CarOptions car={rep.name} url={listing.url} place={listing.place} fill={listing.fill} deep={listing.deepLink} gone={listing.taken} />
         <WhileCurrent until={until}>
         <p className={`report-verdict mt-3 text-xl font-semibold ${TONE[rep.verdict.outcome]}`}>{rep.verdict.head}</p>
         <ul className="mt-1 list-disc pl-5">

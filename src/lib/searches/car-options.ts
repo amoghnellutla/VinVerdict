@@ -64,5 +64,8 @@ export function listingFill(r: Pick<Reviewed, "url" | "vin" | "car" | "price">):
   return [text, vin && !text.toUpperCase().includes(vin.toUpperCase()) ? `VIN ${vin}` : "", text.includes(r.url) ? "" : r.url].filter(Boolean).join("\n");
 }
 
-/** The three options of a found car, for a row drawn from it. */
-export const optionsOf = (r: Pick<Reviewed, "url" | "alsoOn" | "vin" | "car" | "price" | "gone">, deep: DeepAnswers, now: Date) => ({ fill: listingFill(r), deepLink: deepOption(r, deep, now), taken: !!r.gone });
+/** Where a listing says the car is sold ("Raleigh, NC"), or null when it doesn't. */
+export const placeSold = (c: { city?: string | null; state?: string | null }): string | null => [c.city, c.state].map((t) => t?.trim()).filter(Boolean).join(", ") || null;
+
+/** The options of a found car, and where it's sold, for a row drawn from it. */
+export const optionsOf = (r: Pick<Reviewed, "url" | "alsoOn" | "vin" | "car" | "price" | "gone">, deep: DeepAnswers, now: Date) => ({ fill: listingFill(r), deepLink: deepOption(r, deep, now), taken: !!r.gone, place: placeSold(r.car) });

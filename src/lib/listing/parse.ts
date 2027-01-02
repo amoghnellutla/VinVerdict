@@ -1033,7 +1033,7 @@ function findAdMpg(text: string): { city: number; hwy: number } | null {
 const US_STATES = "AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY";
 const PLACE_LINE = new RegExp(String.raw`^(?:(?:listed .{0,30}? )?in )?([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,3}), (${US_STATES})$`);
 /** A line that is only a place ("San Jose, CA", "Listed 2 weeks ago in Edison, NJ") among the ad's first 15 lines. */
-function findPlace(raw: string): string | null {
+export function findPlace(raw: string): string | null {
   for (const line of raw.split(/\r?\n/).slice(0, 15)) {
     const m = PLACE_LINE.exec(line.trim().replace(/^listed/i, "listed"));
     if (m) return `${m[1]}, ${m[2]}`;

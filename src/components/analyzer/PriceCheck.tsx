@@ -484,6 +484,7 @@ function SimilarCars({ comps }: { comps: Comp[] }) {
               className="basis-full"
               car={`${[c.year, c.trim].filter(Boolean).join(" ")}, ${fmt(c.price)}`}
               url={c.url}
+              place={c.city ? false : c.state || null}
               fill={carFill({ name: [c.year, c.trim].filter(Boolean).join(" "), price: c.price, miles: c.miles, vin: c.vin, place: [c.city, c.state].filter(Boolean).join(", "), url: c.url })}
               gone={c.sold}
             />

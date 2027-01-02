@@ -6,6 +6,7 @@ import { createSupabase } from "@/lib/supabase/server";
 import type { Result } from "@/lib/searches/store";
 import { MARKET_MODELS } from "./rows";
 import type { GenRow } from "@/lib/searches/generation-price";
+import { priceReader } from "@/lib/searches/real-price";
 
 /**
  * Reading the market table (supabase/migrations/20261209b_market_listings.sql) with the owner's session; RLS keeps
@@ -25,6 +26,13 @@ export type MarketListing = {
   prices: { price: number; at: string }[];
   firstSeen: string;
   lastSeen: string;
+};
+
+/** Without the numbers that can't be prices: no middle, range or count is ever worked out from a down payment. */
+const realRows = (rows: GenRow[]): GenRow[] => {
+  const at = (r: GenRow) => ({ price: r.price, car: { make: r.make, model: r.model, year: r.year, miles: r.miles, hybrid: null } });
+  const not = priceReader(rows.map(at));
+  return rows.filter((r) => !not(at(r)));
 };
 
 const notSetUp = (e: { code?: string; message?: string }) => e.code === "42P01" || e.code === "PGRST205" || /market_listings/.test(e.message ?? "");
@@ -68,23 +76,23 @@ export async function listGenRows(days = 90, limit = 20_000): Promise<Result<Gen
   const db = await createSupabase();
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   // Supabase answers at most 1,000 rows a request: read in pages (in a fixed order), or the prices would rest on an
-  // arbitrary first thousand once the table is bigger.
+  // arbitrary first thousand once the table is bigger. The pages after the first together, by the count the first gave.
   const PAGE = 1_000;
-  const data: Record<string, unknown>[] = [];
-  for (let from = 0; from < limit; from += PAGE) {
-    const r = await db
-      .from("market_listings")
-      .select("url, vin, make, model, year, price, miles, cleanTitle:car->cleanTitle, accident:car->accident, adText:car->>adText, fee:car->fee")
-      .gte("last_seen", since)
-      .order("url")
-      .range(from, Math.min(from + PAGE, limit) - 1);
-    if (r.error) return { ok: false, reason: notSetUp(r.error) ? "not-set-up" : "error" };
-    data.push(...((r.data ?? []) as Record<string, unknown>[]));
-    if ((r.data ?? []).length < PAGE) break;
-  }
+  const page = (from: number) => db
+    .from("market_listings")
+    .select("url, vin, make, model, year, price, miles, cleanTitle:car->cleanTitle, accident:car->accident, adText:car->>adText, fee:car->fee", from ? undefined : { count: "exact" })
+    .gte("last_seen", since)
+    .order("url")
+    .range(from, Math.min(from + PAGE, limit) - 1);
+  const first = await page(0);
+  const total = Math.min(first.count ?? 0, limit);
+  const got = [first, ...(await Promise.all(Array.from({ length: Math.max(0, Math.ceil(total / PAGE) - 1) }, (_, k) => page((k + 1) * PAGE))))];
+  const failed = got.find((r) => r.error)?.error;
+  if (failed) return { ok: false, reason: notSetUp(failed) ? "not-set-up" : "error" };
+  const data = got.flatMap((r) => (r.data ?? []) as Record<string, unknown>[]);
   return {
     ok: true,
-    value: (data as { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; cleanTitle: unknown; accident: unknown; adText: unknown; fee: unknown }[]).map((r) => ({
+    value: realRows((data as { url: string; vin: string | null; make: string; model: string; year: number; price: number; miles: number | null; cleanTitle: unknown; accident: unknown; adText: unknown; fee: unknown }[]).map((r) => ({
       url: r.url, vin: r.vin, make: r.make, model: r.model, year: r.year, price: r.price, miles: tooFewMiles(r.miles, r.year) ? null : r.miles,
       car: {
         cleanTitle: r.cleanTitle === true ? true : null,
@@ -92,7 +100,7 @@ export async function listGenRows(days = 90, limit = 20_000): Promise<Result<Gen
         adText: typeof r.adText === "string" ? r.adText : undefined,
         fee: storedFee(r.fee),
       },
-    })),
+    }))),
   };
 }
 
@@ -110,12 +118,13 @@ export type MarketCount = { label: string; total: number; cleanWords: number };
 /** How much comparison data there is, per family: all listings, and those whose listing or feed says clean title. */
 export async function marketCounts(): Promise<Result<MarketCount[]>> {
   const db = await createSupabase();
-  const out: MarketCount[] = [];
-  for (const m of MARKET_MODELS) {
-    const all = await db.from("market_listings").select("id", { count: "exact", head: true }).eq("make", m.make).eq("model", m.model);
-    if (all.error) return { ok: false, reason: notSetUp(all.error) ? "not-set-up" : "error" };
-    const clean = await db.from("market_listings").select("id", { count: "exact", head: true }).eq("make", m.make).eq("model", m.model).eq("car->>cleanTitle", "true");
-    out.push({ label: m.label, total: all.count ?? 0, cleanWords: clean.error ? 0 : (clean.count ?? 0) });
-  }
-  return { ok: true, value: out };
+  const got = await Promise.all(MARKET_MODELS.map(async (m) => {
+    const [all, clean] = await Promise.all([
+      db.from("market_listings").select("id", { count: "exact", head: true }).eq("make", m.make).eq("model", m.model),
+      db.from("market_listings").select("id", { count: "exact", head: true }).eq("make", m.make).eq("model", m.model).eq("car->>cleanTitle", "true"),
+    ]);
+    return { error: all.error, count: { label: m.label, total: all.count ?? 0, cleanWords: clean.error ? 0 : (clean.count ?? 0) } };
+  }));
+  const failed = got.find((x) => x.error)?.error;
+  return failed ? { ok: false, reason: notSetUp(failed) ? "not-set-up" : "error" } : { ok: true, value: got.map((x) => x.count) };
 }

@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CopyButton } from "@/components/CopyButton";
+import { DeepCheckButton } from "@/components/DeepCheckButton";
 import { ExternalLink } from "@/components/ExternalLink";
 import { usd } from "@/lib/format";
+import { pasteHref } from "@/lib/listing/paste";
 import { sentence } from "@/lib/profile/facts";
 import { watchShown, type Gone, type Part, type Saved } from "@/lib/searches/look-state";
 import type { LookRow } from "@/lib/searches/look-types";
 import { agoWords } from "@/lib/searches/until";
+import { AccidentButton } from "./AccidentButton";
 
 /** Saves or drops a watch on a stored listing. `message` is shown to him, so it says what to do. */
 export type OnWatch = (id: number, on: boolean) => Promise<{ ok: true } | { ok: false; message: string }>;
@@ -68,9 +71,11 @@ function Steps({ row, which }: { row: LookRow; which: React.ReactNode }) {
 }
 
 /** One car: closed, what it is, what it costs, one line about it and why it's here; open, the answers behind that and what he can do. */
-export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWatch }: {
+export function LookCar({ row, part, nested = false, open, panel, delivered, now, onToggle, onWatch }: {
   row: LookRow;
   part: Part;
+  /** In the nationwide part, whose own headings are one level down. */
+  nested?: boolean;
   open: boolean;
   /** The open part's id. */
   panel: string;
@@ -84,7 +89,9 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
   const [miles, ...rest] = delivered ? [...row.facts, row.sort.delivered == null ? "cost at home unknown" : `up to about ${usd(row.sort.delivered)} at home`] : row.facts;
   const lead = part === "first";
   // Under a heading of their own in two lists, right under the section's in the others.
-  const Name = lead || part === "pending" || part === "pendingHigh" ? "h4" : "h3";
+  const deeper = lead || part === "pending" || part === "pendingHigh";
+  const Name = nested ? (deeper ? "h5" : "h4") : deeper ? "h4" : "h3";
+  const paste = pasteHref(row.fill);
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
@@ -103,6 +110,9 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
             <Link href={row.report} prefetch={false} className={`link ${TARGET}`}><span>Full report{which}</span></Link>
           </>
         )}
+        {row.deep && <Link href={row.deep.href} prefetch={false} className={`link ${TARGET}`}><span>Deep check results{row.deep.note && ` (${row.deep.note})`}{which}</span></Link>}
+        {(!row.deep || row.deep.note) && <DeepCheckButton url={row.url} car={row.name} paste={paste} label={row.deep ? "Check again" : "Deep check"} className={TARGET} />}
+        <a href={paste} className={`link ${TARGET}`}><span>Paste in VinVerdict{which}</span></a>
         <button type="button" aria-expanded={open} aria-controls={panel} onClick={(e) => onToggle(e.currentTarget)} className={`${TARGET} gap-1.5 font-semibold hover:underline`}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={`motion-safe:transition-transform motion-safe:duration-150 ${open ? "rotate-180" : ""}`}>
             <path d="M3.5 6l4.5 4.5L12.5 6" />
@@ -116,6 +126,7 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
             <dl className="nums space-y-2">
               {row.answers.map((x) => <div key={x.q}><dt className="font-semibold">{x.q}</dt><dd>{x.a}</dd></div>)}
             </dl>
+            {row.brief && <p><Link href={row.report} prefetch={false} className={`link ${TARGET}`}><span>Its full report has the rest{which}</span></Link></p>}
             {row.target && <p className="nums">{row.target.text}</p>}
             {row.money !== row.total && <p className="nums">Price: {row.money}.</p>}
             {!lead && row.group && !(row.cleanHistory && row.titled) && <div className="flex flex-wrap items-center gap-x-6 gap-y-1"><Steps row={row} which={which} /></div>}
@@ -136,6 +147,7 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
               <Watch row={row} onWatch={onWatch} />
               {lead && <Link href={row.report} prefetch={false} className={`link ${TARGET}`}><span>Full report{which}</span></Link>}
+              {!row.cleanHistory && <AccidentButton id={row.id} car={row.name} className={TARGET} />}
               <Link href={row.pdf} prefetch={false} className={`link ${TARGET}`}><span>Download PDF{which}</span></Link>
             </div>
           </>

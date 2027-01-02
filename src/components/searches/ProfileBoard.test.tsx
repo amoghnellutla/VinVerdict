@@ -45,12 +45,12 @@ describe("the nationwide board on the page", () => {
     expect(t).toContain("Next search");
     expect(t).toContain("No search has finished yet");
     expect(t).toContain("What the last search covered isn't known.");
-    expect(t).toMatch(/Promising none Checking none Excluded none/);
+    expect(t).toMatch(/Closest to a pick none Checking none Excluded none/);
     expect(t).not.toMatch(/Best verified/);
   });
   it("long names wrap and huge counts are capped with the rest named", () => {
     const long = "Longunbrokentrimnamethatneverends".repeat(5);
-    const html = draw([{ serial: 405, trim: long }, ...Array.from({ length: GROUP_ROWS + 3 }, (_, k): Spec => ({ serial: 500 + k, trim: `C${k}`, gates: { owners: "pending" }, money: null }))]);
+    const html = draw([{ serial: 405, trim: long }, ...Array.from({ length: GROUP_ROWS + 3 }, (_, k): Spec => ({ serial: 500 + k, trim: `C${k}`, gates: { owners: "pending", identity: "pending" }, money: null }))]);
     expect(html).toContain(long);
     expect(html).toMatch(/<h3 class="[^"]*overflow-wrap:anywhere/);
     expect(text(html)).toContain("3 more not shown here.");

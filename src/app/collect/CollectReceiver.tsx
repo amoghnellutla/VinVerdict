@@ -72,6 +72,7 @@ export function CollectReceiver() {
                   className="basis-full"
                   car={[c.year, c.make, c.model].filter(Boolean).join(" ") || "Car"}
                   url={c.url}
+                  place={null}
                   fill={carFill({ name: [c.year, c.make, c.model].filter(Boolean).join(" "), price: c.price, miles: c.miles, vin: c.vin, url: c.url })}
                 />
               </li>

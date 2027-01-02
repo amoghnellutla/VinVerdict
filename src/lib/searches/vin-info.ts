@@ -32,7 +32,10 @@ export async function vinInfo(vins: string[], max = 60, budget = NHTSA_PAGE_BUDG
     const left = steady ? until - Date.now() : budget;
     // Out of time: the rest is "no answer" now and asked for again next time.
     if (steady && left <= 0) break;
-    decoded.push(...(await Promise.all(chunks.slice(i, i + step).map((c) => withinBudget(decodeVinBatch(c), left)))));
+    let refused = 0;
+    decoded.push(...(await Promise.all(chunks.slice(i, i + step).map((c) => withinBudget(decodeVinBatch(c).catch((e: unknown) => { if ([403, 429].includes((e as { status?: number })?.status ?? 0)) refused++; throw e; }), left)))));
+    // Every one refused, and none came from the cache: asking for the rest only keeps the door shut. They're asked for next time.
+    if (steady && refused === step) break;
   }
   const all = Object.assign({}, ...decoded.filter(Boolean)) as Awaited<ReturnType<typeof decodeVinBatch>>;
   for (const [norm, v] of byVin) {

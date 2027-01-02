@@ -6,6 +6,7 @@ import { useMemo, useState, useSyncExternalStore, type ChangeEvent } from "react
 import { EvidenceList } from "@/components/cars/EvidenceLines";
 import { CarOptions } from "@/components/CarOptions";
 import { mpgText, powertrainText } from "@/lib/cars/display";
+import { findPlace } from "@/lib/listing/parse";
 import { usdWithFee } from "@/lib/format";
 import { MAX_FINALISTS } from "@/lib/workspace/compare";
 import { importFile, load, maybeSameCar, merge, parseWorkspace, remove, save, setNote, WORKSPACE_KEY } from "@/lib/workspace/local";
@@ -139,7 +140,7 @@ export function MyList() {
                 <span className={`tag ml-2 ${LEVEL_TAG[c.level]}`}>{c.verdict}</span>
               </p>
               <EvidenceList e={evidenceOf(c)} />
-              <CarOptions car={c.title} url={c.details?.sourceUrl} fill={c.text} openLabel={c.details?.sourceUrl ? `Open the listing on ${host(c.details.sourceUrl)}` : undefined} />
+              <CarOptions car={c.title} url={c.details?.sourceUrl} place={c.text ? findPlace(c.text) : null} fill={c.text} openLabel={c.details?.sourceUrl ? `Open the listing on ${host(c.details.sourceUrl)}` : undefined} />
               {c.details?.deal && <p className="mt-1 text-sm font-semibold">{dealSummaryText(c.details.deal)}</p>}
               <label className="mt-3 block text-sm">
                 <span className="font-semibold">Your notes</span>

@@ -1,4 +1,5 @@
 /** What the board's browsable part is drawn from ("Have a look", 2026-12-30). Built on the server (./look), plain data: the page works nothing out about a car. */
+import type { DeepOption } from "./car-options";
 import type { Group, Section } from "./place";
 
 /** Another offer of the same car (same VIN): its own price and address, never mixed with the row's. */
@@ -15,6 +16,8 @@ export type LookRow = {
   high: boolean;
   /** Too few cars like it to judge its price: listed apart from the ones with a score. */
   unpriced: boolean;
+  /** The number on its ad can't be what it costs (a down payment): listed apart, and never with that number as its price. */
+  noPrice: boolean;
   /** One of "Check these first". */
   first: boolean;
   /** Only for an unconfirmed history. */
@@ -40,6 +43,11 @@ export type LookRow = {
   ask: string | null;
   /** The site whose page for this car is closed to automated visits, when it is. */
   closed: string | null;
+  /** What goes in the checker's paste box, and its deep check when one is kept. */
+  fill: string;
+  deep: DeepOption | null;
+  /** Far down a long list only what's missing is carried here; its report has the rest. */
+  brief: boolean;
   /** Short answers, for the open row. */
   answers: { q: string; a: string }[];
   /** The listing itself, and the link's words ("Open listing" and the site's name). */
@@ -57,7 +65,7 @@ export type LookRow = {
   watch: { at: string; text: string } | null;
   /** The stored listing the watch button is for. */
   id: number;
-  sort: { rank: number; price: number; /** Before taxes, a fee nobody stated counted at its most. */ cost: number; /** Miles from home. */ home: number | null; /** Estimated cost at home, in dollars, the high end; null when a part of it isn't known. */ delivered: number | null; miles: number | null; mpg: number | null; found: string };
+  sort: { rank: number; price: number; /** Before taxes, a fee nobody stated counted at its most; null when its price isn't stated. */ cost: number | null; /** Miles from home. */ home: number | null; /** Estimated cost at home, in dollars, the high end; null when a part of it isn't known. */ delivered: number | null; miles: number | null; mpg: number | null; found: string };
   /** A dated report shows no accidents. */
   cleanHistory: boolean;
   privateSeller: boolean;
@@ -91,9 +99,11 @@ export type LookView = {
   builtAt: string;
 };
 
-/** What the closed board shows before "Show all". */
-export const TOP_LOOK = 3;
+/** What the closed board shows before "Show all" (the owner, 2027-01-02: always more cars in sight). */
+export const TOP_LOOK = 10;
 /** What a group shows at a time once it's open, and the pending cars shown before that when nothing is verified. */
-export const MORE = 20;
-export const TOP_PENDING = 2;
+export const MORE = 25;
+export const TOP_PENDING = 10;
+/** The rows of each list that carry everything: the page would be megabytes with all of it for every car. */
+export const WHOLE = 40;
 export const TOP_BEST = 3;

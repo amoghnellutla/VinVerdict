@@ -29,7 +29,7 @@ import { Auctions, type AuctionsInfo } from "./Auctions";
 import { batteryFor, batteryText } from "@/lib/deal/battery";
 import { moreFor } from "@/lib/searches/more";
 import { REF } from "@/lib/sources";
-import { listingFill, type DeepOption } from "@/lib/searches/car-options";
+import { listingFill, placeSold, type DeepOption } from "@/lib/searches/car-options";
 import { checkText } from "@/lib/searches/check-text";
 import { ResearchPanel } from "@/components/research/ResearchPanel";
 import { listingFacts } from "@/lib/ai/research-facts";
@@ -55,7 +55,7 @@ type ModelInfo = { n: number; left: number; errorPct: number; trims: string[]; c
  * owner, 2026-12-26). `standing` is required, and a car without one counts as not checked.
  */
 export function SearchResults({ search, reviewed, standing, model = null, years = [], canResearch = false, auctions = null, researchOffFor = null, deepLinks = {} }: { search: SavedSearch; reviewed: Reviewed[]; /** Each row's standing, by its id. */ standing: Record<number, Standing>; model?: ModelInfo; years?: YearRow[]; canResearch?: boolean; auctions?: AuctionsInfo; researchOffFor?: string | null; /** Each deep-checked car's results, by its row. */ deepLinks?: Record<number, DeepOption> }) {
-  const options = (r: Reviewed, more?: ReactNode) => <CarOptions car={carName(r.car) || "this car"} url={r.url} fill={listingFill(r)} deep={deepLinks[r.id] ?? null} gone={!!r.gone}>{more}</CarOptions>;
+  const options = (r: Reviewed, more?: ReactNode) => <CarOptions car={carName(r.car) || "this car"} url={r.url} place={placeSold(r.car)} fill={listingFill(r)} deep={deepLinks[r.id] ?? null} gone={!!r.gone}>{more}</CarOptions>;
   const standingOf = (r: Reviewed) => standing[r.id] ?? NOT_CHECKED;
   const isBest = (r: Reviewed) => standingOf(r).best;
   const router = useRouter();

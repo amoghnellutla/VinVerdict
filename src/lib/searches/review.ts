@@ -15,7 +15,7 @@
 import { decide, POLICY, twinsByVin, type DecideContext } from "./eligibility";
 import type { DeepOf } from "./deep-lookup";
 import { byValue, HEAVY_USE_PER_YEAR, milesPerYear } from "@/lib/deal/insights";
-import { feeMoved } from "@/lib/deal/offers";
+import { notADrop } from "@/lib/deal/offers";
 import type { MarketCar } from "@/lib/deal/market";
 import { carName } from "@/lib/deal/market";
 import { isVinFormat, normalizeVin, vinCheckDigit } from "@/lib/vin";
@@ -32,6 +32,7 @@ import { listingCheck, type ListingCheck } from "./listing-check";
 import { nearMiss, stickyAdverse, whyNot, yearlyMiles, type SearchInput, type SearchMarket, type Track } from "./match";
 import { listingKey } from "./run-view";
 import { remember } from "./remember";
+import { LEAST, notPriceText, priceReader, type NotPrice } from "./real-price";
 import { isProfileSearch, NATIONWIDE_SEDAN } from "@/lib/profile/policy";
 import { decodedName, sameModel, type BuyerRow } from "@/lib/profile/spec";
 import type { Stamp } from "@/lib/profile/stamp";
@@ -288,6 +289,8 @@ export type Reviewed = FoundListing & {
   below: number | null;
   flags: Flag[];
   stop: boolean;
+  /** Its number can't be what the car costs (./real-price): a down payment, most often. Nothing is worked out from it, and its flag is a "stop". */
+  notPrice?: NotPrice;
   /** How much the price has come down since it was first seen (null: no drop). */
   drop: number | null;
   /** First found in the last 36 hours. */
@@ -497,7 +500,16 @@ export function reviewFound(
   // Kept from before the search's own filters: "clean title only" leaves these ads out, and a copy of the same car on
   // another site would never say why (2026-12-30: a 2017 Accord Hybrid branded on Craigslist, a good price on Autotrader).
   const branded = o.branded ?? found.filter(saysBranded);
-  const dealers = found.filter(dealersOwn);
+  const dealers = byLook(found.filter(dealersOwn));
+  const brandedLike = byLook(branded);
+  // What's known of each VIN elsewhere: looked up for every car below.
+  const seenOf = new Map<string, Sighting[]>();
+  for (const s of o.sightings) {
+    const same = seenOf.get(s.vin.toUpperCase());
+    if (same) same.push(s);
+    else seenOf.set(s.vin.toUpperCase(), [s]);
+  }
+  const sightingsFor = (v: string) => seenOf.get(v.toUpperCase()) ?? [];
   // Under the buyer policy only the model, the hybrid and the plug-in still say which cars belong here: a search's years,
   // price, miles and seller aren't requirements any more, and a branded title is shown as the reason it's out.
   const limits = o.buyer ? { ...search, minYear: 0, maxYear: 9_999, maxPrice: NATIONWIDE_SEDAN.hardPriceCeilingUsd, maxMiles: null, maxPerYear: null, seller: "all" as const, cleanTitle: false } : search;
@@ -514,7 +526,11 @@ export function reviewFound(
       return miss ? [{ ...f, car: { ...f.car, miss } }] : [];
     });
   }
-  const cars = found.map((f) => ({ ...f.car, price: f.price, url: f.url })) as MarketCar[];
+  const every = found.map((f) => ({ ...f.car, price: f.price, url: f.url })) as MarketCar[];
+  // Before anything is worked out from a price: a down payment shown as one teaches nothing and is compared with nothing.
+  const readPrice = priceReader(every.map((c) => ({ price: c.price, car: c })), now);
+  const notPrices = new Map(every.flatMap((c) => { const not = readPrice({ price: c.price, car: c }); return not ? [[c.url!, not] as const] : []; }));
+  const cars = every.filter((c) => !notPrices.has(c.url!));
   // The simple yardstick: the middle price, moved by miles and model year where those were measured.
   const yardstick = (cs: MarketCar[]) => {
     const withMiles = cs.filter((c) => c.miles != null && c.year != null);
@@ -624,6 +640,7 @@ export function reviewFound(
       measuredOf.set(c.url!, y.measured);
     }
   }
+  for (const c of byValue(every.filter((x) => notPrices.has(x.url!)), { middle: 1, miles: 0, year: 0 }, { per10kMiles: null, perYear: null })) valued.set(c.url!, { ...c, typical: null, below: null });
   // The trained price model (age, miles, trim, region, seller), when it's good enough: its typical price replaces the
   // simpler yardstick, so each car is judged against its own trim and region. Like for like: a car with a known dealer
   // fee by its price plus fee against the model of price plus fee; one whose fee isn't known by its asking price
@@ -636,7 +653,7 @@ export function reviewFound(
   for (const c of valued.values()) {
     const m = modelFor(c);
     // A car outside the years and miles the model learned from keeps the simpler yardstick (no extrapolating).
-    if (!m || outsideModel(m, c)) continue;
+    if (!m || notPrices.has(c.url!) || outsideModel(m, c)) continue;
     const t = predictPrice(m, { year: c.year, miles: c.miles, trim: c.trim, state: c.state, seller: c.seller }, now);
     if (t != null) {
       c.typical = t;
@@ -645,7 +662,7 @@ export function reviewFound(
   }
   // The yardstick for "too cheap to trust": the national picture from the last daily search, else the dealer prices
   // this search has found (MarketCheck: the cheapest in the US, so a low yardstick, never a harsh one).
-  const dealerPrices = found.filter((f) => !/facebook|craigslist/.test(f.source) && f.car.seller === "dealer").map((f) => f.price).sort((a, b) => a - b);
+  const dealerPrices = found.filter((f) => !/facebook|craigslist/.test(f.source) && f.car.seller === "dealer" && !notPrices.has(f.url)).map((f) => f.price).sort((a, b) => a - b);
   const ref: { p10: number; said: string } | null =
     search.market && search.market.n >= 5
       ? { p10: search.market.p10, said: `10% of ${search.market.n.toLocaleString("en-US")} similar cars for sale in the US are listed under ${usd(search.market.p10)}` }
@@ -690,15 +707,16 @@ export function reviewFound(
           // Agreeing on what little it decoded isn't a match: the year, make and model all have to be there.
           : info.year && info.make && info.model ? { level: "good", text: VIN_MATCH_TEXT } : { level: "check", text: `${VIN_PARTIAL_FLAG}: check the VIN on the car itself` });
       }
-      const elsewhere = o.sightings.filter((s) => s.vin === vin && s.url !== f.url);
+      const elsewhere = sightingsFor(vin).filter((s) => s.vin === vin && s.url !== f.url);
       /** On another listing, not this one's older link. */
       const others = elsewhere.filter((s) => listingKey(s.url) !== listingKey(f.url));
       // The owner's own history or NICB check is about the VIN, not one listing: a problem it found on any listing of
       // this VIN (any search) takes this one out too (overnight brief AS-02: a "problem" check on the dealer's listing
       // left its copy on another site, in the overlapping search, on Best so far).
-      const recorded = o.sightings.find((s) => s.vin === vin && (s.track?.history === "problem" || s.track?.nicb === "record"));
+      const recorded = sightingsFor(vin).find((s) => s.vin === vin && (s.track?.history === "problem" || s.track?.nicb === "record"));
       if (recorded && f.track?.history !== "problem" && f.track?.nicb !== "record") flags.push({ level: "stop", text: `Your ${recorded.track?.history === "problem" ? "history check" : "NICB VINCheck"} of this VIN (on another listing of it, ${recorded.source}) found a problem: skip it` });
-      const other = others.find((s) => Math.abs(s.price - f.price) >= 300);
+      // Another ad's down payment isn't this car's other price.
+      const other = others.find((s) => Math.abs(s.price - f.price) >= 300 && s.price >= LEAST * f.price);
       if (other) flags.push({ level: "check", text: `The same VIN is also listed at ${usd(other.price)} (${other.source}): ask which price is real, and who owns it` });
       // Miles never go down. The same VIN listed elsewhere with clearly more miles than this ad: a rolled-back
       // odometer, or a typo in one of the ads. Either way the buyer must see the odometer before paying.
@@ -720,7 +738,7 @@ export function reviewFound(
     // VIN and 191,200 miles was a dealer's in the same town, with its VIN, 191,176 miles and $5,398 with fees).
     // The ad that names the dealer, or gives the VIN, before a copy that does neither.
     const known = (d: FoundListing) => 2 * Number(!!d.car.dealer) + Number(!!(d.vin ?? d.car.vin));
-    const atDealer = c.seller === "private" && !flags.some((x) => x.text.startsWith(DEALER_TOO_FLAG)) ? dealers.filter((d) => d.url !== f.url && looksSame(f, d)).sort((a, b) => known(b) - known(a))[0] : undefined;
+    const atDealer = c.seller === "private" && !flags.some((x) => x.text.startsWith(DEALER_TOO_FLAG)) ? (dealers.get(lookKey(f)) ?? []).filter((d) => d.url !== f.url && looksSame(f, d)).sort((a, b) => known(b) - known(a))[0] : undefined;
     if (atDealer) {
       const itsVin = atDealer.vin ?? atDealer.car.vin;
       flags.push({ level: "check", text: `${DEALER_COPY_FLAG}: ${atDealer.car.dealer ?? sourceName(atDealer)}, ${usd(atDealer.price)}${atDealer.car.miles != null ? `, ${atDealer.car.miles.toLocaleString("en-US")} miles` : ""}. The "private seller" may be the dealer, or someone using the dealer's car to take a deposit.${itsVin ? ` The VIN there is ${itsVin}: make sure this car has the same one.` : ""} Ask to see the title in the seller's name before any money` });
@@ -755,7 +773,9 @@ export function reviewFound(
     // Price.
     const m = ref;
     // The cheapest tenth is of every year searched: an older car is held to half of its own typical price when that's less.
-    if (m && c.price < 0.5 * Math.min(m.p10, c.typical ?? m.p10)) {
+    const not = notPrices.get(f.url);
+    if (not) flags.push({ level: "stop", text: notPriceText(not, c.adText) });
+    else if (m && c.price < 0.5 * Math.min(m.p10, c.typical ?? m.p10)) {
       // Under half of what the cheapest tenth of similar cars in the whole US ask: bait, a down payment shown as the
       // price, or a car with a serious problem.
       flags.push({ level: "stop", text: `Under half of what the cheapest similar cars ask (${m.said}): ${TOO_CHEAP}, often bait or a down payment shown as the price` });
@@ -826,7 +846,7 @@ export function reviewFound(
     const lot = noStop && f.track?.history !== "clean" ? pattern.get(dealerOf(f) ?? "") : undefined;
     if (lot) flags.push({ level: "check", text: `${DEALER_PATTERN_FLAG} (${lot.n} cars, typically ${Math.round(lot.under * 100)}% under): a pattern seen with rebuilt, auction or flood cars. Get the title status in writing and check the VIN free with NICB VINCheck before going further` });
     // Another ad of what looks like this car that says its title is branded (one with this VIN is counted by VIN already).
-    const copy = f.track?.history !== "clean" && !saysBranded(f) ? branded.find((b) => b.url !== f.url && looksSame(f, b)) : undefined;
+    const copy = f.track?.history !== "clean" && !saysBranded(f) ? brandedLike.get(lookKey(f))?.find((b) => b.url !== f.url && looksSame(f, b)) : undefined;
     if (copy) flags.push({ level: "check", text: `${BRANDED_COPY_FLAG} (salvage, rebuilt or similar): ${sourceName(copy)}, ${usd(copy.price)}, the same year${copy.car.miles != null && copy.car.miles === c.miles ? ` and the same ${c.miles.toLocaleString("en-US")} miles` : `${copy.car.miles != null ? `, about the same miles (${copy.car.miles.toLocaleString("en-US")})` : ""} and the same price`}. Get this one's VIN and check it free with NICB VINCheck before going further` });
     const titleRisk = priced || learned || !!lot || pageWords?.level === "check" || !!copy;
     // A Facebook account joined this year or last, selling 15%+ under a typical price: alone each is common (people join
@@ -836,7 +856,7 @@ export function reviewFound(
       flags.push({ level: "check", text: `${NEW_ACCOUNT_FLAG} (about ${Math.round(gap * 100)}% under): how fake listings take a deposit for a car that isn't theirs. See the car in person and the seller's ID matching the name on the title before any money, and never pay a deposit to hold it` });
     }
     const first = f.prices[0]?.p;
-    const drop = first != null && first > f.price && !feeMoved(c, first, f.price) ? first - f.price : null;
+    const drop = first != null && first > f.price && !not && !notADrop(c, first, f.price) ? first - f.price : null;
     if (drop && drop >= 100) flags.push({ level: "good", text: `Price down ${usd(drop)} since first seen` });
 
     // Just outside the search.
@@ -862,8 +882,8 @@ export function reviewFound(
     // Not interested is about the car: another listing of this VIN he passed on (any search) passes this one, unless he
     // is working on this one in the tracker. Undo on the listing he passed brings both back.
     const vinP = f.vin ?? c.vin;
-    const passedElsewhere = !f.track?.status && !!vinP && o.sightings.some((s) => s.vin === vinP && s.track?.status === "passed");
-    return { ...f, cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, checkedAt: now.toISOString(), alsoOn: [], tier: null, maybeSold, titleRisk, research, vinStatus: vin ? vins[vin]?.status ?? null : null, budget: limits.maxPrice ?? null, maxPerYear: limits.maxPerYear ?? null, listing: listingCheck({ url: f.url, price: f.price, car: f.car }, vin ? vins[vin]?.decoded ?? null : null), ...(o.buyer ? { buyer: o.buyer(c, vin ? vins[vin]?.decoded ?? null : null) } : {}), ...(passedElsewhere ? { passedElsewhere } : {}) };
+    const passedElsewhere = !f.track?.status && !!vinP && sightingsFor(vinP).some((s) => s.vin === vinP && s.track?.status === "passed");
+    return { ...f, ...(not ? { notPrice: not } : {}), cost: c.cost, perYear, typical: c.typical, below: c.below, flags, stop: flags.some((x) => x.level === "stop"), drop, isNew: now.getTime() - Date.parse(f.firstSeen) < 36 * 3_600_000, checkedAt: now.toISOString(), alsoOn: [], tier: null, maybeSold, titleRisk, research, vinStatus: vin ? vins[vin]?.status ?? null : null, budget: limits.maxPrice ?? null, maxPerYear: limits.maxPerYear ?? null, listing: listingCheck({ url: f.url, price: f.price, car: f.car }, vin ? vins[vin]?.decoded ?? null : null), ...(o.buyer ? { buyer: o.buyer(c, vin ? vins[vin]?.decoded ?? null : null) } : {}), ...(passedElsewhere ? { passedElsewhere } : {}) };
   });
 
   // The same car on several sites (same year and miles, price within $300, or the same VIN): one row, the others as
@@ -874,15 +894,21 @@ export function reviewFound(
   // Before a photo or a fee, a listing that still opens: not one that went quiet, was taken down or refused to be read
   // (2026-12-26: a dealer's own ad was folded under the big site's blocked one, so its link, price and age were the blocked one's).
   const opens = (r: Reviewed) => !r.maybeSold && (o.listed?.get(listedKey(r.url))?.state ?? "listed") === "listed";
-  const score = (r: Reviewed) => (r.track?.status ? (r.track.status === "passed" ? 32 : 64) : 0) + (r.car.miss ? 0 : 16) + (r.vin ? 8 : 0) + (opens(r) ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null || r.car.feesIncluded === true ? 1 : 0);
+  // An ad with a real price stands for the car before one that only shows a down payment.
+  const score = (r: Reviewed) => (r.notPrice ? -30 : 0) + (r.track?.status ? (r.track.status === "passed" ? 32 : 64) : 0) + (r.car.miss ? 0 : 16) + (r.vin ? 8 : 0) + (opens(r) ? 4 : 0) + (r.car.photo ? 2 : 0) + (r.car.fee?.amount != null || r.car.feesIncluded === true ? 1 : 0);
   const down = (r: Reviewed) => o.listed?.get(listedKey(r.url))?.state === "gone" || (!!r.car.adText && !!goneWords(r.car.adText, r.car.model, r.vin ?? r.car.vin));
   /** With the profile on, a listing taken down joins a live one only when both name one seller: else the live ad would vouch for it. */
   const mayJoin = (a: Reviewed, b: Reviewed) => !o.strict || down(a) === down(b) || (!!a.car.dealer && !!b.car.dealer && sameSeller(a, b));
   const kept: Reviewed[] = [];
+  // The ones a listing can be folded into share its VIN or its model year (`sameCar`): looked up, in the order they were kept.
+  const keptAt = new Map<Reviewed, number>();
+  const keptBy = new Map<string, Reviewed[]>();
+  const hold = (k: string, r: Reviewed) => { const same = keptBy.get(k); if (same) same.push(r); else keptBy.set(k, [r]); };
+  const near = (r: Reviewed) => [...(keptBy.get(`y${r.car.year}`) ?? []), ...(r.vin ? keptBy.get(`v${r.vin}`) ?? [] : [])].sort((a, b) => keptAt.get(a)! - keptAt.get(b)!);
   // Ties go to the listing with a history summary read, then by link: never to whichever page arrived first.
   const read = (r: Reviewed) => (r.car.history && !r.car.history.unread ? 1 : 0);
   for (const r of [...out].sort((a, b) => score(b) - score(a) || read(b) - read(a) || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))) {
-    const twin = kept.find((k) => k.url !== r.url && (k.vin && r.vin ? k.vin === r.vin : sameCar(k, r) && sureOfIt(k, r)) && sameSeller(k, r) && mayJoin(k, r));
+    const twin = near(r).find((k) => k.url !== r.url && (k.vin && r.vin ? k.vin === r.vin : sameCar(k, r) && sureOfIt(k, r)) && sameSeller(k, r) && mayJoin(k, r));
     if (twin) {
       twin.alsoOn.push({ source: sourceName(r), url: r.url, price: r.price });
       (twin.merged ??= []).push(r);
@@ -896,7 +922,12 @@ export function reviewFound(
         twin.maybeSold = false;
         twin.flags = twin.flags.filter((x) => !/^Not seen in the latest searches/.test(x.text));
       }
-    } else kept.push(r);
+    } else {
+      keptAt.set(r, kept.length);
+      kept.push(r);
+      hold(`y${r.car.year}`, r);
+      if (r.vin) hold(`v${r.vin}`, r);
+    }
   }
   for (const k of kept) {
     const other = k.alsoOn.find((a) => Math.abs(a.price - k.price) >= 100);
@@ -913,9 +944,9 @@ export function reviewFound(
   const here = out.filter((r) => r.vin ?? r.car.vin);
   for (const k of kept) {
     const v = (k.vin ?? k.car.vin ?? "").toUpperCase();
-    const outside = v ? o.sightings.filter((s) => s.vin.toUpperCase() === v && !here.some((r) => saysAsMuch(r, s)) && (s.news || s.track?.reports?.length)) : [];
+    const outside = v ? sightingsFor(v).filter((s) => !here.some((r) => saysAsMuch(r, s)) && (s.news || s.track?.reports?.length)) : [];
     if (outside.length) k.outside = outside;
-    const past = v ? o.sightings.filter((s) => s.vin.toUpperCase() === v).flatMap((s) => [s.past, ...(s.track?.reports ?? []).map((a) => pastOf({ history: a.facts }))]).filter((h): h is HistoryFacts => !!h) : [];
+    const past = v ? sightingsFor(v).flatMap((s) => [s.past, ...(s.track?.reports ?? []).map((a) => pastOf({ history: a.facts }))]).filter((h): h is HistoryFacts => !!h) : [];
     if (past.length) k.past = past;
     if (o.unread) k.unread = true;
   }
@@ -1093,6 +1124,19 @@ function trimsAgree(a: Pick<Reviewed, "car">, b: Pick<Reviewed, "car">): boolean
 const saysBranded = (f: Pick<FoundListing, "car">) => badNews(f.car)?.title === "branded";
 
 /** A dealer's ad that shows it is one: a dealer feed's, one naming its dealer, or one that sells like a dealer. A big site's card alone doesn't. */
+const ASIDE = new Map<string, FoundListing[]>();
+/** Ads by what two of one car always share (`looksSame`): its model and year. The ones that may be another ad's copy, without comparing every pair. */
+const lookKey = (f: FoundListing) => `${f.car.make} ${(f.car.model ?? "").split(" ")[0]}|${f.car.year}`.toLowerCase();
+function byLook(ads: FoundListing[]): Map<string, FoundListing[]> {
+  if (!ads.length) return ASIDE;
+  const out = new Map<string, FoundListing[]>();
+  for (const f of ads) {
+    const same = out.get(lookKey(f));
+    if (same) same.push(f);
+    else out.set(lookKey(f), [f]);
+  }
+  return out;
+}
 const dealersOwn = (f: FoundListing) => f.car.seller === "dealer" && (f.source === "dealer" || !!f.car.dealer || f.car.feesIncluded === true || !!f.car.dealerSigns);
 
 /**
@@ -1215,8 +1259,15 @@ export function sellerAsks(r: Reviewed): { lower: { source: string; url: string;
   return { lower, lines };
 }
 
+/** For an ad whose number can't be the price: what it costs comes before anything else, and no offer is made from that number. */
+export const priceQuestion = (r: Reviewed): string =>
+  [`Hi, I'm interested in the ${title(r.car)}${r.car.miles != null ? ` with ${r.car.miles.toLocaleString("en-US")} miles` : ""}. Your ad shows ${money(r.price)}: is that a down payment?`,
+    "What is the full cash price, with every fee you require? I'm paying cash, not financing.",
+    `${r.vin ? "" : "Could you send the VIN? "}Could you also share its dated Carfax or AutoCheck report?`].join("\n");
+
 export function sellerMessage(r: Reviewed, all: Reviewed[], otdAt: (price: number) => number | null): string {
   const c = r.car;
+  if (r.notPrice) return priceQuestion(r);
   const cheaper = cheaperComparables(r, all);
   const asks = sellerAsks(r);
   const lines = [`Hi, I'm interested in the ${title(c)}${c.miles != null ? ` with ${c.miles.toLocaleString("en-US")} miles` : ""} listed at ${money(r.price)}. Is it still available?`];
@@ -1301,7 +1352,7 @@ export function trackedDrops(reviewed: Reviewed[], since: string): { title: stri
     .filter((r) => r.track?.status && ACTIVE.has(r.track.status) && !r.maybeSold)
     .map((r) => {
       const before = [...(r.prices ?? [])].filter((x) => Date.parse(x.at) < t).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
-      return { title: carName(r.car, { make: false }), price: r.price, drop: before && !feeMoved(r.car, before.p, r.price) ? before.p - r.price : 0, url: r.url };
+      return { title: carName(r.car, { make: false }), price: r.price, drop: before && !notADrop(r.car, before.p, r.price) ? before.p - r.price : 0, url: r.url };
     })
     .filter((d) => d.drop >= 100)
     .sort((a, b) => b.drop - a.drop);

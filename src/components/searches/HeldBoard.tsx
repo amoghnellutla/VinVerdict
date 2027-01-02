@@ -17,7 +17,7 @@ import type { Track } from "@/lib/searches/match";
  * finished picks and nothing else). Nothing here recommends a car or compares its price.
  */
 /** What every row's three options need (lib/searches/car-options `optionsOf`): its paste, its deep check, taken down. */
-export type RowOptions = { fill?: string; deepLink?: DeepOption | null; taken?: boolean };
+export type RowOptions = { fill?: string; deepLink?: DeepOption | null; taken?: boolean; place?: string | null };
 
 /**
  * A car with bad news known (lib/searches/eligibility "review"): never a pick, its biggest concern first, one action,
@@ -78,7 +78,7 @@ export type AskRow = RowOptions & {
 };
 
 function Options({ x, children }: { x: RowOptions & { name: string; url: string }; children?: ReactNode }) {
-  return <CarOptions car={x.name} url={x.url} fill={x.fill} deep={x.deepLink ?? null} gone={x.taken}>{children}</CarOptions>;
+  return <CarOptions car={x.name} url={x.url} place={x.place ?? null} fill={x.fill} deep={x.deepLink ?? null} gone={x.taken}>{children}</CarOptions>;
 }
 
 function Ask({ a }: { a: AskRow }) {

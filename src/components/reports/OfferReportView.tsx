@@ -14,13 +14,13 @@ const TONE: Record<Tone, string> = { good: "text-good", warn: "text-warn", bad: 
  * cost and what's still open, and the full copy adds every source with its date (globals.css "offer-page"). The time it
  * was made and where the answer now can be seen are printed on page one, because a saved copy goes stale.
  */
-export function OfferReportView({ rep, attach, listing }: { rep: OfferReport; attach?: ReactNode; listing: { url: string; fill?: string; deepLink: DeepOption | null; taken?: boolean } }) {
+export function OfferReportView({ rep, attach, listing }: { rep: OfferReport; attach?: ReactNode; listing: { url: string; fill?: string; deepLink: DeepOption | null; taken?: boolean; place: string | null } }) {
   const { row, costs } = rep;
   return (
     <>
       <section className="offer-page" aria-labelledby="offer-name">
         <h1 id="offer-name" className="text-2xl font-semibold [overflow-wrap:anywhere] [text-wrap:balance]">{row.name}</h1>
-        <CarOptions car={row.name} url={listing.url} fill={listing.fill} deep={listing.deepLink} gone={listing.taken} />
+        <CarOptions car={row.name} url={listing.url} place={listing.place} fill={listing.fill} deep={listing.deepLink} gone={listing.taken} />
         <WhileCurrent until={row.until}>
           <p className={`report-verdict mt-3 text-xl font-semibold ${row.outcome === "best" ? TONE.good : row.outcome === "excluded" ? TONE.bad : TONE.warn}`}>{rep.status}</p>
           {rep.pending && <p className="mt-2 max-w-[70ch] rounded-md border border-border-strong bg-warn-soft px-3 py-2 [overflow-wrap:anywhere]">{rep.pending}</p>}

@@ -45,9 +45,9 @@ function dayLabel(iso: string, now: Date): string {
  * it said, with no green tag and no price lines.
  * `states`: what such a car's state is now (lib/push/alert-state): it speaks first, and the alert's own story is one tap away.
  * `reports`: the Deep checks page address (/reports#…) of a note that carries a deep check's full buyer's report.
- * `deep`: where each note's car has its deep check, for the notes that have one.
+ * `deep`: where each note's car has its deep check, for the notes that have one. `places`: where each car is sold, when its listing says.
  */
-export function AlertsInbox({ items, now, answers = {}, withdrawn = {}, held = {}, states = {}, reports = {}, deep = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode>; withdrawn?: Record<number, string>; held?: Record<number, string>; states?: Record<number, AlertState>; reports?: Record<number, string>; deep?: Record<number, DeepOption> }) {
+export function AlertsInbox({ items, now, answers = {}, withdrawn = {}, held = {}, states = {}, reports = {}, deep = {}, places = {} }: { items: InboxRow[]; now: string; answers?: Record<number, ReactNode>; withdrawn?: Record<number, string>; held?: Record<number, string>; states?: Record<number, AlertState>; reports?: Record<number, string>; deep?: Record<number, DeepOption>; places?: Record<number, string> }) {
   const live = useSyncExternalStore(noop, () => true, () => false);
   // Which were unread when the page opened: they keep their "New" mark while he's here.
   const [fresh] = useState(() => new Set(items.filter((i) => i.sent_at && !i.read_at).map((i) => i.id)));
@@ -91,7 +91,7 @@ export function AlertsInbox({ items, now, answers = {}, withdrawn = {}, held = {
           <h2 className="text-sm font-semibold text-muted" suppressHydrationWarning>{g.label}</h2>
           <ul className="mt-2 divide-y divide-border border-y border-border">
             {g.rows.map((r) => (
-              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} withdrawn={withdrawn[r.id]} held={held[r.id]} state={states[r.id] ?? null} report={reports[r.id]} deep={deep[r.id] ?? null} />
+              <Note key={r.id} r={r} isNew={fresh.has(r.id)} now={now} answer={answers[r.id]} withdrawn={withdrawn[r.id]} held={held[r.id]} state={states[r.id] ?? null} report={reports[r.id]} deep={deep[r.id] ?? null} place={places[r.id] ?? null} />
             ))}
           </ul>
         </section>
@@ -105,7 +105,7 @@ const FILTERS: [Filter, string][] = [["all", "All"], ["rechecking", "Rechecking"
 const TONE: Record<AlertState["tone"], string> = { good: "bg-good-soft text-good", warn: "bg-warn-soft text-warn", bad: "bg-bad-soft text-bad", plain: "bg-surface-muted text-foreground" };
 const AT = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
 
-function Note({ r, isNew, now, answer, withdrawn, held, state, report, deep }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode; withdrawn?: string; held?: string; state: AlertState | null; report?: string; deep: DeepOption | null }) {
+function Note({ r, isNew, now, answer, withdrawn, held, state, report, deep, place }: { r: InboxRow; isNew: boolean; now: string; answer?: ReactNode; withdrawn?: string; held?: string; state: AlertState | null; report?: string; deep: DeepOption | null; place: string | null }) {
   const title = split(r.title);
   // A withdrawn note's own verdict ("Strong candidate") is no longer true: the tag says Withdrawn instead.
   const head = state ? state.tag : withdrawn ? "Withdrawn" : held ? "Not on Best so far now" : title.head;
@@ -175,7 +175,7 @@ function Note({ r, isNew, now, answer, withdrawn, held, state, report, deep }: {
         </details>
       )}
       {/* The note's own words give the car and its price; a bracketed fair range isn't the listing's, so it's left out. */}
-      {r.url && <CarOptions car={rest} url={r.url} fill={webUrl(r.url) ? `${rest.replace(/\s*\([^)]*\)/g, "")}\n${r.url}` : undefined} deep={deep} />}
+      {r.url && <CarOptions car={rest} url={r.url} place={place} fill={webUrl(r.url) ? `${rest.replace(/\s*\([^)]*\)/g, "")}\n${r.url}` : undefined} deep={deep} />}
     </li>
   );
 }

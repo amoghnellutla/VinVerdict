@@ -34,10 +34,11 @@ export async function withWorth(rows: Reviewed[], o: { zip: string | null; prefs
   if (!rows.some((r) => r.buyer)) return rows;
   const prefs = o.prefs ?? NO_PREFS;
   const fuelPrice = o.fuelPrice !== undefined ? o.fuelPrice : await gasNow();
-  const ctx = moneyContext({ rows, prefs, zip: o.zip, fuelPrice, now: o.now ?? new Date() });
+  const ctx = moneyContext({ rows: rows.filter((r) => !r.notPrice), prefs, zip: o.zip, fuelPrice, now: o.now ?? new Date() });
   let apart = 0;
   const out = rows.map((r): Reviewed => {
-    if (!r.buyer) return r;
+    // A down payment in the price's place says nothing of what the car costs: no figure is worked out from it.
+    if (!r.buyer || r.notPrice) return r;
     // Of the EPA versions it can still be, the least economical: its fuel is never put too low.
     const { money, trusted } = ctx.of(r, { mpg: r.buyer.spec.mpg?.low ?? null, ...conditionOf(r) });
     if (money && !trusted) apart++;

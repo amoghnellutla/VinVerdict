@@ -110,8 +110,9 @@ export function Auctions({ info, reviewed, home, state, otd, options, heldBy }: 
                 <CarOptions
                   car={`auction lot, ${name(l)}`}
                   url={l.url}
-                  fill={carFill({ name: name(l), miles: l.miles, vin: l.vin, place: [l.city, l.state].filter(Boolean).join(", "), url: l.url })}
+                  place={[l.city, l.state].filter(Boolean).join(", ") || null}
                   deep={null}
+                  fill={carFill({ name: name(l), miles: l.miles, vin: l.vin, place: [l.city, l.state].filter(Boolean).join(", "), url: l.url })}
                   openLabel="Open the lot on GSA Auctions"
                 >
                   {search && <ExternalLink href={NICB_VINCHECK} className="link">NICB VINCheck</ExternalLink>}

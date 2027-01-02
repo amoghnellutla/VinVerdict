@@ -27,7 +27,9 @@ const TIMEOUT_MS = 10_000;
 
 export type VehicleKey = { year: number; make: string; model: string };
 
-export class NhtsaError extends Error {}
+export class NhtsaError extends Error {
+  constructor(message: string, readonly status?: number) { super(message); }
+}
 
 async function getJson(url: string): Promise<unknown> {
   const res = await fetch(url, {
@@ -78,17 +80,20 @@ export async function powertrainBatch(vins: string[]): Promise<Record<string, bo
  * hits the cache.
  */
 export async function decodeVinBatch(vins: string[]): Promise<Record<string, DecodedVin>> {
-  "use cache: remote";
-  cacheLife("weeks");
   const list = vins.filter((v) => /^[A-HJ-NPR-Z0-9]{17}$/.test(v)).slice(0, 50);
   if (!list.length) return {};
+  // Kept by `fetch`, not by "use cache": that one is emptied by every release (Next's guide "migrating to Cache Components"),
+  // so each release made the site ask about every car again, the slowest part of the board and enough to be refused. Only
+  // good answers are kept.
   const res = await fetch(`${VPIC}/DecodeVINValuesBatch/`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "VinVerdict/0.1" },
     body: new URLSearchParams({ DATA: list.join(";"), format: "json" }).toString(),
     signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+    cache: "force-cache",
+    next: { revalidate: 30 * 86_400 },
   });
-  if (!res.ok) throw new NhtsaError(`NHTSA returned HTTP ${res.status} for the batch decode`);
+  if (!res.ok) throw new NhtsaError(`NHTSA returned HTTP ${res.status} for the batch decode`, res.status);
   const rows = ((await res.json()) as { Results?: Record<string, unknown>[] })?.Results ?? [];
   const out: Record<string, DecodedVin> = {};
   for (const r of rows) {

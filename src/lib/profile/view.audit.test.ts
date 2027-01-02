@@ -5,7 +5,7 @@ import { NATIONWIDE_SEDAN } from "./policy";
 import type { SourceState } from "./types";
 import { noteNow } from "./alerts";
 import { offerReport } from "./report";
-import { conflictRows, GROUP_ROWS, LEAD_STATUS, profileBoard, rowFor } from "./view";
+import { conflictRows, GROUP_ROWS, LEAD_ROWS, LEAD_STATUS, profileBoard, rowFor } from "./view";
 import { lastSlot, nextSlot, policyReadings, policyRequires, scheduleWords } from "./words";
 
 const best = (serial: number, trim: string, o: Partial<Spec> = {}): Spec => ({ serial, trim, ...o });
@@ -43,20 +43,23 @@ describe("the nationwide board", () => {
       best(222, "Clash", { gates: { title: "conflict" } }),
       best(223, "Hurt", { gates: { accidents: { state: "fail", text: "AutoCheck reports 1 accident" } } }),
     ]));
-    expect(b.groups.map((g) => [g.id, g.total])).toEqual([["promising", 1], ["checking", 2], ["excluded", 1]]);
+    expect(b.groups.map((g) => [g.id, g.total])).toEqual([["promising", 2], ["checking", 1], ["excluded", 1]]);
     expect(b.total).toBe(4);
     expect(group(b, "promising").rows[0]).toMatchObject({ status: "Promising, still checking" });
     expect(group(b, "promising").rows[0].reason).toBe("Delivered, it costs less than the lowest quarter of 8 cars like it. Still missing: a dated accident and damage report and complete service records.");
     expect(group(b, "checking").note).toBe("1 needs review");
-    expect(group(b, "checking").rows[0].name).toContain("Thin");
+    // Too few cars like it to judge its price: listed after the one whose price is compared.
+    expect(group(b, "promising").rows.map((r) => r.name.split(" ").at(-1))).toEqual(["Lead", "Thin"]);
     expect(group(b, "excluded").rows[0].reason).toBe("AutoCheck reports 1 accident.");
     expect(b.empty).toMatch(/^What's missing most often is .*: 2 of the 3 cars still being checked lack it\.$/);
   });
 
   it("huge groups are cut with the rest counted, and zero cars says so", () => {
-    const b = profileBoard(input(Array.from({ length: GROUP_ROWS + 9 }, (_, k) => best(300 + k, `N${k}`, { gates: { owners: "pending" }, money: null }))));
+    const b = profileBoard(input(Array.from({ length: GROUP_ROWS + 9 }, (_, k) => best(300 + k, `N${k}`, { gates: { owners: "pending", identity: "pending" }, money: null }))));
     expect(group(b, "checking")).toMatchObject({ total: GROUP_ROWS + 9, more: 9 });
     expect(group(b, "checking").rows).toHaveLength(GROUP_ROWS);
+    const near = profileBoard(input(Array.from({ length: LEAD_ROWS + 4 }, (_, k) => best(300 + k, `N${k}`, { gates: { owners: "pending" }, money: null }))));
+    expect(group(near, "promising")).toMatchObject({ total: LEAD_ROWS + 4, more: 4 });
     expect(profileBoard(input([])).empty).toBe("No car has been found yet.");
     expect(profileBoard(input([], { coverage: ["1 of your 1 active search couldn't be read, so its cars aren't counted here."] })).empty).toBe("Nothing could be read, so nothing is known about what's for sale.");
   });

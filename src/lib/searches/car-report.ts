@@ -119,7 +119,7 @@ export function carReport(i: ReportInput): CarReport {
     title: "Decision",
     rows: [
       { label: "Car", value: `${name}${vin ? `, VIN ${vin}` : ""}` },
-      { label: "Asking", value: `${usd(r.price)}${r.car.feesIncluded ? " (the listing says dealer fees are included)" : ""}`, href: r.url },
+      { label: "Asking", value: r.notPrice ? `Not stated. The ad shows ${usd(r.price)}, which can't be what this car costs` : `${usd(r.price)}${r.car.feesIncluded ? " (the listing says dealer fees are included)" : ""}`, href: r.url },
       { label: "Miles", value: r.car.miles != null ? `${r.car.miles.toLocaleString("en-US")} miles` : "Not stated" },
       { label: "Where", value: [place || null, r.car.dealer && !/\.(com|net)$/.test(r.car.dealer) ? r.car.dealer : null, r.car.seller === "private" ? "private seller" : "dealer"].filter(Boolean).join(", ") },
       { label: "Accident history", value: d.accident.text },

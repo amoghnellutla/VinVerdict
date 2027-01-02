@@ -405,6 +405,8 @@
     "src/app/actions/searches.ts:dropReportAction": "making and editing his searches",
     "src/app/actions/searches.ts:putBackAction": "making and editing his searches",
     "src/app/actions/searches.ts:watchAction": "making and editing his searches",
+    "src/app/actions/deep-check.ts:deepCheckAction": "the same deep check the PC's runs make, started by him on one stored car",
+    "src/app/actions/deep-check.ts:accidentAction": "his own note about a car",
     "src/app/actions/share.ts:shareStateAction": "sharing from the phone",
     "src/app/actions/share.ts:newShareKeyAction": "sharing from the phone",
     "src/app/actions/share.ts:removeShareKeyAction": "sharing from the phone",

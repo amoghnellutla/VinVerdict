@@ -44,7 +44,7 @@ it("the held page shows it once, with its sources to open, and no rating", () =>
 it("the car's report shows it above the sources", () => {
   const r = reviewed[0];
   const decision = decide(r, { now: NOW, twins: reviewed, deep: deepOk(r, NOW) });
-  const t = text(renderToStaticMarkup(createElement(CarReportView, { rep: carReport({ r, decision, twins: reviewed, now: NOW }), listing: { url: r.url, deepLink: null } })));
+  const t = text(renderToStaticMarkup(createElement(CarReportView, { rep: carReport({ r, decision, twins: reviewed, now: NOW }), listing: { url: r.url, deepLink: null, place: null } })));
   expect(t).toContain(WORDS);
   expect(t.indexOf(WORDS)).toBeLessThan(t.indexOf("Fee not used"));
   expect(t).toContain("Clean title reported");

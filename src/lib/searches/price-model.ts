@@ -13,6 +13,7 @@
  */
 import type { MarketCar } from "@/lib/deal/market";
 import { costOf } from "@/lib/deal/rank";
+import { realPrices } from "./real-price";
 
 export type Obs = { price: number; year: number | null; miles: number | null; trim: string | null; state: string | null; seller: "dealer" | "private" | null };
 
@@ -174,7 +175,8 @@ export function trainPriceModel(all: Obs[], now = new Date()): PriceModel | null
  * fee isn't: its bare price is only the floor of what it costs, so it's set against other cars' asking prices, never
  * against a typical that includes their fees).
  */
-export function trainPriceModels(rows: { price: number; car: Parameters<typeof observation>[1] }[], now = new Date()): { model: PriceModel | null; askModel: PriceModel | null } {
+export function trainPriceModels(all: { price: number; car: Parameters<typeof observation>[1] & Partial<Pick<MarketCar, "make" | "model" | "hybrid">> }[], now = new Date()): { model: PriceModel | null; askModel: PriceModel | null } {
+  const rows = realPrices(all, now);
   return {
     model: trainPriceModel(rows.map((x) => observation(x.price, x.car)), now),
     askModel: trainPriceModel(rows.map((x) => observation(x.price, x.car, false)), now),

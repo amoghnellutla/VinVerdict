@@ -132,7 +132,7 @@ describe("what the tab remembers", () => {
     expect(readPrefs(writePrefs(p))).toEqual({ ...p, filters: ["titled", "clean"], shown: ["unconfirmed", "waiting"] });
   });
   it("what the old board stored: its sort under the new name, its open lists, and no filter left over", () => {
-    expect(readPrefs(JSON.stringify({ filters: ["titled"], sort: "price", open: "A", all: true, waiting: true }))).toEqual({ filters: [], sort: "cost", open: "A", all: true, shown: ["waiting"] });
+    expect(readPrefs(JSON.stringify({ filters: ["titled"], sort: "price", open: "A", all: true, waiting: true }))).toEqual({ filters: [], sort: "cost", open: "A", all: true, shown: ["pending", "unconfirmed", "unpriced", "waiting"] });
     expect(readPrefs(JSON.stringify({ filters: [], sort: "miles", open: null, all: false, waiting: false }))).toEqual({ ...START, sort: "miles" });
   });
   it("a version it doesn't know starts fresh", () => expect(readPrefs(JSON.stringify({ v: 9, sort: "miles", filters: ["clean"] }))).toEqual(START));

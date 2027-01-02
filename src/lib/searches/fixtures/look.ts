@@ -4,7 +4,7 @@ import { HIGH_MILES } from "../place";
 
 export function lookRow(key: string, o: Partial<Omit<LookRow, "sort">> & { sort?: Partial<LookRow["sort"]> } = {}): LookRow {
   return {
-    key, section: "look", group: null, high: (o.sort?.miles ?? 102_300) >= HIGH_MILES, unpriced: false, first: false, check: null, total: "$8,900", totalNote: "before taxes and registration", why: null, free: null, attach: `/reports/car?key=${key}#paste`, ask: null, closed: null, name: `2018 Toyota Yaris iA ${key}`, price: 8900, money: "$8,900", facts: ["102,300 mi", "35 MPG", "Raleigh, NC"],
+    key, section: "look", group: null, high: (o.sort?.miles ?? 102_300) >= HIGH_MILES, unpriced: false, noPrice: false, brief: false, fill: "", deep: null, first: false, check: null, total: "$8,900", totalNote: "before taxes and registration", why: null, free: null, attach: `/reports/car?key=${key}#paste`, ask: null, closed: null, name: `2018 Toyota Yaris iA ${key}`, price: 8900, money: "$8,900", facts: ["102,300 mi", "35 MPG", "Raleigh, NC"],
     words: [{ text: "Fair price", tone: "plain" }, { text: "Title documented", tone: "good" }, { text: "No accidents reported", tone: "good" }],
     answers: [{ q: "Why it stands out", a: "Low estimated fuel use." }, { q: "Why it missed Best", a: "No dated accident report yet." }, { q: "What happens next", a: "Every search looks for one." }],
     url: `https://www.cars.com/vehicledetail/${key}/`, site: "Cars.com", others: [], report: `/reports/car?key=${key}`, pdf: `/reports/car?key=${key}&print=1`,

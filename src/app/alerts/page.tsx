@@ -13,7 +13,7 @@ import { DeepAnswer } from "@/components/searches/DeepAnswer";
 import { cappedUnder, cleanDeep, rulesUnder, withRules } from "@/lib/searches/deep-result";
 import { storedReport } from "@/lib/buyer-report/clean";
 import { reportAnchor } from "@/lib/buyer-report/report";
-import { linkedDeep, sharedDeep, type DeepOption } from "@/lib/searches/car-options";
+import { placeSold, linkedDeep, sharedDeep, type DeepOption } from "@/lib/searches/car-options";
 import { alertState, recordFor, type AlertState } from "@/lib/push/alert-state";
 import { notedPrice, recommends } from "@/lib/push/policy";
 import { noteKind, noteNow } from "@/lib/profile/alerts";
@@ -94,6 +94,9 @@ async function Inbox() {
   }
   // What became of each car since: the board's decision now, and the PC's record of what it's doing about it.
   const states: Record<number, AlertState> = {};
+  // Where each one is sold, from its stored listing.
+  const places: Record<number, string> = {};
+  for (const n of board ? r.value : []) { const x = n.url ? rowAt(board!, n.url) : null; const at = x && placeSold(x.r.car); if (at) places[n.id] = at; }
   const now = new Date();
   if (board) {
     const runs = await runsOnce().catch(() => null);
@@ -125,5 +128,5 @@ async function Inbox() {
   }
   // The browser gets the notes without their stored detail (drawn above on the server, or on /reports).
   const items = r.value.map((n) => ({ ...n, detail: undefined }));
-  return <AlertsInbox items={items} now={now.toISOString()} answers={answers} withdrawn={withdrawn} held={held} states={states} reports={reports} deep={deep} />;
+  return <AlertsInbox items={items} now={now.toISOString()} answers={answers} withdrawn={withdrawn} held={held} states={states} reports={reports} deep={deep} places={places} />;
 }

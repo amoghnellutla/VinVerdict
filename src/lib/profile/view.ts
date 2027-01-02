@@ -12,6 +12,7 @@ import type { DeepOption } from "@/lib/searches/car-options";
 import { confirmedWords, type Outcome } from "@/lib/searches/eligibility";
 import { byCarKey, sameSeller, type Reviewed } from "@/lib/searches/review";
 import { listingKey, reportHref } from "@/lib/searches/run-view";
+import { LEAST } from "@/lib/searches/real-price";
 import { gatesOf, GATE_NAME, inOrder, leadOf, list, openGates, outcomeOf, PROOF, proven, rangeWords, sentence, vinOf, type CarFacts, type Lead } from "./facts";
 import { sellerDraft } from "./message";
 import type { BuyerPolicy, RankKey } from "./policy";
@@ -54,9 +55,15 @@ export type ProfileRow = {
   report: string;
   pdf: string;
   url: string;
+  /** The stored listing, for "I found an accident". */
+  id: number;
+  /** Nobody has shown a dated record that says no accidents were reported: said beside the car, since "unknown" isn't "none". */
+  unproven: boolean;
   fill: string;
   deepLink: DeepOption | null;
   taken: boolean;
+  /** Where it's sold ("Raleigh, NC"); null when its listing doesn't say. */
+  place: string | null;
   /** A pick on a page left open: the last moment it still counts (lib/searches/until). Null for any other car. */
   until: string | null;
 };
@@ -88,7 +95,9 @@ export type ProfileInput = {
   decided: Grouped[];
   ranked: Pick<BestCar, "r">[];
   facts: (x: Grouped) => CarFacts;
-  options: (r: Reviewed) => { fill: string; deepLink: DeepOption | null; taken: boolean };
+  /** Found by one of his own searches, or a model and year on his list. Left out: every car is. */
+  his?: (x: Grouped) => boolean;
+  options: (r: Reviewed) => { fill: string; deepLink: DeepOption | null; taken: boolean; place: string | null };
   /** How long each pick holds if nothing new is read, by its key. */
   until: (key: string) => string | null;
   /** The last finished search of the PC: pages tried, and how many of them couldn't be read. */
@@ -104,6 +113,8 @@ export type Pause = { id: string; words: string; found: string[] };
 
 /** Rows a folded group carries; the rest are counted. */
 export const GROUP_ROWS = 12;
+/** And the cars closest to a pick, which are in sight (the owner, 2027-01-02: always more listings). */
+export const LEAD_ROWS = 30;
 export const OTHERS = 5;
 const TZ = "America/New_York";
 const EASTERN = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: TZ });
@@ -131,7 +142,7 @@ export function mpgOf(x: Grouped, evidence: Evidence[]): number | null {
 }
 
 /** The asking price is said as only that until the fees are known. */
-export const cashWords = (r: Reviewed, m: Money | null) => (m ? `${rangeWords(m.cash)} cash` : `${usd(r.price)} asking`);
+export const cashWords = (r: Reviewed, m: Money | null) => (r.notPrice ? `Price not stated (the ad shows ${usd(r.price)})` : m ? `${rangeWords(m.cash)} cash` : `${usd(r.price)} asking`);
 export const deliveredWords = (m: Money | null) => (m ? `${rangeWords(m.delivered)} delivered (estimate)` : "Delivered cost not worked out yet");
 
 const one = (n: number | null | undefined): Range | null => (n == null ? null : { low: n, high: n });
@@ -267,6 +278,7 @@ function changedWords(r: Reviewed): string {
   const since = `First found ${DAY.format(new Date(r.firstSeen))}.`;
   if (!was || !now || was.p === now.p) return `${since} Its price hasn't changed since.`;
   const at = dayWords(now.at);
+  if (Math.min(was.p, now.p) < LEAST * Math.max(was.p, now.p)) return `It showed ${usd(was.p)} and now shows ${usd(now.p)}${at ? `, seen ${at}` : ""}: one of them isn't its price, so this isn't a price change. ${since}`;
   if (feeMoved(r.car, was.p, now.p)) return `The advertised price went from ${usd(was.p)} to ${usd(now.p)}${at ? `, seen ${at}` : ""}, by what it now adds in fees: not a price drop. ${since}`;
   return `The asking price went ${now.p < was.p ? "down" : "up"} ${usd(Math.abs(now.p - was.p))}, from ${usd(was.p)} to ${usd(now.p)}${at ? `, seen ${at}` : ""}. ${since}`;
 }
@@ -370,6 +382,8 @@ export function profileRow(c: Car, i: Pick<ProfileInput, "policy" | "options" | 
     report,
     pdf: `${report}&print=quick`,
     url: r.url,
+    id: r.id,
+    unproven: d.accident.state !== "none" || !checks.some((g) => g.id === "accidents" && g.state === STATE.pass),
     ...i.options(r),
     until: outcome === "best" ? i.until((vin ?? listingKey(r.url)).toUpperCase()) : null,
   };
@@ -459,10 +473,13 @@ export function profileBoard(i: ProfileInput): ProfileBoard {
   const rest = all.filter((x) => outcomeOf(x.decision) !== "best").map((x) => ({ x, m: i.facts(x).money }));
   const isLead = new Map(rest.map(({ x, m }) => [x, leadUnder(i, x, m).state] as const));
   const fewest = (a: { x: Grouped }, b: { x: Grouped }) => openGates(a.x.decision).length - openGates(b.x.decision).length || byCarKey(a.x.r, b.x.r);
-  const group = (id: Group["id"], title: string, xs: { x: Grouped }[], note: string | null): Group => ({ id, title, total: xs.length, note, rows: xs.slice(0, GROUP_ROWS).map(({ x }) => row(carOf(x, i), null)), more: Math.max(0, xs.length - GROUP_ROWS) });
-  const promising = rest.filter(({ x }) => isLead.get(x) === "promising").sort(fewest);
+  const group = (id: Group["id"], title: string, xs: { x: Grouped }[], note: string | null, most = GROUP_ROWS): Group => ({ id, title, total: xs.length, note, rows: xs.slice(0, most).map(({ x }) => row(carOf(x, i), null)), more: Math.max(0, xs.length - most) });
+  // Every car that got through the VIN match and VinVerdict's own check with nothing against it (./facts `leadOf`), the ones
+  // whose price is already compared first. Under a pause nothing is put forward.
+  const near = (x: Grouped) => (i.his?.(x) ?? true) && (isLead.get(x) === "promising" || (!i.policy.paused && isLead.get(x) === "research"));
+  const promising = rest.filter(({ x }) => near(x)).sort((a, b) => Number(isLead.get(b.x) === "promising") - Number(isLead.get(a.x) === "promising") || fewest(a, b));
   // A car whose deep research goes first (thin comparisons) leads the ones still being checked.
-  const checking = rest.filter(({ x }) => ["checking", "review"].includes(outcomeOf(x.decision)) && isLead.get(x) !== "promising").sort((a, b) => Number(isLead.get(b.x) === "research") - Number(isLead.get(a.x) === "research") || fewest(a, b));
+  const checking = rest.filter(({ x }) => ["checking", "review"].includes(outcomeOf(x.decision)) && !near(x)).sort((a, b) => Number(isLead.get(b.x) === "research") - Number(isLead.get(a.x) === "research") || fewest(a, b));
   const excluded = rest.filter(({ x }) => ["excluded", "unavailable"].includes(outcomeOf(x.decision))).sort((a, b) => OUTCOME_RANK[outcomeOf(a.x.decision)] - OUTCOME_RANK[outcomeOf(b.x.decision)] || (a.x.r.lastSeen < b.x.r.lastSeen ? 1 : a.x.r.lastSeen > b.x.r.lastSeen ? -1 : byCarKey(a.x.r, b.x.r)));
   const cover = coverageWords(i);
   return {
@@ -470,7 +487,7 @@ export function profileBoard(i: ProfileInput): ProfileBoard {
     others: picks.slice(1, 1 + OTHERS).map((c, k) => row(c, k + 1)),
     moreBest: Math.max(0, picks.length - 1 - OTHERS),
     groups: [
-      group("promising", "Promising", promising, null),
+      group("promising", "Closest to a pick", promising, "VIN matched, checked by VinVerdict, no accident on any record it could read", LEAD_ROWS),
       group("checking", "Checking", checking, counts.review ? `${n(counts.review)} ${counts.review === 1 ? "needs" : "need"} review` : null),
       group("excluded", "Excluded", excluded, counts.unavailable ? `${n(counts.unavailable)} no longer listed or not confirmed lately` : null),
     ],
@@ -479,7 +496,7 @@ export function profileBoard(i: ProfileInput): ProfileBoard {
     empty: picks.length ? null : i.policy.paused ? "Nothing is recommended while the search is paused." : emptyWords(all, counts, i.coverage),
     scan: scanWords(i),
     ...cover,
-    sources: (i.sources ?? []).map((x) => ({ name: x.name, state: x.access === "automated" ? (stale(x, i.now) ? `Not read since ${when(x.lastSuccess)}` : `Read ${when(x.lastSuccess)}`) : ACCESS[x.access], note: x.note })),
+    sources: (i.sources ?? []).map((x) => ({ name: x.name, state: x.access === "automated" ? (stale(x, i.now) ? (x.lastSuccess ? `Not read since ${when(x.lastSuccess)}` : "Not read yet") : `Read ${when(x.lastSuccess)}`) : ACCESS[x.access], note: x.note })),
     builtAt: i.now.toISOString(),
     pause: i.pause ?? null,
     audit: i.audit ?? [],

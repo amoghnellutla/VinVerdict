@@ -45,6 +45,15 @@ const round100 = (n: number) => Math.round(n / 100) * 100;
 
 /** The generation's clean listings, one per car, bait (under half the middle price) and oddities (over twice) cut. */
 export function cleanOfGeneration(rows: GenRow[], gen: Generation): GenRow[] {
+  return unbaited(oneEach(rows, gen));
+}
+/** Reading every ad's words again for each car compared took most of the time a board with few cars of a generation needed. */
+const READ = new WeakMap<GenRow[], Map<Generation, GenRow[]>>();
+function oneEach(rows: GenRow[], gen: Generation): GenRow[] {
+  const known = READ.get(rows) ?? new Map<Generation, GenRow[]>();
+  READ.set(rows, known);
+  const had = known.get(gen);
+  if (had) return had;
   const seen = new Set<string>();
   const mine = rows.filter((r) => {
     if (generationOf(r.make, r.model, r.year) !== gen || !TRAINS_VALUE(cleanLabel({ car: r.car }))) return false;
@@ -55,6 +64,10 @@ export function cleanOfGeneration(rows: GenRow[], gen: Generation): GenRow[] {
     seen.add(k);
     return true;
   });
+  known.set(gen, mine);
+  return mine;
+}
+function unbaited(mine: GenRow[]): GenRow[] {
   if (!mine.length) return [];
   const mid = q(mine.map((r) => r.price).sort((a, b) => a - b), 0.5);
   return mine.filter((r) => r.price >= 0.5 * mid && r.price <= 2 * mid);
@@ -92,7 +105,7 @@ export function generationPrice(rows: GenRow[], car: { make: string | null; mode
   const gen = generationOf(car.make, car.model, car.year);
   if (!gen || car.year == null) return null;
   // Never the car itself (its own listing, or the same VIN on another site).
-  const clean = cleanOfGeneration(rows.filter((r) => r.url !== car.url && !(car.vin && r.vin === car.vin)), gen);
+  const clean = unbaited(oneEach(rows, gen).filter((r) => r.url !== car.url && !(car.vin && r.vin === car.vin)));
   const last = gen.to ?? Math.max(car.year, ...clean.map((r) => r.year));
   for (const span of [1, 2, null]) {
     const years: [number, number] | null = span == null ? null : [Math.max(gen.from, car.year - span), Math.min(last, car.year + span)];

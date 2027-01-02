@@ -34,6 +34,7 @@ const amount = (r: Range | null) => (r ? rangeWords(r) : "Not known");
 const costRow = (l: CostLine): CostRow => ({ label: l.label, amount: amount(l.amount), basis: l.amount ? BASIS[l.basis] : BASIS.unknown, note: sentence(l.note), source: l.source });
 
 function basisWords(row: ProfileRow, m: Money | null): string[] {
+  if (!m && row.cash.startsWith("Price not stated")) return [`${row.cash}. That can't be what it costs: it may be a down payment. Ask for the full cash price.`];
   if (!m) return [`${row.cash}. Only the asking price is known: fees, tax and getting it home haven't been worked out.`];
   const c = m.comps;
   return [

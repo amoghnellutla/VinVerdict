@@ -37,7 +37,7 @@ export function RunFound({ view, messages, deep, previews }: {
 }) {
   const now = new Date();
   // One not among his search's saved cars has only what its card said.
-  const opts = (c: RunCar) => (c.r ? optionsOf(c.r, deep, now) : { fill: carFill({ name: c.fit.label, url: c.fit.url }), deepLink: null, taken: false });
+  const opts = (c: RunCar) => (c.r ? optionsOf(c.r, deep, now) : { fill: carFill({ name: c.fit.label, url: c.fit.url }), deepLink: null, taken: false, place: null });
   const picks = new Set(backed(view));
   const waiting = [...view.worth, ...view.askTitle].filter((c) => !picks.has(c));
   const groups: ChipGroup[] = view.left.map((g) => ({
@@ -66,7 +66,7 @@ export function RunFound({ view, messages, deep, previews }: {
       <li key={c.fit.url} className="border-t border-border py-3 first:border-t-0">
         <p className="nums font-semibold [overflow-wrap:anywhere]">{runCarText(c)}</p>
         {children}
-        <CarOptions car={carName(c.r!.car) || c.fit.label} url={c.fit.url} fill={o.fill} deep={o.deepLink} gone={o.taken}>{link}</CarOptions>
+        <CarOptions car={carName(c.r!.car) || c.fit.label} url={c.fit.url} place={o.place} fill={o.fill} deep={o.deepLink} gone={o.taken}>{link}</CarOptions>
       </li>
     );
   };

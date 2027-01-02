@@ -13,8 +13,10 @@ import { aboutMiles } from "@/lib/geo/distance";
 import type { Grouped } from "./best";
 import { closedSite } from "./closed-pages";
 import { evidenceRev, freeReport, type Decision } from "./eligibility";
+import { carFill } from "@/lib/listing/paste";
+import { placeSold, type DeepOption } from "./car-options";
 import { inLookOrder, NEAR_EQUAL, nextLike, orderWords, pairWords, rankAll, type Ranked } from "./look-rank";
-import type { HistoryCheck, LookRow, LookView, OtherOffer, RecordRow } from "./look-types";
+import { WHOLE, type HistoryCheck, type LookRow, type LookView, type OtherOffer, type RecordRow } from "./look-types";
 import { sourceOf } from "./match";
 import { asksTooMuch, cleanRecord, hasTitle, HIGH_MILES, LEAD_MILES, lastSeen, mpgOf, placeOf, strengthsOf, type Group, type Need, type Place, type PlaceCode, type Section } from "./place";
 import { byCarKey, sameSeller, sellerMessage, sourceName, type Reviewed } from "./review";
@@ -33,6 +35,10 @@ export type LookInput = {
   target?: (x: Grouped) => Target | null;
   /** The offers the PC has in line for a check (lib/searches/recover), by address: "Check queued" is said of no other car. */
   queued?: ReadonlySet<string>;
+  /** A car's paste and its deep check (./car-options `optionsOf`). */
+  options?: (r: Reviewed) => { fill: string; deepLink: DeepOption | null };
+  /** The cars the page already shows above this (`carNames`): a car is on it once, so they aren't listed here again. */
+  above?: ReadonlySet<string>;
   /** "The next search is due about 1:48 PM", when known. */
   next?: string | null;
 };
@@ -43,10 +49,12 @@ const GROUP: Record<Group, number> = { pending: 0, unconfirmed: 1 };
 /** Never "great" or "good": those are words for a deal, and this car isn't one yet. */
 const PRICE = { great: "Under a typical price", good: "Under a typical price", fair: "Fair price", overpay: "Overpriced" } as const;
 /** "Check these first": at most this many, and none with more miles than this. The deep-check line means the same cars (`LEAD_MILES` in ./place, `leadOffer` in ./deep-plan). */
-export const FIRST = 5;
+export const FIRST = 10;
 const n = (x: number) => x.toLocaleString("en-US");
 const vinOf = (r: Reviewed) => (r.vin ?? r.car.vin ?? "").toUpperCase();
 const keyOf = (r: Reviewed) => vinOf(r) || listingKey(r.url).toUpperCase();
+/** Every name a car goes by: its VIN, and each address it's listed at. Two rows that share one are the same car. */
+export const carNames = (r: Pick<Reviewed, "vin" | "car" | "url" | "alsoOn">): string[] => [(r.vin ?? r.car.vin ?? "").toUpperCase(), ...[r.url, ...r.alsoOn.map((a) => a.url)].map((u) => listingKey(u).toUpperCase())].filter(Boolean);
 const sentence = (t: string) => `${t.replace(/[.\s]+$/, "")}.`;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
 
@@ -132,7 +140,7 @@ function wordsOf(c: Placed, check: HistoryCheck | null): LookRow["words"] {
   const { x, p } = c;
   const { r, decision: d } = x;
   const noSaving = d.gates?.some((g) => g.id === "value" && g.state === "fail");
-  const price: LookRow["words"][number] = p.section === "waiting" || asksTooMuch(r, d) ? { text: PRICE.overpay, tone: "warn" } : noSaving ? { text: "No saving at this price", tone: "plain" }
+  const price: LookRow["words"][number] = r.notPrice ? { text: NO_PRICE, tone: "warn" } : p.section === "waiting" || asksTooMuch(r, d) ? { text: PRICE.overpay, tone: "warn" } : noSaving ? { text: "No saving at this price", tone: "plain" }
     : d.price.held ? { text: "Two prices for it", tone: "warn" } : { text: r.tier && r.typical != null ? PRICE[r.tier === "overpay" ? "fair" : r.tier] : "Price uncertain", tone: "plain" };
   const title: LookRow["words"][number] = { text: d.title.state === "seller" ? "Seller says clean title" : hasTitle(d) ? "Title documented" : "Title not documented", tone: hasTitle(d) ? "good" : "plain" };
   const clean: LookRow["words"][number] = { text: "No accidents reported", tone: "good" };
@@ -143,6 +151,7 @@ function wordsOf(c: Placed, check: HistoryCheck | null): LookRow["words"] {
   return [price, title, cleanRecord(d) ? clean : { text: UNCONFIRMED, tone: "warn" }];
 }
 export const UNCONFIRMED = "History unconfirmed";
+const NO_PRICE = "Price not stated";
 
 const list = (xs: string[]) => xs.map(sentence).join(" ");
 const unique = (xs: string[]) => xs.filter((t, k) => xs.indexOf(t) === k);
@@ -158,8 +167,8 @@ function recordOf(c: Placed, at: ReturnType<Where>): string[] {
   return [
     ...(c.p.group === "unconfirmed" && d.accident.state !== "stale" ? [] : [d.accident.text]), d.title.text,
     r.perYear != null ? `About ${mi(Math.round(r.perYear / 100) * 100)} a year since its model year` : null,
-    d.price.held ? d.price.note : share == null ? "Too few similar cars to say what's typical" : `Similar cars are advertised around ${usd(near(r.typical!))}; it's ${Math.abs(share) < 50 ? "about the same" : `${usd(near(Math.abs(share)))} ${share > 0 ? "under" : "over"}`}. Advertised prices, not sales`,
-    at.home?.high != null ? `At home it comes to about ${usd(at.home.low)} to ${usd(at.home.high)}, with tax, registration and the trip` : null,
+    r.notPrice ? `Its ad shows ${usd(r.price)}. ${r.notPrice.about ? `Cars like it ask about ${usd(r.notPrice.about)}, so` : "For its age"} that can't be its price: it may be a down payment` : d.price.held ? d.price.note : share == null ? "Too few similar cars to say what's typical" : `Similar cars are advertised around ${usd(near(r.typical!))}; it's ${Math.abs(share) < 50 ? "about the same" : `${usd(near(Math.abs(share)))} ${share > 0 ? "under" : "over"}`}. Advertised prices, not sales`,
+    at.home?.high != null && !r.notPrice ? `At home it comes to about ${usd(at.home.low)} to ${usd(at.home.high)}, with tax, registration and the trip` : null,
   ].filter((t): t is string => !!t);
 }
 const near = (v: number) => Math.round(v / 50) * 50;
@@ -201,7 +210,7 @@ function overBy(r: Reviewed): number {
 }
 
 /** `said`: what its place in the list says about it, worked out from the cars around it. */
-function rowOf({ offers, rank }: Ordered, i: LookInput, aim: Target | null, said: { why: string | null; order: string | null; first: boolean }): LookRow {
+function rowOf({ offers, rank }: Ordered, i: LookInput, aim: Target | null, said: { why: string | null; order: string | null; first: boolean; whole: boolean }): LookRow {
   const c = offers[0];
   const { r, decision: d } = c.x;
   const at = i.where(c.x);
@@ -213,7 +222,10 @@ function rowOf({ offers, rank }: Ordered, i: LookInput, aim: Target | null, said
   const report = reportHref(r);
   const check = c.p.group === "unconfirmed" ? checkOf(c, i.queued) : null;
   const free = reportOf(offers);
-  const sum = subtotal(r, d.price.charges);
+  const sum = r.notPrice ? { text: NO_PRICE, note: `the ad shows ${usd(r.price)}` } : subtotal(r, d.price.charges);
+  const opts = i.options?.(r);
+  const sold = placeSold(r.car);
+  const answers = answersOf(c, good, aim, i.next ?? null, at, said.order, c.p.group === "unconfirmed" ? hisStep(free, closedSite(r.url)) : null);
   const others = [
     ...offers.slice(1).map(({ x: o, p }): OtherOffer => ({ url: o.r.url, site: sourceName(o.r), money: usd(o.r.price), note: p.section === c.p.section ? (sameSeller(r, o.r) ? null : "Another seller") : p.needs[0]?.text ?? o.decision.reason })),
     ...r.alsoOn.map((a): OtherOffer => ({ url: a.url, site: sourceName({ source: a.source, car: r.car }), money: usd(a.price), note: null })),
@@ -223,17 +235,18 @@ function rowOf({ offers, rank }: Ordered, i: LookInput, aim: Target | null, said
   const eye = pinned?.track?.watch ?? null;
   const moved = eye ? eye.price - pinned!.price : 0;
   return {
-    key: keyOf(r), section: c.p.section, group: c.p.group, unpriced: rank.score == null && !rank.high, high: rank.high, first: said.first, check, name: rank.name, price: r.price, total: sum.text, totalNote: sum.note, money: moneyWords(r, d.price.charges),
-    facts: [r.car.miles != null ? mi(r.car.miles) : "Miles not stated", mpgWords(rated), [at.place || null, at.away != null ? `${aboutMiles(at.away)} away` : null].filter(Boolean).join(", ") || null].filter((t): t is string => !!t),
-    words: wordsOf(c, check), why: said.why ?? (good[0] ? sentence(good[0]) : null), answers: answersOf(c, good, aim, i.next ?? null, at, said.order, c.p.group === "unconfirmed" ? hisStep(free, closedSite(r.url)) : null),
-    free, attach: `${report}#paste`, ask: !free && c.p.group ? sellerMessage(r, [], () => null) : null, closed: closedSite(r.url),
+    key: keyOf(r), section: c.p.section, group: c.p.group, unpriced: rank.score == null && !rank.high, high: rank.high, noPrice: !!r.notPrice, first: said.first, check, name: rank.name, price: r.price, total: sum.text, totalNote: sum.note, money: r.notPrice ? sum.text : moneyWords(r, d.price.charges),
+    facts: [r.car.miles != null ? mi(r.car.miles) : "Miles not stated", mpgWords(rated), [at.place ? `Sold in ${at.place}` : "Location not stated", at.away != null ? `${aboutMiles(at.away)} away` : null].filter(Boolean).join(", ") || null].filter((t): t is string => !!t),
+    words: wordsOf(c, check), why: said.why ?? (good[0] ? sentence(good[0]) : null), answers: said.whole ? answers : answers.filter((x) => x.q === "What's still missing" || x.q === "Why it missed Best"), brief: !said.whole,
+    fill: said.whole && opts ? opts.fill : carFill({ name: rank.name, price: r.notPrice ? null : r.price, miles: r.car.miles, vin: vinOf(r) || null, place: sold, url: r.url }), deep: opts?.deepLink ?? null,
+    free, attach: `${report}#paste`, ask: said.whole && !free && c.p.group ? sellerMessage(r, [], () => null) : null, closed: closedSite(r.url),
     url: r.url, site: siteOf(r), others, report, pdf: `${report}&print=quick`,
     seenAt: seen.at, priceAt: seen.price,
     until: c.p.group === "unconfirmed" ? new Date(i.now.getTime() + 72 * 3_600_000).toISOString() : holdsUntil(i.now, (t) => { const p = placeOf(c.x, t); return p.section === c.p.section && p.group === c.p.group; }, 72),
     target: aim && "price" in aim ? { price: aim.price, text: aim.text } : null,
     watch: eye ? { at: eye.at, text: `Watching since ${day(eye.at)}: ${moved === 0 ? "same price" : `${usd(Math.abs(moved))} ${moved > 0 ? "lower" : "higher"} now`}${listingKey(pinned!.url) === listingKey(r.url) ? "" : ` on ${sourceName(pinned!)}`}` } : null,
     id: pinned?.id ?? r.id,
-    sort: { rank: 0, price: r.price, cost: rank.cost, home: at.away, delivered: at.home?.high ?? null, miles: r.car.miles || null, mpg, found: r.firstSeen },
+    sort: { rank: 0, price: r.price, cost: r.notPrice ? null : rank.cost, home: at.away, delivered: r.notPrice ? null : at.home?.high ?? null, miles: r.car.miles || null, mpg, found: r.firstSeen },
     cleanHistory: cleanRecord(d.behind ? { ...d, ...d.behind } : d), privateSeller: r.car.seller === "private", titled: c.p.titled,
     rev: evidenceRev(r, d),
   };
@@ -269,7 +282,7 @@ const behind = (d: Decision): Decision => (d.behind ? { ...d, ...d.behind } : d)
 
 /** "Check these first": the unconfirmed cars most worth five minutes, in the same order; among near-equals, one whose report is a tap away. */
 function firstOnes(unconfirmed: Ordered[]): Ordered[] {
-  const left = unconfirmed.filter(({ rank, offers: [{ x, p }] }) => rank.miles != null && rank.miles <= LEAD_MILES && rank.score != null && !(rank.tier & 2) && !x.decision.price.held && !p.needs.some((q) => q.code === "link") && !!vinOf(x.r));
+  const left = unconfirmed.filter(({ rank, offers: [{ x, p }] }) => !x.r.notPrice && rank.miles != null && rank.miles <= LEAD_MILES && rank.score != null && !(rank.tier & 2) && !x.decision.price.held && !p.needs.some((q) => q.code === "link") && !!vinOf(x.r));
   const out: Ordered[] = [];
   while (left.length && out.length < FIRST) {
     const top = left[0].rank;
@@ -279,8 +292,15 @@ function firstOnes(unconfirmed: Ordered[]): Ordered[] {
   return out;
 }
 
+/** Without the cars in `above`: every offer of one goes with it, whichever of its addresses or VIN was the one shown. */
+function notAbove(decided: Grouped[], above: ReadonlySet<string>): Grouped[] {
+  const gone = new Set(decided.filter((x) => carNames(x.r).some((k) => above.has(k))).map((x) => keyOf(x.r)));
+  return decided.filter((x) => !gone.has(keyOf(x.r)));
+}
+
 export function lookView(i: LookInput): LookView {
   const cars = inBoardOrder(i.decided, i.now, i.where);
+  const listed = i.above?.size ? inBoardOrder(notAbove(i.decided, i.above), i.now, i.where) : cars;
   const counts: Record<Section, number> = { best: 0, look: 0, waiting: 0, investigating: 0, excluded: 0 };
   const groups: LookView["groups"] = { pending: 0, unconfirmed: 0, checked: 0, queued: 0, needed: 0, apart: 0, risky: 0 };
   const why = new Map<string, LookView["blockers"][number]>();
@@ -289,8 +309,6 @@ export function lookView(i: LookInput): LookView {
   for (const { offers: c, rank } of cars) {
     const { x, p } = c[0];
     counts[p.section]++;
-    if (p.group) groups[p.group]++;
-    if (p.group === "unconfirmed") groups[({ done: "checked", queued: "queued", needed: "needed" } as const)[checkOf(c[0], i.queued)]]++;
     if (p.apart) groups.apart++;
     if (p.section === "investigating" && !p.group && !p.apart && x.r.titleRisk && !x.r.maybeSold) groups.risky++;
     if (p.titleSaid && p.section === "investigating") saidClean++;
@@ -300,7 +318,11 @@ export function lookView(i: LookInput): LookView {
     // Said when a car leaves while he reads it: kept for the ones that could have been on the page.
     if (!p.group && (p.titled || x.deep || cleanRecord(behind(x.decision)) || (x.r.tier && x.r.tier !== "overpay" && rank.miles != null && rank.miles <= LEAD_MILES))) left.set(rank.key, p.needs[0]?.text ?? x.decision.reason);
   }
-  const of = (f: (p: Place) => boolean) => cars.filter((c) => f(c.offers[0].p));
+  for (const { offers: [c] } of listed) {
+    if (c.p.group) groups[c.p.group]++;
+    if (c.p.group === "unconfirmed") groups[({ done: "checked", queued: "queued", needed: "needed" } as const)[checkOf(c, i.queued)]]++;
+  }
+  const of = (f: (p: Place) => boolean) => listed.filter((c) => f(c.offers[0].p));
   // A target says what its price would have to be, so it's only for one whose price is what's wrong. Few are worked out a
   // page, so the nearest are asked for first.
   const watch = of((p) => p.section === "waiting");
@@ -309,7 +331,7 @@ export function lookView(i: LookInput): LookView {
   const unconfirmed = of((p) => p.group === "unconfirmed");
   const rowsOf = (xs: Ordered[]) => xs.map((c, k) => {
     const pair = nextLike(xs, k);
-    return rowOf(c, i, aims.get(c.offers[0].x) ?? null, { why: pair && pairWords(c.rank, pair.rank), order: xs.length > 1 ? orderWords(xs, k, !!reportOf(c.offers)) : null, first: c.first === true });
+    return rowOf(c, i, aims.get(c.offers[0].x) ?? null, { why: pair && pairWords(c.rank, pair.rank), order: xs.length > 1 ? orderWords(xs, k, !!reportOf(c.offers)) : null, first: c.first === true, whole: k < WHOLE });
   });
   // The ones waiting for a better price: a documented history first, then the nearest to its target, the ones without a target last.
   const gap = (r: LookRow) => (r.target ? r.price - r.target.price : Infinity);
@@ -321,6 +343,13 @@ export function lookView(i: LookInput): LookView {
     records: cars.filter((c) => cleanRecord(behind(c.offers[0].x.decision))).map(recordRow),
     blockers: [...why.values()].sort((a, b) => b.n - a.n || (a.text < b.text ? -1 : 1)), left: Object.fromEntries(left), saidClean, next: i.next ?? null, builtAt: i.now.toISOString(),
   };
+}
+
+/** His own searches' cars, then the ones only a nationwide search (`wide`) found: each car whole, with every offer of its VIN. */
+export function ownAndNation(decided: Grouped[], wide: ReadonlySet<number>): [Grouped[], Grouped[]] {
+  const mine = new Set(decided.filter((x) => !wide.has(x.search.id)).flatMap((x) => carNames(x.r)));
+  const keys = new Set(decided.filter((x) => carNames(x.r).some((k) => mine.has(k))).map((x) => keyOf(x.r)));
+  return [decided.filter((x) => keys.has(keyOf(x.r))), decided.filter((x) => !keys.has(keyOf(x.r)))];
 }
 
 /** What the board says in one line when nothing passed every check: only real counts, and never a car made to look like one. */

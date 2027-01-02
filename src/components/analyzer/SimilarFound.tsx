@@ -39,7 +39,7 @@ export function SimilarFound(p: Props) {
           <li key={c.url}>
             <strong>{usd(c.cost)}</strong>: {c.title}, {mi(c.miles)}{c.state ? `, ${c.state}` : ""}, {c.where}, {usd(c.saves)} less.
             {/* Its cost here has any known fee in it, so it isn't pasted as the asking price. */}
-            <CarOptions className="" car={c.title} url={c.url} fill={carFill({ name: c.title, miles: c.miles, place: c.state, url: c.url })} />
+            <CarOptions className="" car={c.title} url={c.url} place={c.state ? false : null} fill={carFill({ name: c.title, miles: c.miles, place: c.state, url: c.url })} />
           </li>
         ))}
       </ul>

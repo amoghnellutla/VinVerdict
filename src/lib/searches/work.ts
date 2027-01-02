@@ -140,7 +140,7 @@ function lacking(d: Decision, r: Reviewed, historyOpen: boolean, historyFrom: nu
         : "Starts again by itself when another listing of this VIN shows a dated history, or a report is attached to it");
     case "title-risk": case "title-missing": return blocked(d.reason, `${again}: a full history report attached to it settles it`);
     case "fees-missing": return blocked(d.reason, `${again}: a listing or dealer page that states its fees settles it`);
-    case "price-unsettled": case "conditional-price": return blocked(d.reason, `${again}, whenever one of its prices changes`);
+    case "price-unsettled": case "conditional-price": case "not-a-price": return blocked(d.reason, `${again}, whenever one of its prices changes`);
     case "policy-pending": return blocked(d.reason, `${again}. ${d.action}`);
     case "offer-stale": case "not-confirmed": return queued(d.reason, "The next run that reads its listing confirms it");
     case "records-unread": return blocked(d.reason, "The next request that reads every saved listing");

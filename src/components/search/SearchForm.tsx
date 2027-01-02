@@ -115,7 +115,7 @@ function Row({ r }: { r: SearchResult }) {
           {r.distance != null ? ` (${Math.round(r.distance)} mi)` : ""}
           {r.daysOnMarket != null ? ` · listed ${r.daysOnMarket} days` : ""}
         </p>
-        <CarOptions car={r.title} url={r.url} fill={resultAsListing(r)} />
+        <CarOptions car={r.title} url={r.url} place={r.city ? false : r.state || null} fill={resultAsListing(r)} />
       </div>
       <div className="sm:text-right">
         <p className="text-xl font-semibold">{usd(r.price)}</p>
