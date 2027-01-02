@@ -283,11 +283,69 @@ def part_price(t: str, price) -> bool:
     return isinstance(price, (int, float)) and price in said and price_of(t) != price and not any(price_of(x) == price for x in (t or "").split("\n"))
 
 
+# ---- The cars that fit and found no room ------------------------------------------------------------------------------
+POOL_DAYS = 3  # how long a card counts for the middle prices
+POOL_SEND = 8  # hours a card may still be sent: VinVerdict dates a car by when it gets it, so an older one would look seen today
+POOL_MOST = 30_000
+
+
+class Pool:
+    """
+    Every car that fit and wasn't saved for lack of room, kept on the PC (2027-01-02: one run read 7,847 cards, saved 300
+    and dropped 5,109 that fit, three or four kept of each page whatever the others were worth). At the run's end, and in
+    the next ones, the room goes to the best of all of them: the asking price against the middle one of its model and year
+    over every card read, then the miles against theirs. A car whose turn doesn't come is read again in its search's next round. Only an order for saving: VinVerdict judges each car as always.
+    """
+
+    def __init__(self, got=None):
+        cars = got.get("cars") if isinstance(got, dict) else None
+        self.cars = {k: x for k, x in (cars if isinstance(cars, dict) else {}).items() if isinstance(x, dict) and isinstance(x.get("c"), dict) and isinstance(x.get("p"), (int, float)) and _num(x.get("at")) is not None}
+
+    def add(self, key: str, card: dict, over: dict, now: float) -> None:
+        if isinstance(over.get("price"), (int, float)) and over["price"] > 0:
+            k, m = over.get("k"), over.get("m")
+            self.cars[key] = {"c": {x: card[x] for x in ("u", "t", "i") if x in card}, "p": over["price"], "k": k if isinstance(k, str) else None, "m": m if isinstance(m, (int, float)) and m > 0 else None,
+                              "at": int(now), **({"part": 1} if part_price(card.get("t") or "", over["price"]) else {})}
+
+    def gone(self, keys) -> None:
+        for k in keys:
+            self.cars.pop(k, None)
+
+    def best(self, asks: dict, now: float) -> list[str]:
+        """Every car waiting, best first. One under half its model's middle ask is nearly always a down payment or a wreck: last, not left out."""
+        self.cars = {k: x for k, x in self.cars.items() if now - x["at"] < POOL_DAYS * 24 * HOUR}
+        prices, miles = {}, {}
+        for x in self.cars.values():
+            if x["k"] and not x.get("part"):
+                prices.setdefault(x["k"], []).append(x["p"])
+                if x["m"]:
+                    miles.setdefault(x["k"], []).append(x["m"])
+        mid = lambda v, n: sorted(v)[len(v) // 2] if v and len(v) >= n else None  # noqa: E731
+        # These are the cars left over when each page's cheapest were saved, so their middle is a little high; with few of them, the saved cars' own.
+        ask = {k: mid(v, 8) or _num(asks.get(k)) for k, v in prices.items()}
+        far = {k: mid(v, 8) for k, v in miles.items()}
+
+        def rank(key: str) -> tuple:
+            x = self.cars[key]
+            a, f = ask.get(x["k"]), far.get(x["k"])
+            share = x["p"] / a if a else 0.9
+            off = max(-1.0, min(1.0, x["m"] / f - 1)) * 0.15 if f and x["m"] else 0
+            return (1.5 if share < 0.5 or x.get("part") else share + off, -x["at"], key)
+
+        line = sorted(self.cars, key=rank)
+        for k in line[POOL_MOST:]:
+            del self.cars[k]
+        return [k for k in line[:POOL_MOST] if now - self.cars[k]["at"] < POOL_SEND * HOUR]
+
+    def kept(self) -> dict:
+        return {"v": 1, "cars": self.cars}
+
+
 # ---- A run ----------------------------------------------------------------------------------------------------------
 class Turns:
     """The nationwide search's memory (state["profile"], kept on the PC) and one run's work with it."""
 
-    def __init__(self, state: dict, profile: dict, now: float, pages: int = 30, slot: str | None = None, by: str = "pc"):
+    def __init__(self, state: dict, profile: dict, now: float, pages: int = 30, slot: str | None = None, by: str = "pc", pool: bool = False):
         m = state.get("profile")
         self.m = state["profile"] = m if isinstance(m, dict) else {}
         # "done": when a job's page was read and VinVerdict confirmed it kept it. "attempted": when it was last asked for, whatever came of it.
@@ -302,6 +360,9 @@ class Turns:
         self.asks = profile.get("asks") if isinstance(profile.get("asks"), dict) else {}
         # The first new-car room is a guess for a server that didn't say.
         self.room = profile["room"] if _num(profile.get("room")) is not None else 100
+        # `pool`: half of it waits for the run's end, when the best of every car read takes it (Pool).
+        self.pool_room = self.room // 2 if pool else 0
+        self.room -= self.pool_room
         self.room_start, self.room_used = self.room, {}  # what the run began with, and what each kind of page took of it
         self.cars = {"read": 0, "saved": 0, "noRoom": 0, "ruledOut": 0, "cut": 0, "unread": 0}
         keys = {j["key"] for j in self.all}
@@ -487,6 +548,9 @@ class Turns:
         shares = sum(LANE_ROOM if j["lane"] == "budget" else 1 for j in left)
         return min(100, free, max(1, self.room * (LANE_ROOM if low else 1) // max(1, shares))) if free > 0 else 0
 
+    def take_room(self, n: int) -> None:
+        self.room = max(0, self.room - n)
+
     def _source(self, job: dict, now: float, **add) -> None:
         s = self.run["sources"].setdefault(job["site"], {"tried": 0, "read": 0, "listings": 0})
         s["tried"] += 1
@@ -513,7 +577,7 @@ class Turns:
         src.update(lastSuccess=now, fails=0)
         src.pop("nextRetry", None)
         added = _num(got.get("added")) or 0
-        self.room = max(0, self.room - added)
+        self.take_room(added)
         self.room_used[self._kind(job)] = self.room_used.get(self._kind(job), 0) + added
         for a, b in (("read", cards), ("saved", added), ("noRoom", _num(got.get("over")) or 0), ("unread", _num(got.get("unread")) or 0), ("ruledOut", sum(v for v in (got.get("out") or {}).values() if _num(v)))):
             self.cars[a] += b

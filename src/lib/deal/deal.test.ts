@@ -396,6 +396,13 @@ describe("real Autolist search cards (collector's browser, Dec 23, 2026)", () =>
     const cam = cardToCar({ u: "https://www.autolist.com/listings/4T1BD1FK1FU165550", t: "2015 Toyota Camry Hybrid\u00a0SE\n126,822 Miles\nCarlstadt, NJ\n101 Motors LLC\n$12,194\nIncludes dealer fees\nest. $211/mo\nGREAT DEAL" }, "www.autolist.com")!;
     expect(cam).toMatchObject({ vin: "4T1BD1FK1FU165550", year: 2015, model: "Camry", hybrid: true, price: 12_194, miles: 126_822 });
   });
+  it("CarSoup's cars, on AutoTempest's own pages, are read with the VIN their link names", () => {
+    const u = "https://www.autotempest.com/vehicle/carsoup/ca12e660cdee41862be407da997dadd1/1HGCR6F75EA007880-44";
+    expect(new RegExp(LISTING_LINK, "i").test(u)).toBe(true);
+    expect(new RegExp(LISTING_LINK, "i").test("https://www.autotempest.com/results?make=honda&model=accord")).toBe(false);
+    const c = cardToCar({ u, t: "2014 Honda Accord Hybrid EXL\n$12,345\n181,749 mi.\nOct 1st, 2026\n Hopkins, MN (440 mi. from 66952)\nLuther Hopkins Honda" }, "www.autotempest.com")!;
+    expect(c).toMatchObject({ vin: "1HGCR6F75EA007880", year: 2014, make: "Honda", model: "Accord", hybrid: true, price: 12_345, miles: 181_749, state: "MN" });
+  });
   it("joins the same car's CarGurus card from AutoTempest (no VIN there): one car, with the VIN", () => {
     const al = cardToCar({ u: "https://www.autolist.com/listings/1HGCR6F75EA007880", t: card }, "www.autolist.com")!;
     const cg = cardToCar({ u: "https://www.cargurus.com/Cars/listing/463347531", t: "2014 Honda Accord Hybrid Touring\n$6,390\n Good Deal\n246,003 mi.\nNov 4th\n Columbus, OH (447 mi. from 08540)\nUrban Auto Outlet\n14 Honda Accord Hybrid - 246,003 miles 47.7 mpg for $6,390 Good Deal\n Share" }, "www.cargurus.com")!;

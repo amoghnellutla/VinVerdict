@@ -320,7 +320,8 @@ def comparison_of(ids: set[str], ends: dict[str, str] | None, lane: str, defects
 def comparable_total(job: dict, pages: list[dict]) -> tuple[int | None, str]:
     """A search's total when it can be compared with what was found, else why it can't be. Only from pages that showed."""
     pages = [p for p in pages if p["status"] in ("ok", "empty", "partial")]
-    totals = [p["total"] for p in pages] or [job["total"]]
+    # Lists side by side each have a total of their own: the search's is their sum.
+    totals = [job["total"]] if len({p.get("origin") for p in pages}) > 1 else [p["total"] for p in pages] or [job["total"]]
     kinds = {t["kind"] for t in totals}
     shown = [t["n"] for t in totals if t["n"] is not None]
     if not shown:
@@ -350,12 +351,20 @@ def job_rows(pages: list[dict], jobs: list[dict], defects: Defects) -> list[dict
     ended = {key(j): j for j in jobs}  # tried again in the same run: its last word
     out = []
     for k in dict.fromkeys([*(key(j) for j in jobs), *by]):
-        # A page tried twice: its last reading that worked.
-        last_of: dict = {}
+        # A page tried twice: its last reading that worked. A page of one of AutoTempest's lists side by side (`origin`) is its own
+        # page, and what shows further down a page adds to it (2027-01-02: the report counted 50 of a search's 96 cards).
+        last_of: dict[tuple, list[dict]] = {}
         for p in by.get(k, []):
-            if p["page"] not in last_of or p["status"] in ("ok", "empty", "partial") or last_of[p["page"]]["status"] in ("blocked", "failed"):
-                last_of[p["page"]] = p
-        mine = sorted(last_of.values(), key=lambda p: p["page"] or 0)
+            at = (p.get("origin") or "", p["page"] or 0)
+            if at in last_of and p.get("method") == "scroll" and last_of[at][0]["status"] not in ("blocked", "failed"):
+                last_of[at].append(p)
+            elif at not in last_of or p["status"] in ("ok", "empty", "partial") or last_of[at][0]["status"] in ("blocked", "failed"):
+                last_of[at] = [p]
+        mine = [p for at in sorted(last_of) for p in last_of[at]]
+        read = sum(1 for ps in last_of.values() if any(p["status"] in ("ok", "empty", "partial") for p in ps))
+        runs: dict[str, list[int]] = {}
+        for o, n in sorted(last_of):
+            runs.setdefault(o, []).append(n)
         j = ended.get(k)
         if j is None:
             last = mine[-1]
@@ -366,8 +375,8 @@ def job_rows(pages: list[dict], jobs: list[dict], defects: Defects) -> list[dict
         for p in mine:
             if p["cards"] is not None and None not in (p["extracted"], p["parseFailed"]):
                 gap = p["cards"] - p["extracted"] - sum(p["skipped"].values()) - p["parseFailed"]
-                if gap:
-                    defects.add("page-sum", abs(gap), f"{p['cards']} cards", f"{p['extracted']} read + {sum(p['skipped'].values())} skipped + {p['parseFailed']} failed", where(p, p["page"]))
+                if gap > 0:  # more is a listing outside the page's boxes, read all the same: nothing is lost
+                    defects.add("page-sum", gap, f"{p['cards']} cards", f"{p['extracted']} read + {sum(p['skipped'].values())} skipped + {p['parseFailed']} failed", where(p, p["page"]))
             if None not in (p["extracted"], p["distinct"], p["dupes"]) and p["extracted"] != p["distinct"] + p["dupes"]:
                 defects.add("page-distinct", abs(p["extracted"] - p["distinct"] - p["dupes"]), f"{p['extracted']} offers read", f"{p['distinct']} different + {p['dupes']} repeats", where(p, p["page"]))
             if p["parseFailed"]:
@@ -380,9 +389,9 @@ def job_rows(pages: list[dict], jobs: list[dict], defects: Defects) -> list[dict
         cards = [p["cards"] for p in ok]
         cards = None if not cards or None in cards else sum(cards)
         # Taken up where an earlier run left it: its pages don't run from 1 without a hole.
-        resumed = bool(mine) and [p["page"] for p in mine] != list(range(1, len(mine) + 1))
-        if j["pages"] is not None and mine and j["pages"] != len(ok) and j["pages"] != len(mine) and not resumed:
-            defects.add("job-sum", abs(j["pages"] - len(ok)), f"{len(ok)} pages read", f"the search says {j['pages']}", where(j))
+        resumed = any(ns != list(range(1, len(ns) + 1)) for ns in runs.values())
+        if j["pages"] is not None and mine and j["pages"] != read and j["pages"] != len(last_of) and not resumed:
+            defects.add("job-sum", abs(j["pages"] - read), f"{read} pages read", f"the search says {j['pages']}", where(j))
         if j["cards"] is not None and cards is not None and j["cards"] != cards and not resumed:
             defects.add("job-sum", abs(j["cards"] - cards), f"{cards} cards on its pages", f"the search says {j['cards']}", where(j))
         if j["distinct"] is not None and known and (j["distinct"] < len(ids) or (j["distinct"] > len(ids) and not resumed)):
@@ -396,7 +405,7 @@ def job_rows(pages: list[dict], jobs: list[dict], defects: Defects) -> list[dict
         if state in TO_THE_END:
             wrong = [w for w in (
                 f"{short} of {total} unseen" if short else "", f"page {mine[-1]['page']} {mine[-1]['status']}" if mine and mine[-1]["status"] in ("blocked", "failed", "partial") else "",
-                f"{len(ok)} of {j['pagesExpected']} pages" if j["pagesExpected"] and mine and not resumed and len(ok) < j["pagesExpected"] else "",
+                f"{read} of {j['pagesExpected']} pages" if j["pagesExpected"] and mine and not resumed and read < j["pagesExpected"] else "",
                 f"it stopped on \"{j['stop']}\"" if j["stop"] not in ("end", "end-no-total", None) else "", "a page wasn't saved" if any(p["saved"] == "failed" for p in mine) else "",
                 "no page was read" if not ok and not j["pages"] else "") if w]
             if wrong:
@@ -407,7 +416,7 @@ def job_rows(pages: list[dict], jobs: list[dict], defects: Defects) -> list[dict
             defects.add(cause, 1, "read to the end", STOP_TEXT[j["stop"]], where(j, mine[-1]["page"] if mine else None))
         out.append({
             "lane": j["lane"], "source": j["source"], "origin": j.get("origin"), "search": j.get("search"), "job": j["job"], "query": j["query"], "state": state, "stop": j["stop"],
-            "pages": len(ok), "pagesExpected": j["pagesExpected"], "lastPage": ok[-1]["page"] if ok else None, "cards": cards if mine else j["cards"],
+            "pages": read, "pagesExpected": j["pagesExpected"], "lastPage": ok[-1]["page"] if ok else None, "cards": cards if mine else j["cards"],
             "extracted": None if not ok or any(p["extracted"] is None for p in ok) else sum(p["extracted"] for p in ok), "skipped": dict(sum((Counter(p["skipped"]) for p in ok), Counter())),
             "parseFailed": None if not ok or any(p["parseFailed"] is None for p in ok) else sum(p["parseFailed"] for p in ok),
             "distinct": have, "ofTotal": total, "noTotal": why_not or None, "unseen": short, "pagesRecorded": bool(mine),

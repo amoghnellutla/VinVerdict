@@ -288,7 +288,7 @@ export function dealerSignsOf(text: string): string | null {
  * links) and every TrueCar one ("truecar.com/used-cars-for-sale/listing/<VIN>/2014-honda-accord/") links to its car by VIN.
  * Only a VIN whose check digit is right. Null for any other site. */
 export function linkVin(url: string): string | null {
-  const m = /^https:\/\/(?:www\.)?(?:autolist\.com\/listings|truecar\.com\/used-cars-for-sale\/listing)\/([A-HJ-NPR-Z0-9]{17})(?:[/?#]|$)/i.exec(url);
+  const m = /^https:\/\/(?:www\.)?(?:autolist\.com\/listings|truecar\.com\/used-cars-for-sale\/listing|autotempest\.com\/vehicle\/[a-z]+\/\w+)\/([A-HJ-NPR-Z0-9]{17})(?:[-/?#]|$)/i.exec(url);
   const c = m ? checkVin(m[1]) : null;
   return c?.ok ? c.vin : null;
 }

@@ -385,6 +385,25 @@ def year_first(t: str) -> str:
     return "\n".join([lines[at], *lines[:at], *lines[at + 1:]])
 
 
+def press(page, el, timeout: int = 2500) -> None:
+    """Presses a button as a person would: with the mouse, or from the keyboard where the mouse can't reach it. Never twice:
+    a press that landed on a page slow to answer also ends in a timeout, and a second one would skip a page."""
+    el.evaluate("(e) => { window.__vvPressed = false; e.addEventListener('click', () => { window.__vvPressed = true; }, { once: true, capture: true }); }")
+    try:
+        el.click(timeout=timeout)
+    except Exception:
+        try:
+            landed = page.evaluate("() => window.__vvPressed !== false")
+        except Exception:
+            landed = True  # the page is on its way to the next one
+        if landed:
+            return
+        el.focus()
+        if not el.evaluate("(e) => document.activeElement === e"):
+            raise
+        page.keyboard.press("Enter")
+
+
 # ---- Where each search got to, kept between runs ------------------------------------------------------------------------
 class Turns:
     """
@@ -833,12 +852,14 @@ class Reader:
 
     # -- one step
     def _click(self, go: dict) -> str | None:
-        """Presses the step found. Covered by something (a cookie notice): its own link is opened instead."""
+        """Presses the step found. Covered by something (a cookie notice): its own link is opened instead, or a button with
+        none is pressed from the keyboard. In the run's corner window the page is drawn smaller than it is laid out, and there
+        no mouse press ever lands (2027-01-02: all 18 "more" buttons of AutoTempest and Autotrader failed that way)."""
         el = self.page.evaluate_handle("() => window.__vvGo").as_element()
         try:
             if el is None:
                 raise ValueError("gone")
-            el.click(timeout=5000)
+            press(self.page, el)
         except Exception:
             if not go.get("href"):
                 return "stuck-cursor"

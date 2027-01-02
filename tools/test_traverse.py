@@ -471,6 +471,26 @@ class OnePage(Base):
         self.assertEqual((end["state"], end["distinct"], end["total"], end["cards"]), ("complete", 95, {"n": 95, "kind": "exact"}, 95))
         self.assertEqual([(p["origin"], p["method"], p["cards"]) for p in self.pages()], [("cm", "first", 15), ("ot", "first", 50), ("ot", "more", 30)])
 
+    def test_the_rest_of_a_list_is_read_in_the_run_s_small_window_too(self):
+        # Window.fit draws the page at the corner window's scale; a mouse press never lands there (2027-01-02: 18 lists were cut at their first 50).
+        self.ctx.new_cdp_session(self.page).send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 1172, "deviceScaleFactor": 0, "mobile": False, "scale": 0.5})
+        self.test_lists_side_by_side_each_to_its_own_end()
+
+    def test_a_press_that_landed_isnt_made_again(self):
+        self.page.set_content("<button id='b' onclick='window.n = (window.n || 0) + 1'>Load more</button>")
+        b = self.page.query_selector("#b")
+
+        class Slow:  # the press lands, then waits for an answer that doesn't come
+            def click(s, timeout):
+                b.click()
+                raise TimeoutError("Timeout exceeded")
+
+            def __getattr__(s, name):
+                return getattr(b, name)
+
+        tv.press(self.page, Slow())
+        self.assertEqual(self.page.evaluate("window.n"), 1)
+
     def test_a_load_more_button_that_does_nothing(self):
         site = Site()
         site.raw = lambda path: html(f'<h2>90 results</h2><ul>{"".join(card(i) for i in range(30))}</ul><button>Load more</button>')
