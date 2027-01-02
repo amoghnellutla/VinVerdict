@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { closedSite } from "./closed-pages";
-import { canOpen, deepTurns, leadOffer, LEADS_A_DAY, type DeepPlanInput } from "./deep-plan";
+import { canOpen, deepTurns, leadOffer, LEADS_A_DAY, stubPrice, type DeepPlanInput } from "./deep-plan";
 import type { DeepResult } from "./deep-result";
 import { decide } from "./eligibility";
 import { deepOk } from "./fixtures/deep-ok";
@@ -116,4 +116,18 @@ describe("lower-mileage cars have a place in the line", () => {
     const ts = plan([...xs, found], { run: [found], answers, done: new Map() });
     expect(ts.findIndex((t) => t.r.id === 90)).toBe(LEADS_A_DAY - 3);
   });
+});
+
+describe("a price that can't be the car's price", () => {
+  const stub = car(1, { price: 500, cost: 500, typical: 21_000, below: 20_500, tier: "good", car: { year: 2024, model: "Civic", make: "Honda" } });
+  const real = [2, 3, 4].map((n) => car(n, { tier: "good", below: 900 }));
+  it("waits behind every believable one, and stays in line", () => {
+    const ids = plan([stub, ...real]).map((t) => t.r.id);
+    expect(ids).toHaveLength(4);
+    expect(ids.at(-1)).toBe(1);
+  });
+  it.each([
+    [500, 21_000, 2024, true], [800, null, 2018, true], [2_600, null, 2018, false], [900, null, 2008, true], [1_500, null, 2008, false],
+    [7_000, 10_900, 2013, false], // the friend's Accord, 36% under: exactly the kind of find he wants
+  ])("$%s against %s, a %s: %s", (price, typical, year, is) => expect(stubPrice(car(9, { price, typical, car: { year } }), NOW)).toBe(is));
 });
