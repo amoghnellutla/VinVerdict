@@ -447,3 +447,14 @@ On top of the rule engine (`lib/verdict.ts`, which still drives saved cars and t
 ## My list (`lib/workspace/local.ts`, `/mine`)
 
 Visitors keep cars on their own device (localStorage key `vv-workspace-v1`); there's no account and no server copy. A car is added through the same review card as the owner's (`SaveCard`), and keeps what the visitor confirmed in `details` (link, MPG, hybrid or not, title, accidents, year/make/model); their Shortlist (`DeviceShortlist`) shows one card per car on the list above the guide. Every read, from storage or an imported file, goes through `parseWorkspace()`, which validates and caps each field and drops anything else, and everything is rendered as text. "Check it again" links to `/#listing=…`, which only fills the box. The owner's server-side My cars (Supabase) is separate and unchanged.
+
+## The live auditor (tools/live_audit.py)
+
+A search run is watched while it happens. The collector has a few points everything goes through (`Window` for the browser, `cl_read` for Craigslist's plain pages, `api` for requests to VinVerdict, `Status.say` for the step it's on, `bot_wall` for refusals), and each tells `LIVE`.
+
+- **Written down:** one line an event in `runs\live-<run>.jsonl`, without the key, postcodes or any words of a page.
+- **Checked at once:** the rules are in `ISSUES`: "stop" is against a rule of ours (a closed page opened, a site asked again after it refused), "fix" means cars are missed or lost, "watch" may pass by itself. `test_live_audit.py` plants a fault for each rule and fails if a rule has none.
+- **Reported, not displayed:** nothing of it is on the website (Amogh, 2027-01-02). "stop" and "fix" troubles go to `audit-inbox.jsonl` the moment they're found, and each run ends with `runs\case-<run>.md`: every trouble with the events before it, what's usual there, its history and where to look.
+- **Solved means proved:** `python tools/live_audit.py <folder> --fixed "code|place" --what "..." --commit abc` notes a fix once the PC has the code. Three later runs must try the same place without the trouble before it's solved; one that sees it again opens the case and keeps the fix as failed. What stops without a fix is "went away by itself". `--report` prints the book (`live-book.json`). A killed run is closed by the next one.
+
+It opens nothing and decides nothing about a car. An error in it is counted in the run's last line and never stops the search.

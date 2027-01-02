@@ -59,7 +59,9 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import coverage  # noqa: E402
 import nightly_audit  # noqa: E402
+import live_audit  # noqa: E402
 import profile_jobs as pj  # noqa: E402
 import traverse as tv  # noqa: E402
 
@@ -154,8 +156,80 @@ def with_ages(payload: dict, now: float | None = None) -> dict:
                                  if isinstance(it, dict) and isinstance(it.get("read_at"), (int, float)) else it for it in payload["items"]]}
 
 
+# The going search's own record of what it covered (coverage.py); None outside a search.
+COVER: "coverage.RunCoverage | None" = None
+
+
+def cover_log(record: dict) -> None:
+    """One page, search or offers record, for the run's coverage report and the live auditor. Nothing outside a search."""
+    if COVER:
+        COVER.log(record)
+    LIVE.record(record)
+
+
+def collector_version() -> str:
+    """The commit this copy of the collector is at, with a + when its files were changed since; "unknown" without git."""
+    def git(*a: str) -> str:
+        return subprocess.run(["git", "-C", str(Path(__file__).resolve().parent), *a], capture_output=True, text=True, timeout=10, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    try:
+        return git("rev-parse", "--short=12", "HEAD") + ("+" if git("status", "--porcelain", "--untracked-files=no", "--", ".") else "")
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def cover_begin(started: float) -> None:
+    """Starts the coverage report of a search. It also says which search times went by with none, and finishes the report of one that was killed."""
+    global COVER
+    try:
+        COVER = coverage.RunCoverage(HOME, started, collector_version(), key_of=listing_key)
+    except Exception as e:
+        print(f"No coverage report this run ({type(e).__name__}).")
+
+
+def cover_end(why: str | None = None) -> None:
+    global COVER
+    mine, COVER = COVER, None
+    if mine:
+        mine.finish(why)
+
+
+# The live auditor (tools/live_audit.py): told of every page load, plain read, request and step while a search runs.
+LIVE = live_audit.Off()
+
+
+def live_start(started: float) -> None:
+    """Starts it with a search."""
+    global LIVE
+    try:
+        LIVE = live_audit.LiveAudit(HOME, started, page_closed, listing_site, version=collector_version()).begin()
+    except Exception as e:
+        LIVE = live_audit.Off()
+        print(f"Live auditor: {type(e).__name__} (the search goes on)")
+
+
+def live_end(why: str | None = None) -> None:
+    global LIVE
+    LIVE.end(why)
+    LIVE = live_audit.Off()
+
+
 def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
     """POST to VinVerdict's collector API with the key; never prints the key."""
+    t = time.monotonic()
+    try:
+        got = _api(cfg, payload, timeout)
+    except Exception as e:
+        LIVE.sent(payload, None, round((time.monotonic() - t) * 1000), type(e).__name__)
+        if COVER:
+            COVER.answered(payload, {"error": "no answer"})
+        raise
+    LIVE.sent(payload, got, round((time.monotonic() - t) * 1000))
+    if COVER:
+        COVER.answered(payload, got)
+    return got
+
+
+def _api(cfg: dict, payload: dict, timeout: int) -> dict:
     body = json.dumps({"key": cfg["key"], **NIGHT.carry(), **with_ages(payload)}).encode()
     req = urllib.request.Request(cfg["base"].rstrip("/") + "/api/collector", data=body, headers={"Content-Type": "application/json", "User-Agent": "VinVerdict-collector/1"}, method="POST")
     try:
@@ -463,6 +537,20 @@ def cl_static(url: str) -> list[dict]:
 
 def cl_read(url: str) -> tuple[list[dict], bool]:
     """A Craigslist search page's cards, and whether it really is that area's results (an area with no such car has none)."""
+    t, status, why = time.monotonic(), 200, ""
+    try:
+        return _cl_read(url)
+    except ClLimited as e:
+        status, why = 403, str(e)
+        raise
+    except Exception as e:
+        status, why = None, type(e).__name__
+        raise
+    finally:
+        LIVE.visit(url, url, status, round((time.monotonic() - t) * 1000), "read", why if status is None else "")
+
+
+def _cl_read(url: str) -> tuple[list[dict], bool]:
     if not url.startswith("https://www.craigslist.org/search/area/"):
         raise ValueError("not a Craigslist search page")
     req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "text/html", "Accept-Language": "en-US,en;q=0.9"})
@@ -1494,6 +1582,7 @@ class Status:
             self.q.put(("follow", hwnd))
 
     def say(self, head: str, sub: str = "", frac: float | None = None, link: str | None = None) -> None:
+        LIVE.step(head, sub)
         if self.on:
             self.q.put((head, sub, frac, link))
 
@@ -1558,6 +1647,7 @@ class Window:
         size = {"no_viewport": True} if view == "corner" else {"viewport": {"width": 1280, "height": 900}}
         self.ctx = self.p.chromium.launch_persistent_context(str(PROFILE), headless=False, locale="en-US", args=NO_THROTTLE + extra, **size)
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+        LIVE.watch(self.page, self.ctx)
         self.view = view
         if place:
             # A window the owner can move and size: the page keeps its desktop layout, scaled to the window (fit).
@@ -1673,7 +1763,7 @@ def page_closed(url: str) -> bool:
     return any((host == h or host.endswith("." + h)) and p.match(u.path or "") for h, p, _ in CLOSED_PAGES)
 
 
-def bot_wall(page) -> bool:
+def _bot_wall(page) -> bool:
     """The page is a bot check instead of listings (only a short page counts: a results page can say 'unavailable')."""
     try:
         head = page.evaluate("() => document.title + '\\n' + (document.body ? document.body.innerText.slice(0, 1500) : '')")
@@ -1685,6 +1775,14 @@ def bot_wall(page) -> bool:
         return n < 3000 and page.evaluate("() => { const e = document.querySelector('#px-captcha-modal, #px-captcha'); return !!e && e.getBoundingClientRect().height > 50; }") is True
     except Exception:
         return False
+
+
+def bot_wall(page) -> bool:
+    if _bot_wall(page):
+        LIVE.wall(page.url)
+        return True
+    LIVE.passed(page.url)
+    return False
 
 
 def collect_page(page, script: str) -> list[dict]:
@@ -1704,11 +1802,9 @@ def collect_page(page, script: str) -> list[dict]:
 # way alone. VV_TRAVERSE, or "traverse" in collector.json, sets it; "off" is the way back.
 TRAVERSE = "on"
 PAGE_TURNS = HOME / "page-turns.json"
-PAGE_RECORDS = HOME / "page-records.jsonl"
-PAGE_RECORDS_MAX = 3_000_000
 EXTRA_PAGES = int(os.environ.get("VV_EXTRA_PAGES", "16"))
 EXTRA_SECONDS = int(os.environ.get("VV_EXTRA_SECONDS", "240"))
-# Who takes the records: a callable (the run's coverage report), else they go to PAGE_RECORDS.
+# Who takes the records instead of the run's coverage report and live auditor (tests).
 PAGE_LOG = None
 
 
@@ -1718,16 +1814,9 @@ def traverse_mode(cfg: dict | None) -> str:
 
 
 def page_log(record: dict) -> None:
-    """One record of traverse.py kept; never stops a run."""
+    """One record of traverse.py, for the run's coverage report and the live auditor; never stops a run."""
     try:
-        if PAGE_LOG is not None:
-            PAGE_LOG(record)
-            return
-        HOME.mkdir(parents=True, exist_ok=True)
-        if PAGE_RECORDS.exists() and PAGE_RECORDS.stat().st_size > PAGE_RECORDS_MAX:
-            os.replace(PAGE_RECORDS, PAGE_RECORDS.with_name("page-records.1.jsonl"))
-        with PAGE_RECORDS.open("a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(record) + "\n")
+        (PAGE_LOG or cover_log)(record)
     except Exception as e:
         print("Couldn't keep a page record:", str(e)[:80])
 
@@ -3179,6 +3268,10 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         **({"choices": state["choices"][-120:]} if state and isinstance(state.get("choices"), list) else {}),
         **NIGHT.for_report(),
     }
+    # What each search covered, in counts (coverage.py): a search's own report only.
+    covered_lanes = COVER.so_far() if COVER and not kind else None
+    if covered_lanes:
+        report["lanes"] = covered_lanes
     if not report["pages"]:
         return None if deals else set()
     work = work_items(state or {})
@@ -3325,7 +3418,7 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
     room, got, kept = nation.room_now(job), {"added": 0, "over": 0, "unread": 0, "out": {}, "opens": []}, []
     for i in range(0, len(cards), 80):
         part = [{**c, "read_at": now, **({"o": 1} if listing_key(c["u"]) in seen else {})} for c in cards[i:i + 80]]
-        r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **slot.stamp()})
+        r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **({"lane": job["lane"]} if job.get("lane") else {}), **slot.stamp()})
         if r.get("stale"):
             slot.lost()
         if r.get("error"):
@@ -3491,7 +3584,11 @@ def run(view: str = "hidden") -> int:
     market = [m for m in market if site_of(m[1], m[2]) != "truecar"][:MARKET_PAGES]
     # The nationwide search's own pages, on top of the ones above: his other searches keep every page they had.
     nation, slot = nation_start(cfg, state, marker)
-    todo = run_order(his, nation_pages(nation, marker), market)
+    national = nation_pages(nation, marker)
+    todo = run_order(his, national, market)
+    group = {id(x): "nationwide" for x in national} | {id(x): "market" for x in market}
+    LIVE.knows([*searches, *([marker] if marker else [])])
+    LIVE.planned([(group.get(id(x), "yours"), x[3]) for x in todo])
 
     budget = tv.Budget(EXTRA_PAGES, EXTRA_SECONDS)
     budget.keep_for(turns.oldest_first([page_job(s, kind, hub, url).key for s, kind, hub, url in todo if tv.source_of(site_of(kind, hub)).a_turn > 1]))
@@ -3526,7 +3623,7 @@ def run(view: str = "hidden") -> int:
         told: set[str] = set()  # sites that said how long to leave them alone: not tried again at the end of the run
 
         reader = tv.Reader(lambda: win.page, lambda ms: win.wait(ms), script, log=page_log, wall=bot_wall, rest=pause, turns=turns, budget=budget, retry_after=pj.retry_after,
-                           ident={"run": since, "slot": pj.slot_of(time.time()), "version": os.environ.get("VV_VERSION") or "unknown"})
+                           ident={"run": since, "slot": pj.slot_of(time.time()), "version": (COVER.base.get("version") if COVER else None) or "unknown"})
 
         def not_read(s: dict, kind: str, hub: str, url: str, stop: str, until: float | None = None) -> None:
             """A page nobody could read, in the record."""
@@ -3582,6 +3679,7 @@ def run(view: str = "hidden") -> int:
                 return
             if site in walled or nation.resting(site, time.time()):
                 not_read(s, kind, hub, url, "cooling-down", (state["profile"]["sources"].get(site) or {}).get("nextRetry"))
+                LIVE.left(url, "its site is left alone for now")
                 return  # left: first in line next time
             end = None
             try:
@@ -3838,6 +3936,7 @@ def run(view: str = "hidden") -> int:
                 todo += nation_spare(nation, marker, walled)  # read by this same loop
                 continue
             if site in walled:
+                LIVE.left(url, "its site is left alone for now")
                 if site == "craigslist" and marker:
                     continue  # it asked to be left alone: its pages wait for a later run, as the stalest
                 if site != "facebook":
@@ -4010,6 +4109,8 @@ def run(view: str = "hidden") -> int:
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
     covered = nation_end(nation, state, report, walled)
+    if COVER and covered:
+        COVER.nationwide(covered, lambda: nation.waits(time.time(), all_regions=True))
     try:
         out = send_run(cfg, report, deals, base, since, deep, state, coverage=covered, token=slot.token if covered else None)
         if out is not None and covered:
@@ -4606,15 +4707,24 @@ def main() -> int:
         started = time.time()
         sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
         run_began()
+        cover_begin(started)
+        live_start(started)
         try:
             try:
                 code = run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
-                run_ended("it couldn't get your searches from VinVerdict (often no internet)" if code == 1 else None)
+                why = "it couldn't get your searches from VinVerdict (often no internet)" if code == 1 else None
+                live_end(why)
+                cover_end(why or ("no collector key on this PC" if code else None))
+                run_ended(why)
             except KeyboardInterrupt:  # stopped by hand: the owner knows
+                live_end("stopped by hand")
+                cover_end("stopped by hand")
                 run_ended()
                 raise
             except Exception as e:
                 traceback.print_exc()  # in the run's log before it's archived
+                live_end(f"it crashed ({type(e).__name__})")
+                cover_end(f"it crashed ({type(e).__name__})")
                 run_ended(f"it crashed ({type(e).__name__})")
                 code = 1
             tell_stopped(load(CONFIG, None))
