@@ -442,11 +442,17 @@ function reviewEveryModel(found: FoundListing[], search: SearchInput, o: ReviewO
   const speaks = new Set<string>(["manual", "title"]);
   const fits = read.flatMap(({ f, why }) => (why === null || (speaks.has(why) && carLinks(f).some((l) => here.has(l))) ? [{ ...f, car: { ...f.car, miss: undefined } }] : []));
   const seen = new Map<string, Sighting[]>();
-  for (const s of o.sightings) seen.set(s.vin.toUpperCase(), [...(seen.get(s.vin.toUpperCase()) ?? []), s]);
+  for (const s of o.sightings) {
+    const same = seen.get(s.vin.toUpperCase());
+    if (same) same.push(s);
+    else seen.set(s.vin.toUpperCase(), [s]);
+  }
+  // Once for all models: read again for each of them, it was most of the time a list of thousands took.
+  const branded = found.filter(saysBranded);
   const groups = modelGroups(fits).map((g) => {
     const vins = new Set(g.rows.map((r) => (r.vin ?? r.car.vin ?? "").toUpperCase()).filter(Boolean));
     const clean = g.rows.filter((r) => (o.research?.[r.vin ?? r.car.vin ?? ""]?.verdict ?? "none") === "none");
-    const options: ReviewOptions = { ...o, now, strict: true, branded: found.filter(saysBranded), sightings: [...vins].flatMap((v) => seen.get(v) ?? []), ...trainPriceModels(clean, now) };
+    const options: ReviewOptions = { ...o, now, strict: true, branded, sightings: [...vins].flatMap((v) => seen.get(v) ?? []), ...trainPriceModels(clean, now) };
     const run = (lots?: ReviewOptions["lots"]) => reviewFound(g.rows, { model: g.model, hybrid: g.hybrid, maxPrice: search.maxPrice, maxPerYear: search.maxPerYear }, { ...options, lots, everyModel: true });
     return { run, out: run() };
   });
@@ -531,12 +537,23 @@ export function reviewFound(
   // Worked out per generation when a search spans several and a generation has 6+ cars (Amogh 2026-12-10: judge each
   // car against its own generation). Otherwise a 2016 was compared with the middle of 2016s and 2022s: older cars
   // looked priced like salvage ones and newer ones like overpays.
+  // Looked up once for each model and year: thousands of cars are compared with each other below.
+  const genKeys = new Map<string, string>();
   const genKey = (c: MarketCar) => {
-    const g = generationOf(c.make, c.model, c.year);
-    return g ? `${g.make} ${g.model} ${g.name}` : "";
+    const k = `${c.make}|${c.model}|${c.year}`;
+    let v = genKeys.get(k);
+    if (v === undefined) {
+      const g = generationOf(c.make, c.model, c.year);
+      genKeys.set(k, (v = g ? `${g.make} ${g.model} ${g.name}` : ""));
+    }
+    return v;
   };
   const byGen = new Map<string, MarketCar[]>();
-  for (const c of cars) byGen.set(genKey(c), [...(byGen.get(genKey(c)) ?? []), c]);
+  for (const c of cars) {
+    const same = byGen.get(genKey(c));
+    if (same) same.push(c);
+    else byGen.set(genKey(c), [c]);
+  }
   /**
    * The middle asking price of cars here that should ask less: no newer, with MORE_MILES or more on top of this one's
    * miles (its own generation's, or any when that has too few). A search with a price limit never sees what low-mile cars
@@ -553,7 +570,8 @@ export function reviewFound(
     if (c.miles == null || c.year == null) return null;
     // A price without the dealer's fees is never set against prices that include them.
     const worse = byPrice.filter((x) => x.url !== c.url && !(x.vin && x.vin === c.vin) && x.year <= c.year! && x.miles >= c.miles! + MORE_MILES && (c.feesIncluded === true || !x.fees));
-    const own = worse.filter((x) => x.gen === genKey(c));
+    const mine = genKey(c);
+    const own = worse.filter((x) => x.gen === mine);
     const use = own.length >= 5 ? own : worse;
     return use.length >= 5 ? { n: use.length, middle: use[(use.length - 1) >> 1].price } : null;
   };
