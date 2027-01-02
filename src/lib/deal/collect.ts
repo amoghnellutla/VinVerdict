@@ -412,7 +412,7 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
       return from;
     }
   })();
-  const privateSite = /facebook\.com|craigslist\.org|offerup\.com|privateauto\.com/.test(host);
+  const privateSite = /(?:^|\.)(?:facebook\.com|craigslist\.org|offerup\.com|privateauto\.com)$/i.test(host);
   // A card's own place line ("Miami, FL" on Facebook, "Edison, NJ" elsewhere).
   // An opened Facebook listing says it as "Listed 2 days ago in Edison, NJ". TrueCar puts the dealer first
   // ("Smith Toyota - Edison, NJ"), AutoTempest the distance after ("Gardena, CA (2422 mi. from 08540)"): the dealer
