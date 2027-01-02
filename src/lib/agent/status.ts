@@ -5,6 +5,8 @@
  * through the owner's login. Every field is checked here: it's data from a PC, never trusted as-is.
  */
 
+import { readLive, type LiveRun } from "./live";
+
 export const ONLINE_FOR_S = 90;
 
 export type PcStatus = {
@@ -20,6 +22,9 @@ export type PcStatus = {
   fast: { on: boolean; every: number; lastAt: number | null; lastNew: number } | null;
   problem: string | null;
   version: string | null;
+  /** Told by a search run itself (tools/live_audit.py), which speaks only while it searches and takes no requests. */
+  byRun: boolean;
+  live: LiveRun | null;
 };
 
 const ts = (x: unknown): number | null => (typeof x === "number" && Number.isSafeInteger(x) && x > 1_600_000_000 && x < 4_000_000_000 ? x : null);
@@ -46,6 +51,8 @@ export function readStatus(row: { seen_at: string; status: unknown } | null, now
     fast: f ? { on: f.on === true, every: typeof f.every === "number" && f.every >= 1 && f.every <= 120 ? Math.round(f.every) : 10, lastAt: ts(f.lastAt), lastNew: typeof f.lastNew === "number" && f.lastNew >= 0 ? Math.min(Math.round(f.lastNew), 999) : 0 } : null,
     problem: text(s.problem, 200),
     version: text(s.v, 20),
+    byRun: s.v === "run",
+    live: readLive(s.live),
   };
 }
 

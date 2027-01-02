@@ -447,3 +447,14 @@ On top of the rule engine (`lib/verdict.ts`, which still drives saved cars and t
 ## My list (`lib/workspace/local.ts`, `/mine`)
 
 Visitors keep cars on their own device (localStorage key `vv-workspace-v1`); there's no account and no server copy. A car is added through the same review card as the owner's (`SaveCard`), and keeps what the visitor confirmed in `details` (link, MPG, hybrid or not, title, accidents, year/make/model); their Shortlist (`DeviceShortlist`) shows one card per car on the list above the guide. Every read, from storage or an imported file, goes through `parseWorkspace()`, which validates and caps each field and drops anything else, and everything is rendered as text. "Check it again" links to `/#listing=…`, which only fills the box. The owner's server-side My cars (Supabase) is separate and unchanged.
+
+## The live auditor (tools/live_audit.py)
+
+A search run is watched while it happens. The collector has a few points everything goes through (`Window` for the browser, `cl_read` for Craigslist's plain pages, `api` for requests to VinVerdict, `Status.say` for the step it's on, `bot_wall` for refusals), and each tells `LIVE`.
+
+- **Written down:** one line an event in `runs\live-<run>.jsonl`, without the key, postcodes or any words of a page.
+- **Checked at once:** the rules are in `ISSUES`: "stop" is against a rule of ours (a closed page opened, a site asked again after it refused), "fix" means cars are missed or lost, "watch" may pass by itself. `test_live_audit.py` plants a fault for each rule and fails if a rule has none.
+- **Shown live:** a status under 2.6 KB goes straight to the owner's `agent_status` row (`agent_beat`) every 15 seconds; `lib/agent/live.ts` reads it safely and `LiveAudit.tsx` shows it in the "Your PC" part of Auto search. It speaks only during a run, so the panel shows the last run's result in between. If the PC program in `agent/` is ever installed, it writes the same row and the two would take turns: give it the `live` part first.
+- **Remembered:** `live-book.json` and `live-issues.md` (beside the run logs) keep each trouble with the runs it was seen in. It's fixed after 3 runs that tried the same site without it, and "back" if it returns. A killed run is closed by the next one.
+
+It opens nothing and decides nothing about a car. An error in it is counted in the run's last line and never stops the search.

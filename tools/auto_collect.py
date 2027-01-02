@@ -57,6 +57,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import nightly_audit  # noqa: E402
+import live_audit  # noqa: E402
 import profile_jobs as pj  # noqa: E402
 
 # VV_COLLECTOR_HOME: a different folder for the key, state and browser (tests use one, so the owner's own setup is untouched).
@@ -150,8 +151,44 @@ def with_ages(payload: dict, now: float | None = None) -> dict:
                                  if isinstance(it, dict) and isinstance(it.get("read_at"), (int, float)) else it for it in payload["items"]]}
 
 
+# The live auditor (tools/live_audit.py): told of every page load, plain read, request and step while a search runs.
+LIVE = live_audit.Off()
+
+
+def live_start(started: float) -> None:
+    """Starts it with a search. Without its address it still watches and writes down; only his phone doesn't see it live."""
+    global LIVE
+    try:
+        cfg = load(CONFIG, None) or {}
+        try:
+            send = live_audit.sender(cfg["key"], api(cfg, {"op": "agent_config"}, timeout=20)) if cfg.get("key") else None
+        except Exception:
+            send = None
+        LIVE = live_audit.LiveAudit(HOME, started, page_closed, listing_site, send).begin()
+    except Exception as e:
+        LIVE = live_audit.Off()
+        print(f"Live auditor: {type(e).__name__} (the search goes on)")
+
+
+def live_end(why: str | None = None) -> None:
+    global LIVE
+    LIVE.end(why)
+    LIVE = live_audit.Off()
+
+
 def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
     """POST to VinVerdict's collector API with the key; never prints the key."""
+    t = time.monotonic()
+    try:
+        got = _api(cfg, payload, timeout)
+    except Exception as e:
+        LIVE.sent(payload, None, round((time.monotonic() - t) * 1000), type(e).__name__)
+        raise
+    LIVE.sent(payload, got, round((time.monotonic() - t) * 1000))
+    return got
+
+
+def _api(cfg: dict, payload: dict, timeout: int) -> dict:
     body = json.dumps({"key": cfg["key"], **NIGHT.carry(), **with_ages(payload)}).encode()
     req = urllib.request.Request(cfg["base"].rstrip("/") + "/api/collector", data=body, headers={"Content-Type": "application/json", "User-Agent": "VinVerdict-collector/1"}, method="POST")
     try:
@@ -448,6 +485,20 @@ def cl_static(url: str) -> list[dict]:
 
 def cl_read(url: str) -> tuple[list[dict], bool]:
     """A Craigslist search page's cards, and whether it really is that area's results (an area with no such car has none)."""
+    t, status, why = time.monotonic(), 200, ""
+    try:
+        return _cl_read(url)
+    except ClLimited as e:
+        status, why = 403, str(e)
+        raise
+    except Exception as e:
+        status, why = None, type(e).__name__
+        raise
+    finally:
+        LIVE.visit(url, url, status, round((time.monotonic() - t) * 1000), "read", why if status is None else "")
+
+
+def _cl_read(url: str) -> tuple[list[dict], bool]:
     if not url.startswith("https://www.craigslist.org/search/area/"):
         raise ValueError("not a Craigslist search page")
     req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "text/html", "Accept-Language": "en-US,en;q=0.9"})
@@ -1479,6 +1530,7 @@ class Status:
             self.q.put(("follow", hwnd))
 
     def say(self, head: str, sub: str = "", frac: float | None = None, link: str | None = None) -> None:
+        LIVE.step(head, sub)
         if self.on:
             self.q.put((head, sub, frac, link))
 
@@ -1543,6 +1595,7 @@ class Window:
         size = {"no_viewport": True} if view == "corner" else {"viewport": {"width": 1280, "height": 900}}
         self.ctx = self.p.chromium.launch_persistent_context(str(PROFILE), headless=False, locale="en-US", args=NO_THROTTLE + extra, **size)
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+        LIVE.watch(self.page, self.ctx)
         self.view = view
         if place:
             # A window the owner can move and size: the page keeps its desktop layout, scaled to the window (fit).
@@ -1658,7 +1711,7 @@ def page_closed(url: str) -> bool:
     return any((host == h or host.endswith("." + h)) and p.match(u.path or "") for h, p, _ in CLOSED_PAGES)
 
 
-def bot_wall(page) -> bool:
+def _bot_wall(page) -> bool:
     """The page is a bot check instead of listings (only a short page counts: a results page can say 'unavailable')."""
     try:
         head = page.evaluate("() => document.title + '\\n' + (document.body ? document.body.innerText.slice(0, 1500) : '')")
@@ -1666,6 +1719,14 @@ def bot_wall(page) -> bool:
     except Exception:
         return False
     return n < 3000 and bool(BOT_WALL_TEXT.search(head))
+
+
+def bot_wall(page) -> bool:
+    if _bot_wall(page):
+        LIVE.wall(page.url)
+        return True
+    LIVE.passed(page.url)
+    return False
 
 
 def collect_page(page, script: str) -> list[dict]:
@@ -3388,7 +3449,11 @@ def run(view: str = "hidden") -> int:
     market = [m for m in market if site_of(m[1], m[2]) != "truecar"][:MARKET_PAGES]
     # The nationwide search's own pages, on top of the ones above: his other searches keep every page they had.
     nation, slot = nation_start(cfg, state, marker)
-    todo = run_order(his, nation_pages(nation, marker), market)
+    national = nation_pages(nation, marker)
+    todo = run_order(his, national, market)
+    group = {id(x): "nationwide" for x in national} | {id(x): "market" for x in market}
+    LIVE.knows([*searches, *([marker] if marker else [])])
+    LIVE.planned([(group.get(id(x), "yours"), x[3]) for x in todo])
 
     from playwright.sync_api import sync_playwright
 
@@ -3441,6 +3506,7 @@ def run(view: str = "hidden") -> int:
             if not nation_ok():
                 return
             if site in walled or nation.resting(site, time.time()):
+                LIVE.left(url, "its site is left alone for now")
                 return  # left: first in line next time
             try:
                 if kind == "cl":
@@ -3613,6 +3679,7 @@ def run(view: str = "hidden") -> int:
                 todo += nation_spare(nation, marker, walled)  # read by this same loop
                 continue
             if site in walled:
+                LIVE.left(url, "its site is left alone for now")
                 if site == "craigslist" and marker:
                     continue  # it asked to be left alone: its pages wait for a later run, as the stalest
                 if site != "facebook":
@@ -4378,15 +4445,20 @@ def main() -> int:
         started = time.time()
         sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
         run_began()
+        live_start(started)
         try:
             try:
                 code = run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
-                run_ended("it couldn't get your searches from VinVerdict (often no internet)" if code == 1 else None)
+                why = "it couldn't get your searches from VinVerdict (often no internet)" if code == 1 else None
+                live_end(why)
+                run_ended(why)
             except KeyboardInterrupt:  # stopped by hand: the owner knows
+                live_end("stopped by hand")
                 run_ended()
                 raise
             except Exception as e:
                 traceback.print_exc()  # in the run's log before it's archived
+                live_end(f"it crashed ({type(e).__name__})")
                 run_ended(f"it crashed ({type(e).__name__})")
                 code = 1
             tell_stopped(load(CONFIG, None))
