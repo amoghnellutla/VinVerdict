@@ -573,6 +573,27 @@ def spread_truecar(todo: list[tuple], most: int = TRUECAR_PAGES, gap: int = TRUE
     return out
 
 
+def run_order(his: list[tuple], nation: list[tuple], market: list[tuple]) -> list[tuple]:
+    """One run's pages: his own searches (Camry, Accord) to their last page, the nationwide search straight after them,
+    then the market sampler, which only feeds the price model (Amogh, 2027-01-01: "so everything stays together"). None of
+    his pages waits behind a nationwide one. TrueCar's stay `TRUECAR_GAP` browser pages apart across all of it, and the
+    nationwide search adds one at most."""
+    first = spread_truecar(his)
+    is_tc = lambda x: x[1] == "web" and site_of(x[1], x[2]) == "truecar"  # noqa: E731
+    seen = [x for x in first if x[1] != "cl"]
+    since = next((n for n, x in enumerate(reversed(seen)) if is_tc(x)), TRUECAR_GAP)
+    rest = [x for x in nation if not is_tc(x)] + market
+    mine = [x for x in nation if is_tc(x)][:1]
+    if mine:
+        wait, at = max(0, TRUECAR_GAP - since), 0
+        while wait and at < len(rest):
+            wait -= rest[at][1] != "cl"
+            at += 1
+        if not wait:
+            rest.insert(at, mine[0])
+    return first + rest
+
+
 def lens_chrome() -> tuple[str, str] | None:
     """Chrome and the profile in it where Lens is loaded (chrome://extensions, Load unpacked: extension/dist), or None.
     The refused pages open there, so Lens can add their cars (the default browser can be another one: Edge on this PC,
@@ -3360,17 +3381,14 @@ def run(view: str = "hidden") -> int:
     )
     queue.sort(key=lambda x: page_turn(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
     cl_pages = [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
-    todo = cl_pages + queue[:PAGES_PER_RUN]
+    his = cl_pages + queue[:PAGES_PER_RUN]
     # The market sampler's pages that waited longest (stale first), after the searches' own pages.
     market = market_queue(next((s.get("zip") for s in searches if s.get("zip")), None) or "08540")
     market.sort(key=lambda x: page_turn(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
-    todo += [m for m in market if site_of(m[1], m[2]) != "truecar"][:MARKET_PAGES]
+    market = [m for m in market if site_of(m[1], m[2]) != "truecar"][:MARKET_PAGES]
     # The nationwide search's own pages, on top of the ones above: his other searches keep every page they had.
     nation, slot = nation_start(cfg, state, marker)
-    if nation:
-        tc = [x for x in todo if site_of(x[1], x[2]) == "truecar"]
-        todo = [x for x in todo if x not in tc[TRUECAR_PAGES:]] + nation_pages(nation, marker)
-    todo = spread_truecar(todo, TRUECAR_PAGES + (1 if nation else 0))
+    todo = run_order(his, nation_pages(nation, marker), market)
 
     from playwright.sync_api import sync_playwright
 

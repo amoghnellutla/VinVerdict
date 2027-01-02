@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import random
 import unittest
 from pathlib import Path
 
@@ -124,6 +125,36 @@ class LensChrome(unittest.TestCase):
         (self.data / "Profile 2" / "Preferences").write_text("not json", encoding="utf-8")
         self.assertIsNone(ac.lens_chrome())
 
+
+class RunOrder(unittest.TestCase):
+    """His own searches, then the nationwide one straight after, then the market sampler: one run, in that order."""
+
+    def page(self, who, kind, hub, n):
+        return ({"id": who}, kind, hub, f"https://x/{who}/{n}")
+
+    def test_nationwide_follows_his_last_page_and_the_sampler_is_last(self):
+        rnd = random.Random(7)
+        for _ in range(300):
+            mk = lambda who, n, tc: [self.page(who, *rnd.choice([("web", "cargurus"), ("fb", "nyc"), ("cl", "newyork")]), i) for i in range(n)] + [self.page(who, "web", "truecar", 100 + i) for i in range(tc)]  # noqa: E731
+            his, nation, market = mk("his", rnd.randint(0, 35), rnd.randint(0, 5)), mk("nation", rnd.randint(0, 40), rnd.randint(0, 2)), mk("market", rnd.randint(0, 10), 0)
+            rnd.shuffle(his); rnd.shuffle(nation)
+            out = ac.run_order(his, nation, market)
+            who = [x[0]["id"] for x in out]
+            last = max((i for i, w in enumerate(who) if w == "his"), default=-1)
+            self.assertNotIn("nation", who[:last + 1])
+            self.assertNotIn("market", who[:last + 1])
+            not_tc = lambda xs: [x for x in xs if x[2] != "truecar"]  # noqa: E731
+            # Every page is kept, in its own order; only TrueCar's may wait for a later run.
+            self.assertEqual(not_tc(out), not_tc(his) + not_tc(nation) + market)
+            browser = [x for x in out if x[1] != "cl"]
+            at = [i for i, x in enumerate(browser) if x[2] == "truecar"]
+            self.assertTrue(all(b - a >= ac.TRUECAR_GAP for a, b in zip(at, at[1:])), at)
+            self.assertLessEqual(sum(w == "nation" and x[2] == "truecar" for w, x in zip(who, out)), 1)
+
+    def test_with_the_nationwide_search_off_a_run_is_his_pages_then_the_sampler(self):
+        his = [self.page("his", "web", "cargurus", i) for i in range(4)]
+        market = [self.page("market", "web", "cargurus", 9)]
+        self.assertEqual(ac.run_order(his, [], market), his + market)
 
 if __name__ == "__main__":
     unittest.main()
