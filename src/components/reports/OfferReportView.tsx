@@ -111,7 +111,7 @@ export function OfferReportView({ rep, attach, listing }: { rep: OfferReport; at
           <ul className="nums mt-4 space-y-1.5 text-sm">
             {row.sources.map((e) => (
               <li key={e.id} className="[overflow-wrap:anywhere]">
-                {e.url ? <ExternalLink href={e.url} className="link">{e.from}</ExternalLink> : e.from}, on {e.field}: {e.says}. {e.dated ? `Dated ${e.dated}, read ${e.read}.` : `No date on it, read ${e.read}.`}
+                {e.url ? <ExternalLink href={e.url} className="link">{e.from}</ExternalLink> : e.from}, on {e.field}: {e.says}{/[.…!?]$/.test(e.says) ? "" : "."} {e.dated ? `Dated ${e.dated}, read ${e.read}.` : `No date on it, read ${e.read}.`}
               </li>
             ))}
           </ul>

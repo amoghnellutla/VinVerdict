@@ -298,7 +298,13 @@ function fiveYearWords(c: Car, peer: Car | null, picks: Car[]): ProfileRow["five
   };
 }
 
-const saysWords = (e: Evidence) => (e.value == null ? "nothing given" : typeof e.value === "boolean" ? (e.value ? "yes" : "no") : `${typeof e.value === "number" ? n(e.value) : e.value}${e.unit ? ` ${e.unit}` : ""}`);
+/** Evidence keeps the first 160 characters of a sentence: shown to its last whole sentence or word, never cut inside one ("a monthly payment o."). */
+export function wholeWords(t: string): string {
+  if (t.length < 160) return t;
+  const end = Math.max(t.lastIndexOf(". "), t.lastIndexOf("? "));
+  return end > 60 ? t.slice(0, end) : `${t.slice(0, 160).replace(/[\s,;:(]*\s\S*$/, "")}…`;
+}
+const saysWords = (e: Evidence) => (e.value == null ? "nothing given" : typeof e.value === "boolean" ? (e.value ? "yes" : "no") : `${typeof e.value === "number" ? n(e.value) : wholeWords(e.value)}${e.unit ? ` ${e.unit}` : ""}`);
 const RETRIEVAL: Record<Evidence["retrieval"], string> = { ok: "", blocked: "The site refused to be read", failed: "Couldn't be read", empty: "Came back empty", "not-found": "Not found there" };
 export function sourceRows(evidence: Evidence[]): SourceRow[] {
   return evidence.map((e) => ({ id: e.id, field: e.field, says: e.retrieval === "ok" ? saysWords(e) : `${RETRIEVAL[e.retrieval]}, so nothing is known from it`, from: e.origin, dated: dayWords(e.effectiveAt), read: when(e.observedAt), url: e.url ?? null, ok: e.retrieval === "ok" }));

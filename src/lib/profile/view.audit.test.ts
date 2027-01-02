@@ -5,7 +5,7 @@ import { NATIONWIDE_SEDAN } from "./policy";
 import type { SourceState } from "./types";
 import { noteNow } from "./alerts";
 import { offerReport } from "./report";
-import { conflictRows, GROUP_ROWS, LEAD_ROWS, LEAD_STATUS, profileBoard, rowFor } from "./view";
+import { conflictRows, GROUP_ROWS, LEAD_ROWS, LEAD_STATUS, profileBoard, rowFor, wholeWords } from "./view";
 import { lastSlot, nextSlot, policyReadings, policyRequires, scheduleWords } from "./words";
 
 const best = (serial: number, trim: string, o: Partial<Spec> = {}): Spec => ({ serial, trim, ...o });
@@ -227,4 +227,13 @@ it("a report of an unfinished car says it's pending first, and prints when it wa
   expect(open.made).toBe("Thursday, December 17, 2026 at 4:00 AM EST");
   expect(open.current).toMatch(/^https:\/\/vinverdict\.vercel\.app\/reports\/car\?vin=[A-Z0-9]{17}$/);
   expect([rep({}).status, rep({}).pending]).toEqual(["Passed every check", null]);
+});
+
+describe("a long sentence kept in part", () => {
+  it("is shown to its last whole sentence or word", () => {
+    const said = "Price not stated: the ad shows $895, which can't be what this car costs (others like it ask about $22,500). It's most likely a down payment, a monthly payment or".slice(0, 160);
+    expect(wholeWords(said)).toBe("Price not stated: the ad shows $895, which can't be what this car costs (others like it ask about $22,500)");
+    expect(wholeWords("word ".repeat(40).slice(0, 160))).toMatch(/word…$/);
+    expect(wholeWords("A short one.")).toBe("A short one.");
+  });
 });
