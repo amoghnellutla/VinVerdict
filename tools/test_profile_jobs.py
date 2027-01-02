@@ -756,6 +756,62 @@ class Craigslist(unittest.TestCase):
                 self.assertEqual(ac.cl_read(self.URL), ([], there))
 
 
+class CraigslistWhole(unittest.TestCase):
+    """A page that may be cut short is read on by model year (2027-01-02: 267 of 537 around Reno, and nothing on it said so)."""
+    URL = "https://www.craigslist.org/search/area/reno?cat=cta&query=Camry+hybrid&min_auto_year=2013&max_auto_year=2020&postal=89501&search_distance=1000"
+
+    def site(self, per_year, cut=267, fail=None):
+        asked = []
+
+        def read(url):
+            q = dict(ac.urllib.parse.parse_qsl(ac.urllib.parse.urlsplit(url).query))
+            a, b = int(q["min_auto_year"]), int(q["max_auto_year"])
+            asked.append((a, b))
+            if fail and (a, b) in fail:
+                raise fail[(a, b)]
+            self.assertEqual((q["postal"], q["search_distance"], q["query"]), ("89501", "1000", "Camry hybrid"))
+            every = [{"u": f"https://x.craigslist.org/{y}/{i}.html", "t": "a"} for y in range(a, b + 1) for i in range(per_year)]
+            out = ac.ClCards(every[:cut])
+            out.boxes = len(out)
+            return out, True
+        return read, asked
+
+    def whole(self, *a, **k):
+        read, asked = self.site(*a, **k)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return (*ac.cl_whole(self.URL, read, lambda: None), asked)
+
+    def test_a_short_page_is_asked_for_once(self):
+        items, there, asked = self.whole(20)
+        self.assertEqual((len(items), there, asked), (160, True, [(2013, 2020)]))
+
+    def test_a_cut_page_is_read_to_its_end_each_car_once(self):
+        items, _, asked = self.whole(67)
+        self.assertEqual(len({c["u"] for c in items}), 8 * 67)
+        self.assertEqual(len(items), 8 * 67)
+        self.assertLess(items.boxes, ac.CL_FULL)
+        self.assertEqual(asked[0], (2013, 2020))
+
+    def test_one_year_that_stays_too_full_is_still_called_cut(self):
+        items, _, _ = self.whole(500)
+        self.assertGreaterEqual(items.boxes, ac.CL_FULL)
+
+    def test_a_refusal_in_between_ends_it_and_keeps_what_was_read(self):
+        no = ac.ClLimited("HTTP 403")
+        items, _, asked = self.whole(67, fail={(2017, 2020): no})
+        self.assertIs(items.refused, no)
+        self.assertEqual(asked[-1], (2017, 2020))
+        self.assertGreaterEqual(len(items), 267)
+        self.assertGreaterEqual(items.boxes, ac.CL_FULL)
+
+
+class FacebookOrder(unittest.TestCase):
+    def test_no_search_asks_for_an_order(self):
+        s = {"make": "Honda", "model": "Accord", "hybrid": True, "minYear": 2014, "maxYear": 2027, "maxPrice": 15000, "floor": 7500}
+        self.assertNotIn("sortBy", ac.fb_url(s, "chicago"))
+        self.assertIn("query=Honda+Accord+hybrid", ac.fb_url(s, "chicago"))
+
+
 class Addresses(unittest.TestCase):
     def test_each_sites_page(self):
         by = {}

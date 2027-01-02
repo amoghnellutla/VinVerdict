@@ -52,7 +52,7 @@ TOTALS = ("exact", "estimated", "capped", "unknown")
 SKIPS = ("no-price", "image-only", "malformed", "ad", "unrelated", "placeholder")
 STAGES = ("submitted", "accepted", "known", "new", "duplicate", "excluded", "failed", "waiting", "compared", "comparison-unavailable", "opened", "deep-queued", "deep-done", "deep-blocked", "shown", "alerted")
 SITES = {"truecar.com": "truecar", "craigslist.org": "craigslist", "facebook.com": "facebook", "autolist.com": "autolist", "autotrader.com": "autotrader", "autotempest.com": "autotempest", "carvana.com": "carvana",
-         "offerup.com": "offerup", "carmax.com": "carmax", "cars.com": "cars.com", "cargurus.com": "cargurus", "ebay.com": "ebay"}
+         "offerup.com": "offerup", "carmax.com": "carmax", "cars.com": "cars.com", "cargurus.com": "cargurus", "ebay.com": "ebay", "privateauto.com": "privateauto"}
 SITE_NAME = {"truecar": "TrueCar", "craigslist": "Craigslist", "facebook": "Facebook", "autolist": "Autolist", "autotrader": "Autotrader", "autotempest": "AutoTempest", "carvana": "Carvana", "offerup": "OfferUp", "carmax": "CarMax",
              "cars.com": "Cars.com", "cargurus": "CarGurus", "ebay": "eBay", "marketcheck": "MarketCheck", "autodev": "Auto.dev"}
 

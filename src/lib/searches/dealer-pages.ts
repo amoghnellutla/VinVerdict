@@ -17,7 +17,7 @@ import type { Reviewed } from "./review";
  */
 
 /** Marketplaces: their pages aren't the dealer's, carry other cars, and answer a server with a bot check. */
-const MARKET = /(?:^|\.)(?:truecar|autotrader|cars|cargurus|autolist|autotempest|carvana|carmax|edmunds|craigslist|facebook|offerup|ebay|iseecars|carsforsale|capitalone|kbb)\.(?:com|org)$/i;
+const MARKET = /(?:^|\.)(?:truecar|autotrader|cars|cargurus|autolist|autotempest|carvana|carmax|edmunds|craigslist|facebook|offerup|ebay|privateauto|iseecars|carsforsale|capitalone|kbb)\.(?:com|org)$/i;
 
 /** The car's listings on sellers' own sites, its own first. */
 export function dealerUrls(r: Pick<Reviewed, "url" | "alsoOn">): string[] {

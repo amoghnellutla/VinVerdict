@@ -92,7 +92,7 @@ SOURCES = {s.name: s for s in (
     Source("offerup", robots_search=False, robots_listing=True, proof="unverified: its robots.txt disallows /search"),
     Source("facebook", robots_search=False, robots_listing=False, proof="unverified: its robots.txt disallows every page; logged out it shows 24 cards, then a log-in box"),
     # In the browser: one long list that keeps only the cards near the screen ("145 - 153 of 1,049").
-    Source("craigslist", card=".cl-search-result", total=".visible-counts", steps=("scroll",), fields=("year", "price"), cap=300, robots_search=True, robots_listing=True,
+    Source("craigslist", card=".cl-search-result", total=".visible-counts", steps=("scroll",), fields=("year", "price"), cap=200, robots_search=True, robots_listing=True,
            proof="live: the plain page held 312 of a 1,049-car search, with no total and no next page; the browser's list shows its range"),
 )}
 
@@ -259,6 +259,7 @@ BOXES = r"""(q) => {
     const t = (c.innerText || "").trim(), links = [...c.querySelectorAll("a[href]")]; if (c.matches("a[href]")) links.push(c);
     const pic = !!c.querySelector("img,picture,video,[style*='background-image']"), cls = (c.getAttribute("class") || "") + " " + (c.getAttribute("data-cmp") || "") + " " + (c.getAttribute("data-test") || "");
     return { h: [...new Set(links.map((a) => a.href))].slice(0, 12), t: t.length, pic, price: PRICE.test(t), words: /[A-Za-z]{2}/.test(t), other: other(c),
+      shut: links.some((a) => /(^|\.)lotlinx\.com$/i.test(a.hostname)),
       paid: (!!q.ads && c.matches(q.ads)) || /^\s*(?:sponsored|promoted)\s*$/im.test(t),
       ad: /^\s*(?:sponsored|advertisement|ad|promoted)\s*$/im.test(t) || !!c.querySelector("iframe,ins.adsbygoogle"),
       wait: /placeholder|skeleton|shimmer/i.test(cls) || c.getAttribute("aria-busy") === "true" || (!t && !pic && !links.length), s: flat(c).slice(0, 160) };
@@ -575,6 +576,7 @@ class Walk:
         self.expected: int | None = None
         self.pager = self.none = self.guess = False
         self.off = None                 # a filter the cards don't keep
+        self.fine = None                # the last address whose cards were what was asked for
         self.cut = False                # the page reader stopped at its own limit, with cars left on the page
         self.saved_at = None
         self.cursor: str | None = None
@@ -758,7 +760,7 @@ class Reader:
             if reason in ("no-price", "image-only", "malformed"):
                 skip(reason)
                 extras += [bare[k] for k in b["k"] if k in bare]  # a car all the same: its own page may say the price
-            elif b["ad"]:
+            elif b["ad"] or b.get("shut"):  # LotLinx: an advertiser's counted link whose robots.txt closes every page. Never opened, and its address changes daily
                 skip("ad")
             elif b["pic"] and not b["words"]:
                 skip("image-only")
@@ -778,9 +780,11 @@ class Reader:
         if more and not ids and not cards:
             return None, 0
         filters = check_filters(self.job.asks or {}, [i.get("t") or "" for i in mine.values()], self.src.fields)
-        gone = lost_filter(self.job.url, look["url"]) if w.n > 1 and filters != "ok" else None
+        # Too few new cards to tell, at an address whose cards were just judged right (Autotrader rewrites its own while it scrolls).
+        gone = lost_filter(self.job.url, look["url"]) if w.n > 1 and filters != "ok" and look["url"] != w.fine else None
         if gone:
             filters = f"mismatch:{gone}"
+        w.fine = look["url"] if filters == "ok" else w.fine
         status, stop, saved = "ok" if ids else "empty" if w.none else "partial" if cards else "failed", None, None
         if not ids and not cards:
             stop = None if w.none else "incomplete-render"

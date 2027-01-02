@@ -23,7 +23,7 @@ const STOP_TEXT = {
   "cursor-expired": "lost the saved place", unverified: "has paging nobody has checked yet", "cooling-down": "is being left alone for now",
 } as const;
 type Stop = keyof typeof STOP_TEXT;
-const SITE: Record<string, string> = { truecar: "TrueCar", craigslist: "Craigslist", facebook: "Facebook", autolist: "Autolist", autotrader: "Autotrader", autotempest: "AutoTempest", carvana: "Carvana", offerup: "OfferUp", carmax: "CarMax", "cars.com": "Cars.com", cargurus: "CarGurus", ebay: "eBay", marketcheck: "MarketCheck", autodev: "Auto.dev" };
+const SITE: Record<string, string> = { truecar: "TrueCar", craigslist: "Craigslist", facebook: "Facebook", autolist: "Autolist", autotrader: "Autotrader", autotempest: "AutoTempest", carvana: "Carvana", offerup: "OfferUp", privateauto: "PrivateAuto", carmax: "CarMax", "cars.com": "Cars.com", cargurus: "CarGurus", ebay: "eBay", marketcheck: "MarketCheck", autodev: "Auto.dev" };
 const SEVERITY = ["critical", "high", "medium", "low", "outside"] as const;
 const MISSED_WHY = { unobserved: "no search ran", "skipped by hand": "you skipped it", "snoozed by hand": "you snoozed it" } as const;
 
