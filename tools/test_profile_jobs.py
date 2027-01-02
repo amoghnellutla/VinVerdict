@@ -511,6 +511,43 @@ class Pages(unittest.TestCase):
         self.assertEqual((line[u(1)]["s"], line[u(3)]["np"]), (1.5, 1))
         self.assertEqual([x[1] for x in ac.nation_opens(nation, self.marker, self.state, set(), set())][:2], [u(2), u(3)])
 
+    def test_the_room_goes_to_the_best_of_every_car_read_not_to_the_first_ones(self):
+        # 2027-01-02: one run read 7,847 cards, saved three or four of each page and dropped 5,109 that fit.
+        self.marker["profile"] = {**self.marker["profile"], "overs": True, "room": 8, "asks": {}}
+        self.enter(mock.patch.object(ac, "POOL", Path("no-such-folder") / "pool.json"))  # never the PC's own
+        nation, slot = ac.nation_start({}, self.state, self.marker)
+        self.assertEqual((nation.room, nation.pool_room), (4, 4))  # half waits for the run's end
+        u = lambda n: f"https://bham.craigslist.org/cto/d/x/{7100000000 + n}.html"  # noqa: E731
+        # Forty Civics around $10,000. 7 is a real bargain, 8 has half the miles, 9 is a down payment, 10 no price a wreck wouldn't have.
+        price = {n: 10000 + n for n in range(40)} | {7: 7000, 9: 1500, 10: 2000}
+        miles = {n: 100000 for n in range(40)} | {8: 50000}
+        cards = [{"u": u(n), "t": f"2015 Honda Civic\n${price[n]:,}" + (" down" if n == 9 else "")} for n in range(40)]
+        overs = [{"u": u(n), "price": price[n], "k": "honda|civic||2015", "m": miles[n]} for n in range(40)]
+        self.answers = [{"read": 40, "added": 4, "kept": [], "over": 40, "overs": overs, "out": {}, "opens": []}]
+        ac.nation_take({}, self.state, self.marker, nation, slot, nation.todo[0], cards, [])
+        self.assertEqual((nation.room, len(nation.pool.cars)), (0, 40))
+        self.asked.clear()
+        self.answers = [{"read": 4, "added": 4, "kept": [], "over": 0, "opens": []}]
+        self.assertEqual(ac.nation_best({}, self.state, self.marker, nation, slot), 4)
+        sent = [x["u"] for b in self.asked if b["op"] == "add" for x in b["items"]]
+        self.assertEqual((len(sent), sent[:2]), (4, [u(7), u(8)]))
+        self.assertFalse({u(9), u(10)} & set(sent))
+        # The rest wait on the PC for the next run, which has room again; what was sent doesn't.
+        kept = next(c.args[1] for c in ac.save.call_args_list if c.args[0] == ac.POOL)
+        again = pj.Pool(json.loads(json.dumps(kept)))
+        self.assertEqual(len(again.cars), 36)
+        self.assertEqual(nation.cars["noRoom"], 36)
+        now = max(x["at"] for x in again.cars.values())
+        self.assertEqual(len(again.best({}, now + 60)), 36)
+        self.assertEqual(again.best({}, now + 9 * HOUR), [])  # an old card would look seen today
+        again.best({}, now + 73 * HOUR)
+        self.assertEqual(again.cars, {})
+
+    def test_a_server_that_doesnt_say_which_cars_found_no_room_gets_the_whole_room_page_by_page(self):
+        nation, slot = ac.nation_start({}, self.state, self.marker)
+        self.assertEqual((nation.pool, nation.pool_room, nation.room), (None, 0, self.marker["profile"]["room"]))
+        self.assertEqual(ac.nation_best({}, self.state, self.marker, nation, slot), 0)
+
     def test_a_page_vinverdict_didnt_take_isnt_read(self):
         nation, slot = ac.nation_start({}, self.state, self.marker)
         self.answers = [{"error": "busy"}]

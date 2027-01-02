@@ -70,8 +70,7 @@ class Rules(Base):
             a.record(self.record(got=n))
 
         def again(a):
-            a.visit(CG, CG, 403, 50)
-            [a.visit(f"{CG}&p={i}", CG, 200, 50) for i in range(6)]
+            [a.visit(f"{CG}&p={i}", CG, 403, 50) for i in range(4)]
 
         def order(a):
             a.planned([("yours", TC), ("nationwide", CG)])
@@ -126,6 +125,20 @@ class Rules(Base):
                 plant(a)
                 self.assertIn(code, self.codes(a))
                 a.end()
+
+    def test_a_site_that_let_the_browser_back_in_isnt_being_pestered(self):
+        a = self.audit()
+        a.visit(CG, CG, 200, 50)
+        a.wall(CG)
+        a.record(self.record("cargurus", status="blocked", stop="blocked"))  # the same refusal, told twice
+        for i in range(9):
+            a.visit(f"{CG}&p={i}", CG, 200, 50)
+            a.passed(CG)
+        self.assertNotIn("asked-again", self.codes(a))
+        self.assertIn("refused", self.codes(a))  # the page it refused stays told
+        for i in range(3):
+            a.visit(f"{CG}&q={i}", CG, 403, 50)
+        self.assertIn("asked-again", self.codes(a))
 
     def test_what_is_no_trouble_isnt_named(self):
         a = self.audit()

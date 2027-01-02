@@ -134,6 +134,16 @@ class Pages(Case):
         lane = self.lane(r)
         self.assertEqual((lane["state"], lane["distinct"], lane["lastSuccess"], self.causes(r)), ("complete", 0, NOW, {}))
 
+    def test_lists_side_by_side_and_what_shows_further_down_all_count(self):
+        # AutoTempest shows each site's cars as a list of its own, every one from its page 1 (2027-01-02: 50 of 96 cards were counted).
+        total = {"n": 100, "kind": "exact"}
+        one = lambda o, n, first, last, **m: page(n, ids(first, last), origin=o, total={"n": last - first, "kind": "exact"}, **m)  # noqa: E731
+        d = cv.Defects()
+        rows = [one("cm", 1, 0, 25), one("ot", 1, 100, 150), one("ot", 2, 200, 221, method="more"), one("ot", 2, 300, 304, method="scroll")]
+        out = cv.job_rows(rows, [{**job(pages=3, distinct=100, pagesExpected=None), "cards": 100, "total": total}], d)
+        self.assertEqual((out[0]["pages"], out[0]["cards"], out[0]["state"]), (3, 100, "complete"))
+        self.assertEqual(d.by, {})
+
     def test_a_page_tried_again_counts_once(self):
         r = self.run_of({**REFUSED, "page": 1}, *THREE, job())
         self.assertEqual((r["searches"][0]["pages"], self.causes(r)), (3, {}))

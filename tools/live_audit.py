@@ -47,7 +47,7 @@ REFUSED = (401, 403, 429)
 # "watch": may be the site's doing, or pass by itself.
 ISSUES: dict[str, tuple[str, str, str]] = {
     "closed-page": ("stop", "A page the site asks automated visitors not to open was opened.", "Whatever chose this address skips page_closed()."),
-    "asked-again": ("stop", "The site refused, and the run kept asking it.", "A page list that doesn't check `walled` or the site's rest."),
+    "asked-again": ("stop", "The site refused, and the run kept asking it.", "A page list that doesn't check `walled`, `shut` or the site's rest, or doesn't look at what the site answered."),
     "out-of-order": ("fix", "The nationwide search started before your own searches were done.", "run_order() in auto_collect.py."),
     "refused": ("watch", "The site refused automated visits, so its cars weren't read.", "Waited out, never got around. If it keeps happening, ask it less often or use another source."),
     "login": ("watch", "The site asked to log in, so its cars weren't read.", "Read logged out on purpose. Use another source if it keeps happening."),
@@ -133,7 +133,9 @@ class LiveAudit:
         self.now = ("Starting the search", "")
         self.at = clock()
         self.plan: dict[str, dict] = {}  # page address -> {group, site, done}
-        self.refused_at: dict[str, int] = {}
+        self.refused_at: set[str] = set()  # sites that refused a page
+        self.noes: Counter = Counter()  # refusals by site
+        self.refused_page: dict[str, int] = {}  # the page load each site last refused
         self.visits: Counter = Counter()
         self.sites: Counter = Counter()  # page loads by site: where a trouble could have shown itself this run
         self.opens: dict[str, list[bool]] = {}
@@ -260,11 +262,6 @@ class LiveAudit:
                 self.issue("opened-twice", site, key)
             if self.closed(asked) or self.closed(final or ""):
                 self.issue("closed-page", site, key)
-            if site in self.refused_at:
-                self.refused_at[site] += 1
-                # One more try at the end of a run is the design: its home page, then its pages. More than that isn't.
-                if self.refused_at[site] > 4:
-                    self.issue("asked-again", site, f"{self.refused_at[site]} more pages after it refused")
             ok = not error and (status is None or status < 400)
             if plan:
                 if plan["group"] == "nationwide" and not plan["done"]:
@@ -306,8 +303,16 @@ class LiveAudit:
         with self.lock:
             site = self.site_of(url)
             self.waiting = None
+            # A page's refusal is told twice at times (what the site answered, then the page's own record): that's one.
+            if self.refused_page.get(site) != self.n["pages"]:
+                self.refused_page[site] = self.n["pages"]
+                self.noes[site] += 1
+                # A run asks a site that refused once more at its end, and once for a listing's own page. Past that it's pestering.
+                # Pages it let in since aren't counted: Autotrader refused one on 2027-01-02 and then showed 90 cars a page.
+                if self.noes[site] > 3:
+                    self.issue("asked-again", site, f"{self.noes[site]} refusals in one run")
             if site not in self.refused_at:
-                self.refused_at[site] = 0
+                self.refused_at.add(site)
                 self.n["refused"] += 1
                 self.issue("refused", site, why)
 
@@ -316,8 +321,13 @@ class LiveAudit:
         """The bot check let the browser in by itself on the same visit: no refusal after all."""
         with self.lock:
             site = self.site_of(url)
-            if self.refused_at.get(site) == 0 and (self.found.get(("refused", site)) or {}).get("detail") == "a bot check":
-                del self.refused_at[site], self.found[("refused", site)]
+            if self.refused_page.get(site) != self.n["pages"]:
+                return  # it's another page that opened, not the one that was refused
+            del self.refused_page[site]
+            self.noes[site] -= 1
+            if not self.noes[site] and (self.found.get(("refused", site)) or {}).get("detail") == "a bot check":
+                self.refused_at.discard(site)
+                del self.found[("refused", site)]
                 self.n["refused"] -= 1
                 self._put({"kind": "let-in", "site": site})
 

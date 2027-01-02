@@ -154,6 +154,43 @@ class Whole(Run):
         u = "https://www.autotrader.com/cars-for-sale/vehicle/712345678?x=1"
         self.assertEqual(ac.coverage.offer_id(ac.listing_key(u)), tv.offer_id(u))
 
+    def open_these(self, *paths):
+        """A run that opens these listing pages of made-up sites, by the name before the first "/": its requests to each."""
+        asked = []
+        real = self.page.goto
+
+        def goto(url, **k):
+            path = url.removeprefix("https://opens.example/")
+            if path == url:
+                return real(url, **k)
+            asked.append(path)
+            code = self.answers.get(path, 200)
+            if code == "down":
+                raise TimeoutError("timed out")
+            real("about:blank")
+            return mock.MagicMock(status=code)
+
+        sent = lambda: [x["u"].removeprefix("https://opens.example/") for b in self.asked if b["op"] == "add" for x in b["items"] if "opens.example" in x["u"]]  # noqa: E731
+        with mock.patch.object(self.page, "goto", goto), mock.patch.object(ac, "best_opens", lambda c, st, n: [(self.camry, "https://opens.example/" + p) for p in paths if "https://opens.example/" + p not in st["seen"].get("1", [])]), \
+                mock.patch.object(ac, "listing_site", lambda u: u.removeprefix("https://opens.example/").split("/")[0]):
+            self.go_run()
+        return asked, sent()
+
+    def test_a_listing_page_that_is_refused_isnt_sent_as_the_car_and_its_site_isnt_asked_again(self):
+        # 2027-01-02: eBay answered 403 to twelve listing pages in a row, and each refusal page was sent as the car's.
+        self.answers = {"ebay/1": 403, "ebay/2": 403, "ebay/3": 403}
+        asked, sent = self.open_these("ebay/1", "ebay/2", "cars/1", "ebay/3")
+        self.assertEqual((asked, sent), (["ebay/1", "cars/1"], ["cars/1"]))
+        self.assertIn("Opened 1 of the 4 listings picked to open.", self.out)
+        self.answers = {}  # the next run: what was refused or left is still in line
+        self.assertEqual(self.open_these("ebay/1", "ebay/2", "cars/1", "ebay/3")[1], ["ebay/1", "ebay/2", "ebay/3"])
+
+    def test_a_listing_page_that_didnt_load_is_tried_in_two_more_runs(self):
+        self.answers = {"cars/1": "down", "cars/2": 503}
+        for n in (2, 2, 2, 0):
+            asked, sent = self.open_these("cars/1", "cars/2")
+            self.assertEqual((len(asked), sent), (n, []))
+
     def test_a_reader_that_breaks_leaves_the_old_way(self):
         with mock.patch.object(tv.Reader, "_walk", side_effect=RuntimeError("x")):
             self.go_run()

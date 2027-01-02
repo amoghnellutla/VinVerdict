@@ -45,6 +45,28 @@ jobs:
       - name: Audit shipped dependencies
         run: npm audit --omit=dev --audit-level=high
 
+  collector:
+    # The PC collector (tools/, Python): it runs on Windows, so it's tested there, with real Chromium pages it makes itself.
+    # tools/offline.py keeps every test off the internet.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --disable-pip-version-check -q playwright==1.65.3 pillow==13.0.0 -r tools/requirements.txt
+      - run: python -m playwright install chromium
+      - name: Every tools/test_*.py, four at a time
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          mkdir -p .tmp/ci
+          ls tools/test_*.py | xargs -P 4 -I {} bash -c 'n=$(basename {} .py); python -I {} > .tmp/ci/$n.txt 2>&1 || touch .tmp/ci/$n.failed; echo "$n: $(tail -n 1 .tmp/ci/$n.txt)"'
+          for f in .tmp/ci/*.failed; do [ -e "$f" ] || continue; bad=1; echo "== ${f%.failed}"; tail -n 60 "${f%.failed}.txt"; done
+          exit ${bad:-0}
+
   agent:
     # The PC agent (agent/, Go): a Windows tray program, so it's vetted, tested and built on Windows.
     runs-on: windows-latest

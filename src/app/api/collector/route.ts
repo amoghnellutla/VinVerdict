@@ -146,7 +146,7 @@ export async function POST(request: Request) {
     // With it, what to search for, how many new cars may be added, and each model's middle asking price (which listings to open first).
     const f = await collectorFound<FoundRow>(db, hash, marker.id);
     const rows = f.rows?.map(foundFrom) ?? null;
-    const profile = { ...profilePlan(), stored: rows?.length ?? null, room: roomFor(rows?.length ?? 0, f.cut), asks: middleAsks(rows ?? []) };
+    const profile = { ...profilePlan(), overs: true, stored: rows?.length ?? null, room: roomFor(rows?.length ?? 0, f.cut), asks: middleAsks(rows ?? []) };
     return NextResponse.json({ nationwide, searches: given.map((s) => (isProfileSearch(s) ? { ...s, floor: null, profile } : { ...s, floor: baitFloor(s) })) });
   }
   if (!searches.length) return bad("Unknown key, or no active searches.", 401);
@@ -904,7 +904,7 @@ export async function POST(request: Request) {
       : await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows, p_run: "collector" });
     if (added.data === -2) return "stale" as const;
     if (added.error || typeof added.data !== "number" || added.data < 0) return null;
-    return { read: items.length, fits: save.filter((r) => !r.why), added: added.data, left: left.slice(0, 20), over: over.length, held, out, unread, ends: cardEnds(raw, fate) };
+    return { read: items.length, fits: save.filter((r) => !r.why), added: added.data, left: left.slice(0, 20), over: over.length, overs: over.filter((r) => !r.why).map((r) => ({ u: r.url, price: r.price, k: askKey(r.car), m: r.car.miles })), held, out, unread, ends: cardEnds(raw, fate) };
   };
 
   if (body.op === "add") {
@@ -918,7 +918,7 @@ export async function POST(request: Request) {
       // price it was given) and price. No mid-run good deals: the run's own review says what they are. `n`: no VIN on its card,
       // so only its own page can say which car it is: nothing about it can be verified, on any site, until that's read.
       const opens = got.fits.filter((r) => !r.car.adText).map((r) => ({ u: r.url, score: 0.9, price: r.price, k: askKey(r.car), ...(r.vin ? {} : { n: 1 }) }));
-      return NextResponse.json({ read: got.read, matched: got.fits.length, added: got.added, kept: got.fits.map((r) => r.url), left: got.left, open: opens.map((x) => x.u), opens, leads: [], deals: [], drops: [], over: got.over, held: got.held, out: got.out, unread: got.unread, ends: got.ends });
+      return NextResponse.json({ read: got.read, matched: got.fits.length, added: got.added, kept: got.fits.map((r) => r.url), left: got.left, open: opens.map((x) => x.u), opens, leads: [], deals: [], drops: [], over: got.over, overs: got.overs, held: got.held, out: got.out, unread: got.unread, ends: got.ends });
     }
     const saved = await saveCards(s, body.items, "collector");
     if (!saved) return bad("Couldn't save the listings.", 503);

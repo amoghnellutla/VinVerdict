@@ -68,6 +68,7 @@ import traverse as tv  # noqa: E402
 # VV_COLLECTOR_HOME: a different folder for the key, state and browser (tests use one, so the owner's own setup is untouched).
 HOME = Path(os.environ["VV_COLLECTOR_HOME"]) if os.environ.get("VV_COLLECTOR_HOME") else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VinVerdict"
 CONFIG = HOME / "collector.json"
+POOL = HOME / "nation-pool.json"
 REPORT = HOME / "last-run.html"
 LOG = HOME / "last-run.log"
 # The same for a run between the searches (--work), so it never takes the place of the last search run's log.
@@ -878,7 +879,7 @@ def load_all(page, win, kind: str) -> None:
             more = page.get_by_text(MORE_BUTTON)
             for k in range(min(more.count(), 4)):
                 if more.nth(k).is_visible():
-                    more.nth(k).click(timeout=3000)
+                    tv.press(page, more.nth(k).element_handle())
                     win.wait(1800)
         except Exception:
             pass
@@ -3469,7 +3470,8 @@ def nation_start(cfg: dict, state: dict, marker: dict | None):
         return None, slot
     if slot.token is None:
         print(f"Nationwide search: {slot.note}")
-    nation = pj.Turns(state, marker["profile"], time.time(), NATION_PAGES, slot.id)
+    nation = pj.Turns(state, marker["profile"], time.time(), NATION_PAGES, slot.id, pool=marker["profile"].get("overs") is True)
+    nation.pool = pj.Pool(load(POOL, None)) if nation.pool_room else None
     print(f"Nationwide search for the {slot.id} slot: {len(nation.todo)} pages of {len(nation.all)} searches, the ones that waited longest first.")
     low = nation.lane(time.time())
     if low:
@@ -3514,6 +3516,14 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
         for k, v in (r.get("out") or {}).items():
             got["out"][k] = got["out"].get(k, 0) + v
         kept += [u for u in r.get("kept") or [] if isinstance(u, str)]
+        if nation.pool:
+            mine = {c["u"]: c for c in part}
+            mine.update({listing_key(u): c for u, c in mine.items()})
+            for o in r.get("overs") or []:
+                if isinstance(o, dict) and isinstance(o.get("u"), str) and (c := mine.get(o["u"]) or mine.get(listing_key(o["u"]))):
+                    nation.pool.add(listing_key(o["u"]), c, o, now)
+    if nation.pool:
+        nation.pool.gone(listing_key(u) for u in kept)
     text = {listing_key(c["u"]): c.get("t") or "" for c in cards}
     got["opens"] = [{**o, **({"part": 1} if isinstance(o.get("u"), str) and pj.part_price(text.get(listing_key(o["u"]), ""), o.get("price")) else {})} for o in got["opens"] if isinstance(o, dict)]
     nation.read(job, now, len(items), got, end)
@@ -3533,6 +3543,38 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
     row["new"] += got["added"]
     row["kept"] += [{"url": u, "label": label.get(listing_key(u)) or u, "share": share.get(u, 0.9)} for u in kept]
     print(f"Nationwide search: {NATION_SITE.get(job['site'], job['site'])} {job['hub']} {job['q']['id']}: {len(items)} read, {len(kept)} fit, {got['added']} new" + (f", {got['over']} over this run's room" if got["over"] else ""))
+
+
+def nation_best(cfg: dict, state: dict, marker: dict | None, nation, slot, photos=None) -> int:
+    """After the run's pages: the room that's left goes to the best of every car read that found none, this run's and the last days'."""
+    if not nation or not nation.pool:
+        return 0
+    now, room, added = time.time(), nation.pool_room + nation.room, 0
+    line = nation.pool.best(nation.asks, now)
+    waiting, kept = len(line), []
+    while line and room > 0:
+        keys, line = line[:min(80, room)], line[min(80, room):]
+        part = [{**nation.pool.cars[k]["c"], "read_at": nation.pool.cars[k]["at"]} for k in keys]
+        r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": len(part), **slot.stamp()})
+        if r.get("stale"):
+            slot.lost()
+        if r.get("error"):
+            print(f"Nationwide search: the best of the cars without room weren't saved ({str(r['error'])[:60]}); they wait for the next run")
+            break
+        n = r.get("added") or 0
+        # What VinVerdict took, had already or ruled out is answered: none of it waits any longer.
+        nation.pool.gone(keys)
+        added, room = added + n, room - n
+        nation.offer({"kind": "web"}, [o for o in r.get("opens") or [] if isinstance(o, dict)], now)
+        kept += [c for c in part if c["u"] in set(r.get("kept") or [])]
+    if photos is not None:
+        photos.add(kept)
+    nation.pool_room, nation.room = 0, max(0, room)
+    nation.cars["saved"] += added
+    nation.cars["noRoom"] = max(0, nation.cars["noRoom"] - added)
+    save(POOL, nation.pool.kept())
+    print(f"Nationwide search: of {waiting} cars that fit and had no room, the {added} best for their price and miles were saved; {len(nation.pool.cars)} wait.")
+    return added
 
 
 def nation_opens(nation, marker: dict | None, state: dict, walled: set[str], taken: set[str]) -> list[tuple[dict, str]]:
@@ -4136,6 +4178,10 @@ def run(view: str = "hidden") -> int:
             else:
                 print(f"{len(still_walled)} refused page(s) not opened: Lens isn't loaded in Chrome on this PC (extension/README.md, Install),"
                       " so opening them would add nothing to Auto search.")
+        try:
+            nation_best(cfg, state, marker, nation if nation and nation_ok() else None, slot, photos)
+        except Exception as e:  # never stops the run
+            print("Nationwide search: the cars without room weren't looked at again:", str(e)[:80])
         save(STATE, state)
         # Open the run's most promising new listings, cheapest against the most you'll pay first, from every page
         # together (the run of Dec 11 read 1,124 listings and opened only the first pages' cards, in page order).
@@ -4147,7 +4193,10 @@ def run(view: str = "hidden") -> int:
         old_picks = len(picks)
         picks += nation_opens(nation, marker, state, walled, {listing_key(u) for _, u in picks})
         names = {k["url"]: k["label"] for r in report for k in r.get("kept") or [] if isinstance(k, dict)}
+        shut: set[str] = set()  # sites whose listing page refused the browser: no other of theirs is opened this run
         for k, (s, u) in enumerate(picks, 1):
+            if listing_site(u) in shut:
+                continue  # it keeps its place for a later run
             if listing_site(u) in told or page_closed(u) or time.monotonic() - run_from > RUN_MOST:
                 continue  # its site said when to come back or closes this page, or the run's time is up: a later run opens what it may
             status.say(f"Reading listing {k} of {len(picks)}", f"{names.get(u) or 'A listing that fit'}: its miles, VIN, title and words", 0.8 + 0.15 * (k - 1) / max(1, len(picks)))
@@ -4156,17 +4205,25 @@ def run(view: str = "hidden") -> int:
                 if s is marker and (listing_site(u) in walled or not nation_ok()):
                     continue  # its site refused since, or another machine has the slot: it keeps its place in line
                 page = win.alive()
-                page.goto(u, wait_until="domcontentloaded", timeout=45000)
+                resp = page.goto(u, wait_until="domcontentloaded", timeout=45000)
+                # What the site answered counts before what the page says: eBay's 403 page has no bot-check words, so on
+                # 2027-01-02 twelve of them were asked for in a row and sent to VinVerdict as the cars' own pages.
+                code = getattr(resp, "status", None)
+                code = code if isinstance(code, int) else None
+                no = code in (401, 403, 429)
+                if not no and code and code >= 500:
+                    raise RuntimeError(f"HTTP {code}")
                 win.fit(force=True)
                 win.wait(4000)
-                if on_site(u, "facebook.com"):
+                if not no and on_site(u, "facebook.com"):
                     expand_fb(page, win.wait)
-                if bot_wall(page):
+                if no or bot_wall(page):
                     # A bot check instead of the listing (Dec 17: CarGurus' "Verification Required" to a cold browser):
                     # nothing of the car was read, so nothing is sent, and the log says a deal on it wasn't confirmed.
-                    print(f"  couldn't read a listing (bot check): {names.get(u) or u}" + (" (a good deal, not confirmed on its page)" if any(listing_key(d["url"]) == listing_key(u) for d in deals.values()) else ""))
+                    print(f"  couldn't read a listing ({f'HTTP {code}' if no else 'bot check'}): {names.get(u) or u}" + (" (a good deal, not confirmed on its page)" if any(listing_key(d["url"]) == listing_key(u) for d in deals.values()) else ""))
+                    shut.add(listing_site(u))
+                    walled.add(listing_site(u))
                     if nation and s is marker:
-                        walled.add(listing_site(u))
                         nation.put_back(u, time.time(), listing_site(u))
                     continue
                 if nation and s is marker:
@@ -4190,6 +4247,13 @@ def run(view: str = "hidden") -> int:
                 print("  couldn't open a listing:", str(e)[:80])
                 if nation and s is marker and nation.again(u, time.time()):
                     continue
+                if s is not marker:
+                    # A page that didn't load isn't a car that was read: two more runs try it before it counts as opened.
+                    tries = state.setdefault("open_tries", {})
+                    tries[listing_key(u)] = tries.get(listing_key(u), 0) + 1
+                    state["open_tries"] = dict(list(tries.items())[-500:])
+                    if tries[listing_key(u)] < 3:
+                        continue
             if nation and s is marker:
                 nation.was_opened(u)
             seen = state["seen"].setdefault(str(s["id"]), [])
@@ -4200,7 +4264,7 @@ def run(view: str = "hidden") -> int:
                 state["fb_whole"] = (state.get("fb_whole") or [])[-4999:] + [listing_key(u)]
             opened += 1
             save(STATE, state)
-        print(f"Opened {opened} listing{'s' if opened != 1 else ''} of {len({listing_key(u) for _, u, _ in to_open})} that fit.")
+        print(f"Opened {opened} of the {len(picks)} listing{'s' if len(picks) != 1 else ''} picked to open.")
         # Not a page this run just opened (the end-to-end run of Dec 24 opened the same two pages twice).
         just = {listing_key(u) for _, u in picks}
         # With what the opens above left of the run's listing budget (Dec 26: they used 5 of 20).
