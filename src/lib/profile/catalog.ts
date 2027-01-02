@@ -80,6 +80,9 @@ function decodedTrims(d: DecodedVin | null | undefined): string[][] | null {
 }
 const within = (a: string[], b: string[]) => a.every((x) => b.includes(x));
 
+/** True when NHTSA's own record of the VIN says hybrid or plug-in. Not saying so settles nothing (older records leave it out). */
+export const hybridByVin = (d: DecodedVin | null | undefined): boolean => ["hybrid", "plugin"].includes(hybridOf(d, null) ?? "");
+
 function hybridOf(d: DecodedVin | null | undefined, adHybrid: boolean | null | undefined): Variant["hybrid"] | null {
   const e = d?.electrification ?? "";
   if (/\bPHEV\b|plug-?in/i.test(e)) return "plugin";

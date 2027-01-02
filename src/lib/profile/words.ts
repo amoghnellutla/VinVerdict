@@ -2,6 +2,7 @@
  * The buyer policy in plain sentences, for Settings and the marker search's own page. Every number and rule is read from
  * the policy (nationwide-sedan.v1.json), so a changed policy changes these words; nothing here restates one. Pure.
  */
+import { searchedWords } from "./seeds";
 import type { BuyerPolicy, ExcludedUse } from "./policy";
 
 const USE: Record<ExcludedUse, string> = { rental: "rental", corporate_fleet: "company fleet", rideshare: "rideshare", government: "government" };
@@ -34,6 +35,7 @@ export function policyRequires(p: BuyerPolicy): string[] {
   return [
     `${and(p.bodyStyles.map(plural)).replace(/^./, (c) => c.toUpperCase())} from ${p.modelYearMin} or newer, ${p.radiusMiles == null ? "anywhere in the 50 states and DC" : `within ${p.radiusMiles.toLocaleString("en-US")} miles`}`,
     `${p.epaCombinedMpgMin} MPG or more combined, by the EPA's figure for that exact version`,
+    `Only these cars: ${searchedWords().join("; ")}`,
     p.automaticRequired ? "Automatic gearbox, confirmed" : "Any gearbox",
     `${p.requireCleanTitle ? "A clean title on record, " : ""}${none.join(" and ")}`.replace(/^./, (c) => c.toUpperCase()),
     `${p.priorOwnersMax} previous owners at most`,

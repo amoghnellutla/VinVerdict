@@ -995,6 +995,85 @@ class Budget(unittest.TestCase):
             self.assertEqual(len(pj.jobs_of({**PLAN, "budget": bad})), 891)
 
 
+# What VinVerdict sends since 2027-01-02: the owner's own models and nothing else.
+HIS = json.loads((Path(__file__).resolve().parent.parent / "src/lib/profile/fixtures/plan-2027-01-02.json").read_text(encoding="utf-8"))
+MINE = {"scion ia", "toyota yaris ia", "mazda mazda3", "honda accord", "toyota camry", "honda civic", "toyota corolla", "honda insight", "lexus es"}
+
+
+class HisCars(unittest.TestCase):
+    def test_nothing_but_his_cars_is_asked_for(self):
+        for j in pj.jobs_of(HIS):
+            for q in j.get("models") or [j["q"]]:
+                self.assertIn(q["kind"], ("model", "words"))
+                if q["kind"] == "model":
+                    self.assertIn(f"{q['make']} {q['model']}".lower(), MINE)
+            self.assertNotRegex(pj.url_of(j).lower(), "sedan|audi|bmw|dodge|chevrolet|nissan|hyundai")
+
+    def test_every_one_of_them_on_every_big_site_in_the_first_two_runs(self):
+        state, first = {}, set()
+        for r in range(2):
+            t, c = slot_run(state, START + r * SLOT, pages=1000, profile=HIS)
+            first |= {k for k, how in t.run["end"].items() if how == "read"}
+            self.assertEqual(c["budget"]["state"], "read")
+            if not r:
+                # Facebook's first pages are of different models, not one town's whole list.
+                face = [j["q"]["id"] for j in t.todo if j["site"] == "facebook" and j["lane"] == "nationwide"]
+                self.assertGreater(len(face), 3)
+                self.assertEqual(len(set(face)), len(face))
+        web = {j["key"] for j in pj.jobs_of(HIS) if j["kind"] == "web"}
+        self.assertEqual(len(web), 33)
+        self.assertEqual(web - first, set())
+        self.assertEqual({r["hub"] for r in HIS["regions"] if r["kind"] == "cl"} - {k.split("|")[1] for k in first if k.startswith("craigslist") and "cars-1" in k}, set())
+
+    def test_every_search_gets_its_turn(self):
+        state, seen = {}, set()
+        for r in range(8):
+            t, _ = slot_run(state, START + r * SLOT, pages=1000, profile=HIS)
+            seen |= {k for k, how in t.run["end"].items() if how == "read"}
+        self.assertEqual({j["key"] for j in pj.jobs_of(HIS)} - seen, set())
+
+    def test_the_old_line_of_listings_to_open_is_dropped_once(self):
+        state = {}
+        pj.Turns(state, PLAN, START, 30, "a").m["line"]["https://x/dart"] = {"s": 1, "at": START}
+        self.assertIn("https://x/dart", pj.Turns(state, PLAN, START, 30, "b").m["line"])
+        t = pj.Turns(state, HIS, START, 30, "c")
+        self.assertEqual(t.m["line"], {})
+        t.m["line"]["https://x/civic"] = {"s": 1, "at": START}
+        self.assertIn("https://x/civic", pj.Turns(state, HIS, START, 30, "d").m["line"])
+
+    def test_a_page_is_opened_for_its_price_only_when_it_names_one_of_them(self):
+        t = pj.Turns({}, HIS, START, 30, "s")
+        said = {"civic": "2014 Honda Civic LX\nAlbany", "m3": "2016 Mazda 3 i Touring", "es": "2015 Lexus ES300h", "hyb": "2016 Toyota Camry XLE Hybrid", "bare": "HONDA CIVIC\n$4,200",
+                "dart": "2014 Dodge Dart\nAlbany", "gas": "2016 Toyota Camry XLE", "es350": "2015 Lexus ES 350", "barecamry": "Toyota Camry\n$4,000"}
+        self.assertEqual(t.unpriced([{"u": u, "t": x} for u, x in said.items()], START), 5)
+        self.assertEqual(set(t.m["line"]), {"civic", "m3", "es", "hyb", "bare"})
+
+    def test_a_card_a_hybrid_search_gave_without_the_word_gets_its_page_opened_after_the_bargains(self):
+        with mock.patch.object(pj, "WIDE_MAIN", WIDE_MAIN):  # each model's own Craigslist search is the circles'
+            t = pj.Turns({}, HIS, START, 30, "s")
+        job = lambda site, q: next(j for j in t.all if j["site"] == site and j["q"]["id"] == q)  # noqa: E731
+        t.m["line"]["bargain"] = {"s": 0.7, "at": START}
+        self.assertEqual(t.unsaid(job("craigslist", "toyota-camry-hybrid"), ["a", "b", "bargain"], START), 2)
+        self.assertEqual(t.unsaid(job("craigslist", "honda-civic"), ["c"], START), 0)  # a gas car's search: nothing to settle
+        self.assertEqual(t.unsaid(job("facebook", "toyota-camry-hybrid"), ["d"], START), 0)
+        self.assertEqual(t.to_open(START, 1, set(), lambda u: u), ["bargain"])
+        self.assertEqual(set(t.m["line"]), {"bargain", "a", "b"})
+
+    def test_what_each_model_gave_is_counted_by_site(self):
+        t = pj.Turns({}, HIS, START, 30, "s")
+        for j in t.all:
+            if j["key"] == "autotempest|scion-ia":
+                t.found(j, 40, 0), t.found(j, 10, 2)
+            if j["site"] == "craigslist" and j["q"]["kind"] == "words":
+                t.found(j, 100, 50)
+        self.assertEqual(t.run["models"], {"autotempest": {"scion-ia": [50, 2]}})
+
+    def test_the_lexus_is_asked_for_by_each_sites_own_name(self):
+        by = {j["site"]: pj.url_of(j) for j in pj.jobs_of(HIS) if j["kind"] == "web" and j["q"]["id"] == "lexus-es-hybrid"}
+        self.assertIn("/lexus/es-300h/", by["autotrader"])
+        self.assertIn("model=ES%20300h&", by["autolist"])
+
+
 WIDE_MAIN, pj.WIDE_MAIN = pj.WIDE_MAIN, ()  # the other tests count an area's pages; `Wide` has the circles, and plays whole rounds with them
 
 

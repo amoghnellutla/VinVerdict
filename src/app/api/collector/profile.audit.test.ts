@@ -11,7 +11,7 @@ import { slotId, slotNow } from "@/lib/profile/slots";
 import { slotsModel } from "@/lib/profile/slots.model";
 
 type Call = { fn: string; args: Record<string, unknown> };
-const st = vi.hoisted(() => ({ marker: true, camry: true, rows: [] as unknown[], urls: true, calls: [] as { fn: string; args: Record<string, unknown> }[], slots: null as null | { rpc: (fn: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> }, metered: 0 }));
+const st = vi.hoisted(() => ({ hybrids: [] as string[], marker: true, camry: true, rows: [] as unknown[], urls: true, calls: [] as { fn: string; args: Record<string, unknown> }[], slots: null as null | { rpc: (fn: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> }, metered: 0 }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabase: async () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
@@ -27,7 +27,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-vi.mock("@/lib/searches/vin-info", () => ({ vinInfo: async () => ({}) }));
+vi.mock("@/lib/searches/vin-info", () => ({ vinInfo: async (vins: string[]) => Object.fromEntries(vins.filter((v) => st.hybrids.includes(v)).map((v) => [v, { valid: true, status: "decoded", decoded: { model: "Camry", electrification: "Strong HEV (Hybrid Electric Vehicle)" } }])) }));
 vi.mock("@/lib/deal/client", () => ({ fetchSavedSearch: async () => { st.metered++; throw new Error("a metered call"); }, dealerFees: async () => { st.metered++; return {}; }, dealerFeeFor: () => null }));
 
 const { POST } = await import("./route");
@@ -38,7 +38,7 @@ const ask = async (o: object) => {
 const saved = () => (st.calls as Call[]).filter((c) => c.fn === "collector_add" || c.fn === "profile_add").flatMap((c) => c.args.p_rows as { url: string; car: { year: number; make: string; model: string } }[]);
 const vinOf = (n: number) => { const v = `2HGFC2F50GH${500_000 + n}`; return v.slice(0, 8) + vinCheckDigit(v) + v.slice(9); };
 const card = (n: number, title: string, price = 9_000 + n) => ({ u: `https://www.cars.com/vehicledetail/${n}/`, t: `${title}\n$${price.toLocaleString("en-US")}\n${(80_000 + n * 11).toLocaleString("en-US")} mi` });
-beforeEach(() => Object.assign(st, { marker: true, camry: true, rows: [], urls: true, calls: [], slots: null, metered: 0 }));
+beforeEach(() => Object.assign(st, { hybrids: [], marker: true, camry: true, rows: [], urls: true, calls: [], slots: null, metered: 0 }));
 
 describe("who gets the marker search", () => {
   it("an older collector never does", async () => {
@@ -52,7 +52,8 @@ describe("who gets the marker search", () => {
   });
   it("a new one gets it with its queries, its areas and room for new cars", async () => {
     const m = (await ask({ op: "searches", profile: 1 })).searches.find((s: { id: number }) => s.id === 9);
-    expect(m.profile.queries.length).toBeGreaterThan(60);
+    expect([...new Set(m.profile.queries.filter((q: { kind: string }) => q.kind === "model").map((q: { make: string }) => q.make))].sort()).toEqual(["Honda", "Lexus", "Mazda", "Scion", "Toyota"]);
+    expect(m.profile.queries.some((q: { kind: string }) => q.kind === "body")).toBe(false);
     expect(new Set(m.profile.regions.flatMap((r: { states: string[] }) => r.states)).size).toBe(51);
     expect(m.profile).toMatchObject({ stored: 0, room: 400 });
   });
@@ -76,6 +77,18 @@ describe("a page read for it", () => {
     expect(saved().map((x) => `${x.car.make} ${x.car.model}`).sort()).toEqual(["Honda Civic", "Lexus ES", "Scion iA"]);
     expect(r.out).toEqual({ year: 1, body: 1, manual: 1 });
     expect(r).toMatchObject({ matched: 3, over: 0, deals: [] });
+  });
+  it("keeps a hybrid whose ad never says so when its VIN does, and names the ones nothing settles for their page to be opened", async () => {
+    st.hybrids = [vinOf(1)];
+    const r = await ask({ op: "add", search: 9, room: 100, items: [{ ...card(1, ""), t: `${card(1, "2016 Toyota Camry XLE").t}\nVIN: ${vinOf(1)}` }, card(2, "2016 Toyota Camry XLE"), card(3, "2017 Audi A4 Premium")] });
+    expect(saved().map((x) => [x.url, x.car.model, (x.car as unknown as MarketCar).hybrid])).toEqual([[card(1, "").u, "Camry", true]]);
+    expect(r.out).toEqual({ powertrain: 1, model: 1 });
+    expect(r.maybe).toEqual([card(2, "").u]);
+  });
+  it("an opened page that shows another car than his is told, and never saved", async () => {
+    const r = await ask({ op: "add", search: 9, room: 100, items: [{ u: "https://denver.craigslist.org/cto/d/x/7900000001.html", t: "2016 Toyota Camry XLE\n$9,000\n90,123 mi", d: `2016 Toyota Camry XLE\nfuel: gas\ntransmission: automatic\n${"Runs great. ".repeat(30)}` }] });
+    expect(r.matched).toBe(0);
+    expect(saved()).toEqual([]);
   });
   it("says which cards name no VIN, so the PC opens their pages: nothing else can say which car it is", async () => {
     const r = await ask({ op: "add", search: 9, room: 100, items: [card(1, "2016 Honda Civic LX"), { ...card(2, ""), t: `${card(2, "2016 Honda Civic EX").t}\nVIN: ${vinOf(2)}` }] });

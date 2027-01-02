@@ -3500,7 +3500,7 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
     now = time.time()
     seen = {listing_key(x) for x in state["seen"].get(str(marker["id"]), [])}
     cards = sorted((c for c in items if isinstance(c, dict) and isinstance(c.get("u"), str)), key=lambda c: pj.price_of(c.get("t") or ""))
-    room, got, kept = nation.room_now(job), {"added": 0, "over": 0, "unread": 0, "out": {}, "opens": []}, []
+    room, got, kept = nation.room_now(job), {"added": 0, "over": 0, "unread": 0, "out": {}, "opens": [], "maybe": []}, []
     for i in range(0, len(cards), 80):
         part = [{**c, "read_at": now, **({"o": 1} if listing_key(c["u"]) in seen else {})} for c in cards[i:i + 80]]
         r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **({"lane": job["lane"]} if job.get("lane") else {}), **slot.stamp()})
@@ -3513,6 +3513,7 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
         got["over"] += r.get("over") or 0
         got["unread"] += r.get("unread") or 0
         got["opens"] += r.get("opens") or []
+        got["maybe"] += [u for u in r.get("maybe") or [] if isinstance(u, str)]
         for k, v in (r.get("out") or {}).items():
             got["out"][k] = got["out"].get(k, 0) + v
         kept += [u for u in r.get("kept") or [] if isinstance(u, str)]
@@ -3528,6 +3529,8 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
     got["opens"] = [{**o, **({"part": 1} if isinstance(o.get("u"), str) and pj.part_price(text.get(listing_key(o["u"]), ""), o.get("price")) else {})} for o in got["opens"] if isinstance(o, dict)]
     nation.read(job, now, len(items), got, end)
     nation.unpriced(cards, now)
+    nation.unsaid(job, got["maybe"], now)
+    nation.found(job, len(items), len(kept) + got["over"])
     if photos is not None:
         mine = {listing_key(u) for u in kept}
         photos.add([c for c in cards if listing_key(c["u"]) in mine])
@@ -3591,6 +3594,7 @@ def nation_end(nation, state: dict, report: list[dict], closed=()) -> dict | Non
         return None
     now = time.time()
     covered = nation.coverage(now, closed)
+    LIVE.models(nation.run.get("models") or {})
     print(nation.finish(now))
     rows = [r for r in report if r.get("nation")]
     # The run's report holds only so many cars: the best priced of these, after his other searches'. The rest are saved

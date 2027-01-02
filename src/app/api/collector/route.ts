@@ -3,6 +3,8 @@ import { zipPoint } from "@/lib/geo/distance";
 import { cardAside, collectSource, COLLECT_MAX } from "@/lib/deal/collect";
 import { breaksAskFor } from "@/lib/breaks/data";
 import { carOfCard, carsOf, sentCards } from "@/lib/deal/cards";
+import type { MarketCar } from "@/lib/deal/market";
+import { hybridByVin } from "@/lib/profile/catalog";
 import { namedCar, whyNotProfile } from "@/lib/profile/card";
 import { askKey, keepSome, middleAsks, roomFor } from "@/lib/profile/intake";
 import { isProfileSearch, policyFor } from "@/lib/profile/policy";
@@ -752,7 +754,7 @@ export async function POST(request: Request) {
     const had = new Set(stored.map((r) => r.url));
     // What became of each card (lib/searches/ends).
     const fate = new Map<string, string>();
-    const cars = keepPageReads(read.map((c) => ({ url: c.url ?? "", car: c, vin: c.vin })), stored).map((r) => r.car);
+    const cars = await unsaidHybrids(keepPageReads(read.map((c) => ({ url: c.url ?? "", car: c, vin: c.vin })), stored).map((r) => r.car), (c) => whyNot(c, s as SavedSearch) === "powertrain" && s.hybrid === true);
     const corrected = new Set<string>();
     // An opened listing whose own page shows it doesn't fit (or is only just outside), with why: the collector drops it
     // from the run's good deals (Dec 15: a feed's 2022 Camry Hybrid was a "Good deal"; its dealer's page said 131,782 miles).
@@ -850,6 +852,15 @@ export async function POST(request: Request) {
     return bad("The slot request wasn't understood.");
   }
 
+  // A hybrid whose ad never says so is often priced as the gas car: its VIN says it (NHTSA's record, free and cached), so a
+  // car is only left out for it after that. `asks`: the ones the search would leave out for not saying hybrid.
+  const unsaidHybrids = async (cars: MarketCar[], asks: (c: MarketCar, k: number) => boolean): Promise<MarketCar[]> => {
+    const ask = new Set(cars.flatMap((c, k) => (c.vin && asks(c, k) ? [k] : [])));
+    if (!ask.size) return cars;
+    const vins = await vinInfo([...ask].map((k) => cars[k].vin!), 100, 6_000).catch(() => ({}) as Awaited<ReturnType<typeof vinInfo>>);
+    return cars.map((c, k) => (ask.has(k) && hybridByVin(vins[c.vin!]?.decoded) ? { ...c, hybrid: true } : c));
+  };
+
   // A page read for the nationwide profile: judged by the policy at the card, a few new cars kept (lib/profile/intake),
   // and everything else counted. Nothing metered.
   const saveProfile = async (s: SavedSearch, raw: unknown) => {
@@ -874,8 +885,10 @@ export async function POST(request: Request) {
     if (!all.rows) return null;
     const had = new Set(all.rows.map((r) => r.url));
     const opened = new Set(items.flatMap((x) => { const it = (x ?? {}) as { u?: unknown; o?: unknown }; try { return it.o === 1 ? [new URL(String(it.u)).toString()] : []; } catch { return []; } }));
-    const cars = keepPageReads(read.map((x) => ({ url: x.car.url!, car: x.car, vin: x.car.vin })), all.rows).map((r) => r.car);
+    const cars = await unsaidHybrids(keepPageReads(read.map((x) => ({ url: x.car.url!, car: x.car, vin: x.car.vin })), all.rows).map((r) => r.car), (c, k) => whyNotProfile(c, read[k].title) === "powertrain");
     let held = 0;
+    // Cards of a model he wants as a hybrid that don't say either way: the collector opens the page of those a hybrid search gave.
+    const maybe: string[] = [];
     const out: Record<string, number> = {};
     const rows = cars.flatMap((c, k) => {
       const why = whyNotProfile(c, read[k].title);
@@ -883,7 +896,10 @@ export async function POST(request: Request) {
       if (why) fate.set(c.url!, `out:${codeOf(why)}`);
       // A page or a card that rules its car out corrects the listing saved before it. A new card that does is only counted,
       // unless it names a VIN: a branded title or a manual gearbox is then known about that car on every site.
-      const correct = !!c.adText || had.has(c.url!) || (!!c.vin && (why === "title" || why === "manual"));
+      // An opened page of a car that isn't one of his (opened because its card didn't say) has nothing to correct.
+      const other = why === "model" || why === "year" || why === "powertrain";
+      const correct = had.has(c.url!) || (!!c.adText && !other) || (!!c.vin && (why === "title" || why === "manual"));
+      if (why === "powertrain" && c.hybrid == null && !c.adText) maybe.push(c.url!);
       if (why && correct) left.push({ url: c.url!, why: MISS_TEXT[why] });
       if (why && !correct) return [];
       if (all.cut && !c.adText && opened.has(c.url!) && !had.has(c.url!)) { held++; fate.set(c.url!, "held"); return []; }
@@ -904,7 +920,7 @@ export async function POST(request: Request) {
       : await db.rpc("collector_add", { p_key_hash: hash, p_search: s.id, p_rows, p_run: "collector" });
     if (added.data === -2) return "stale" as const;
     if (added.error || typeof added.data !== "number" || added.data < 0) return null;
-    return { read: items.length, fits: save.filter((r) => !r.why), added: added.data, left: left.slice(0, 20), over: over.length, overs: over.filter((r) => !r.why).map((r) => ({ u: r.url, price: r.price, k: askKey(r.car), m: r.car.miles })), held, out, unread, ends: cardEnds(raw, fate) };
+    return { read: items.length, fits: save.filter((r) => !r.why), added: added.data, left: left.slice(0, 20), over: over.length, overs: over.filter((r) => !r.why).map((r) => ({ u: r.url, price: r.price, k: askKey(r.car), m: r.car.miles })), held, out, unread, maybe, ends: cardEnds(raw, fate) };
   };
 
   if (body.op === "add") {
@@ -918,7 +934,7 @@ export async function POST(request: Request) {
       // price it was given) and price. No mid-run good deals: the run's own review says what they are. `n`: no VIN on its card,
       // so only its own page can say which car it is: nothing about it can be verified, on any site, until that's read.
       const opens = got.fits.filter((r) => !r.car.adText).map((r) => ({ u: r.url, score: 0.9, price: r.price, k: askKey(r.car), ...(r.vin ? {} : { n: 1 }) }));
-      return NextResponse.json({ read: got.read, matched: got.fits.length, added: got.added, kept: got.fits.map((r) => r.url), left: got.left, open: opens.map((x) => x.u), opens, leads: [], deals: [], drops: [], over: got.over, overs: got.overs, held: got.held, out: got.out, unread: got.unread, ends: got.ends });
+      return NextResponse.json({ read: got.read, matched: got.fits.length, added: got.added, kept: got.fits.map((r) => r.url), left: got.left, open: opens.map((x) => x.u), opens, leads: [], deals: [], drops: [], over: got.over, overs: got.overs, held: got.held, out: got.out, unread: got.unread, maybe: got.maybe, ends: got.ends });
     }
     const saved = await saveCards(s, body.items, "collector");
     if (!saved) return bad("Couldn't save the listings.", 503);

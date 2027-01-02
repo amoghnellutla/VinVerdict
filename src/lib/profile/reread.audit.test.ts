@@ -60,7 +60,7 @@ describe("a listing the search leaves out still speaks about its car", () => {
   const stamp: Stamp = () => ({ ...built(but({ year: 2014, vinYear: 2014, gearbox: "unknown" })).r.buyer!, rev: policyRev(NATIONWIDE_SEDAN) });
   const found = (id: number, car: Partial<FoundListing["car"]>, vin: string | null = VIN): FoundListing => ({
     id, searchId: 9, url: `https://dealer${id}.example.com/car`, source: "cargurus", price: 12_000, vin, prices: [], firstSeen: NOW.toISOString(), lastSeen: NOW.toISOString(), track: null,
-    car: { vin, year: 2014, make: "Toyota", model: "Camry", trim: null, miles: 90_123, price: 12_000, seller: "dealer", dealer: "Example Motors", ...car } as FoundListing["car"],
+    car: { vin, year: 2014, make: "Toyota", model: "Camry", trim: null, hybrid: true, miles: 90_123, price: 12_000, seller: "dealer", dealer: "Example Motors", ...car } as FoundListing["car"],
   });
   const camry = { ...marker, id: 1, make: "Toyota", model: "Camry", minYear: 2013, maxYear: 2017, maxPrice: 14_500, cleanTitle: true } as SavedSearch;
   const at = (rows: FoundListing[], search = marker) => {

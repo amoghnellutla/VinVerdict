@@ -1,10 +1,13 @@
 /**
- * Cars worth searching for under the nationwide sedan profile. Candidates only: being here says nothing about a car's
- * reliability, and nothing about its MPG. A seed is a sedan sold in the US from 2010 on with an automatic, some version
- * of which may reach the policy's combined MPG; each version is judged on its own by the profile's catalog. A model that
- * isn't here is still found by the body and price queries (./queries), and is never ruled out for being missing.
- * `to: null` is a model still on sale: its new model years join by themselves. Pure.
+ * The cars of the nationwide sedan profile. `SEARCHED` is the owner's own list (his specification of 2026-12-28, its model
+ * table and the line under it; "exact models and years", 2027-01-02), and the only cars the collector asks for or keeps.
+ * Its years are the ones with a version EPA rates at the policy's combined MPG or more: a 2011 gas Civic (28-29) or a 2013
+ * Corolla (29) isn't asked for. Each car is still judged on its own version by the profile's catalog. `SEEDS` adds other
+ * sedans only so a title that names one is read as that car. `to: null` is a model still on sale: its new model years join
+ * by themselves. Pure.
  */
+import { alwaysHybrid } from "@/lib/cars/generations";
+
 export type Seed = {
   make: string;
   model: string;
@@ -21,18 +24,22 @@ export type Seed = {
 
 const s = (make: string, model: string, from: number, to: number | null = null, hybrid: true | null = null, more: Pick<Seed, "also" | "sites"> = {}): Seed => ({ make, model, from, to, hybrid, ...more });
 
-export const SEEDS: readonly Seed[] = [
-  // The specification's own.
-  s("Scion", "iA", 2016, 2016),
+export const SEARCHED: readonly Seed[] = [
+  s("Scion", "iA", 2016, 2016, null, { also: ["Scion iA"] }),
   s("Toyota", "Yaris iA", 2017, 2018),
   s("Mazda", "Mazda3", 2012, null, null, { also: ["Mazda 3"] }),
   s("Honda", "Accord", 2014, null, true),
   s("Toyota", "Camry", 2010, null, true),
-  s("Honda", "Civic", 2010),
-  s("Toyota", "Corolla", 2010),
+  s("Honda", "Civic", 2012),
+  s("Honda", "Civic", 2010, 2011, true),
+  s("Toyota", "Corolla", 2014),
   s("Toyota", "Corolla", 2020, null, true),
   s("Honda", "Insight", 2019, 2022),
-  s("Lexus", "ES", 2013, null, true, { also: ["ES 300h", "ES300h"] }),
+  s("Lexus", "ES", 2013, null, true, { also: ["ES 300h", "ES300h"], sites: { autotrader: { model: "ES 300h" }, autolist: { model: "ES 300h" } } }),
+];
+
+/** Other sedans, only to read a title by: never searched for, never kept. */
+const OTHERS: readonly Seed[] = [
   // Hybrids people overlook.
   s("Ford", "Fusion", 2010, 2020, true),
   s("Lincoln", "MKZ", 2011, 2020, true),
@@ -93,6 +100,8 @@ export const SEEDS: readonly Seed[] = [
   s("Volvo", "S60", 2015),
 ];
 
+export const SEEDS: readonly Seed[] = [...SEARCHED, ...OTHERS];
+
 const squash = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** "toyota-camry-hybrid": one id per seed, the same in every run (the collector's rotation remembers it). */
 export const seedId = (x: Pick<Seed, "make" | "model" | "hybrid">) => `${x.make} ${x.model}${x.hybrid ? " hybrid" : ""}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -117,3 +126,27 @@ export function seedNamed(title: string): { make: string; model: string } | null
   const best = hits.sort((a, b) => b.at - a.at || b.n - a.n)[0];
   return best ? { make: best.make, model: best.model } : null;
 }
+
+/** A model's name without its make or its spaces: "MAZDA3 4-Door" and "3" are both the Mazda3. */
+const bare = (make: string, model: string) => { const m = squash(model), k = squash(make); return k && m.startsWith(k) && m.length > k.length ? m.slice(k.length) : m; };
+const MINE = SEARCHED.map((x) => ({ x, make: squash(x.make), name: bare(x.make, x.model) }));
+
+/**
+ * Why a car isn't one of his (`SEARCHED`): another model, a year outside that model's, or, for a model he wants only as a
+ * hybrid, nothing that says it is one. A year the ad doesn't give is no reason: its page may say it. Null when it's his.
+ */
+export function notSearched(c: { year: number | null; make: string | null; model: string | null; trim?: string | null; hybrid?: boolean | null }, title = "", now = new Date()): "model" | "year" | "powertrain" | null {
+  if (!c.model) return "model";
+  const name = bare(c.make ?? "", `${c.model} ${c.trim ?? ""}`);
+  const make = squash(c.make ?? "");
+  const mine = MINE.flatMap((m) => ((!make || make === m.make) && name.startsWith(m.name) ? [m.x] : []));
+  if (!mine.length) return "model";
+  const inYears = mine.filter((x) => { const [from, to] = seedYears(x, now); return c.year == null || (c.year >= from && c.year <= to); });
+  if (!inYears.length) return "year";
+  const hybrid = c.hybrid === true || alwaysHybrid(c.make, c.model, c.year) || /\bhybrid\b|\bes ?\d{3}h\b/i.test(`${c.model} ${c.trim ?? ""} ${title.split("\n").slice(0, 2).join(" ")}`);
+  return hybrid || inYears.some((x) => !x.hybrid) ? null : "powertrain";
+}
+
+/** His list in words, for the pages: "Honda Civic, 2012 and newer". A model's hybrid is only named where the gas car isn't wanted. */
+export const searchedWords = (): string[] => SEARCHED.filter((x) => !(x.hybrid && SEARCHED.some((y) => y !== x && y.model === x.model && !y.hybrid && y.from <= x.from)))
+  .map((x) => `${squash(x.model).startsWith(squash(x.make)) ? "" : `${x.make} `}${x.model}${x.hybrid ? " Hybrid" : ""}, ${x.to == null ? `${x.from} and newer` : x.to === x.from ? x.from : `${x.from} to ${x.to}`}`);

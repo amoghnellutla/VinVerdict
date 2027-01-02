@@ -81,7 +81,7 @@ async function Searches() {
                   <Link href={`/searches/${s.id}`} className="link text-lg font-semibold">{s.name}</Link>
                   {!s.active && <span className="tag ml-2 bg-surface-muted text-muted">Paused</span>}
                   {isProfileSearch(s) ? (
-                    <p className="nums text-sm text-muted">Any make, by the nationwide rules in <Link href="/settings#nationwide" className="link">Settings</Link></p>
+                    <p className="nums text-sm text-muted">Only the cars on your nationwide list, in <Link href="/settings#nationwide" className="link">Settings</Link></p>
                   ) : <p className="text-sm text-muted">
                     {s.minYear}–{s.maxYear} {s.make} {s.model}{s.hybrid ? " Hybrid" : ""}
                     {s.maxPrice ? ` · up to ${usd(s.maxPrice)}` : ""}{s.maxMiles ? ` · up to ${mi(s.maxMiles)}` : ""}

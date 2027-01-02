@@ -61,6 +61,7 @@ ISSUES: dict[str, tuple[str, str, str]] = {
     "count-mismatch": ("fix", "The cars counted on a page don't add up.", "extracted + skipped + unread should equal the cards on the page (coverage record)."),
     "filters-changed": ("fix", "The site changed or dropped the search's filters.", "The address's filters for this site are out of date."),
     "nothing-fits": ("watch", "None of a page's cars fit the search.", "The search may be showing other cars than it asks for."),
+    "model-missed": ("fix", "A site was asked for one of the nationwide list's models and gave none of it.", "The site may file the model under another name: see `sites` in src/lib/profile/seeds.ts."),
     "not-saved": ("fix", "Cars were read but not saved.", "VinVerdict refused or didn't answer the save: see the detail."),
     "server-error": ("fix", "VinVerdict answered with an error.", "See the request's name and message in the run's log."),
     "slow-answer": ("watch", "VinVerdict took a long time to answer.", "A request near the server's time limit."),
@@ -407,10 +408,19 @@ class LiveAudit:
             if not self.records_come:
                 self.n["cars"] += len(items)  # until the page reader tells its own count
             self.n["saved"] += got.get("added") if isinstance(got.get("added"), int) else 0
-            fits = got.get("fits")
-            if isinstance(fits, list):
-                if len(items) >= 15 and not fits:
-                    self.issue("nothing-fits", site, self.searches.get(str(asked.get("search")), ""))
+            # "matched": those saved; "over": those that fit and had no room.
+            if isinstance(got.get("matched"), int) and len(items) >= 15 and not got["matched"] and not got.get("over"):
+                self.issue("nothing-fits", site, self.searches.get(str(asked.get("search")), ""))
+
+    @safe
+    def models(self, asked: dict) -> None:
+        """The nationwide list's models by site at the run's end: {"autotempest": {"scion-ia": [cars read, his among them]}}. A site
+        that gave none of a model is only told when it gave other models: one that gave nothing at all has its own trouble."""
+        with self.lock:
+            for site, by in asked.items():
+                if any(mine for _, mine in by.values()):
+                    for name in sorted(k for k, (_, mine) in by.items() if not mine):
+                        self.issue("model-missed", f"{site} {name}", f"{by[name][0]} cars read, none of them it")
 
     # ---- The browser ------------------------------------------------------------------------------------------------
     def watch(self, page, ctx=None) -> None:

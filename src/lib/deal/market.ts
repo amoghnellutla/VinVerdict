@@ -142,7 +142,9 @@ export function withVinPowertrain(lists: MarketCar[][], byVin: Record<string, bo
   return { lists: out, toGas, toHybrid };
 }
 
-const ELECTRIFIED = /\b(hybrid|hev|phev|plug-?in|electric|ev)\b/i;
+/** A Lexus hybrid's own badge ("ES 300h", "es300h"): the gas car's ends in no h ("ES 350"). */
+export const HYBRID_BADGE = /\b(?:ct|es|gs|hs|is|lc|ls|nx|rx|ux) ?\d{3}h\b/i;
+const ELECTRIFIED = /\b(hybrid|hev|phev|plug-?in|electric|ev)\b|\b(?:ct|es|gs|hs|is|lc|ls|nx|rx|ux) ?\d{3}h\b/i;
 
 /** Hybrid from the feed's own words: a powertrain code, a fuel type, or "Hybrid" in the model, trim or series. */
 export function hybridFrom(...words: (string | null | undefined)[]): boolean | null {
