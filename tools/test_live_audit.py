@@ -140,6 +140,12 @@ class Rules(Base):
             a.visit(f"{CG}&q={i}", CG, 403, 50)
         self.assertIn("asked-again", self.codes(a))
 
+    def test_searches_that_differ_only_after_the_hash_are_different_pages(self):
+        a = self.audit()
+        for m in ("Accord", "Camry", "Civic", "Corolla", "Prius"):
+            a.visit(f"https://www.autolist.com/listings#make=x&model={m}&page=1", "", 200, 50)
+        self.assertNotIn("opened-twice", self.codes(a))
+
     def test_what_is_no_trouble_isnt_named(self):
         a = self.audit()
         a.planned([("yours", TC), ("nationwide", CG), ("market", AL)])

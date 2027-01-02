@@ -257,8 +257,9 @@ class LiveAudit:
             self._unrecorded()
             plan = self.plan.get(asked)
             key = tidy(asked)
-            self.visits[key] += 1
-            if self.visits[key] == 4:
+            # Counted by the whole address, which is never written down: Autolist's searches differ only after the "#".
+            self.visits[asked] += 1
+            if self.visits[asked] == 4:
                 self.issue("opened-twice", site, key)
             if self.closed(asked) or self.closed(final or ""):
                 self.issue("closed-page", site, key)

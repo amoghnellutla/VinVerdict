@@ -647,12 +647,18 @@ class Turns:
 
     def unpriced(self, cards: list, now: float) -> int:
         """Cards of a car from 2010 on that name no cash price (none, "$1", only a down payment): VinVerdict can't keep one
-        by its card, so its own page is opened for the price. Nothing is guessed. Returns how many joined the line."""
+        by its card, so its own page is opened for the price. And cards that name one of the models and no year ("HONDA CIVIC"):
+        a private seller's short title, whose page says the year. Nothing is guessed. Returns how many joined the line."""
         line, n = self.m["line"], 0
+        names = {re.sub(r"[^a-z0-9]+", " ", q["model"].lower()).strip() for j in self.all if (q := j["q"]).get("kind") == "model" and q.get("model")}
         for c in cards:
-            year = re.search(r"\b(20[1-9]\d)\b", str(c.get("t") or "").split("\n")[0])
-            if isinstance(c.get("u"), str) and c["u"] not in line and year and price_of(c.get("t") or "") == math.inf:
-                line[c["u"]] = {"s": 1.0, "at": now, "np": 1}
+            title = str(c.get("t") or "").split("\n")[0]
+            year = re.search(r"\b(20[1-9]\d)\b", title)
+            words = f" {re.sub(r'[^a-z0-9]+', ' ', title.lower()).strip()} "
+            # One model only: a title that lists several is a parts ad or a dealer's.
+            bare = not re.search(r"\b(?:19|20)\d\d\b|(?<!\d)'?\d\d(?!\d)", title) and len(words) <= 42 and len({m.split()[0] for m in names if f" {m} " in words}) == 1
+            if isinstance(c.get("u"), str) and c["u"] not in line and (bare or (year and price_of(c.get("t") or "") == math.inf)):
+                line[c["u"]] = {"s": 1.0, "at": now, **({"np": 1} if price_of(c.get("t") or "") == math.inf else {})}
                 n += 1
         return n
 
