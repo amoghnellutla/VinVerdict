@@ -175,6 +175,14 @@ export function openable(r: Reviewed, now: Date, ledger?: Ledger, walled?: Set<s
  * known (`ready`), together with a new AI review and report: so they all rest on the same evidence, and one offer isn't paid
  * for twice (independent review, 2026-12-26). `rev`: that evidence (`evidenceRev`). `extra`: past the day's 20 it waits.
  */
+/**
+ * A price that can't be what the car costs: under about a third of its typical one, or, with none, under $2,500 for a car of
+ * the last ten years ($1,000 for any). Nearly always a down payment or bait. Its place in line is behind every car with a
+ * believable price; it's never left out (on 2027-01-02 a $500 2024 Civic and an $800 2018 Fusion took two of the day's checks).
+ */
+export const stubPrice = (r: Reviewed, now: Date): boolean =>
+  r.typical != null ? r.price < 0.35 * r.typical : r.price < (r.car.year != null && r.car.year >= now.getFullYear() - 10 ? 2_500 : 1_000);
+
 export type Turn = { r: Reviewed; why: "ready" | "titled" | "great" | "title" | "miles" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
 
 /** Whether another car still listed at this very address has the deep check kept for it (one is kept per address). */
@@ -197,8 +205,9 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
   /** The checks that say something about this offer: its own listing's, and the same seller's elsewhere once its page was read. */
   const checksOf = (r: Reviewed) => answersOf(r).filter((d) => d.key === listingKey(r.url) || d.done?.pageRead === true || settled(d, r));
   const tried = (r: Reviewed) => listingKeys(r).some((k) => i.tried?.has(k));
-  const wanted = (r: Reviewed, ready: boolean): boolean => {
-    if (tried(r)) return false;
+  const stubs = new Set(i.board.filter((r) => stubPrice(r, now)));
+  const wanted = (r: Reviewed, ready: boolean, stub = false): boolean => {
+    if (tried(r) || stubs.has(r) !== stub) return false;
     const mine = checksOf(r);
     // Two cars at one address: the one checked there keeps its answer while it's listed, or they'd take turns for ever.
     if (!mine.length && sharedWith(r, i.board, i.answers)) return false;
@@ -293,6 +302,7 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
     ...leadLine.slice(leadsLeft).flatMap(turn("miles", true)),
     ...near.filter((r) => openable(r, now, i.ledger, i.walled) && wanted(r, false)).sort(fresh).slice(0, Math.max(0, nearLeft)).flatMap(turn("near", true)),
     ...line.slice(NEAR_AFTER).flatMap(turn("plausible", true)),
+    ...[...titled, ...great, ...asking, ...leads, ...plausible].filter((r) => stubs.has(r) && openable(r, now, i.ledger, i.walled) && wanted(r, false, true)).flatMap(turn("plausible", true)),
     ...ready.filter((r) => again(r, true)).flatMap(turn("again", false)),
     ...[...titled, ...great, ...asking, ...plausible].filter((r) => again(r, false)).flatMap(turn("again", true)),
   ];
