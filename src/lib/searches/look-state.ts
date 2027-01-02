@@ -3,7 +3,7 @@
  * order, and what happens to them when the page is read again under him. It never judges a car: the server did
  * (./look-types). Pure.
  */
-import type { LookRow, LookView } from "./look-types";
+import { SENT, type LookRow, type LookView } from "./look-types";
 import type { Section } from "./place";
 
 export const SECTION_TEXT: Record<Section, string> = {
@@ -90,6 +90,25 @@ export function partOf(r: LookRow, filters: LookFilter[]): Part | null {
   if (r.group === "unconfirmed") return r.first ? "first" : r.noPrice ? "noprice" : r.high ? "worn" : r.unpriced ? "unpriced" : "unconfirmed";
   return null;
 }
+/**
+ * The view with the first cars of each list, and how many each list has: what the page is drawn from at once, while the whole
+ * view follows in the same answer (2027-01-02: with 700 cars the page waited for more than a megabyte of them). The very
+ * same view when it's short.
+ */
+export function firstRows(view: LookView): LookView {
+  if (view.rows.length <= 4 * SENT) return view;
+  const sizes: Partial<Record<Part, number>> = {};
+  const built = new Date(view.builtAt);
+  const sent = new Map<Part, number>();
+  const rows = view.rows.filter((r) => {
+    const p = partOf(r, []);
+    if (!p) return false;
+    if (isLive(r, built)) sizes[p] = (sizes[p] ?? 0) + 1;
+    sent.set(p, (sent.get(p) ?? 0) + 1);
+    return sent.get(p)! <= SENT;
+  });
+  return { ...view, rows, sizes };
+}
 /** Lists always in sight. The others count as seen once he opens them. */
 const IN_SIGHT = new Set<Part>(["main", "first", "pending"]);
 
@@ -141,6 +160,8 @@ const wentTo = (r: LookRow): string => {
  * open the others keep their order and new ones go last; with none open, the new order is taken.
  */
 export function refreshed(prev: LookList, view: LookView, p: LookPrefs): LookList {
+  // The rest of the same cars arrived: none of them is news.
+  if (prev.view.sizes) return listOf(view, p.sort);
   const seen = (r: LookRow | undefined): Part | null => {
     const part = r ? partOf(r, p.filters) : null;
     return part && !IN_SIGHT.has(part) && !p.shown.includes(part) ? null : part;
