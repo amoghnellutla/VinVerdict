@@ -19,10 +19,16 @@ export type Stamp = (car: Pick<MarketCar, "year" | "make" | "model" | "trim" | "
 export function stampFor(searches: Pick<SavedSearch, "make" | "model" | "active">[]): Stamp | undefined {
   const policy = policyFor(searches);
   if (!policy) return undefined;
+  // One policy, one stamp: what was judged with it can be used again (lib/searches/model-memory).
+  const had = STAMPS.get(policy);
+  if (had) return had;
   const rev = policyRev(policy);
-  return (car, decoded) => {
+  const stamp: Stamp = (car, decoded) => {
     const spec = specOf({ year: car.year, make: car.make, model: car.model, trim: car.trim, hybrid: car.hybrid, decoded }, policy.epaCombinedMpgMin);
     const schedule = scheduleFor({ year: car.year, make: car.make, model: car.model, hybrid: spec.hybrid, decoded });
     return { rev, spec, vin: decoded ? { year: decoded.year, clean: decoded.clean, note: decoded.errorText.slice(0, 160) } : null, ...(schedule ? { schedule } : {}) };
   };
+  STAMPS.set(policy, stamp);
+  return stamp;
 }
+const STAMPS = new WeakMap<object, Stamp>();

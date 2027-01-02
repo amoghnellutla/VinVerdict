@@ -3,7 +3,7 @@ import "server-only";
 import { breaksAskFor } from "@/lib/breaks/data";
 import type { PatientPrefs } from "@/lib/patient/prefs";
 import { awayFrom } from "@/lib/profile/comps";
-import { homeZip, policyFor } from "@/lib/profile/policy";
+import { homeZip, isProfileSearch, policyFor } from "@/lib/profile/policy";
 import { withWorth } from "@/lib/profile/worth";
 import { stampFor, type Stamp } from "@/lib/profile/stamp";
 import { DAY_TRIP } from "./deep-plan";
@@ -24,10 +24,12 @@ import { vinInfo } from "./vin-info";
  * Every one of them, never the first so many; a car left out shows its VIN as not checked and can't be a pick.
  * `buyer`: the policy's stamp, so an old search's price, years and miles don't keep a VIN from being asked about.
  */
+/** A search's own price models. The marker search trains one for each of its models (./review `reviewEveryModel`), so none is made of them all. */
+export const modelsFor = (s: SavedSearch, rows: FoundListing[]) => (isProfileSearch(s) ? {} : trainPriceModels(rows));
 /** Nothing serious against it but a number that can't be its price: it's listed as "Price not stated", so its VIN counts too. */
 const onlyPrice = (r: Reviewed) => !!r.notPrice && r.flags.every((f) => f.level !== "stop" || f.text.startsWith(NOT_PRICE_FLAG));
-export const vinsWorthAsking = (rows: FoundListing[], s: SavedSearch, sightings: Sighting[], buyer?: Stamp): string[] =>
-  [...new Set(reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...trainPriceModels(rows), strict: true, buyer })
+export const vinsWorthAsking = (rows: FoundListing[], s: SavedSearch, sightings: Sighting[], buyer?: Stamp, /** What the review after it is given too: the same words, so the work isn't done twice. */ same: { listed?: Ledger; unread?: boolean; breaks?: typeof breaksAskFor } = {}): string[] =>
+  [...new Set(reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...modelsFor(s, rows), strict: true, buyer, ...same })
     .filter((r) => (!r.stop || onlyPrice(r)) && (r.typical == null || (!!buyer && r.tier !== "overpay") || r.tier === "great" || r.tier === "good" || (r.below ?? 0) > 0 || (!!buyer && ((awayFrom(s.zip, r.car) ?? Infinity) <= DAY_TRIP || [r, ...(r.merged ?? [])].some((x) => !!x.car.history || !!x.track?.reports?.length))))).flatMap((r) => [r, ...(r.merged ?? [])]).map((r) => r.vin ?? r.car.vin).filter((v): v is string => !!v))];
 
 /**
@@ -50,11 +52,11 @@ export async function reviewForUrls(all: { s: SavedSearch; rows: FoundListing[] 
     await Promise.all(
       all.map(async ({ s, rows }) => {
         if (!rows) return [];
-        const models = trainPriceModels(rows);
+        const models = modelsFor(s, rows);
         const asked = rows.filter((x) => wanted.has(listingKey(x.url))).map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v);
         // And every VIN the board asks about: a run names at most 400 of its listings, and a car past them would be
         // undecided in a note while the board shows it as passed or promising.
-        const vins = await vinInfo(strict && vinMs > 0 ? [...asked, ...vinsWorthAsking(rows, s, sightings, buyer)] : asked, strict ? Infinity : maxVins, vinMs, strict);
+        const vins = await vinInfo(strict && vinMs > 0 ? [...asked, ...vinsWorthAsking(rows, s, sightings, buyer, { listed, unread, breaks: breaksAskFor })] : asked, strict ? Infinity : maxVins, vinMs, strict);
         // `vinMs` 0 is a first look, to choose which VINs to ask about: no page is read for it.
         return (vinMs > 0 ? reviewWithPages : reviewFound)(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed, unread, ...(strict ? { strict } : {}), buyer });
       }),

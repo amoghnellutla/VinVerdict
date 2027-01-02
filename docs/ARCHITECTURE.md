@@ -481,6 +481,8 @@ The server checks a page's cards against the saved ones by address (`savedAt`, `
 
 **A price that isn't one** (`real-price.ts`). `priceReader(rows)` learns what each model asks for its age and miles from the cars themselves and returns `NotPrice` for a number far under (or over) it. `reviewFound` sets `notPrice`; the price models, comparisons, costs, drops and messages all leave such a number out.
 
+**A long list, judged and read again** (`model-memory.ts`, `read-all.ts` `collectorFound`). `reviewEveryModel` remembers each model's review under a hash of all it's worked out from (its ads, sightings, VIN answers, research, page words, ledger entries, branded ads, the policy's stamp, the clock in ten-minute steps). `collectorFound` reads `id, last_seen, vin, track` of the whole list every time and full rows only where `last_seen` moved, so **anything that changes a stored ad or price must set `last_seen`**. Both live in the server's memory only; any failure falls back to the plain way.
+
 **Deep check from the website** (`own-deep.ts`, `actions/deep-check.ts`, `DeepCheckButton.tsx`). Runs `deepCheck` on the stored listing, without opening its page, and keeps the answer in `found_listings.track.deep`, cut to fit (`own-deep-size.ts`). `deepAnswers` reads it with the PC's; the PC's own reading of the page at the same price wins.
 
 **Speed** (`lib/kept.ts`, `searches/signature.ts`). The reviewed cars stay in the server's memory for up to five minutes and only while a few small reads show that nothing changed. NHTSA's batch decode uses `fetch` with `force-cache`, because "use cache" entries don't outlive a release.

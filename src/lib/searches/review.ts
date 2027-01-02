@@ -32,6 +32,7 @@ import { listingCheck, type ListingCheck } from "./listing-check";
 import { nearMiss, stickyAdverse, whyNot, yearlyMiles, type SearchInput, type SearchMarket, type Track } from "./match";
 import { listingKey } from "./run-view";
 import { remember } from "./remember";
+import { idOf, remembered, sigOf } from "./model-memory";
 import { LEAST, notPriceText, priceReader, type NotPrice } from "./real-price";
 import { isProfileSearch, NATIONWIDE_SEDAN } from "@/lib/profile/policy";
 import { decodedName, sameModel, type BuyerRow } from "@/lib/profile/spec";
@@ -453,11 +454,20 @@ function reviewEveryModel(found: FoundListing[], search: SearchInput, o: ReviewO
   }
   // Once for all models: read again for each of them, it was most of the time a list of thousands took.
   const branded = found.filter(saysBranded);
+  // What every model's answer rests on, whatever the model (./model-memory).
+  const common = [search.maxPrice, search.maxPerYear, sigOf(branded), !!o.listed?.size, !!o.unread, o.lastDealerRun ?? null, idOf(o.gen), idOf(o.breaks), idOf(o.buyer), idOf(o.title)];
   const groups = modelGroups(fits).map((g) => {
     const vins = new Set(g.rows.map((r) => (r.vin ?? r.car.vin ?? "").toUpperCase()).filter(Boolean));
     const clean = g.rows.filter((r) => (o.research?.[r.vin ?? r.car.vin ?? ""]?.verdict ?? "none") === "none");
-    const options: ReviewOptions = { ...o, now, strict: true, branded, sightings: [...vins].flatMap((v) => seen.get(v) ?? []), ...trainPriceModels(clean, now) };
-    const run = (lots?: ReviewOptions["lots"]) => reviewFound(g.rows, { model: g.model, hybrid: g.hybrid, maxPrice: search.maxPrice, maxPerYear: search.maxPerYear }, { ...options, lots, everyModel: true });
+    const sightings = [...vins].flatMap((v) => seen.get(v) ?? []);
+    const named = [...new Set(g.rows.flatMap((r) => [r.vin, r.car.vin]).filter((v): v is string => !!v))];
+    const urls = [...new Set([...g.rows, ...sightings].map((r) => r.url))];
+    // Only its own cars' answers are handed on: every model read through all of them.
+    const answers = Object.fromEntries([...new Set([...named, ...vins])].flatMap((v) => (o.vins[v] ? [[v, o.vins[v]]] : [])));
+    const own = [common, g.model, g.hybrid, g.rows, sightings, [...new Set([...named, ...vins])].map((v) => [o.vins[v], o.research?.[v]]), urls.map((u) => [o.pages?.[u], o.listed?.get(listedKey(u))])];
+    // Trained only when it's asked for: nothing is worked out for a model that hasn't changed.
+    let options: ReviewOptions | null = null;
+    const run = (lots?: ReviewOptions["lots"]) => remembered([own, lots?.size ? [...lots] : null], now, () => reviewFound(g.rows, { model: g.model, hybrid: g.hybrid, maxPrice: search.maxPrice, maxPerYear: search.maxPerYear }, { ...(options ??= { ...o, vins: answers, now, strict: true, branded, sightings, ...trainPriceModels(clean, now) }), lots, everyModel: true }));
     return { run, out: run() };
   });
   const every = (rs: Reviewed[]) => rs.flatMap((r) => [r, ...(r.merged ?? [])]);
