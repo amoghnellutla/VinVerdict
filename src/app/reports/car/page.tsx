@@ -23,7 +23,7 @@ import { listingKey } from "@/lib/searches/run-view";
 import { deepAt, optionsOf } from "@/lib/searches/car-options";
 import { listSearches } from "@/lib/searches/store";
 import { deepAnswers, reviewActive, rulesOnce } from "../../searches/board-data";
-import { RANK, statusWords } from "@/lib/searches/look";
+import { offerOrder, statusWords } from "@/lib/searches/look";
 import { placeOf } from "@/lib/searches/place";
 import { loadProfile, LOOK_ON } from "../../searches/load";
 import { keptReports } from "../kept";
@@ -79,7 +79,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/car"
     const d = decideFor(policy, h.r, { rules, twins: twinsOf(h.r), deep: deepOf(h.r), now });
     return { ...h, d, at: placeOf({ r: h.r, decision: d, deep: deepOf(h.r), others: twinsOf(h.r) }, now) };
   });
-  const hit = decided.find((h) => own && h.r.url === own.x.r.url) ?? decided.find((h) => h.d.outcome === "best") ?? [...decided].sort((a, b) => RANK[a.at.section] - RANK[b.at.section] || a.r.price - b.r.price).find((h) => !h.r.car.miss && !h.r.gone) ?? decided[0];
+  const hit = decided.find((h) => own && h.r.url === own.x.r.url) ?? decided.find((h) => h.d.outcome === "best") ?? [...decided].sort((a, b) => offerOrder({ r: a.r, p: a.at }, { r: b.r, p: b.at })).find((h) => !h.r.car.miss && !h.r.gone) ?? decided[0];
   // The full buyer's report, linked only when the Deep checks page really has it.
   const { reports } = await keptReports();
   const fullOf = (urls: string[], v: string) => {

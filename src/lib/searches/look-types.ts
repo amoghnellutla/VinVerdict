@@ -1,22 +1,46 @@
 /** What the board's browsable part is drawn from ("Have a look", 2026-12-30). Built on the server (./look), plain data: the page works nothing out about a car. */
-import type { Section } from "./place";
+import type { Group, Section } from "./place";
 
 /** Another offer of the same car (same VIN): its own price and address, never mixed with the row's. */
 export type OtherOffer = { url: string; site: string; money: string; note: string | null };
+/** Whether anyone has looked for its accident record: done and not found, in line, or nobody yet. */
+export type HistoryCheck = "done" | "queued" | "needed";
 export type LookRow = {
   /** The VIN. One row a car. */
   key: string;
   section: Section;
+  /** The small group it's listed in while it's investigated (./place `Place.group`). */
+  group: Group | null;
+  /** 200,000 miles or more, or miles nobody stated: under the others in every list. */
+  high: boolean;
+  /** Too few cars like it to judge its price: listed apart from the ones with a score. */
+  unpriced: boolean;
+  /** One of "Check these first". */
+  first: boolean;
+  /** Only for an unconfirmed history. */
+  check: HistoryCheck | null;
   /** "2018 Toyota Yaris iA". */
   name: string;
   /** The asking price in cash, and in words ("$8,900", "$8,900 + $499 fee"). */
   price: number;
   money: string;
+  /** With every stated fee in it, and what that figure leaves out: "$5,398" and "before taxes and registration". */
+  total: string;
+  totalNote: string;
   /** "102,300 mi", "35 MPG" (left out when no single figure fits), "Raleigh, NC". */
   facts: string[];
   /** The closed row's one line, at most three short parts: the price, the title, and the biggest open question. */
   words: { text: string; tone: "plain" | "good" | "warn" | "bad" }[];
-  /** Up to three short answers, for the open row. */
+  /** One sentence from numbers: how it compares with the next car like it, else the best thing on file. */
+  why: string | null;
+  /** The dealer's own history report, for him to open: VinVerdict never does. */
+  free: { url: string; label: string } | null;
+  /** Where a report he has gets added, and what to ask the seller when there's no link. */
+  attach: string;
+  ask: string | null;
+  /** The site whose page for this car is closed to automated visits, when it is. */
+  closed: string | null;
+  /** Short answers, for the open row. */
   answers: { q: string; a: string }[];
   /** The listing itself, and the link's words ("Open listing" and the site's name). */
   url: string;
@@ -33,7 +57,7 @@ export type LookRow = {
   watch: { at: string; text: string } | null;
   /** The stored listing the watch button is for. */
   id: number;
-  sort: { rank: number; price: number; /** Miles from home. */ home: number | null; /** Estimated cost at home, in dollars; null when it can't be worked out. */ delivered: number | null; miles: number | null; mpg: number | null; found: string };
+  sort: { rank: number; price: number; /** Before taxes, a fee nobody stated counted at its most. */ cost: number; /** Miles from home. */ home: number | null; /** Estimated cost at home, in dollars, the high end; null when a part of it isn't known. */ delivered: number | null; miles: number | null; mpg: number | null; found: string };
   /** A dated report shows no accidents. */
   cleanHistory: boolean;
   privateSeller: boolean;
@@ -42,11 +66,20 @@ export type LookRow = {
   rev: string;
 };
 
+/** One car with a no-accident record and where it is now, whatever keeps it there. */
+export type RecordRow = { key: string; name: string; miles: string; total: string; where: string; why: string; section: Section; record: string; report: string; url: string; site: string };
+
 export type LookView = {
-  /** Every car in "look" and "waiting", and every other car with its title on record that isn't excluded, in the default order. */
+  /** The verified cars, the two small groups, then the price watch, each in the default order. */
   rows: LookRow[];
   /** Cars, each once, by section. */
   counts: Record<Section, number>;
+  /** Of the cars still investigated: the two groups, who has been checked, whose records disagree, and who costs so much less than the others that its title comes first. */
+  groups: Record<Group | "checked" | "queued" | "needed" | "apart" | "risky", number>;
+  /** From here on a car is listed as "Higher mileage" (./place `HIGH_MILES`). */
+  highMiles: number;
+  /** Every car with a dated no-accident record, excluded ones too. */
+  records: RecordRow[];
   /** Why the others aren't here: each car once, by its first reason, the most common first. */
   blockers: { text: string; n: number; kind: "missing" | "failed" | "ruled-out" }[];
   /** Cars that were deep-checked and aren't shown now, by key: said when one leaves while he's reading it. */
@@ -59,5 +92,8 @@ export type LookView = {
 };
 
 /** What the closed board shows before "Show all". */
-export const TOP_LOOK = 5;
+export const TOP_LOOK = 3;
+/** What a group shows at a time once it's open, and the pending cars shown before that when nothing is verified. */
+export const MORE = 20;
+export const TOP_PENDING = 2;
 export const TOP_BEST = 3;

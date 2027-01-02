@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
 import { usd } from "@/lib/format";
 import { sentence } from "@/lib/profile/facts";
-import { SECTION_TEXT, watchShown, type Gone, type Part, type Saved } from "@/lib/searches/look-state";
+import { watchShown, type Gone, type Part, type Saved } from "@/lib/searches/look-state";
 import type { LookRow } from "@/lib/searches/look-types";
 import { agoWords } from "@/lib/searches/until";
 
@@ -53,7 +54,20 @@ function Watch({ row, onWatch }: { row: LookRow; onWatch: OnWatch }) {
   );
 }
 
-/** One car: closed, what it is, what it costs and one line about it; open, up to three answers and what he can do. */
+/** The three steps that settle a history, in the order to take them: open the report, add it here, look at the ad. VinVerdict never opens the report itself. */
+function Steps({ row, which }: { row: LookRow; which: React.ReactNode }) {
+  const listing = <ExternalLink href={row.url} className={`link ${TARGET} ${WRAP}`}><span>{row.closed ? `Open its page on ${row.closed}` : `Open listing on ${row.site}`}{which}</span></ExternalLink>;
+  return (
+    <>
+      {row.free ? <ExternalLink href={row.free.url} className="btn btn-secondary min-h-11 text-sm"><span>Open its {row.free.label}{which}</span></ExternalLink>
+        : row.closed ? listing : row.ask && <CopyButton text={row.ask} label="Copy a message asking for its report" className="btn btn-secondary min-h-11 text-sm" />}
+      <Link href={row.attach} prefetch={false} className={`link ${TARGET}`}><span>Add the report{which}</span></Link>
+      {(row.free || !row.closed) && listing}
+    </>
+  );
+}
+
+/** One car: closed, what it is, what it costs, one line about it and why it's here; open, the answers behind that and what he can do. */
 export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWatch }: {
   row: LookRow;
   part: Part;
@@ -67,21 +81,28 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
   onWatch: OnWatch;
 }) {
   const which = <span className="sr-only">: {row.name}</span>;
-  // Its own list's heading says which part a car is in; one brought in by the title filter says so itself.
-  const words = part === "main" && row.section !== "look" ? [{ text: SECTION_TEXT[row.section], tone: "plain" as const }, ...row.words] : row.words;
-  const facts = delivered ? [...row.facts, row.sort.delivered == null ? "cost at home unknown" : `about ${usd(row.sort.delivered)} at home`] : row.facts;
+  const [miles, ...rest] = delivered ? [...row.facts, row.sort.delivered == null ? "cost at home unknown" : `up to about ${usd(row.sort.delivered)} at home`] : row.facts;
+  const lead = part === "first";
+  // Under a heading of their own in two lists, right under the section's in the others.
+  const Name = lead || part === "pending" ? "h4" : "h3";
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h3 className={`${WRAP} font-semibold`}>{row.name}</h3>
-        <p className={`nums ${WRAP} font-semibold`}>{row.money}</p>
+        <Name className={`${WRAP} font-semibold`}>{row.name}</Name>
+        <p className={`nums ${WRAP} font-semibold`}>{row.total} <span className="text-sm font-normal text-muted">{row.totalNote}</span></p>
       </div>
-      <p className={`nums mt-0.5 text-sm text-muted ${WRAP}`}>{facts.join(" · ")}</p>
+      <p className={`nums mt-0.5 text-sm text-muted ${WRAP}`}><span className="font-semibold text-foreground">{miles}</span>{rest.map((t) => ` · ${t}`)}</p>
       <p className={`nums mt-0.5 max-w-[70ch] text-[0.95rem] ${WRAP}`}>
-        {words.map((w, i) => <span key={w.text}>{i > 0 && " · "}<span className={TONE[w.tone]}>{w.text}</span></span>)}
+        {row.words.map((w, i) => <span key={w.text}>{i > 0 && " · "}<span className={TONE[w.tone]}>{w.text}</span></span>)}
       </p>
-      <div className="mt-1 flex flex-wrap items-center gap-x-6 text-[0.95rem]">
-        <ExternalLink href={row.url} className={`link ${TARGET} ${WRAP}`}><span>Open listing on {row.site}{which}</span></ExternalLink>
+      {row.why && <p className={`nums mt-0.5 max-w-[70ch] text-[0.95rem] ${WRAP}`}>{row.why}</p>}
+      <div className={`mt-1 flex flex-wrap items-center gap-x-6 text-[0.95rem] ${lead ? "gap-y-1 pt-1" : ""}`}>
+        {lead ? <Steps row={row} which={which} /> : (
+          <>
+            <ExternalLink href={row.url} className={`link ${TARGET} ${WRAP}`}><span>Open listing on {row.site}{which}</span></ExternalLink>
+            <Link href={row.report} prefetch={false} className={`link ${TARGET}`}><span>Full report{which}</span></Link>
+          </>
+        )}
         <button type="button" aria-expanded={open} aria-controls={panel} onClick={(e) => onToggle(e.currentTarget)} className={`${TARGET} gap-1.5 font-semibold hover:underline`}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={`motion-safe:transition-transform motion-safe:duration-150 ${open ? "rotate-180" : ""}`}>
             <path d="M3.5 6l4.5 4.5L12.5 6" />
@@ -96,6 +117,8 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
               {row.answers.map((x) => <div key={x.q}><dt className="font-semibold">{x.q}</dt><dd>{x.a}</dd></div>)}
             </dl>
             {row.target && <p className="nums">{row.target.text}</p>}
+            {row.money !== row.total && <p className="nums">Price: {row.money}.</p>}
+            {!lead && row.group && !row.cleanHistory && <div className="flex flex-wrap items-center gap-x-6 gap-y-1"><Steps row={row} which={which} /></div>}
             {row.others.length > 0 && (
               <div className="nums">
                 <p className="font-semibold">The same car is also listed at</p>
@@ -112,7 +135,7 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
             <p className="nums text-sm text-muted">Last seen {agoWords(row.seenAt, now)}. Price read {agoWords(row.priceAt, now)}.</p>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
               <Watch row={row} onWatch={onWatch} />
-              <Link href={row.report} prefetch={false} className={`link ${TARGET}`}><span>Full report{which}</span></Link>
+              {lead && <Link href={row.report} prefetch={false} className={`link ${TARGET}`}><span>Full report{which}</span></Link>}
               <Link href={row.pdf} prefetch={false} className={`link ${TARGET}`}><span>Download PDF{which}</span></Link>
             </div>
           </>

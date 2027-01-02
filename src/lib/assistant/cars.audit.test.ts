@@ -8,7 +8,7 @@ const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOS
 const car = (key: string, o: Partial<AskedCar> = {}): AskedCar => {
   const c = {
     key, vin: `4T1BD1FK0GU${key.padStart(6, "0")}`, name: "2016 Toyota Camry Hybrid LE", year: 2016, model: "Camry Hybrid", trim: "LE", color: "Midnight Black Metallic", city: "Trenton", state: "NJ", away: 30, price: 11_000, miles: 90_000,
-    facts: ["90,000 mi"], under: 0.02, section: "investigating" as const, holds: ["Title not confirmed"], title: "unknown" as const, accidents: "unknown" as const, oneOwner: false, stale: false, heavy: false, private: false, found: ago(5),
+    facts: ["90,000 mi"], under: 0.02, section: "investigating" as const, group: null, first: false, rank: Number(key) || 0, high: false, holds: ["Title not confirmed"], title: "unknown" as const, accidents: "unknown" as const, oneOwner: false, stale: false, heavy: false, private: false, found: ago(5),
     next: "The next deep check looks for a record", free: null, url: `https://example.com/${key}`, site: "Example", report: `/reports/car?vin=${key}`, ...o,
   };
   return { ...c, cost: o.cost ?? c.price, money: o.money ?? `$${c.price.toLocaleString("en-US")}`, cities: o.cities ?? (c.city ? [c.city] : []), states: o.states ?? (c.state ? [c.state] : []) };
@@ -263,9 +263,47 @@ describe("the answer", () => {
     for (const q of ["should i buy now or wait", "cheapest camry", "black or white", "accord in ma or ct", "is it better to buy private or dealer", "accord or camry under 10k"]) expect(compareCars(q, POOL, NOW), q).toBeNull();
   });
 
+  it("no reported accidents: only cars with a dated report, what one still needs said on it, and unconfirmed ones only when asked for, still called that", () => {
+    const pool = [
+      car("11", { section: "look", accidents: "none", title: "record", holds: ["Its full price check hasn't run"], rank: 0 }),
+      car("12", { group: "pending", accidents: "none", holds: ["The dealer's fee isn't stated"], rank: 1 }),
+      car("13", { group: "pending", accidents: "none", high: true, miles: 240_000, holds: ["Title not confirmed"], rank: 2 }),
+      car("14", { group: "unconfirmed", first: true, rank: 3, miles: 60_000, holds: ["Accident history unconfirmed"] }), car("15", { group: "unconfirmed", rank: 4, holds: ["Accident history unconfirmed"] }),
+      car("16", { section: "excluded", accidents: "none", holds: ["A record says rental use"], rank: 5 }), car("17", { section: "excluded", accidents: "reported", holds: ["1 accident reported"], rank: 6 }),
+    ];
+    const q = "Which lower-mileage cars have no reported accidents?";
+    const a = ask(q, null, pool);
+    expect(readCars(q, pool).left).toEqual([]);
+    expect(a.query).toMatchObject({ noAccidents: true, lowMiles: true, unconfirmed: null });
+    expect(a.a!.rows.map((r) => [r.key, r.status])).toEqual([["11", "Have a look"], ["12", "No accidents reported, other checks pending"]]);
+    expect(a.a!.text).toBe("1 car with no accidents reported is on Best so far or Have a look. 1 more has a report with no accidents and still needs something else: it's said on each. 1 is ruled out for other reasons.");
+    expect(a.a!.text).not.toMatch(/accident-free/i);
+    const more = ask("Show unconfirmed leads too", a.query, pool);
+    expect(readCars("Show unconfirmed leads too", pool, a.query).left).toEqual([]);
+    expect(more.a!.rows.map((r) => [r.key, r.status])).toEqual([["11", "Have a look"], ["12", "No accidents reported, other checks pending"], ["14", "History unconfirmed"], ["15", "History unconfirmed"]]);
+    expect(cleanQuery(JSON.parse(JSON.stringify(more.query)))).toEqual(more.query);
+    expect(ask("show unconfirmed leads", null, pool).a!.rows.map((r) => r.key)).toEqual(["14", "15"]);
+    // None has a report: nothing is offered as one, and the way to the others is said.
+    const none = ask(q, null, pool.slice(3, 5)).a!;
+    expect(none.rows).toEqual([]);
+    expect(none.text).toContain('No car found so far has a dated report that says no accidents were reported. 2 cars');
+    expect(none.text).toContain('ask "Show unconfirmed leads too"');
+  });
+  it("the board's order is the answer's order, and the first unconfirmed one is never called a pick", () => {
+    const pool = [car("21", { group: "unconfirmed", rank: 1, price: 5_000 }), car("20", { group: "unconfirmed", first: true, rank: 0, price: 12_000, holds: ["Accident history unconfirmed"] }), car("22", { rank: 2, price: 4_000 })];
+    const a = ask("which car should I look at first?", null, pool).a!;
+    expect(a.rows.map((r) => r.key)).toEqual(["20", "21", "22"]);
+    expect(a.text).toContain("Its history is unconfirmed");
+    expect(a.text).toContain("None of them has passed every check yet.");
+  });
+  it("the AI can't turn a question into one that lists unconfirmed cars as clean", () => {
+    const r = checkCarsRead({ kind: "list", noAccidents: true, unconfirmed: "only" }, "which ones have no accidents", POOL);
+    expect(r!.query).toMatchObject({ noAccidents: true, unconfirmed: null });
+  });
+
   it("says what it looked up by, and starts from questions the cars can answer", () => {
     expect(meaningOf(ask("cheapest black camry in New Jersey under 12k").query!)).toBe("Camry Hybrid, black, New Jersey, up to $12,000, cheapest first");
-    expect(carsStarters(POOL)).toEqual(["Which car should I look at first?", "Why has nothing passed yet?", "Cheapest Camry Hybrid", "Which ones only need a title check?"]);
+    expect(carsStarters(POOL)).toEqual(["Which car should I look at first?", "Why has nothing passed yet?", "Which lower-mileage cars have no reported accidents?", "Cheapest Camry Hybrid"]);
     for (const q of carsStarters(POOL)) expect(ask(q).a, q).toBeTruthy();
     expect(carsStarters([])).toEqual([]);
   });

@@ -89,7 +89,7 @@ export function cleanQuery(raw: unknown): CarsQuery | null {
   return {
     kind: KINDS.find((k) => k === r.kind) ?? "list", models: texts(r.models), minYear: num(r.minYear, 2040), maxYear: num(r.maxYear, 2040), minPrice: num(r.minPrice, 1e6), maxPrice: num(r.maxPrice, 1e6), maxMiles: num(r.maxMiles, 1e6),
     within: num(r.within, 1e4), states: texts(r.states).filter(isStateCode), cities: texts(r.cities), colors: texts(r.colors), trims: texts(r.trims), not: texts(r.not).filter((t) => /^(?:color|model|trim|state|city|year):./.test(t)), title: r.title === "record" || r.title === "open" ? r.title : null,
-    onlyTitle: r.onlyTitle === true, noAccidents: r.noAccidents === true, oneOwner: r.oneOwner === true, seller: r.seller === "private" || r.seller === "dealer" ? r.seller : null, days: num(r.days, 60),
+    onlyTitle: r.onlyTitle === true, noAccidents: r.noAccidents === true, unconfirmed: r.unconfirmed === "too" || r.unconfirmed === "only" ? r.unconfirmed : null, lowMiles: r.lowMiles === true, oneOwner: r.oneOwner === true, seller: r.seller === "private" || r.seller === "dealer" ? r.seller : null, days: num(r.days, 60),
     price: num(r.price, 1e6), vin: text(r.vin), sort: SORTS.find((s) => s === r.sort) ?? "closest",
   };
 }

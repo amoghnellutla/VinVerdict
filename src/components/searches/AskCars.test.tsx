@@ -12,17 +12,18 @@ const draw = (state: AskCarsState | null) => renderToStaticMarkup(<AskCars start
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 describe("Ask about your cars", () => {
-  it("before a question: a labelled box and where to start", () => {
+  it("before he uses it: one labelled line, the example questions kept for when he does", () => {
     const html = draw(null);
     expect(text(html)).toContain("Ask about your cars");
     expect(html).toMatch(/<label for="[^"]+"[^>]*>Your question about the cars found<\/label>/);
-    expect(text(html)).toContain("Which car should I look at first?");
+    expect(text(html)).not.toContain("Which car should I look at first?");
+    expect(text(draw({ status: "error", message: "x" }))).toContain("Which car should I look at first?");
   });
 
   it("an answer: the question, the sentence, each car with why and what's next, what was left out and what it was looked up by", () => {
     const html = draw({ status: "ok", unread: ["sunroof"], query: NO_QUERY, answer: { text: "One car matches.", meaning: "Camry, cheapest first", rows: [row], more: 1_200, points: ["A point"] } });
     const t = text(html);
-    for (const s of ["You asked: cheapest camry", "One car matches.", "A point", "Still being checked. Title not confirmed.", "Next: The next deep check looks for a record.", "Open listing on Example : 2016 Toyota Camry, $11,000", "Free Carfax report", "Not part of this answer: “sunroof”", "1,200 more match.", "Looked up by: Camry, cheapest first."]) expect(t).toContain(s);
+    for (const s of ["You asked: cheapest camry", "One car matches.", "A point", "Still being checked. Title not confirmed.", "Next: The next deep check looks for a record.", "Open listing on Example : 2016 Toyota Camry, $11,000", "Open its Carfax", "Not part of this answer: “sunroof”", "1,200 more match.", "Looked up by: Camry, cheapest first."]) expect(t).toContain(s);
     expect(html).toContain('<a href="https://example.com/a" target="_blank" rel="noopener noreferrer"');
   });
 

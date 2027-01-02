@@ -21,7 +21,6 @@ import { LastRunCard } from "@/components/searches/LastRunCard";
 import { YourPc } from "@/components/agent/YourPc";
 import { carsStarters } from "@/lib/assistant/cars";
 import { askedCars } from "@/lib/assistant/cars-from";
-import { placeAndCost } from "@/lib/searches/board-view";
 import { emptyBest } from "@/lib/searches/look";
 import { genRowsOnce } from "./board-data";
 import { loadBoard, loadLastRun, loadProfile, LOOK_ON, lookOf } from "./load";
@@ -120,9 +119,9 @@ async function BestSoFar({ searches }: { searches: SavedSearch[] }) {
   const board = await loadBoard(searches);
   const profile = await loadProfile(searches, undefined, board);
   const look = LOOK_ON ? lookOf(board, profile?.board.scan.next ?? null) : null;
-  const zips = new Map(board.items.map((i) => [i.search.id, i.zip]));
-  const ask = <AskCars starters={carsStarters(askedCars(board.view.groups.every, board.now, (x) => placeAndCost(x.r, zips.get(x.search.id) ?? null)))} onAsk={askCarsAction} />;
-  const under = <>{ask}{look && <LookBoard view={look} onWatch={watchAction} />}</>;
+  const ask = <AskCars starters={carsStarters(askedCars(board.view.groups.every, board.now, board.where))} onAsk={askCarsAction} />;
+  // What he came for first, the question box under it.
+  const under = <>{look && <LookBoard view={look} onWatch={watchAction} />}{ask}</>;
   if (profile) return <ProfileBoard b={profile.board} look={look ? { board: under, none: emptyBest(look) } : undefined} />;
   return <div className="space-y-6"><BestBoard view={board.view} none={look && emptyBest(look)} />{under}</div>;
 }

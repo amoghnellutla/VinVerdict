@@ -18,7 +18,7 @@ import { foundFrom } from "./store";
 
 const NOW = new Date(at("09:00"));
 const url = (n: number, site = "dealer") => `https://www.${site}.example.com/inventory/${synthVin(n)}`;
-/** A dated record of its title, and nothing about accidents. */
+/** A dated record of its title, and nothing about accidents: on its own this was enough for "Have a look" until 2027-01-01. */
 const titled = { title: "clean" as const, provider: "Carfax" as const, asOf: "2026-12-14", channel: "history-section" as const };
 const car = (n: number, o: Partial<Obs["car"]> = {}, more: Partial<Obs> = {}): Obs =>
   base({ id: `L${n}-${more.source ?? "dealer"}`, url: url(n), source: "dealer", price: 15_000, observed: at("08:30"), car: { vin: synthVin(n), miles: 90_000 + n, feesIncluded: true, cleanTitle: null, accident: null, history: titled as never, ...o } as Obs["car"], ...more });
@@ -30,18 +30,27 @@ const review = (xs: Obs[], now = NOW): Reviewed[] => {
     // The reference prices know no top quarter: anything over $20,000 is said to be in it.
     .map((r) => (r.price > 20_000 ? { ...r, tier: "overpay" as const } : r));
 };
+/** The same record also says no accidents were reported. */
+const clean = { ...titled, accidents: 0 };
+const good = (n: number, o: Partial<Obs["car"]> = {}, more: Partial<Obs> = {}) => car(n, { history: clean as never, ...o }, more);
 const checked = (o: Partial<DeepShown> = {}) => (r: Reviewed) => deepOk(r, NOW, o);
+/** Everything but the paid price check, which runs last: so the car isn't a pick, and nothing about it is missing. */
+const almost = (o: Partial<DeepShown> = {}) => (r: Reviewed) => deepOk(r, NOW, { priced: false, done: { ...deepOk(r, NOW).done!, priced: false }, ...o });
 const decided = (xs: Obs[], deep: ((r: Reviewed) => DeepShown | undefined) | undefined = checked(), now = NOW): Grouped[] => decideAll([{ search: { id: 1, name: "A" }, reviewed: review(xs, now) }], deep, { now });
-const view = (d: Grouped[], o: Partial<LookInput> = {}) => lookView({ decided: d, now: NOW, where: () => ({ place: "Raleigh, NC", away: 420, delivered: null }), ...o });
+const view = (d: Grouped[], o: Partial<LookInput> = {}) => lookView({ decided: d, now: NOW, where: () => ({ place: "Raleigh, NC", away: 420, home: null }), ...o });
 const at_ = (d: Grouped[], now = NOW) => d.map((x) => placeOf(x, now).section);
 
 describe("where a car goes", () => {
-  it("a deep-checked car with its title on record and a fair price is worth a look, and never a pick for it", () => {
-    const d = decided([car(301)]);
+  it("a deep-checked car with no accidents reported, its title on record and a fair price is worth a look, and never a pick for it", () => {
+    const d = decided([good(301)], almost());
     expect(d[0].r.tier).toBe("fair");
     expect(d[0].decision.outcome).not.toBe("best");
     expect(at_(d)).toEqual(["look"]);
-    expect(placeOf(d[0], NOW).needs[0]).toMatchObject({ code: "accidents-open", text: "Accident history unconfirmed" });
+    expect(placeOf(d[0], NOW)).toMatchObject({ group: null, needs: [{ code: "price-check" }] });
+  });
+  it("the same car with its accident history unknown isn't: it's listed as unconfirmed, still investigated (was \"look\" until 2027-01-01)", () => {
+    const d = decided([car(301)]);
+    expect(placeOf(d[0], NOW)).toMatchObject({ section: "investigating", group: "unconfirmed", needs: [{ code: "accidents-open", text: "Accident history unconfirmed" }] });
   });
   it("the same car: not checked yet, only the seller's word, a fee not said, or too dear", () => {
     expect(at_(decided([car(301)], () => undefined))).toEqual(["investigating"]);
@@ -59,40 +68,44 @@ describe("where a car goes", () => {
     expect(at_(decided([car(301, { history: { ...titled, detail: { previousOwners: 4 } } as never })]))).toEqual(["excluded"]);
     expect(at_(decided([car(301, { history: { ...titled, detail: { auctions: [{ date: "2024-01-01", sold: true }] } } as never })]))).toEqual(["excluded"]);
     // Four owners in all can be three before the seller.
-    expect(at_(decided([car(301, { history: { ...titled, detail: { totalOwners: 4 } } as never })]))).toEqual(["look"]);
+    expect(at_(decided([car(301, { history: { ...clean, detail: { totalOwners: 4 } } as never })], almost()))).toEqual(["look"]);
   });
   it("\"don't buy it as listed\" holds a car for bad news, and only sorts it when it was about the money", () => {
-    const said = (because?: "price" | "better-car") => decided([car(301)], checked({ report: { call: "not-as-listed", saved: true, ...(because ? { because } : {}) } }));
+    const said = (because?: "price" | "better-car") => decided([good(301)], checked({ report: { call: "not-as-listed", saved: true, ...(because ? { because } : {}) } }));
     expect(at_(said())).toEqual(["investigating"]);
     expect(at_(said("price"))).toEqual(["waiting"]);
     expect(at_(said("better-car"))).toEqual(["look"]);
   });
   it("a price a day old isn't today's: a page that shows the same price renews it, one that shows another doesn't", () => {
-    const [x] = decided([car(301)]);
+    const [x] = decided([good(301)], almost());
     const later = (h: number) => new Date(NOW.getTime() + h * 3_600_000);
     expect(placeOf(x, later(30)).section).toBe("investigating");
     const open = { ...x, r: { ...x.r, stillAt: later(28).toISOString() } };
     expect(placeOf(open, later(30)).section).toBe("investigating");
     const asks = (price: number) => placeOf({ ...open, r: { ...open.r, pageAsk: { price, at: later(28).toISOString() } } }, later(30));
     expect(asks(x.r.price).section).toBe("look");
-    expect(asks(x.r.price + 500)).toMatchObject({ section: "investigating", needs: [{ code: "not-confirmed" }] });
+    expect(asks(x.r.price + 500)).toMatchObject({ section: "investigating", group: "pending" });
+    expect(asks(x.r.price + 500).needs[0].code).toBe("not-confirmed");
   });
   it("a price read this morning isn't today's once its own page shows another", () => {
     const [x] = decided([car(301)]);
     const p = placeOf({ ...x, r: { ...x.r, pageAsk: { price: x.r.price - 700, at: NOW.toISOString() } } }, NOW);
-    expect(p).toMatchObject({ section: "investigating", needs: [{ code: "not-confirmed" }] });
+    expect(p).toMatchObject({ section: "investigating" });
+    expect(p.needs[0].code).toBe("not-confirmed");
     expect(p.needs[0].text).toContain("$14,300");
   });
   it("a car the searches lost sight of keeps every doubt about it, even when its page shows it's still for sale", () => {
     const lost = (o: Partial<Reviewed>) => {
-      const [r] = review([car(301)]).map((y) => ({ ...y, maybeSold: true, stillAt: NOW.toISOString(), ...o }));
-      const [x] = decideAll([{ search: { id: 1, name: "A" }, reviewed: [r] }], checked(), { now: NOW });
+      const [r] = review([good(301)]).map((y) => ({ ...y, maybeSold: true, stillAt: NOW.toISOString(), ...o }));
+      const [x] = decideAll([{ search: { id: 1, name: "A" }, reviewed: [r] }], almost(), { now: NOW });
       expect(x.decision.code).toBe("not-confirmed");
+      // Held, and in neither small group: a doubt about the car isn't a missing piece.
+      if (placeOf(x, NOW).section === "investigating" && !o.titleRisk) expect(placeOf(x, NOW).group).toBeNull();
       return placeOf(x, NOW).section;
     };
     expect(lost({})).toBe("look");
     expect(lost({ titleRisk: true })).toBe("investigating");
-    expect(lost({ research: { verdict: "damage", headline: "Photos of it damaged at an auction" } as never })).toBe("excluded");
+    expect(lost({ research: { verdict: "damage", headline: "Photos of it damaged at an auction" } as never })).toBe("investigating");
     expect(lost({ stop: true, flags: [...review([car(301)])[0].flags, { level: "stop", text: "A serious warning" }] as never })).toBe("excluded");
     expect(lost({ track: { status: "passed", quote: null, note: "", at: NOW.toISOString() } })).toBe("excluded");
   });
@@ -103,31 +116,37 @@ describe("where a car goes", () => {
 });
 
 describe("the rows", () => {
-  it("none for Best and seven fair cars: five to show, all seven there, and no winner made up", () => {
-    const v = view(decided([1, 2, 3, 4, 5, 6, 7].map((n) => car(310 + n))));
+  it("none for Best and seven fair cars: all seven there, and no winner made up", () => {
+    const v = view(decided([1, 2, 3, 4, 5, 6, 7].map((n) => good(310 + n)), almost()));
     expect(v.counts).toEqual({ best: 0, look: 7, waiting: 0, investigating: 0, excluded: 0 });
     expect(v.rows.map((r) => r.section)).toEqual(Array(7).fill("look"));
     expect(new Set(v.rows.map((r) => r.url)).size).toBe(7);
-    expect(emptyBest(v)).toBe("No verified bargains yet. 7 clean-title cars are worth comparing.");
+    expect(emptyBest(v)).toBe("No verified bargains yet. 7 cars with no accidents reported are worth comparing below.");
     expect(JSON.stringify(v.rows)).not.toMatch(/great deal|good deal|bargain/i);
-    expect(v.rows[0].words.map((w) => w.text)).toEqual(["Fair price", "Title documented", "Accident history unconfirmed"]);
-    expect(v.rows[0].answers.map((a) => a.q)).toEqual(["Why it stands out", "Why it missed Best", "What happens next"]);
+    expect(v.rows[0].words.map((w) => w.text)).toEqual(["No accidents reported", "Title documented", "Fair price"]);
+    expect(v.rows[0].answers.map((a) => a.q)).toEqual(["Why it stands out", "Why it missed Best", "What's on record", "Why this order?", "What happens next"]);
   });
   it("the closed row says the most important open question; what a photo may show is on the open one", () => {
     const row = view(decided([car(301)], checked({ photoSigns: { hold: [], look: ["Possible dent, photo 2"] } }))).rows[0];
-    expect(row.words.at(-1)!.text).toBe("Accident history unconfirmed");
+    expect(row.words[0]).toEqual({ text: "History unconfirmed", tone: "warn" });
     expect(row.answers[1].a).toContain("Accident history unconfirmed. Possible dent, photo 2.");
   });
   it("one car from two sellers is one row; each offer keeps its own price and address", () => {
-    const d = decided([car(301), car(301, {}, { url: url(301, "other"), source: "other", price: 16_400 })]);
+    const d = decided([car(301), car(301, {}, { url: url(301, "other"), source: "other", price: 15_100 })]);
     const v = view(d);
     expect(v.rows).toHaveLength(1);
     expect(Object.values(v.counts).reduce((a, b) => a + b)).toBe(1);
-    const all = [{ url: v.rows[0].url, money: v.rows[0].money }, ...v.rows[0].others.map((o) => ({ url: o.url, money: o.money }))];
-    expect(all).toEqual(expect.arrayContaining([{ url: url(301), money: "$15,000" }, { url: url(301, "other"), money: "$16,400" }]));
+    const all = [{ url: v.rows[0].url, money: v.rows[0].total }, ...v.rows[0].others.map((o) => ({ url: o.url, money: o.money }))];
+    expect(all).toEqual(expect.arrayContaining([{ url: url(301), money: "$15,000" }, { url: url(301, "other"), money: "$15,100" }]));
+  });
+  it("two sellers far apart on one VIN is a question for them: one car, held, in neither small group", () => {
+    const v = view(decided([good(301), good(301, {}, { url: url(301, "other"), source: "other", price: 16_400 })], almost()));
+    expect(v.counts).toMatchObject({ look: 0, investigating: 1 });
+    expect([v.rows.length, v.groups.pending, v.groups.unconfirmed, v.records.length]).toEqual([0, 0, 0, 1]);
+    expect(v.records[0].where).toBe("Held: records disagree");
   });
   it("a car without a dated accident report comes after one with it", () => {
-    const v = view(decided([car(301), car(302, { history: { ...titled, accidents: 0 } as never, feesIncluded: true })], checked({ priced: false, done: { priced: false, pageRead: true, pageAgrees: true, vinDecoded: true, milesAgree: true, photos: true, ai: true } })));
+    const v = view(decided([car(301), good(302)], almost()));
     expect(v.rows.map((r) => [r.key, r.cleanHistory])).toEqual([[synthVin(302), true], [synthVin(301), false]]);
   });
   it("the ones to wait for go by how far they are from their target; one without a target says why, and comes last", () => {
@@ -152,16 +171,17 @@ describe("the rows", () => {
     expect(v.blockers.reduce((a, b) => a + b.n, 0)).toBe(v.counts.investigating + v.counts.excluded);
     expect(v.left[synthVin(304)]).toMatch(/accident/i);
     expect(v.left[synthVin(301)]).toBeUndefined();
+    expect(v.groups).toMatchObject({ unconfirmed: 3, pending: 0 });
   });
   it("the price alone is never given as what's open about a car", () => {
     const row = view(decided([car(301, { history: { ...titled, accidents: 0 } as never })], checked({ open: ["Asking $15,000", "Asking $15,000 + $499 dealer fee"], priced: false, done: { ...deepOk(decided([car(301)])[0].r, NOW).done!, priced: false } }))).rows[0];
     expect(row.section).toBe("look");
-    expect(row.words.at(-1)!.text).toBe("Its full price check hasn't run");
+    expect(row.answers[1].a).toContain("Its full price check hasn't run.");
     expect(JSON.stringify(row.answers)).not.toContain("Asking $15,000");
   });
   it("what happens next is what VinVerdict does by itself, not a chore: his steps come only when nothing else is left", () => {
     const d = decided([car(301)]).map((x) => ({ ...x, decision: { ...x.decision, gates: [{ id: "title" as const, state: "pass" as const, text: "Clean title on record", next: null, ids: [] }, { id: "recalls" as const, state: "pending" as const, text: "No dated recall check", next: "Look its VIN up at nhtsa.gov/recalls and paste the result on this car's report page", ids: [] }] } }));
-    const next = view(d as never).rows[0].answers[2].a;
+    const next = view(d as never).rows[0].answers.at(-1)!.a;
     expect(next).toContain("Every search looks for a dated report.");
     expect(next).not.toContain("Look its VIN up");
   });
@@ -205,22 +225,25 @@ describe("nothing here makes a pick", () => {
     expect(v.rows.some((r) => r.key === synthVin(302))).toBe(false);
   });
   it("what VinVerdict does next is its own work, not a list of errands", () => {
-    const a = view(decided([car(301)])).rows[0].answers[2].a;
+    const a = view(decided([good(301, { feesIncluded: null })], almost())).rows[0].answers.at(-1)!.a;
     expect(a).not.toMatch(/\bAsk\b/);
-    expect(a).toContain("Every search looks for a dated report.");
+    expect(a).toContain("Its page is read again for it.");
     // Something to settle with the seller is said as a reason it missed, not handed to him while there's work VinVerdict does itself.
-    const open = view(decided([car(301)], checked({ open: ["Asking $15,000: high for cars like it"] }))).rows[0].answers;
+    const open = view(decided([good(301)], checked({ open: ["Asking $15,000: high for cars like it"] }))).rows[0].answers;
     expect(open[1].a).toMatch(/Asking \$15,000/);
-    expect(open[2].a).not.toMatch(/Settle|Ask/);
+    expect(open.at(-1)!.a).not.toMatch(/Ask/);
   });
-  it("a title only the seller vouches for is counted apart and never listed", () => {
+  it("a title only the seller vouches for is counted apart and never called documented", () => {
     const v = view(decided([car(301, { history: undefined, cleanTitle: true } as never, { source: "autotrader" })]));
     expect(v.saidClean).toBe(1);
-    expect(v.rows).toEqual([]);
+    expect(v.counts.look).toBe(0);
+    expect(v.rows.map((r) => [r.group, r.titled, r.cleanHistory])).toEqual([["unconfirmed", false, false]]);
+    expect(JSON.stringify(v.rows[0])).not.toMatch(/Title documented|No accidents reported/);
   });
   it("a car with no address of its own stays in research", () => {
     const [x] = decided([car(301)]);
-    expect(placeOf({ ...x, r: { ...x.r, url: "https://www.dealer.example.com/used-cars/" } }, NOW)).toMatchObject({ section: "investigating", needs: [{ code: "link" }] });
+    expect(placeOf({ ...x, r: { ...x.r, url: "https://www.dealer.example.com/used-cars/" } }, NOW)).toMatchObject({ section: "investigating", group: null });
+    expect(placeOf({ ...x, r: { ...x.r, url: "https://www.dealer.example.com/used-cars/" } }, NOW).needs[0].code).toBe("link");
   });
 });
 
