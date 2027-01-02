@@ -56,6 +56,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import coverage  # noqa: E402
 import nightly_audit  # noqa: E402
 import live_audit  # noqa: E402
 import profile_jobs as pj  # noqa: E402
@@ -151,6 +152,43 @@ def with_ages(payload: dict, now: float | None = None) -> dict:
                                  if isinstance(it, dict) and isinstance(it.get("read_at"), (int, float)) else it for it in payload["items"]]}
 
 
+# The going search's own record of what it covered (coverage.py); None outside a search.
+COVER: "coverage.RunCoverage | None" = None
+
+
+def cover_log(record: dict) -> None:
+    """One page, search or offers record, for the run's coverage report and the live auditor. Nothing outside a search."""
+    if COVER:
+        COVER.log(record)
+    LIVE.record(record)
+
+
+def collector_version() -> str:
+    """The commit this copy of the collector is at, with a + when its files were changed since; "unknown" without git."""
+    def git(*a: str) -> str:
+        return subprocess.run(["git", "-C", str(Path(__file__).resolve().parent), *a], capture_output=True, text=True, timeout=10, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    try:
+        return git("rev-parse", "--short=12", "HEAD") + ("+" if git("status", "--porcelain", "--untracked-files=no", "--", ".") else "")
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def cover_begin(started: float) -> None:
+    """Starts the coverage report of a search. It also says which search times went by with none, and finishes the report of one that was killed."""
+    global COVER
+    try:
+        COVER = coverage.RunCoverage(HOME, started, collector_version(), key_of=listing_key)
+    except Exception as e:
+        print(f"No coverage report this run ({type(e).__name__}).")
+
+
+def cover_end(why: str | None = None) -> None:
+    global COVER
+    mine, COVER = COVER, None
+    if mine:
+        mine.finish(why)
+
+
 # The live auditor (tools/live_audit.py): told of every page load, plain read, request and step while a search runs.
 LIVE = live_audit.Off()
 
@@ -178,8 +216,12 @@ def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
         got = _api(cfg, payload, timeout)
     except Exception as e:
         LIVE.sent(payload, None, round((time.monotonic() - t) * 1000), type(e).__name__)
+        if COVER:
+            COVER.answered(payload, {"error": "no answer"})
         raise
     LIVE.sent(payload, got, round((time.monotonic() - t) * 1000))
+    if COVER:
+        COVER.answered(payload, got)
     return got
 
 
@@ -3136,6 +3178,10 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         **({"choices": state["choices"][-120:]} if state and isinstance(state.get("choices"), list) else {}),
         **NIGHT.for_report(),
     }
+    # What each search covered, in counts (coverage.py): a search's own report only.
+    covered_lanes = COVER.so_far() if COVER and not kind else None
+    if covered_lanes:
+        report["lanes"] = covered_lanes
     if not report["pages"]:
         return None if deals else set()
     work = work_items(state or {})
@@ -3282,7 +3328,7 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
     room, got, kept = nation.room_now(job), {"added": 0, "over": 0, "unread": 0, "out": {}, "opens": []}, []
     for i in range(0, len(cards), 80):
         part = [{**c, "read_at": now, **({"o": 1} if listing_key(c["u"]) in seen else {})} for c in cards[i:i + 80]]
-        r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **slot.stamp()})
+        r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **({"lane": job["lane"]} if job.get("lane") else {}), **slot.stamp()})
         if r.get("stale"):
             slot.lost()
         if r.get("error"):
@@ -3844,6 +3890,8 @@ def run(view: str = "hidden") -> int:
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
     covered = nation_end(nation, state, report, walled)
+    if COVER and covered:
+        COVER.nationwide(covered, lambda: nation.waits(time.time(), all_regions=True))
     try:
         out = send_run(cfg, report, deals, base, since, deep, state, coverage=covered, token=slot.token if covered else None)
         if out is not None and covered:
@@ -4440,20 +4488,24 @@ def main() -> int:
         started = time.time()
         sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
         run_began()
+        cover_begin(started)
         live_start(started)
         try:
             try:
                 code = run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
                 why = "it couldn't get your searches from VinVerdict (often no internet)" if code == 1 else None
                 live_end(why)
+                cover_end(why or ("no collector key on this PC" if code else None))
                 run_ended(why)
             except KeyboardInterrupt:  # stopped by hand: the owner knows
                 live_end("stopped by hand")
+                cover_end("stopped by hand")
                 run_ended()
                 raise
             except Exception as e:
                 traceback.print_exc()  # in the run's log before it's archived
                 live_end(f"it crashed ({type(e).__name__})")
+                cover_end(f"it crashed ({type(e).__name__})")
                 run_ended(f"it crashed ({type(e).__name__})")
                 code = 1
             tell_stopped(load(CONFIG, None))

@@ -148,7 +148,7 @@ it("Auto.dev's feed is only counted until it's switched on: nothing saved, nothi
   st.lastDealers = ago(2);
   const of = (searches: { note: string }[]) => searches.filter((x) => x.note.startsWith("Dealer feed"));
   const { searches } = await ask({ op: "dealers", search: 1 });
-  expect(of(searches)).toEqual([{ search: 1, name: "Camry", ran: false, deals: [], note: `Dealer feed (Auto.dev, only counted for now): 20 read, 1 fit, 1 not seen before (2015 Camry Hybrid $9,500 ${vin(77).slice(-6)}).` }]);
+  expect(of(searches)).toEqual([{ search: 1, name: "Camry", ran: false, source: "autodev", why: "feed-only-counted", deals: [], note: `Dealer feed (Auto.dev, only counted for now): 20 read, 1 fit, 1 not seen before (2015 Camry Hybrid $9,500 ${vin(77).slice(-6)}).` }]);
   expect(searches).toHaveLength(2);
   expect(st.saved).toEqual([]);
   st.foundFails = true;
