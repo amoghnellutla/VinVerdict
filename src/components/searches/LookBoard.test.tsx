@@ -22,22 +22,23 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, 
 const onWatch = async () => ({ ok: true as const });
 const draw = (view: LookView, start: Partial<LookPrefs> = {}) => renderToStaticMarkup(<LookBoard view={view} onWatch={onWatch} start={{ ...START, ...start }} />);
 const seven = ["A", "B", "C", "D", "E", "F", "G"].map((k) => lookRow(k));
-const names = (html: string) => [...html.matchAll(/<h3[^>]*>([^<]+)</g)].map((m) => m[1].slice(-1)).join("");
+const names = (html: string) => [...html.matchAll(/<h[34] class="min-w-0[^>]*>([^<]+)</g)].map((m) => m[1].slice(-1)).join("");
 
 describe("Have a look", () => {
-  it("seven cars: five shown, all seven reachable, the count is the cars", () => {
+  it("seven cars: three shown, all seven reachable, the count is the cars", () => {
     const html = draw(lookView(seven));
-    expect(names(html)).toBe("ABCDE");
+    expect(names(html)).toBe("ABC");
     expect(text(html)).toContain("Have a look 7 cars");
-    expect(text(html)).toContain("Show all 7");
+    expect(text(html)).toContain("Show all (7)");
     expect(names(draw(lookView(seven), { all: true }))).toBe("ABCDEFG");
-    expect(text(draw(lookView(seven.slice(0, 5))))).not.toContain("Show all");
+    expect(text(draw(lookView(seven.slice(0, 3))))).not.toContain("Show all");
   });
 
-  it("a closed row: car, price, facts, one line with what's open about it, its listing and one button", () => {
+  it("a closed row: car, its price with fees and what that leaves out, miles first, its evidence, its listing, its report and one button", () => {
     const html = draw(lookView([lookRow("A")]));
-    expect(text(html)).toContain("2018 Toyota Yaris iA A $8,900 102,300 mi · 35 MPG · Raleigh, NC Fair price · Title documented · Accident history unconfirmed");
+    expect(text(html)).toContain("2018 Toyota Yaris iA A $8,900 before taxes and registration 102,300 mi · 35 MPG · Raleigh, NC Fair price · Title documented · No accidents reported");
     expect(html).toMatch(/<a href="https:\/\/www\.cars\.com\/vehicledetail\/A\/" target="_blank" rel="noopener noreferrer"[^>]*><span>Open listing on Cars\.com/);
+    expect(html).toMatch(/<a href="\/reports\/car\?key=A"[^>]*><span>Full report/);
     expect(text(html)).not.toContain("Why it stands out");
     expect(html).toContain('aria-expanded="false"');
   });
@@ -69,37 +70,81 @@ describe("Have a look", () => {
     expect(html).not.toContain("<img");
   });
 
-  it("the title filter lists every price with each car's own section named; the filter shows and clears", () => {
-    const view = lookView([lookRow("A"), lookRow("W", { section: "waiting", words: [{ text: "Overpriced", tone: "warn" }] }), lookRow("I", { section: "investigating" })]);
-    expect(names(draw(view))).toBe("AW");
+  it("a filter narrows every list, says how many match of how many, and clears", () => {
+    const view = lookView([lookRow("A"), lookRow("B", { titled: false }), lookRow("W", { section: "waiting", titled: false })]);
+    expect(names(draw(view))).toBe("ABW");
     const html = draw(view, { filters: ["titled"] });
-    expect(names(html)).toBe("AWI");
+    expect(names(html)).toBe("A");
     const t = text(html);
-    expect(t).toContain("Waiting for a better price · Overpriced");
-    expect(t).toContain("Still investigating · Fair price");
-    expect(t).toContain("3 cars across every section match: Remove filter: Documented clean title, any price");
+    expect(t).toContain("1 car of 3 matches: Remove filter: Clean title on record");
+    expect(t).toContain("Waiting for a better price 0 of 1");
     expect(t).toContain("Clear filters");
-    expect(t).toContain("Have a look 1 car ");
+    expect(t).toContain("Have a look 2 cars ");
+  });
+
+  const lead = (k: string, o: Parameters<typeof lookRow>[1] = {}) => lookRow(k, { section: "investigating", group: "unconfirmed", check: "needed", cleanHistory: false, titled: false, words: [{ text: "History unconfirmed", tone: "warn" }, { text: "Check needed", tone: "plain" }], ...o });
+  it("nothing verified: says so, then the ones to check first, each marked unconfirmed, with its report one tap away when there's a link", () => {
+    const view = lookView([lead("F", { first: true, free: { url: "https://www.carfax.com/x", label: "Carfax" } }), lead("T", { first: true, closed: "TrueCar" }), lead("S", { first: true, ask: "Could you send the Carfax?" }), lead("U"), lead("H", { high: true, sort: { miles: 269_000 } })]);
+    const html = draw(view, { shown: ["unconfirmed", "worn"] });
+    const t = text(html);
+    expect(t).toContain("Have a look No verified lower-mileage matches yet.");
+    expect(t).toContain("Check these first Nobody has confirmed their history, so these aren't recommendations.");
+    expect(names(html)).toBe("FTSUH");
+    expect(html.match(/<span class="text-warn">History unconfirmed<\/span>/g)).toHaveLength(5);
+    // In the order to do them: its report, add it, the ad.
+    const card = (k: string) => { const from = t.indexOf(`Yaris iA ${k} $`); return t.slice(from, t.indexOf("Why this car?", from)); };
+    expect(card("F")).toMatch(/Open its Carfax.*Add the report.*Open listing on Cars\.com/);
+    expect(card("T")).toMatch(/Open its page on TrueCar.*Add the report/);
+    expect(card("S")).toMatch(/Copy a message to the seller.*Add the report.*Open listing/);
+    expect(html).toMatch(/<a href="https:\/\/www\.carfax\.com\/x" target="_blank" rel="noopener noreferrer"/);
+    expect(t).not.toMatch(/\bfree\b|accident-free|verified match\b|recommended/i);
+    // One count for all of them, and who has been checked.
+    expect(t).toContain("History unconfirmed 5 · 3 above · 5 not checked yet");
+    expect(t).toContain("Higher mileage 1 · 200,000 miles or more");
+    expect(t).toContain("No accidents reported · other checks pending none");
+  });
+  it("one with no accidents reported and something missing is in sight without a tap, and counted once", () => {
+    const view = lookView([lookRow("P", { section: "investigating", group: "pending", words: [{ text: "No accidents reported", tone: "good" }, { text: "The dealer's fee isn't stated", tone: "warn" }] }), lead("F", { first: true })]);
+    const t = text(draw(view));
+    expect(t).toMatch(/No accidents reported · other checks pending Not verified yet: what each one still needs is in amber\. .*The dealer's fee isn't stated.*Check these first/);
+    expect(t).toContain("other checks pending 1 · 1 above");
+  });
+  it("only a verified car with very high miles: no lower-mileage match is claimed, and it's one tap away with its count", () => {
+    const t = text(draw(lookView([lookRow("H", { high: true })])));
+    expect(t).toContain("No lower-mileage matches yet.");
+    expect(t).toContain("Higher mileage 1 · 200,000 miles or more");
+    expect(t).not.toContain("Have a look 1 car");
+  });
+  it("every no-accident record is listed with where its car is, an excluded one never as a recommendation", () => {
+    const rec = (key: string, where: string, why: string, section: "look" | "excluded") => ({ key, name: `Car ${key}`, miles: "90,000 mi", total: "$8,300", where, why, section, record: "No accidents reported (Carfax, Dec 14, 2026)", report: "/r", url: "https://example.com/1", site: "example.com" });
+    const t = text(draw(lookView([], { records: [rec("A", "Have a look", "Nothing is missing", "look"), rec("B", "Excluded", "A record says rental use", "excluded")] })));
+    expect(t).toContain("All no-accident records 2");
+    expect(t).toContain("Excluded : A record says rental use.");
+    expect(t).toContain("An excluded one isn't a recommendation.");
+  });
+  it("a long list shows twenty, then twenty more: never every car at once", () => {
+    const html = draw(lookView(Array.from({ length: 45 }, (_, k) => lead(String(k)))), { shown: ["unconfirmed"] });
+    expect(html.match(/<h3/g)).toHaveLength(20);
+    expect(text(html)).toContain("Show 20 more (25 not shown)");
   });
 
   it("filters that hide everything say so, with one way back", () => {
     const t = text(draw(lookView([lookRow("A")]), { filters: ["private"] }));
-    expect(t).toContain("No cars match these filters.");
+    expect(t).toContain("No cars match. 1 car hidden by: Remove filter: Private seller");
     expect(t.match(/Clear filters/g)).toHaveLength(1);
-    expect(t).not.toContain("No car is ready");
   });
 
   it("sorted by the cost at home, each row says it, or that it isn't known", () => {
     const t = text(draw(lookView([lookRow("A", { sort: { delivered: null } }), lookRow("B", { sort: { delivered: 10_100 } })]), { sort: "delivered" }));
-    expect(t.indexOf("about $10,100 at home")).toBeGreaterThan(0);
-    expect(t.indexOf("cost at home unknown")).toBeGreaterThan(t.indexOf("about $10,100 at home"));
+    expect(t.indexOf("up to about $10,100 at home")).toBeGreaterThan(0);
+    expect(t.indexOf("cost at home unknown")).toBeGreaterThan(t.indexOf("up to about $10,100 at home"));
   });
 
   it("Waiting is folded with its count; the other parts are counts that link to their cars", () => {
     const view = lookView([lookRow("A"), lookRow("W", { section: "waiting" })]);
     view.counts.investigating = 1200;
     const html = draw(view);
-    expect(html).toMatch(/<details class="[^"]*"><summary[^>]*>Waiting for a better price <span[^>]*>1</);
+    expect(html).toMatch(/<details class="[^"]*"><summary[^>]*><span class="font-semibold">Waiting for a better price<\/span> <span[^>]*>1</);
     expect(html).toMatch(/<a href="\/searches\/held#investigating"[^>]*><span class="link">Still investigating<\/span> <span[^>]*>1,200</);
     expect(text(html)).toContain("Excluded none");
   });
@@ -116,12 +161,12 @@ describe("Have a look", () => {
     for (const html of [held(true), groups + held(false)]) for (const id of wanted) expect(html.split(`id="${id}"`), id).toHaveLength(2);
   });
 
-  it("nothing to look at: the main reason, the next search, and one link", () => {
+  it("nothing at all: what's missing, the next search, and why", () => {
     const t = text(draw(lookView([], {
       blockers: [{ text: "No title record yet", n: 12, kind: "missing" }, { text: "Its page couldn't be read", n: 3, kind: "failed" }, { text: "Accident reported", n: 1, kind: "ruled-out" }],
       next: "The next search is due about 7:48 PM", saidClean: 4,
     })));
-    expect(t).toContain("No car is ready to look at yet. Most often: No title record yet (12 cars). The next search is due about 7:48 PM.");
+    expect(t).toContain("No verified lower-mileage matches yet. No car found has a dated report that says no accidents were reported, so none is called verified. The next search is due about 7:48 PM.");
     expect(t).toContain("Still missing something No title record yet: 12 cars Couldn't be checked Its page couldn't be read: 3 cars Ruled out Accident reported: 1 car");
     expect(t).toContain("4 cars have only the seller's word for a clean title");
     expect(t).not.toContain("Sort");

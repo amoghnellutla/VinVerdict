@@ -29,7 +29,7 @@ function Row({ c }: { c: CarsRow }) {
       <div className="mt-1 flex flex-wrap items-center gap-x-6 text-[0.95rem]">
         <ExternalLink href={c.url} className={`link ${TARGET} ${WRAP}`}><span>Open listing on {c.site}{which}</span></ExternalLink>
         <Link href={c.report} prefetch={false} className={`link ${TARGET}`}><span>Full report{which}</span></Link>
-        {c.free && <ExternalLink href={c.free.url} className={`link ${TARGET}`}><span>Free {c.free.label} report{which}</span></ExternalLink>}
+        {c.free && <ExternalLink href={c.free.url} className={`link ${TARGET}`}><span>Open its {c.free.label}{which}</span></ExternalLink>}
       </div>
     </li>
   );
@@ -37,7 +37,8 @@ function Row({ c }: { c: CarsRow }) {
 
 /**
  * "Ask about your cars" (2026-12-31): one question about everything Auto search found. The answer comes from the server's
- * own reading of the board (app/actions/ask-cars); this only shows it. One answer at a time: the next question can lean
+ * own reading of the board (app/actions/ask-cars); this only shows it. One line under the cars until he uses it: the
+ * example questions come when he taps it. One answer at a time: the next question can lean
  * on the last one ("and in Texas?"), and a list of old answers would show cars as they were.
  */
 export function AskCars({ starters, onAsk, start = null }: { starters: string[]; onAsk: Ask; /** Tests start from an answer. */ start?: Shown | null }) {
@@ -46,6 +47,7 @@ export function AskCars({ starters, onAsk, start = null }: { starters: string[];
   const [shown, setShown] = useState<Shown | null>(start);
   const [busy, setBusy] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
+  const [used, setUsed] = useState(!!start);
   const was = useRef<CarsQuery | null>(null);
 
   const ask = async (question: string) => {
@@ -66,13 +68,13 @@ export function AskCars({ starters, onAsk, start = null }: { starters: string[];
 
   return (
     <section className="card" aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`} className="text-xl font-semibold">Ask about your cars</h2>
-      <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void ask(input); }}>
+      <h2 id={`${id}-h`} className="sr-only">Ask about your cars</h2>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void ask(input); }}>
         <label htmlFor={`${id}-q`} className="sr-only">Your question about the cars found</label>
-        <input id={`${id}-q`} className="field min-h-11 text-base" value={input} maxLength={MAX} autoComplete="off" enterKeyHint="search" placeholder="Black Camry under $12,000" onChange={(e) => setInput(e.target.value)} />
+        <input id={`${id}-q`} className="field min-h-11 min-w-0 flex-1 text-base" value={input} onFocus={() => setUsed(true)} maxLength={MAX} autoComplete="off" enterKeyHint="search" placeholder="Ask about your cars" onChange={(e) => setInput(e.target.value)} />
         <button type="submit" className="btn btn-primary min-h-11 shrink-0" aria-disabled={!!busy || input.trim().length < 3}>{busy ? "Looking…" : "Ask"}</button>
       </form>
-      {starters.length > 0 && (
+      {used && starters.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-x-5 text-[0.95rem]">
           {starters.map((s) => <button key={s} type="button" className={`link ${TARGET} text-left`} aria-disabled={!!busy} onClick={() => void ask(s)}>{s}</button>)}
         </div>

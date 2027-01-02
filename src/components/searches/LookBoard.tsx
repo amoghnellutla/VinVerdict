@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { sentence } from "@/lib/profile/facts";
-import { carsIn, entriesOf, FILTER_TEXT, FILTERS, firstOf, listOf, readPrefs, refreshed, SECTION_TEXT, SORT_TEXT, SORTS, START, STALE, type Entry, type LookPrefs, type LookSort, type Part } from "@/lib/searches/look-state";
-import { TOP_LOOK, type LookView } from "@/lib/searches/look-types";
+import { carsIn, entriesOf, FILTER_TEXT, FILTERS, firstOf, listOf, PART_TEXT, PARTS, readPrefs, refreshed, SECTION_TEXT, SORT_TEXT, SORTS, START, STALE, writePrefs, type Entry, type LookPrefs, type LookSort, type Part } from "@/lib/searches/look-state";
+import { MORE, TOP_LOOK, TOP_PENDING, type LookView } from "@/lib/searches/look-types";
+import { ExternalLink } from "@/components/ExternalLink";
 import { HELD_HREF } from "./BestBoard";
 import { LeftCar, LookCar, TARGET, type OnWatch } from "./LookCar";
 import { useMinute } from "./useMinute";
@@ -76,9 +77,10 @@ function useScrollKept(ready: boolean) {
 }
 
 /**
- * "Have a look": under Best so far, the checked cars with a clean title on record at ordinary prices.
- * The server placed, ordered and worded every car (lib/searches/look-types); this lists them, and how they're listed,
- * filtered or opened changes nothing about them. `onWatch`: the server action that saves a watch. `start`: how the
+ * "Have a look": under Best so far, the verified cars at fair prices, lower miles first. When there are none it leads with
+ * the few whose history is most worth his five minutes, and never lets those read as endorsed: "History unconfirmed" is on
+ * every one. The server placed, ordered and worded every car (lib/searches/look-types); this lists them, and how they're
+ * listed, filtered or opened changes nothing about them. `onWatch`: the server action that saves a watch. `start`: how the
  * board begins, before the tab's own memory of it.
  */
 export function LookBoard({ view, onWatch, start = START }: { view: LookView; onWatch: OnWatch; start?: LookPrefs }) {
@@ -94,7 +96,7 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
   const [said, setSaid] = useState("");
   useFreshOnReturn();
   useScrollKept(ready);
-  useEffect(() => { if (restored) keep(KEY, JSON.stringify(prefs)); }, [restored, prefs]);
+  useEffect(() => { if (restored) keep(KEY, writePrefs(prefs)); }, [restored, prefs]);
 
   // Both before anything is drawn, so he never sees the wrong list first.
   if (ready && !restored) {
@@ -111,17 +113,21 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
   const built = new Date(view.builtAt);
   const now = minute && minute > built ? minute : built;
   const { filters, sort } = prefs;
-  const titled = filters.includes("titled");
+  const [more, setMore] = useState<Partial<Record<Part, number>>>({});
   const main = entriesOf(list, filters, "main", now);
-  const waiting = entriesOf(list, filters, "waiting", now);
   const n = carsIn(main);
   const shown = prefs.all ? main : firstOf(main, TOP_LOOK);
-  const look = filters.length ? carsIn(entriesOf(list, [], "main", now)) : n;
-  const allWaiting = filters.length ? carsIn(entriesOf(list, [], "waiting", now)) : carsIn(waiting);
+  const every = (p: Part) => (filters.length ? carsIn(entriesOf(list, [], p, now)) : carsIn(entriesOf(list, filters, p, now)));
+  const look = every("main");
+  const pending = entriesOf(list, filters, "pending", now);
+  const first = entriesOf(list, filters, "first", now);
+  // With nothing verified, the cars nearest to it are in sight without a tap.
+  const near = n === 0 ? firstOf(pending, TOP_PENDING) : [];
   // A page left open or read offline for a long time: nothing on it is recent enough to list.
   const stale = n === 0 && main.length > 0 && main.every((e) => !e.row && e.gone.why === STALE);
 
   const lapsed = shown.filter((e) => !e.row && e.gone.why === STALE).length;
+  const listed = view.groups.pending + view.groups.unconfirmed;
 
   const change = (c: Partial<LookPrefs>) => setPrefs((p) => ({ ...p, ...c }));
   /** His own choice, so the list is put in order again even with a row open. */
@@ -155,13 +161,63 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
         ) : <LeftCar gone={e.gone} wasOpen={prefs.open === e.key} />}
       </li>
     ));
+  const matching = PARTS.reduce((a, p) => a + carsIn(entriesOf(list, filters, p, now)), 0);
   const clear = <button type="button" className={`link ${TARGET} text-sm`} onClick={() => drop([])}>Clear filters</button>;
-  const top = view.blockers[0];
+  const numbers = (p: Part, on: number) => (filters.length ? `${on.toLocaleString("en-US")} of ${every(p).toLocaleString("en-US")}` : on ? on.toLocaleString("en-US") : "none");
+  /** The first of a long list, and a button for the next ones: never every car at once. */
+  const some = (entries: Entry[], part: Part, skip = 0) => {
+    const limit = more[part] ?? MORE;
+    const on = firstOf(entries, limit);
+    const rest = carsIn(entries) - carsIn(on);
+    return (
+      <>
+        <ol className="pb-2">{rows(on.slice(skip), part)}</ol>
+        {rest > 0 && (
+          <button type="button" className="btn btn-secondary mb-3 min-h-11 text-sm" onClick={() => setMore({ ...more, [part]: limit + MORE })}>
+            Show {Math.min(rest, MORE)} more <span className="font-normal text-muted">({rest.toLocaleString("en-US")} not shown)</span>
+          </button>
+        )}
+      </>
+    );
+  };
+  /** One list behind a tap, with its count in sight. `inside`: what goes under its cars. */
+  const drawer = (part: Part, o: { entries?: Entry[]; skip?: number; count?: number; note?: string | null; inside?: React.ReactNode } = {}) => {
+    const entries = o.entries ?? entriesOf(list, filters, part, now);
+    const on = o.count ?? carsIn(entries);
+    const title = <><span className="font-semibold">{PART_TEXT[part]}</span> <span className="font-normal text-muted">{o.count && !filters.length ? on.toLocaleString("en-US") : numbers(part, on)}{on > 0 && o.note && ` · ${o.note}`}</span></>;
+    if ((!on && !entries.length) || (o.skip && entries.length <= o.skip)) return <p key={part} className={`border-t border-border ${PAD}`}>{title}</p>;
+    return (
+      <details key={part} className="border-t border-border" open={prefs.shown.includes(part)} onToggle={(e) => {
+        const open = e.currentTarget.open;
+        if (e.target === e.currentTarget && open !== prefs.shown.includes(part)) change({ shown: open ? [...prefs.shown, part] : prefs.shown.filter((x) => x !== part) });
+      }}>
+        <summary className={SUMMARY}>{title}</summary>
+        {some(entries, part, o.skip)}
+        {o.inside}
+      </details>
+    );
+  };
+  const worn = `${view.highMiles.toLocaleString("en-US")} miles or more`;
+  const unconfirmed = entriesOf(list, filters, "unconfirmed", now);
+  const open = ["first", "unconfirmed", "unpriced", "worn"] as const;
+  const total = open.reduce((a, p) => a + carsIn(entriesOf(list, filters, p, now)), 0);
+  const nested = (["unpriced", "worn"] as const).filter((p) => entriesOf(list, filters, p, now).length > 0);
+  const checks = [view.groups.checked && `${view.groups.checked} checked`, view.groups.queued && `${view.groups.queued} queued`, view.groups.needed && `${view.groups.needed} not checked yet`].filter(Boolean).join(", ");
 
   return (
     <section className="card" aria-labelledby="have-a-look">
-      <h2 id="have-a-look" className="text-xl font-semibold">Have a look <span className="nums text-base font-normal text-muted">{cars(look)}</span></h2>
+      <h2 id="have-a-look" className="text-xl font-semibold">Have a look {look > 0 && <span className="nums text-base font-normal text-muted">{cars(look)}</span>}</h2>
       <p role="status" className="sr-only">{said}{lapsed > 0 && ` ${cars(lapsed)} left the list: not confirmed lately.`}</p>
+
+      {look === 0 && !stale && (
+        <div className="mt-2">
+          <p className="font-semibold">{every("high") > 0 ? "No lower-mileage matches yet." : "No verified lower-mileage matches yet."}</p>
+          <p className="nums mt-1 max-w-[70ch] text-sm text-muted">
+            {view.records.length === 0 ? "No car found has a dated report that says no accidents were reported, so none is called verified." : `${cars(view.records.length)} found ${view.records.length === 1 ? "has" : "have"} a dated report with no accidents. Where each one is: under “All no-accident records” below.`}
+            {view.next && ` ${sentence(view.next)}`}
+          </p>
+        </div>
+      )}
 
       {view.rows.length > 0 && (
         <>
@@ -187,13 +243,13 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
           </fieldset>
           {filters.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-              <p className="nums text-muted">{cars(n)}{titled && " across every section"} match{n === 1 ? "es" : ""}:</p>
+              <p className="nums text-muted">{matching === 0 ? `No cars match. ${cars(view.rows.length)} hidden by:` : `${cars(matching)} of ${view.rows.length.toLocaleString("en-US")} match${matching === 1 ? "es" : ""}:`}</p>
               {filters.map((f) => (
                 <button key={f} type="button" className={`${TARGET} gap-1.5 text-left hover:underline`} onClick={() => drop(filters.filter((x) => x !== f))}>
                   <span className="sr-only">Remove filter: </span>{FILTER_TEXT[f]} <span aria-hidden="true">×</span>
                 </button>
               ))}
-              {n > 0 && clear}
+              {clear}
             </div>
           )}
         </>
@@ -207,40 +263,63 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
         </div>
       ) : (
         <>
-          {n === 0 && (filters.length > 0 ? (
-            <div className="mt-3"><p className="font-semibold">No cars match these filters.</p>{clear}</div>
-          ) : (
-            <div className="mt-3">
-              <p className="font-semibold">No car is ready to look at yet.</p>
-              <p className="nums mt-1 max-w-[70ch] text-sm text-muted">
-                {top && `Most often: ${top.text} (${cars(top.n)}). `}{view.next && sentence(view.next)}
-              </p>
-              <Link href={HELD_HREF} prefetch={false} className={`link ${TARGET} text-sm`}>Why cars were held</Link>
-            </div>
-          ))}
           {main.length > 0 && <ol className="mt-3">{rows(shown, "main")}</ol>}
           {list.added > 0 && <p className="nums pb-2 text-sm text-muted">{list.added === 1 ? "1 new car was" : `${list.added} new cars were`} added at the end, so the car you&apos;re reading stayed put.</p>}
           {n > TOP_LOOK && (
             <button type="button" className="btn btn-secondary min-h-11 text-sm" onClick={(e) => { const all = !prefs.all; if (all) change({ all }); else steady(e.currentTarget, () => change({ all })); }}>
-              {prefs.all ? `Show the first ${TOP_LOOK}` : `Show all ${n.toLocaleString("en-US")}`}
+              {prefs.all ? `Show the first ${TOP_LOOK}` : `Show all (${n.toLocaleString("en-US")})`}
             </button>
+          )}
+          {near.length > 0 && (
+            <div className="mt-5">
+              <h3 className="text-lg font-semibold">{PART_TEXT.pending.replace(" ·", "\u00a0·")}</h3>
+              <p className="mt-1 max-w-[70ch] text-sm text-muted">Not verified yet: what each one still needs is in amber.</p>
+              <ol className="mt-1">{rows(near, "pending")}</ol>
+            </div>
+          )}
+          {first.length > 0 && (
+            <div className="mt-5">
+              <h3 className="text-lg font-semibold">{PART_TEXT.first}</h3>
+              <p className="mt-1 max-w-[70ch] text-sm text-muted">Nobody has confirmed their history, so these aren&apos;t recommendations. They&apos;re the ones most worth five minutes: open the history report, add it here, and the car moves by itself.</p>
+              <ol className="mt-1">{rows(first, "first")}</ol>
+            </div>
           )}
         </>
       )}
 
       <div className="nums mt-5 border-b border-border text-[0.95rem]">
-        {!titled && (waiting.length > 0 ? (
-          <details className="border-t border-border" open={prefs.waiting} onToggle={(e) => { const open = e.currentTarget.open; if (open !== prefs.waiting) change({ waiting: open }); }}>
-            <summary className={SUMMARY}>
-              {SECTION_TEXT.waiting} <span className="font-normal text-muted">{filters.length ? `${carsIn(waiting)} of ${allWaiting}` : allWaiting}</span>
-            </summary>
-            <ol className="pb-2">{rows(waiting, "waiting")}</ol>
+        {entriesOf(list, filters, "high", now).length > 0 && drawer("high", { note: worn })}
+        {drawer("pending", { entries: pending, skip: near.length, note: near.length ? `${Math.min(carsIn(pending), TOP_PENDING)} above` : null })}
+        {drawer("unconfirmed", {
+          entries: unconfirmed, count: total, note: [carsIn(first) > 0 && `${carsIn(first)} above`, checks].filter(Boolean).join(" · "),
+          inside: (
+            <>
+              {nested.length > 0 && <div className="mb-3 border-b border-border pl-3">{nested.map((p) => drawer(p, { note: p === "worn" ? worn : "too few cars like them" }))}</div>}
+              {view.groups.risky > 0 && !filters.length && <p className="max-w-[70ch] pb-3 text-sm text-muted">{cars(view.groups.risky)} more {view.groups.risky === 1 ? "costs" : "cost"} so much less than others like {view.groups.risky === 1 ? "it" : "them"} that the title comes first. <Link href={`${HELD_HREF}#checking-title`} prefetch={false} className="link">See {view.groups.risky === 1 ? "it" : "them"}</Link></p>}
+            </>
+          ),
+        })}
+        {drawer("waiting")}
+        {view.records.length === 0 ? <p className={`border-t border-border ${PAD}`}><span className="font-semibold">All no-accident records</span> <span className="text-muted">none</span></p> : (
+          <details className="border-t border-border">
+            <summary className={SUMMARY}>All no-accident records <span className="font-normal text-muted">{view.records.length.toLocaleString("en-US")}</span></summary>
+            <p className="max-w-[70ch] text-sm text-muted">Every car whose dated report says no accidents were reported, and where it is now. An excluded one isn&apos;t a recommendation.</p>
+            <ul className="divide-y divide-border pb-2">
+              {view.records.map((r) => (
+                <li key={r.key} className="py-2.5 [overflow-wrap:anywhere]">
+                  <p><span className="font-semibold">{r.name}</span> <span className="text-muted">{r.miles} · {r.total}</span></p>
+                  <p><span className={r.section === "excluded" ? "text-bad" : ""}>{r.where}</span>: {sentence(r.why)}</p>
+                  <p className="text-sm text-muted">{sentence(r.record)}</p>
+                  <p className="flex flex-wrap gap-x-6"><ExternalLink href={r.url} className={`link ${TARGET}`}><span>Open listing on {r.site}<span className="sr-only">: {r.name}</span></span></ExternalLink><Link href={r.report} prefetch={false} className={`link ${TARGET}`}><span>Full report<span className="sr-only">: {r.name}</span></span></Link></p>
+                </li>
+              ))}
+            </ul>
           </details>
-        ) : <p className={`border-t border-border ${PAD}`}><span className="font-semibold">{SECTION_TEXT.waiting}</span> <span className="text-muted">{allWaiting ? `0 of ${allWaiting}` : "none"}</span></p>)}
+        )}
         {(["investigating", "excluded"] as const).map((s) => (
           <p key={s} className="border-t border-border">
             {view.counts[s] > 0
-              ? <Link href={`${HELD_HREF}#${s}`} prefetch={false} className={`block font-semibold hover:underline ${PAD}`}><span className="link">{SECTION_TEXT[s]}</span> <span className="font-normal text-muted">{view.counts[s].toLocaleString("en-US")}</span></Link>
+              ? <Link href={`${HELD_HREF}#${s}`} prefetch={false} className={`block font-semibold hover:underline ${PAD}`}><span className="link">{SECTION_TEXT[s]}</span> <span className="font-normal text-muted">{view.counts[s].toLocaleString("en-US")}{s === "investigating" && listed > 0 && ` · ${listed.toLocaleString("en-US")} of them listed above`}{s === "investigating" && view.groups.apart > 0 && ` · ${view.groups.apart} with records that disagree`}</span></Link>
               : <span className={`block font-semibold ${PAD}`}>{SECTION_TEXT[s]} <span className="font-normal text-muted">none</span></span>}
           </p>
         ))}
@@ -257,7 +336,7 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
                   </div>
                 );
               })}
-              {view.blockers.length > 0 && <p className="text-sm text-muted">Each car is counted once, by its main reason.</p>}
+              {view.blockers.length > 0 && <p className="text-sm text-muted">{cars(Object.values(view.counts).reduce((a, b) => a + b, 0))} found. Each is counted once, by its main reason.</p>}
               {view.saidClean > 0 && <p><Link href={`${HELD_HREF}#seller-says`} prefetch={false} className={`link ${TARGET}`}>{cars(view.saidClean)} {view.saidClean === 1 ? "has" : "have"} only the seller&apos;s word for a clean title</Link></p>}
               <Link href={HELD_HREF} prefetch={false} className={`link ${TARGET}`}>See these cars and their reasons</Link>
             </div>

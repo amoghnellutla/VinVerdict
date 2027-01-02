@@ -102,8 +102,8 @@ async function Inbox() {
     for (const n of r.value) {
       if (!n.url || n.kind === "shared" || noteKind(n.title)) continue;
       const x = rowAt(board, n.url);
-      const section = x ? placeOf({ r: x.r, decision: x.decision, deep: board.deepOf(x.r), others: twins.get(vinOfCar(x.r)) }, now).section : null;
-      const s = alertState({ why: withdrawn[n.id] ?? held[n.id] ?? null, x, section, row: recordFor(newest, x ? listingKeys(x.r) : [listingKey(n.url)], earlier.flat()), was: notedPrice(n), made: n.created_at, now });
+      const at = x ? placeOf({ r: x.r, decision: x.decision, deep: board.deepOf(x.r), others: twins.get(vinOfCar(x.r)) }, now) : null;
+      const s = alertState({ why: withdrawn[n.id] ?? held[n.id] ?? null, x, section: at?.section ?? null, group: at?.group, row: recordFor(newest, x ? listingKeys(x.r) : [listingKey(n.url)], earlier.flat()), was: notedPrice(n), made: n.created_at, now });
       if (s) states[n.id] = s;
     }
   }

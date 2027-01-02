@@ -8,7 +8,8 @@
 import { usd } from "@/lib/format";
 import { aboutMiles } from "@/lib/geo/distance";
 import { STATES } from "@/lib/geo/zip";
-import type { Section } from "@/lib/searches/place";
+import { GROUP_NAME } from "@/lib/searches/look";
+import { HIGH_MILES, type Group, type Section } from "@/lib/searches/place";
 
 export type AskedCar = {
   key: string;
@@ -33,6 +34,12 @@ export type AskedCar = {
   /** The share under a typical price (0.24), or null when it can't be compared. */
   under: number | null;
   section: Section;
+  /** The small group it's shown in under "Have a look", whether it's one to check first, and its place in the board's order. */
+  group: Group | null;
+  first: boolean;
+  rank: number;
+  /** 200,000 miles or more, or miles nobody stated. */
+  high: boolean;
   /** Everything that keeps it out of Best so far, the first one first. */
   holds: string[];
   /** Its title: on record, only said by the seller, bad, or not known. */
@@ -77,6 +84,10 @@ export type CarsQuery = {
   /** Its title is the only thing that keeps it out. */
   onlyTitle: boolean;
   noAccidents: boolean;
+  /** Cars whose history nobody has confirmed: with the others ("too"), or alone. They keep that status in every answer. */
+  unconfirmed: "too" | "only" | null;
+  /** "Lower-mileage" with no figure: under 200,000. */
+  lowMiles: boolean;
   oneOwner: boolean;
   seller: "private" | "dealer" | null;
   /** Found in the last so many days. */
@@ -88,7 +99,7 @@ export type CarsQuery = {
 };
 export const NO_QUERY: CarsQuery = {
   kind: "list", models: [], minYear: null, maxYear: null, maxPrice: null, minPrice: null, maxMiles: null, within: null, states: [], cities: [], colors: [], trims: [], not: [],
-  title: null, onlyTitle: false, noAccidents: false, oneOwner: false, seller: null, days: null, price: null, vin: null, sort: "closest",
+  title: null, onlyTitle: false, noAccidents: false, unconfirmed: null, lowMiles: false, oneOwner: false, seller: null, days: null, price: null, vin: null, sort: "closest",
 };
 
 export type CarsRow = Pick<AskedCar, "key" | "name" | "money" | "facts" | "url" | "site" | "report" | "free"> & { status: string; why: string; next: string | null };
@@ -178,7 +189,7 @@ export function readCars(question: string, pool: AskedCar[], was: CarsQuery | nu
   const raw = question.slice(0, CARS_QUESTION).replace(/[’]/g, "'").replace(/\s+/g, " ").replace(/\bwashington,?\s+d\.?\s?c\b\.?/gi, "DC").trim();
   const q = straight(raw.toLowerCase().replace(/\bthen\b(?=\s*\$?\d)/g, "than").replace(/(\d)\s*(?:grand|thousand)\b/g, "$1k").replace(/\bgrey\b/g, "gray").replace(/\bex[- ]?l\b/g, "ex-l"), pool.map((c) => c.model.split(/\s+/)[0]).filter((t, k, xs) => t && xs.indexOf(t) === k));
   // "And in Texas?", "cheapest?": about the same cars as before.
-  const more = !!was && (/^(?:and|or|but|what about|how about|only|just|now|same|also)\b/.test(q) || (/^(?:any|ones|some) (?:with|in|under|that)\b/.test(q) && q.split(" ").length <= 6 && !modelsIn(q, pool).length) || (q.split(" ").length <= 3 && !/^(?:any(?:thing| cars?)|all|show me)\b/.test(q) && !modelsIn(q, pool).length && !/\bvin\b|\d{4}/.test(q)));
+  const more = !!was && (/\b(?:too|as well)\W*$/.test(q) || /^(?:and|or|but|what about|how about|only|just|now|same|also)\b/.test(q) || (/^(?:any|ones|some) (?:with|in|under|that)\b/.test(q) && q.split(" ").length <= 6 && !modelsIn(q, pool).length) || (q.split(" ").length <= 3 && !/^(?:any(?:thing| cars?)|all|show me)\b/.test(q) && !modelsIn(q, pool).length && !/\bvin\b|\d{4}/.test(q)));
   const o: CarsQuery = more ? { ...was! } : { ...NO_QUERY };
   let read = 0;
   // Each part read replaces that part of the question before it; everything else of it stays.
@@ -290,6 +301,11 @@ export function readCars(question: string, pool: AskedCar[], was: CarsQuery | nu
   else { const owners = take(/\b(?:\d|two|three|four)[- ]owners?\b/); if (owners) other.push(owners[0]); }
   if (take(/\b(?:no|zero|without|0) (?:reported )?(?:accidents?|damage|crash)|accident[- ]free|never (?:been )?(?:in an? )?(?:accident|crash)/)) set({ noAccidents: true });
 
+  if (!/\btitles?\b/.test(q) && (take(/\b(?:accident history|history|reports?) (?:is |are )?(?:un|not )confirmed\b/) || take(/\b(?:un|not )confirmed (?:(?:accident )?histor(?:y|ies)|leads?|cars?|ones?)\b/) || /^(?:show |and |include |the )*unconfirmed\b/.test(q))) {
+    const too = /\b(?:too|also|as well|include|including|with|plus|add)\b/.test(q);
+    set({ unconfirmed: too ? "too" : "only", ...(too ? {} : { noAccidents: false }) });
+  }
+
   // "Should I buy the cheapest one today?" isn't about when it was found.
   const lately = /\b(?:found|find|new|added|listed|posted|come|came|got|get|see|seen|since|show(?:ed|s)? up)\b/.test(q);
   if (since) set({ days: +since[1] });
@@ -298,7 +314,9 @@ export function readCars(question: string, pool: AskedCar[], was: CarsQuery | nu
   else if (/\b(?:what'?s new|anything new|newest|latest|new (?:cars?|ones?|finds?)|just found)\b/.test(q)) set(/newest|latest/.test(q) ? { sort: "newest" } : { days: 2 });
 
   if (/\bcheap(?:est|er)?\b|\blowest price|\bleast expensive/.test(q) && !/\bso cheap\b/.test(q)) set({ sort: "price" });
-  else if (/\b(?:lowest|fewest|least|low|less|fewer|lower) (?:miles|mileage)(?! than)\b/.test(q)) set({ sort: "miles" });
+  else if (/\b(?:lowest|fewest|least|less|fewer) (?:miles|mileage)(?! than)\b/.test(q)) set({ sort: "miles" });
+  // With no figure, "lower mileage" is the board's own line, in the board's own order.
+  else if (/\blow(?:er)?[- ](?:miles?|mileage)(?! than)\b/.test(q)) set({ lowMiles: true });
   else if (/\b(?:best|biggest|great(?:est)?) (?:deals?|savings?|bargains?|price)\b|\bunder(?:priced)?(?: a)? (?:typical|market)|\bbargains?\b|\bsteals?\b/.test(q)) set({ sort: "saving" });
   else if (/\b(?:which|what) (?:\w+ ){0,3}(?:first|should i|would you|do you recommend)|\bwhere (?:do|should) i start|\b(?:closest|nearest) to (?:best|passing|ready|a pick)|\bbest (?:one|car|option|pick)|\btop (?:\d+|cars?|picks?)|\bworth (?:a look|seeing|calling|buying|it)|\bshould i (?:look at|call|see|buy|go)/.test(q)) set({ sort: "closest" });
 
@@ -322,6 +340,7 @@ export function readCars(question: string, pool: AskedCar[], was: CarsQuery | nu
   }
 
   const used = new Set([...o.models, ...pool.filter((c) => o.models.includes(c.model)).map(makeOf), ...o.cities, ...o.states.flatMap((s) => [s, STATES[s as keyof typeof STATES] ?? ""]), ...o.colors, ...o.trims, ...o.trims.map((t) => t.replace(/-/g, "")), ...barred].flatMap((t) => t.toLowerCase().split(/[^a-z0-9]+/)));
+  if (o.unconfirmed) for (const w of ["history", "histories", "lead", "leads", "include", "including", "too", "also", "well", "plus", "add", "accident", "report", "reports"]) used.add(w);
   if (spotless) for (const w of ["issue", "issues", "problem", "problems"]) used.add(w);
   if (barred.length) for (const w of ["excluded", "exclude", "leave", "leaving", "ignore", "ignoring", "remove", "hide", "non", "neither", "nor", "minus", "anywhere", "everywhere", "aren't", "isn't", "arent", "isnt", "outside", "avoid", "avoiding", "skip", "skipping", "hate", "include", "excepting", "sold", "painted", "being"]) used.add(w);
   // Figures nothing used, then words: ones side by side are said together ("San Diego").
@@ -357,7 +376,7 @@ export function meaningOf(q: CarsQuery): string | null {
   const parts = [
     q.vin ? `VIN ${q.vin}` : null, years, q.models.join(" or ") || null, q.trims.join(" or ") || null, q.colors.join(" or ") || null, q.cities.map(titled).join(" or ") || null, q.states.map((s) => STATES[s as keyof typeof STATES]).join(" or ") || null,
     q.minPrice ? (q.maxPrice ? `${usd(q.minPrice)} to ${usd(q.maxPrice)}` : `${usd(q.minPrice)} or more`) : q.maxPrice ? `up to ${usd(q.maxPrice)}` : null, q.price ? usd(q.price) : null, q.maxMiles ? `up to ${n(q.maxMiles)} miles` : null, q.within ? `within ${n(q.within)} miles of home` : null,
-    q.title === "record" ? "clean title on record" : q.onlyTitle ? "held only by its title" : q.title === "open" ? "title not confirmed" : null, q.noAccidents ? "no accidents on record" : null, q.oneOwner ? "one owner on record" : null, q.seller === "private" ? "private sellers" : q.seller === "dealer" ? "dealers" : null, q.not.length ? `not ${q.not.map(barredWord).join(" or ")}` : null,
+    q.title === "record" ? "clean title on record" : q.onlyTitle ? "held only by its title" : q.title === "open" ? "title not confirmed" : null, q.noAccidents ? "no accidents reported" : null, q.unconfirmed ? `${q.unconfirmed === "too" ? "and " : ""}history unconfirmed` : null, q.lowMiles ? `under ${n(HIGH_MILES)} miles` : null, q.oneOwner ? "one owner on record" : null, q.seller === "private" ? "private sellers" : q.seller === "dealer" ? "dealers" : null, q.not.length ? `not ${q.not.map(barredWord).join(" or ")}` : null,
     q.days ? `found in the last ${q.days === 1 ? "day" : `${q.days} days`}` : null, q.kind === "list" || q.kind === "why" || q.kind === "there" || q.kind === "title" ? sort[q.sort] : null,
   ].filter((t): t is string => !!t);
   return parts.length ? parts.join(", ") : null;
@@ -384,7 +403,7 @@ function fits(c: AskedCar, q: CarsQuery, now: Date): boolean {
     && (!q.colors.length || q.colors.some((x) => colored(c, x))) && (!q.trims.length || q.trims.some((t) => trimmed(c, t))) && !q.not.some((t) => isBarred(c, t))
     && (q.title == null || (q.title === "record" ? c.title === "record" : c.title === "said" || c.title === "unknown"))
     && (!q.onlyTitle || (c.section !== "excluded" && c.holds.every((h) => TITLE_ONLY.has(holdKind(h)))))
-    && (!q.noAccidents || c.accidents === "none") && (!q.oneOwner || c.oneOwner)
+    && (q.unconfirmed === "only" ? c.group === "unconfirmed" : !q.noAccidents || c.accidents === "none" || (q.unconfirmed === "too" && c.group === "unconfirmed")) && (!q.lowMiles || !c.high) && (!q.oneOwner || c.oneOwner)
     && (q.seller == null || (q.seller === "private") === c.private)
     && (q.days == null || now.getTime() - Date.parse(c.found) <= q.days * DAY);
 }
@@ -394,8 +413,12 @@ const TITLE_ONLY = new Set(["Title not confirmed", "Waiting for its deep check"]
 const RANK: Record<Section, number> = { best: 0, look: 1, waiting: 2, investigating: 3, excluded: 4 };
 const STATUS: Record<Section, string> = { best: "On Best so far", look: "Have a look", waiting: "Waiting for a better price", investigating: "Still being checked", excluded: "Ruled out" };
 const last = (x: number | null) => x ?? Infinity;
-/** Closest to passing first: its part of the board, then ordinary use, a title on record, how little is left, and the saving. */
+/** In one of the lists the board shows, in the order it shows them (lib/searches/look-rank). */
+const onBoard = (c: AskedCar) => c.section === "best" || c.section === "look" || c.section === "waiting" || c.group !== null;
+/** Closest to passing first: the board's own order for the cars it lists; for the others ordinary use, a title on record, how little is left, and the saving. */
 const closest = (a: AskedCar, b: AskedCar) =>
+  Number(b.section === "best") - Number(a.section === "best") ||
+  (onBoard(a) && onBoard(b) ? a.rank - b.rank : 0) || (a.section !== "excluded" && b.section !== "excluded" ? Number(onBoard(b)) - Number(onBoard(a)) : 0) ||
   RANK[a.section] - RANK[b.section] || Number(a.heavy) - Number(b.heavy) || Number(b.title === "record") - Number(a.title === "record") || Number(a.accidents === "reported") - Number(b.accidents === "reported")
   || a.holds.length - b.holds.length || (b.under ?? -1) - (a.under ?? -1) || a.cost - b.cost || (a.key < b.key ? -1 : 1);
 const BY: Record<Sort, (a: AskedCar, b: AskedCar) => number> = {
@@ -405,7 +428,7 @@ const BY: Record<Sort, (a: AskedCar, b: AskedCar) => number> = {
 };
 
 /** In that order, with what was seen in the last day first: a car last seen a week ago may be gone, whatever it cost. */
-const inOrder = (xs: AskedCar[], sort: Sort) => [...xs].sort((a, b) => (a.section === "best" || b.section === "best" ? 0 : Number(a.stale) - Number(b.stale)) || BY[sort](a, b));
+const inOrder = (xs: AskedCar[], sort: Sort) => [...xs].sort((a, b) => (sort === "closest" && onBoard(a) && onBoard(b) ? closest(a, b) : 0) || (a.section === "best" || b.section === "best" ? 0 : Number(a.stale) - Number(b.stale)) || BY[sort](a, b));
 
 const stop = (t: string) => `${t.replace(/[.\s]+$/, "")}.`;
 /** "A clean title isn't on record" after a colon. A name or a code keeps its capital. */
@@ -419,7 +442,7 @@ const distinct = (xs: string[]) => xs.filter((t, k) => xs.findIndex((o) => holdK
 const short = (t: string) => t.replace(/(?:: |\. (?=[A-Z]))[\s\S]*$/, "");
 const rowOf = (c: AskedCar): CarsRow => ({
   key: c.key, name: c.name, money: c.money, facts: c.facts, url: c.url, site: c.site, report: c.report, free: c.section === "excluded" ? null : c.free,
-  status: STATUS[c.section], why: c.section === "best" ? "It passed every check." : distinct(c.holds).slice(0, 2).map((t) => stop(short(t))).join(" "), next: c.section === "excluded" || c.section === "best" ? null : stop(c.next),
+  status: c.group ? GROUP_NAME[c.group] : STATUS[c.section], why: c.section === "best" ? "It passed every check." : distinct(c.holds).slice(0, 2).map((t) => stop(short(t))).join(" "), next: c.section === "excluded" || c.section === "best" ? null : stop(c.next),
 });
 
 /** What's true of the cars listed, before any of them is named: how many passed, or that none has. */
@@ -481,7 +504,7 @@ export function answerCars(q: CarsQuery, pool: AskedCar[], now: Date): CarsAnswe
   if (q.kind === "count") {
     if (!all.length) return none("None of the cars found so far match that.");
     const by = (s: Section) => live.filter((c) => c.section === s).length;
-    return none(`${carsOf(all.length)} found${meaning ? " that match" : " so far"}: ${n(live.length)} still in the running and ${n(out)} ruled out. ${by("best") ? `${n(by("best"))} passed every check.` : "None has passed every check yet."}${noColor}`, (["best", "look", "waiting", "investigating"] as const).filter((s) => by(s)).map((s) => `${STATUS[s]}: ${n(by(s))}`));
+    return none(`${carsOf(all.length)} found${meaning ? " that match" : " so far"}: ${n(live.length)} still in the running and ${n(out)} ruled out. ${by("best") ? `${n(by("best"))} passed every check.` : "None has passed every check yet."}${noColor}`, (["best", "look", "waiting", "investigating"] as const).filter((s) => by(s)).map((s) => `${STATUS[s]}: ${n(by(s))}`).concat((Object.keys(GROUP_NAME) as Group[]).map((g) => [g, live.filter((c) => c.group === g).length] as const).filter(([, k]) => k).map(([g, k]) => `${GROUP_NAME[g]}: ${n(k)} of those being checked`)));
   }
   if (q.kind === "empty" || q.kind === "wait") {
     const best = live.filter((c) => c.section === "best");
@@ -496,11 +519,27 @@ export function answerCars(q: CarsQuery, pool: AskedCar[], now: Date): CarsAnswe
     };
   }
 
+  if (!all.length && q.noAccidents) {
+    const open = pool.filter((c) => c.group === "unconfirmed" && fits(c, { ...q, noAccidents: false }, now)).length;
+    const any = pool.some((c) => c.accidents === "none" && c.section !== "excluded");
+    return none(`${any ? "No car that matches the rest has" : "No car found so far has"} a dated report that says no accidents were reported.${open ? ` ${carsOf(open)} at a fair price or with too few cars to compare ${open === 1 ? "has" : "have"} an unconfirmed history: ask "Show unconfirmed leads too" to see ${open === 1 ? "it" : "them"}.` : ""}`);
+  }
   if (!all.length) {
     // Say which part of the question left nothing, so the next one can be better.
     const loose = (["cities", "states", "minYear", "maxPrice", "minPrice", "maxMiles", "within", "colors", "days", "trims", "not", "noAccidents", "oneOwner", "onlyTitle", "title", "seller"] as const).filter((k) => { const v = q[k]; return Array.isArray(v) ? v.length > 0 : !!v; }).map((k) => ({ k, left: pool.filter((c) => c.section !== "excluded" && fits(c, { ...q, [k]: NO_QUERY[k], ...(k === "minYear" ? { maxYear: null } : {}) }, now)).length })).sort((a, b) => b.left - a.left)[0];
     const word = { cities: "the place", states: "the place", minYear: "the year", maxPrice: "the price limit", minPrice: "the lowest price", maxMiles: "the miles limit", within: "the distance", colors: "the color", days: "when it was found", trims: "the version", not: "what it mustn't be", noAccidents: "asking for no accidents on record", oneOwner: "asking for one owner on record", onlyTitle: "asking for the title alone", title: "asking about the title", seller: "the kind of seller" };
     return none(`None of the ${carsOf(pool.length)} found so far match that.${loose?.left ? ` Without ${word[loose.k]} there ${loose.left === 1 ? "is one" : `are ${n(loose.left)}`} to look at.` : ""}`);
+  }
+
+  if (q.noAccidents && q.kind === "list" && q.unconfirmed === null && live.length) {
+    // Verified and pending are told apart before any car is named.
+    const verified = live.filter((c) => c.section === "best" || c.section === "look").length;
+    const rest = live.length - verified;
+    const xs = inOrder(live, q.sort);
+    return {
+      text: `${verified ? `${carsOf(verified)} with no accidents reported ${verified === 1 ? "is" : "are"} on Best so far or Have a look.` : "None is verified yet."}${rest ? ` ${verified ? `${n(rest)} more ${rest === 1 ? "has" : "have"}` : `${carsOf(rest)} ${rest === 1 ? "has" : "have"}`} a report with no accidents and still ${rest === 1 ? "needs" : "need"} something else: it's said on each.` : ""}${out ? ` ${n(out)} ${out === 1 ? "is" : "are"} ruled out for other reasons.` : ""}${noColor}`,
+      meaning, rows: xs.slice(0, SHOWN).map(rowOf), more: Math.max(0, xs.length - SHOWN), points: [],
+    };
   }
 
   if (q.kind === "why" || q.kind === "there" || q.kind === "title") {
@@ -529,7 +568,9 @@ export function answerCars(q: CarsQuery, pool: AskedCar[], now: Date): CarsAnswe
   // A nearer or cheaper one may be among those: never called the nearest or cheapest of all.
   const the = (t: string) => (some ? `Of the ones seen in the last day, the ${t}` : `The ${t}`);
   const what: Record<Sort, string> = {
-    closest: c.section === "best" ? `Start with the ${c.name} at ${c.money}: it passed every check.` : `The closest to passing is the ${c.name} at ${c.money}.`,
+    closest: c.section === "best" ? `Start with the ${c.name} at ${c.money}: it passed every check.`
+      : c.section === "look" ? `Start with the ${c.name} at ${c.money}: no accidents reported and a clean title on record.`
+      : c.group === "unconfirmed" ? `The first to check is the ${c.name} at ${c.money}. Its history is unconfirmed, so that comes before anything else.` : `The closest to passing is the ${c.name} at ${c.money}.`,
     price: `${the("cheapest")} is the ${c.name} at ${c.money}.`,
     miles: c.miles == null ? "None of them states its miles." : `${the("one with the fewest miles")} is the ${c.name}: ${n(c.miles)} miles, at ${c.money}.`,
     near: c.away == null ? "How far they are from home isn't known." : `${the("nearest")} is the ${c.name} at ${c.money}, ${aboutMiles(c.away)} away.`,
@@ -566,7 +607,7 @@ export function carsStarters(pool: Pick<AskedCar, "section" | "model" | "state">
   return [
     "Which car should I look at first?",
     live.some((c) => c.section === "best") ? null : "Why has nothing passed yet?",
+    "Which lower-mileage cars have no reported accidents?",
     model ? `Cheapest ${model}` : null,
-    "Which ones only need a title check?",
   ].filter((t): t is string => !!t);
 }

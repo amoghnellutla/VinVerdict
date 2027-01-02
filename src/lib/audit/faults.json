@@ -1815,8 +1815,8 @@
   {
     "name": "look-unread-first",
     "file": "src/lib/searches/look.ts",
-    "from": "known(a) - known(b)",
-    "to": "known(b) - known(a)",
+    "from": "{ pending: 0, unconfirmed: 1 }",
+    "to": "{ pending: 1, unconfirmed: 0 }",
     "about": "a car nobody has a history for comes before one with a clean report"
   },
   {
@@ -2046,7 +2046,7 @@
   {
     "name": "look-next-is-a-chore",
     "file": "src/lib/searches/look.ts",
-    "from": "|Look|Get|Have)\\b/",
+    "from": "|Look|Get|Have|Check)\\b/",
     "to": ")\\b/",
     "about": "\"What happens next\" gives him a chore as if VinVerdict did it."
   },
@@ -2518,5 +2518,131 @@
     "from": ".flatMap(confirmed)",
     "to": "",
     "about": "A clean inspection an earlier version saved from words alone still ticks the inspection off for a week."
+  },
+  {
+    "name": "look-unconfirmed-is-verified",
+    "file": "src/lib/searches/place.ts",
+    "from": "new Set<PlaceCode>([\"accidents-open\", \"price-unknown\", \"deep-open\"])",
+    "to": "new Set<PlaceCode>([\"price-unknown\", \"deep-open\"])",
+    "about": "a car nobody has an accident record for is listed as worth a look (the 269,000-mile car of Jan 1)"
+  },
+  {
+    "name": "look-own-tick-is-a-record",
+    "file": "src/lib/searches/place.ts",
+    "from": "d.accident.state === \"none\" && d.accident.providers.length > 0",
+    "to": "d.accident.state === \"none\"",
+    "about": "his own tick, with no report behind it, counts as a dated record"
+  },
+  {
+    "name": "look-conflict-isnt-apart",
+    "file": "src/lib/searches/place.ts",
+    "from": "d.accident.state === \"conflict\" || needs.some((n) => n.apart)",
+    "to": "d.accident.state === \"conflict\"",
+    "about": "a report on another VIN no longer holds the car apart"
+  },
+  {
+    "name": "rank-miles-dont-count",
+    "file": "src/lib/searches/look-rank.ts",
+    "from": "miles: 40, yearly: 15",
+    "to": "miles: 0, yearly: 55",
+    "about": "the order ignores the odometer"
+  },
+  {
+    "name": "rank-high-miles-first",
+    "file": "src/lib/searches/look-rank.ts",
+    "from": "(high ? 4 : 0)",
+    "to": "(high ? 0 : 0)",
+    "about": "a 269,000-mile car sits among the lower-mileage ones"
+  },
+  {
+    "name": "rank-dear-before-fair",
+    "file": "src/lib/searches/look-rank.ts",
+    "from": "(asksTooMuch(r, d) ? 2 : 0)",
+    "to": "0",
+    "about": "an overpriced car comes before a fair one for its miles"
+  },
+  {
+    "name": "rank-unknown-fee-is-free",
+    "file": "src/lib/searches/look-rank.ts",
+    "from": "known ?? capFor(r.car.state ?? null, ask)?.amount ?? UNKNOWN_FEE",
+    "to": "known ?? 0",
+    "about": "a fee nobody stated counts as nothing"
+  },
+  {
+    "name": "rank-beaten-car-first",
+    "file": "src/lib/searches/look-rank.ts",
+    "from": "!left.some((y) => y !== x && clearlyBetter(y.rank, x.rank))",
+    "to": "true",
+    "about": "a car can be under one that's worse in every way"
+  },
+  {
+    "name": "rank-ties-as-they-came",
+    "file": "src/lib/searches/look-rank.ts",
+    "from": "|| (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);",
+    "to": "|| 0;",
+    "about": "two cars that tie change places with the order they were read in"
+  },
+  {
+    "name": "rank-pair-with-unknown-fee",
+    "file": "src/lib/searches/look-rank.ts",
+    "from": "&& b.exact && b.miles != null",
+    "to": "&& b.miles != null",
+    "about": "\"$450 more than the next one\" is worked out from a price whose fee nobody knows"
+  },
+  {
+    "name": "first-over-the-mile-limit",
+    "file": "src/lib/searches/look.ts",
+    "from": "rank.miles <= LEAD_MILES && rank.score",
+    "to": "rank.miles <= 999_999 && rank.score",
+    "about": "\"Check these first\" lists a car with any miles"
+  },
+  {
+    "name": "first-beside-a-verified-one",
+    "file": "src/lib/searches/look.ts",
+    "from": "look.length ? [] : firstOnes(unconfirmed)",
+    "to": "firstOnes(unconfirmed)",
+    "about": "unconfirmed cars are put forward while a verified one is listed"
+  },
+  {
+    "name": "look-queued-without-a-job",
+    "file": "src/lib/searches/look.ts",
+    "from": "? \"queued\" : \"needed\"",
+    "to": "? \"queued\" : \"queued\"",
+    "about": "\"Check queued\" is said of a car nobody has in line"
+  },
+  {
+    "name": "look-another-cars-report",
+    "file": "src/lib/searches/look.ts",
+    "from": "|| named.includes(own)",
+    "to": "|| true",
+    "about": "the report link of another car is offered as this one's"
+  },
+  {
+    "name": "look-words-call-it-clean",
+    "file": "src/lib/searches/look.ts",
+    "from": "if (p.group === \"unconfirmed\") return [{ text: UNCONFIRMED, tone: \"warn\" }",
+    "to": "if (p.group === \"unconfirmed\") return [clean",
+    "about": "an unconfirmed row says no accidents were reported"
+  },
+  {
+    "name": "audit-takes-any-label",
+    "file": "src/lib/searches/look-report.ts",
+    "from": "if (!kept.some((h) => h.accidents === 0 && h.provider)) bad",
+    "to": "if (false) bad",
+    "about": "the audit passes a positive label with no report under it"
+  },
+  {
+    "name": "audit-forgets-the-budget-search",
+    "file": "src/lib/searches/look-report.ts",
+    "from": "if (!i.budget) bad",
+    "to": "if (false) bad",
+    "about": "the audit passes without the low-budget search"
+  },
+  {
+    "name": "audit-keeps-the-vin",
+    "file": "src/lib/searches/look-report.ts",
+    "from": ".reduce((s, [re, to]) => s.replace(re, to), t)",
+    "to": ".reduce((s) => s, t)",
+    "about": "the audit's file carries an ad's words"
   }
 ]

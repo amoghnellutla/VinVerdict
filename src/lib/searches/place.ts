@@ -9,8 +9,14 @@
  *  - excluded       a known hard failure, or its listing was taken down
  *  - investigating  a fact every browsable car needs is missing, stale or in dispute, or its deep check hasn't run
  *  - waiting        all of that is in, and it asks more than three quarters of the cars like it
- *  - look           all of that is in, at a fair or better price (or one nothing can be compared with), with a strength to name
- * What may stay open in "look" is said on its row: no accident record, no receipts, no battery test. Pure.
+ *  - look           all of that is in, a dated record of this VIN says no accidents were reported, its deep check is
+ *                   complete but for the paid price check, and its price is fair or better (2027-01-01: an unconfirmed history used to be enough)
+ * What may stay open in "look" is said on its row: no receipts, no battery test. Pure.
+ *
+ * Some of the "investigating" cars are shown in two small groups of their own (`Place.group`). That never moves a car or
+ * counts it twice: its section is still "investigating".
+ *  - pending      a qualifying record says no accidents were reported, and something that isn't bad news is missing
+ *  - unconfirmed  nothing is known against it, its price isn't known to be a dear one, and no such record has been found
  */
 import { mi, usd } from "@/lib/format";
 import { variantsFor } from "@/lib/profile/catalog";
@@ -25,9 +31,10 @@ export type Section = "best" | "look" | "waiting" | "investigating" | "excluded"
 /** Why it isn't further up, as a code: counts and tests go by it, people read the text. */
 export type PlaceCode =
   | "best" | "hard-fail" | "taken-down" | "use" | "owners" | "auction" | "service" | "damage"
-  | "review" | "not-confirmed" | "vin" | "link" | "miles" | "listing" | "records-unread" | "spec" | "conflict" | "price-open" | "fees" | "title" | "lien" | "research" | "no-strength"
-  | "overpriced" | "accidents-open" | "price-unknown" | "policy-open" | "deep-open" | "better-car" | "wear";
-export type Need = { code: PlaceCode; text: string; /** What VinVerdict does about it by itself, or null when only he or the seller can. */ next: string };
+  | "review" | "not-confirmed" | "vin" | "link" | "miles" | "listing" | "records-unread" | "spec" | "conflict" | "price-open" | "fees" | "title" | "lien" | "research"
+  | "overpriced" | "accidents-open" | "price-unknown" | "policy-open" | "deep-open" | "price-check" | "better-car" | "wear";
+export type Need = { code: PlaceCode; text: string; /** What VinVerdict does about it by itself, or null when only he or the seller can. */ next: string; /** Two records disagree about which car this is, or about the same fact. */ apart?: true };
+export type Group = "pending" | "unconfirmed";
 export type Place = {
   section: Section;
   /** Every reason, the one that decides first. */
@@ -36,6 +43,10 @@ export type Place = {
   titled: boolean;
   /** The seller says "clean title" and nothing backs it: a filter for the held cars, never a reason to show one. */
   titleSaid: boolean;
+  /** The small group it's shown in while it's investigated, or null. */
+  group: Group | null;
+  /** Kept out of both groups until two records stop disagreeing: an identity, a price or a history that can't be one car's. */
+  apart: boolean;
 };
 
 /** `others`: every found offer of the same VIN (./eligibility `twinsByVin`). What a record says about a car holds for every offer of it; a price or a status never does. */
@@ -70,7 +81,7 @@ function researched(d: DeepShown | undefined, state: DeepState, backAt?: string 
   if (state.state === "outdated") return need(`Its deep check is out of date: ${state.why}`);
   if (backAt && Date.parse(d.at) < Date.parse(backAt)) return need("It was taken down and is listed again: its deep check is from before");
   const lost = RESEARCH.find((k) => d.done?.[k] !== true);
-  return lost ? need(RESEARCH_TEXT[lost]) : null;
+  return lost ? { ...need(RESEARCH_TEXT[lost]), ...(lost === "pageAgrees" || lost === "milesAgree" ? { apart: true as const } : {}) } : null;
 }
 
 /** Known facts no car on the board may have, whichever searches found it. The decision already leaves out most of them. */
@@ -135,6 +146,7 @@ const SPEC = new Set(["identity", "year", "body", "transmission", "mpg"]);
 function missing({ r, decision: d, deep }: Car, now: Date): Need[] {
   const out: Need[] = [];
   const add = (code: PlaceCode, text: string, next = NEXT_RUN) => out.push({ code, text, next });
+  const disagree = (code: PlaceCode, text: string, next: string) => out.push({ code, text, next, apart: true });
   const check = (id: string) => d.checks.find((c) => c.id === id);
   const bad = (id: string) => check(id)?.status !== "ok";
   const seen = lastSeen({ r, decision: d, deep }, now);
@@ -147,9 +159,13 @@ function missing({ r, decision: d, deep }: Car, now: Date): Need[] {
   if (!r.listing) add("listing", "The free check of its listing couldn't run");
   for (const g of d.gates ?? []) {
     if (SPEC.has(g.id) && g.state === "pending") add("spec", g.text, g.next ?? NEXT_RUN);
-    if (g.state === "conflict") add("conflict", g.text, g.next ?? "Ask the seller which record is right");
+    if (g.state === "conflict") disagree("conflict", g.text, g.next ?? "Ask the seller which record is right");
   }
-  if (d.price.doubt || d.price.unsettled || d.price.twoSellers) add("price-open", d.price.doubt ?? d.price.note ?? "Its price isn't settled", "Ask for the cash price, itemized");
+  // A summary on its page that names another VIN is another car's (a recommended one's, often): it proves nothing here.
+  const own = (r.vin ?? r.car.vin ?? "").toUpperCase();
+  if (own && [r, ...(r.merged ?? [])].some((x) => x.car.history?.vin && x.car.history.vin.toUpperCase() !== own)) disagree("conflict", "A history summary on its page is for another VIN", "Its page is read again");
+  if (d.price.doubt || d.price.twoSellers) disagree("price-open", d.price.doubt ?? d.price.note ?? "Two sellers list it", "Ask why the same VIN is listed twice");
+  else if (d.price.unsettled) add("price-open", d.price.note ?? "Its price isn't settled", "Ask for the cash price, itemized");
   if (bad("fees")) add("fees", "The dealer's fee isn't stated", "Its page is read again for it");
   // Under his nationwide policy its own title rule decides (a loan, who holds the title, how old the report may be).
   const paper = d.gates?.find((g) => g.id === "title");
@@ -169,7 +185,13 @@ function missing({ r, decision: d, deep }: Car, now: Date): Need[] {
   return out;
 }
 
-/** What's still open about a car he can look at: the most important first. Never a reason to hide it, always said. */
+/** Open questions that keep a car out of "look": no qualifying accident record, no price to compare with, a deep check that isn't finished. */
+const PROOF = new Set<PlaceCode>(["accidents-open", "price-unknown", "deep-open"]);
+/** `deep-open` covers two things: a part that never ran (holds it) and a question it raised (said on the row). */
+const unfinished = (n: Need) => PROOF.has(n.code) && (n.code !== "deep-open" || n.next !== SETTLE);
+const SETTLE = "Settle it with the seller";
+
+/** What's still open about a car that has everything above: the most important first. Never a reason to hide it, always said. */
 function open({ r, decision: d, deep }: Car, now: Date): Need[] {
   const out: Need[] = [];
   if (d.accident.state !== "none") out.push({ code: "accidents-open", text: d.accident.state === "stale" ? d.accident.text : "Accident history unconfirmed", next: "Every search looks for a dated report" });
@@ -177,16 +199,19 @@ function open({ r, decision: d, deep }: Car, now: Date): Need[] {
   // What a photo may show is a guess, so it comes after what no record says.
   for (const t of deep?.photoSigns?.look ?? []) out.push({ code: "wear", text: t, next: "Look at it before you agree on a price" });
   if (moneyOnly(deep) === "better-car") out.push({ code: "better-car", text: "Its deep check found a stronger car", next: "Compare them in its report" });
-  if (r.tier == null || r.typical == null) out.push({ code: "price-unknown", text: "Price uncertain: too few similar cars", next: "It's compared again as similar cars are found" });
+  // Under his nationwide policy the value gate compares what it costs at home; else the price model does.
+  const value = d.gates?.find((g) => g.id === "value");
+  if (value ? value.state === "pending" : r.tier == null || r.typical == null) out.push({ code: "price-unknown", text: "Price uncertain: too few similar cars", next: "It's compared again as similar cars are found" });
   const damage = d.gates?.find((g) => g.id === "accidents" && g.state === "pending");
   if (damage && d.accident.state === "none") out.push({ code: "accidents-open", text: damage.text, next: damage.next ?? NEXT_RUN });
   for (const g of d.gates ?? []) if ((g.state === "pending" || (g.state === "fail" && g.id === "value")) && !SPEC.has(g.id) && !["offer", "title", "accidents"].includes(g.id)) out.push({ code: "policy-open", text: g.text, next: g.next ?? NEXT_RUN });
   const s = deepState(deep, r.price, now, r.car.miles, null);
   // "Asking $13,295" alone only repeats the price: what's open about it is that its price check hasn't run, said below.
-  if (s.state === "open") out.push(...s.open.filter((t) => !/^Asking \$[\d,]+(?: \+ \$[\d,]+ dealer fee)?$/.test(t)).map((text): Need => ({ code: "deep-open", text, next: "Settle it with the seller" })));
+  if (s.state === "open") out.push(...s.open.filter((t) => !/^Asking \$[\d,]+(?: \+ \$[\d,]+ dealer fee)?$/.test(t)).map((text): Need => ({ code: "deep-open", text, next: SETTLE })));
   if (s.state === "partial") out.push(...s.missing.filter((m) => m !== "its price check").map((m): Need => ({ code: "deep-open", text: `Its deep check still needs ${m}`, next: DEEP_RUN })));
-  // Last: it waits until everything else is known (./deep-plan), which is the order of things and not a gap in this car.
-  if (deep?.done?.priced === false) out.push({ code: "deep-open", text: "Its full price check hasn't run", next: "That runs once its accident history is known" });
+  // Last: it waits until everything else is known (./deep-plan), which is the order of things and not a gap in this car. It
+  // doesn't hold one either: its price is already judged against the cars his searches read, and this is a second opinion on it.
+  if (deep?.done?.priced === false) out.push({ code: "price-check", text: "Its full price check hasn't run", next: cleanRecord(d) ? "A later search runs it" : "That runs once its accident history is known" });
   return out;
 }
 
@@ -207,6 +232,15 @@ export function asksTooMuch(r: Reviewed, d: Decision): boolean {
  * once NHTSA matched its VIN, whether it's the hybrid. Versions more than 5 MPG apart say nothing, so none is given.
  */
 export function mpgOf(r: Reviewed): { low: number; high: number } | null {
+  const had = rated.get(r);
+  if (had !== undefined) return had;
+  const m = readMpg(r);
+  rated.set(r, m);
+  return m;
+}
+/** Its rating is looked up in a long list, and one page asks several times for the same car. */
+const rated = new WeakMap<Reviewed, { low: number; high: number } | null>();
+function readMpg(r: Reviewed): { low: number; high: number } | null {
   const own = r.buyer?.spec.mpg;
   const all = own ? null : variantsFor({ year: r.car.year, make: r.car.make ?? null, model: r.car.model, trim: r.car.trim }).variants.filter((v) => v.hybrid !== "electric");
   const sure = r.flags.some((f) => f.text === VIN_MATCH_TEXT) && r.car.hybrid != null;
@@ -220,7 +254,7 @@ const LIGHT_USE = 10_000;
 const FRUGAL = 38;
 /** Close enough to see in a day without a hotel. */
 const NEAR = 150;
-/** What's concretely good about it, best first, each from a number on file. None: it isn't worth his time yet. */
+/** What's concretely good about it, best first, each from a number on file. Said on its row; having none never hides a car. */
 export function strengthsOf(r: Reviewed, more: { away?: number | null } = {}): string[] {
   const mpg = mpgOf(r)?.low ?? null;
   const share = r.typical ? (r.below ?? 0) / r.typical : 0;
@@ -244,6 +278,24 @@ export function hasTitle(d: Decision): boolean {
 /** Its title is on record and nothing known rules it out: worth asking NHTSA about its VIN, whatever its price. */
 export const titledLead = (d: Decision) => hasTitle(d) && (d.behind ?? d).outcome !== "excluded" && d.code !== "gone";
 
+/** At this many miles a car has its own part of every list, under the others: a place to put it, not a forecast of its life. */
+export const HIGH_MILES = 200_000;
+/** A dated record of this VIN, by a named company, says no accidents were reported. Nothing else counts as one. */
+export const cleanRecord = (d: Decision) => d.accident.state === "none" && d.accident.providers.length > 0;
+/** Needs that are a doubt about the car or the sale, not a piece that's missing. */
+const HOLDS = new Set<PlaceCode>(["review", "lien", "conflict", "records-unread", "vin"]);
+
+/** Which small group an investigated car is shown in (`Place.group`). `d`: the decision behind "not confirmed lately". */
+function groupOf(r: Reviewed, d: Decision, needs: Need[], titled: boolean): Group | null {
+  // A price far under the others is a reason to check the title first. With no accidents on record that's the one thing missing; with nothing on record it's a warning.
+  const risky = d.code === "title-risk" || r.titleRisk;
+  if (needs.some((n) => n.apart || (HOLDS.has(n.code) && !(d.code === "title-risk" && n.text === d.reason)))) return null;
+  if (cleanRecord(d)) return "pending";
+  if (risky || r.maybeSold || r.stop || !r.car.miles || needs.some((n) => n.code === "link")) return null;
+  // Not judged dear: a fair price or better, or too few cars like it to say. The second is said on its row and listed apart.
+  return titled || r.tier !== "overpay" ? "unconfirmed" : null;
+}
+
 export function placeOf(x: Car, now: Date): Place {
   const { r, deep } = x;
   // "Not confirmed lately" is decided before everything else about a car, so what's behind it is read here: its page may
@@ -251,7 +303,11 @@ export function placeOf(x: Car, now: Date): Place {
   const behind = x.decision.behind;
   const d: Decision = behind ? { ...x.decision, ...behind } : x.decision;
   const titled = hasTitle(d);
-  const place = (section: Section, needs: Need[]): Place => ({ section, needs, titled, titleSaid: d.title.state === "seller" });
+  const place = (section: Section, needs: Need[]): Place => ({
+    section, needs, titled, titleSaid: d.title.state === "seller",
+    group: section === "investigating" ? groupOf(r, d, needs, titled) : null,
+    apart: section === "investigating" && (d.accident.state === "conflict" || needs.some((n) => n.apart)),
+  });
   // Only the decision itself makes a pick. With nothing else behind it, what's left is that one reason: its price, or that no search has seen it lately.
   if (x.decision.outcome === "best") return place("best", []);
   const out = (code: PlaceCode, text = d.reason): Place => place("excluded", [{ code, text, next: "Nothing to do" }, ...missing(x, now)]);
@@ -266,13 +322,14 @@ export function placeOf(x: Car, now: Date): Place {
   if (d.outcome === "review" && d.code !== "deep-against") return place("investigating", [{ code: "review", text: d.reason, next: d.action }, ...needs]);
   // The rule that a deep check against the car holds it stands, unless it was only about the money.
   if (d.deep.state === "against" && !money) return place("investigating", [{ code: "review", text: "The deep check advises against it", next: "Open its deep check" }, ...needs]);
-  if (needs.length) return place("investigating", needs);
+  if (needs.length) return place("investigating", [...needs, ...open(x, now).filter((n) => unfinished(n) && n.code !== "deep-open")]);
   const rest = open(x, now);
   if (x.decision.code === "not-confirmed") rest.push({ code: "not-confirmed", text: "The searches haven't shown it for a day; its own page still does", next: NEXT_RUN });
   const dear = asksTooMuch(r, d);
   const value = dear ? d.gates?.find((g) => g.id === "value" && g.state === "fail")?.text : undefined;
   if (dear || money === "price") return place("waiting", [{ code: "overpriced", text: value ?? (dear ? "Asks more than three quarters of the cars like it" : "Asks more than its deep check found it's worth"), next: "Its price is checked every search" }, ...rest.filter((n) => n.text !== value)]);
-  if (!strengthsOf(r).length) return place("investigating", [{ code: "no-strength", text: "Nothing about it stands out yet", next: "It's compared again every search" }, ...rest]);
+  // What holds it is said first; a strength or a low price never stands in for any of it.
+  if (rest.some(unfinished)) return place("investigating", [...rest.filter(unfinished), ...rest.filter((n) => !unfinished(n))]);
   return place("look", rest);
 }
 
@@ -284,5 +341,5 @@ export function placeOf(x: Car, now: Date): Place {
 export function awaitsLook(r: Reviewed, d: Decision, now: Date, deep?: DeepShown, others?: Reviewed[]): boolean {
   const p = placeOf({ r, decision: d, deep, others }, now);
   // Reading its page is part of the check: its fee, which of its two prices holds and whether it's still there may be what it finds out.
-  return p.section === "investigating" && p.titled && p.needs.some((n) => n.code === "research") && p.needs.every((n) => n.code === "research" || n.code === "fees" || n.code === "not-confirmed" || (n.code === "price-open" && !d.price.doubt && !d.price.twoSellers));
+  return p.section === "investigating" && p.titled && p.needs.some((n) => n.code === "research") && p.needs.every((n) => n.code === "research" || n.code === "fees" || n.code === "not-confirmed" || PROOF.has(n.code) || (n.code === "price-open" && !d.price.doubt && !d.price.twoSellers));
 }

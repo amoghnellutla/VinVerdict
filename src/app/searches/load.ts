@@ -2,22 +2,23 @@ import "server-only";
 import { marketCounts } from "@/lib/market/store";
 import { cleanDays } from "@/lib/patient/history";
 import { NO_PREFS } from "@/lib/patient/prefs";
-import { boardView, placeAndCost } from "@/lib/searches/board-view";
+import { boardView } from "@/lib/searches/board-view";
 import { deepLookup } from "@/lib/searches/deep-lookup";
 import { auditLines, auditOf } from "@/lib/profile/audit-report";
 import { NO_FACTS } from "@/lib/profile/facts";
 import { underPause } from "@/lib/profile/guard-store";
 import { factsWith, PARTS, type ProfileParts } from "@/lib/profile/parts";
 import { isProfileSearch, policyFor } from "@/lib/profile/policy";
-import { inPolicyOrder } from "@/lib/profile/pick-order";
 import { profileBoard, type ProfileBoard, type ProfileInput } from "@/lib/profile/view";
 import { optionsOf } from "@/lib/searches/car-options";
 import { lookView, type Target } from "@/lib/searches/look";
+import { lookAudit, type LookAuditInput } from "@/lib/searches/look-report";
+import { whereOf } from "@/lib/searches/look-where";
 import type { LookView } from "@/lib/searches/look-types";
 import type { SavedSearch } from "@/lib/searches/match";
 import type { Grouped } from "@/lib/searches/best";
 import { checkPicks } from "@/lib/searches/pick-check";
-import { runView } from "@/lib/searches/run-view";
+import { listingKey, runView } from "@/lib/searches/run-view";
 import { boardTargets } from "@/lib/searches/target";
 import type { Board } from "@/lib/searches/standing";
 import { deepAnswers, reviewActive, rulesOnce, runsOnce } from "./board-data";
@@ -31,8 +32,12 @@ export async function loadBoard(searches: SavedSearch[]) {
   const deepOf = deepLookup(deep.values());
   const rules = mine?.rules ? { noAccidents: mine.rules.noAccidents, cleanTitle: mine.rules.cleanTitle } : null;
   // The newest run report's log of what could be bought each day: the PC carries it from run to run.
+  const prefs = mine?.patient ?? NO_PREFS;
+  // What the PC has in line for a check, from its newest report that carries the list: nothing else may be called queued.
+  const line = runs.ok ? runs.value.find((x) => x.report.recover?.length)?.report.recover ?? [] : [];
+  const queued = new Set(line.filter((x) => x.state === "queued" || x.state === "running").map((x) => listingKey(x.url)));
   const choices = runs.ok ? runs.value.find((x) => x.report.choices?.length)?.report.choices ?? [] : [];
-  return { items, deep, deepOf, now, rules, policy, guard, target: boardTargets((x: Grouped) => items.find((i) => i.search.id === x.search.id)?.rule?.() ?? null), view: boardView({ searches, items, deepOf, deepRead: runs.ok && !!mine, rules, now, policy, patient: { prefs: mine?.patient ?? NO_PREFS, choices: cleanDays(choices) } }) };
+  return { items, deep, deepOf, now, rules, policy, guard, queued, where: whereOf(items, prefs, now), target: boardTargets((x: Grouped) => items.find((i) => i.search.id === x.search.id)?.rule?.() ?? null), view: boardView({ searches, items, deepOf, deepRead: runs.ok && !!mine, rules, now, policy, patient: { prefs, choices: cleanDays(choices) } }) };
 }
 
 /**
@@ -73,18 +78,19 @@ export { LOOK_ON } from "@/lib/searches/look-flag";
 /**
  * "Have a look" and the lists under it, from the very decisions the board above it shows (lib/searches/look): nothing is
  * read or judged again, so they can't disagree about a car. `next`: when the next search is due, when that's known.
- * `target`: the price a car that asks too much would pass at, by its own search's rule (lib/searches/target).
+ * `target`: the price a car that asks too much would pass at, by its own search's rule (lib/searches/target). Its order is
+ * the same with and without the nationwide policy (lib/searches/look-rank).
  */
 export function lookOf(b: Awaited<ReturnType<typeof loadBoard>>, next: string | null = null, target: (x: Grouped) => Target | null = b.target): LookView {
-  const zips = new Map(b.items.map((i) => [i.search.id, i.zip]));
-  return lookView({
-    decided: b.view.groups.every, now: b.now, next, target, ...(b.policy ? { order: inPolicyOrder } : {}),
-    where: (x) => {
-      const { place, away } = placeAndCost(x.r, zips.get(x.search.id) ?? null);
-      return { place, away, delivered: x.r.buyer?.money?.delivered.low ?? null };
-    },
-  });
+  return lookView({ decided: b.view.groups.every, now: b.now, next, target, where: b.where, queued: b.queued });
 }
+
+/**
+ * have-a-look-audit.md for the board as it stands (lib/searches/look-report), for whoever keeps the coverage report: pass it
+ * the last one's `state`, the PC's line and when the low-budget search last read a page. Read only.
+ */
+export const lookAuditOf = (b: Awaited<ReturnType<typeof loadBoard>>, more: Pick<LookAuditInput, "code" | "was" | "tasks" | "recovered" | "budget">) =>
+  lookAudit({ decided: b.view.groups.every, now: b.now, where: b.where, queued: b.queued, data: "the live board", ...more });
 
 /** The board for a page that isn't the board (lib/searches/standing): null when it can't be read, so nothing gets praised. */
 export async function boardOrNull(searches: SavedSearch[] | null): Promise<Board | null> {
