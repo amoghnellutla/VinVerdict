@@ -21,6 +21,7 @@ from unittest.mock import patch
 os.environ["VV_COLLECTOR_HOME"] = tempfile.mkdtemp(prefix="vv-collector-test-")
 os.environ.pop("VV_DEEP", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
 
 CFG = {"key": "vvc_secret", "base": "http://localhost"}
@@ -567,7 +568,7 @@ class WholeRun(Base):
         self.v.op_searches = lambda p: {"searches": [s]}
         self.v.op_script = lambda p: {"script": "x"}
         self.v.op_dealers = lambda p: {"searches": [{"name": "Camry", "search": 1, "ran": True, "note": "1 read", "checked": 1, "kept": []}]}
-        with browser(), patch.object(ac, "reach", lambda cfg: {"searches": [s]}), patch.object(ac, "CL_SITES", []), patch.object(ac, "SITES", []), patch.object(ac, "FB_HUBS", []), \
+        with browser(), patch.object(ac, "reach", lambda cfg: {"searches": [s]}), patch.object(ac, "CL_SITES", []), patch.object(ac, "CL_MORE", []), patch.object(ac, "SITES", []), patch.object(ac, "FB_HUBS", []), \
                 patch.object(ac, "market_queue", lambda z: []), patch.object(ac, "train_weekly", lambda s: None), patch.object(ac, "notify", lambda *a: None):
             return ac.run("hidden")
 

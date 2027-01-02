@@ -21,6 +21,7 @@ from pathlib import Path
 os.environ["VV_COLLECTOR_HOME"] = tempfile.mkdtemp(prefix="vv-collector-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
 import profile_jobs as pj  # noqa: E402
 import traverse as tv  # noqa: E402

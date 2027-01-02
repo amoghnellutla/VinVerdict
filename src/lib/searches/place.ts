@@ -280,6 +280,8 @@ export const titledLead = (d: Decision) => hasTitle(d) && (d.behind ?? d).outcom
 
 /** At this many miles a car has its own part of every list, under the others: a place to put it, not a forecast of its life. */
 export const HIGH_MILES = 200_000;
+/** A lower-mileage car: checked ahead of its turn (./deep-plan) and the only kind in "Check these first" (./look). */
+export const LEAD_MILES = 130_000;
 /** A dated record of this VIN, by a named company, says no accidents were reported. Nothing else counts as one. */
 export const cleanRecord = (d: Decision) => d.accident.state === "none" && d.accident.providers.length > 0;
 /** Needs that are a doubt about the car or the sale, not a piece that's missing. */

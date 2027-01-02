@@ -25,6 +25,7 @@ os.environ["VV_COLLECTOR_HOME"] = HOME.name
 # These tests count pages by hand: a run of 30 and 20, whatever the collector's own numbers are.
 os.environ.update(VV_PROFILE_PAGES="30", VV_PROFILE_LISTINGS="20")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
 import profile_jobs as pj  # noqa: E402
 

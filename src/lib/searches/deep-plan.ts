@@ -14,7 +14,7 @@ import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision } from "./
 import { listedKey, resting, type Ledger } from "./listed";
 import { closedSite } from "./closed-pages";
 import { LOOK_ON } from "./look-flag";
-import { awaitsLook } from "./place";
+import { awaitsLook, LEAD_MILES } from "./place";
 import { byCarKey, TOO_CHEAP, titleDoubt, titleOpen, type Reviewed } from "./review";
 import { listingKey } from "./run-view";
 import { milesBetween, type Point } from "@/lib/geo/distance";
@@ -126,7 +126,6 @@ export const asksTitle = (r: Reviewed, d: Decision): boolean => d.code === "titl
  * them, and 5 had ever been checked. Being checked never makes one a pick.
  */
 export const LEADS_A_DAY = 6;
-export const LEAD_MILES = 130_000;
 export const leadOffer = (r: Reviewed, d: Decision): boolean =>
   d.outcome === "checking" && !!vinOfCar(r) && !r.maybeSold && !r.titleRisk && !r.stop && r.car.miles != null && r.car.miles > 0 && r.car.miles <= LEAD_MILES && (r.tier === "great" || r.tier === "good" || r.tier === "fair") && !r.flags.some((f) => f.level === "stop");
 /** Fewer miles first, by 25,000s, and the better price among those alike. */

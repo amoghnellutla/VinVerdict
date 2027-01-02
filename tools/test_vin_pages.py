@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 os.environ["VV_COLLECTOR_HOME"] = tempfile.mkdtemp(prefix="vv-collector-test-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
 
 A, B = "https://www.cargurus.com/Cars/listing/1", "https://www.cargurus.com/Cars/listing/2"

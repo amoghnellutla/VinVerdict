@@ -16,7 +16,7 @@ import { evidenceRev, freeReport, type Decision } from "./eligibility";
 import { inLookOrder, nextLike, orderWords, pairWords, rankAll, type Ranked } from "./look-rank";
 import type { HistoryCheck, LookRow, LookView, OtherOffer, RecordRow } from "./look-types";
 import { sourceOf } from "./match";
-import { asksTooMuch, cleanRecord, hasTitle, HIGH_MILES, lastSeen, mpgOf, placeOf, strengthsOf, type Group, type Need, type Place, type PlaceCode, type Section } from "./place";
+import { asksTooMuch, cleanRecord, hasTitle, HIGH_MILES, LEAD_MILES, lastSeen, mpgOf, placeOf, strengthsOf, type Group, type Need, type Place, type PlaceCode, type Section } from "./place";
 import { byCarKey, sameSeller, sellerMessage, sourceName, type Reviewed } from "./review";
 import { listingKey, reportHref } from "./run-view";
 import { holdsUntil } from "./until";
@@ -42,9 +42,8 @@ export const RANK: Record<Section, number> = { best: 0, look: 1, waiting: 2, inv
 const GROUP: Record<Group, number> = { pending: 0, unconfirmed: 1 };
 /** Never "great" or "good": those are words for a deal, and this car isn't one yet. */
 const PRICE = { great: "Under a typical price", good: "Under a typical price", fair: "Fair price", overpay: "Overpriced" } as const;
-/** "Check these first": at most this many, and none with more miles than this. The deep-check line means the same cars (./deep-plan `LEAD_MILES`, `leadOffer`). */
+/** "Check these first": at most this many, and none with more miles than this. The deep-check line means the same cars (`LEAD_MILES` in ./place, `leadOffer` in ./deep-plan). */
 export const FIRST = 5;
-export const LEAD_MILES = 130_000;
 /** Scores this close are as good as equal: then a car whose report is one tap away comes first. */
 const NEAR_EQUAL = 3;
 const n = (x: number) => x.toLocaleString("en-US");

@@ -34,7 +34,7 @@ class Run(tt.Base):
         fake = mock.MagicMock()
         local = lambda site: f"{self.home}/list?" + urllib.parse.urlencode({"site": site, "max_price": 20000})  # noqa: E731
         self.camry = {"id": 1, "name": "Civic", "make": "Honda", "model": "Civic", "zip": "66952", "minYear": 2014, "maxYear": 2018, "maxPrice": 20000}
-        for k, v in {"api": self.api, "Window": lambda *a: win, "Status": mock.MagicMock(), "PhotoMemory": mock.MagicMock(), "pause": lambda: None, "market_queue": lambda z: [], "CL_SITES": [], "FB_HUBS": ["nyc"],
+        for k, v in {"api": self.api, "Window": lambda *a: win, "Status": mock.MagicMock(), "PhotoMemory": mock.MagicMock(), "pause": lambda: None, "market_queue": lambda z: [], "CL_SITES": [], "CL_MORE": [], "FB_HUBS": ["nyc"],
                      "site_url": lambda s, site: local(site), "fb_url": lambda s, hub: local("facebook"), "read_history": lambda *a: None, "map_point": lambda *a: None, "expand_fb": lambda *a: None, "best_opens": lambda *a: [], "SITE_HOME": {},
                      "deep_checks": lambda *a, **k: [], "work_first": lambda *a: None, "work_sync": lambda *a: None, "work_verify": lambda *a: None, "recheck_plan": lambda *a: [], "recheck_listings": lambda *a, **k: [], "send_checks": lambda *a: None,
                      "digest_send": lambda *a: "", "train_weekly": lambda *a: "", "write_report": lambda *a: None, "notify": lambda *a: None, "mark_on_page": lambda *a: None, "fb_logged_in": lambda *a: False, "PAGE_LOG": self.log.append}.items():
