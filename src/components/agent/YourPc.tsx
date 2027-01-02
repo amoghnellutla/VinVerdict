@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { askPcAction, pcCommandAction, pcStateAction, type PcState } from "@/app/actions/agent";
 import type { PcAsk, PcStatus } from "@/lib/agent/status";
-import { LiveAudit } from "./LiveAudit";
 
 /**
  * "Your PC": whether the PC is on, whether a search is running and when the next one is, with Run now, Snooze and
@@ -119,8 +118,6 @@ export function YourPc({ compact = false }: { compact?: boolean }) {
   }
 
   const pc = state.pc;
-  // A search speaks for itself, and only while it runs: between runs nothing says the PC is off, and it takes no requests.
-  if (pc.byRun) return compact || !pc.live ? null : <LiveAudit live={pc.live} seenAt={pc.seenAt} />;
   const l = lines(pc);
   const off = !pc.online;
   return (

@@ -156,15 +156,10 @@ LIVE = live_audit.Off()
 
 
 def live_start(started: float) -> None:
-    """Starts it with a search. Without its address it still watches and writes down; only his phone doesn't see it live."""
+    """Starts it with a search."""
     global LIVE
     try:
-        cfg = load(CONFIG, None) or {}
-        try:
-            send = live_audit.sender(cfg["key"], api(cfg, {"op": "agent_config"}, timeout=20)) if cfg.get("key") else None
-        except Exception:
-            send = None
-        LIVE = live_audit.LiveAudit(HOME, started, page_closed, listing_site, send).begin()
+        LIVE = live_audit.LiveAudit(HOME, started, page_closed, listing_site, version=collector_version()).begin()
     except Exception as e:
         LIVE = live_audit.Off()
         print(f"Live auditor: {type(e).__name__} (the search goes on)")

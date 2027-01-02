@@ -3,7 +3,6 @@ Run: .venv\\Scripts\\python tools/test_live_audit.py (its browser pages are made
 import json
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
@@ -167,22 +166,57 @@ class Kept(Base):
         self.now += 6 * 3600
         return before
 
-    def test_a_trouble_is_open_until_the_same_place_was_tried_three_times_without_it(self):
-        book = lambda: json.loads((self.home / "live-book.json").read_text(encoding="utf-8"))["issues"]["fewer-cars|cargurus"]  # noqa: E731
-        bad = ("fewer-cars", "cargurus")
-        self.run_with(bad)
-        self.assertEqual(self.run_with(bad)[bad]["runs"], 1)  # "seen in 1 run before"
-        self.assertEqual(book()["runs"], 2)
+    BAD, KEY = ("fewer-cars", "cargurus"), "fewer-cars|cargurus"
+
+    def book(self):
+        return json.loads((self.home / "live-book.json").read_text(encoding="utf-8"))
+
+    def state(self):
+        return la.state_of(self.book()["issues"][self.KEY])
+
+    def fix(self):
+        self.assertTrue(la.note_fix(self.home, self.KEY, "waits for the cards", "abc1234", time.strftime("%Y-%m-%d_%H%M", time.localtime(self.now - 3600))))
+
+    def test_a_fix_is_solved_only_when_three_later_runs_prove_it_at_the_same_place(self):
+        self.run_with(self.BAD)
+        self.assertEqual(self.run_with(self.BAD)[self.BAD]["runs"], 1)
+        self.fix()
+        self.assertEqual(self.state(), "being proved")
         for _ in range(5):
             self.run_with(visit=TC)  # CarGurus wasn't opened: that proves nothing
-        self.assertNotIn("fixed", book())
+        self.assertEqual(self.state(), "being proved")
+        self.assertIn("## Solved and proved (0)", la.report(self.book()))
         for _ in range(3):
             self.run_with()
-        self.assertIn("fixed", book())
-        self.assertIn("## Open (0)", (self.home / "live-issues.md").read_text(encoding="utf-8"))
-        self.assertTrue(self.run_with(bad)[bad]["fixed"])  # his phone says it's back
-        self.assertTrue(book()["back"])
-        self.assertIn("came back", (self.home / "live-issues.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.state(), "solved")
+        self.assertIn("Fix abc1234: waits for the cards. Clean runs since: 3 of 3.", la.report(self.book()))
+
+    def test_a_fix_that_didnt_hold_opens_the_case_again_and_is_kept_as_failed(self):
+        self.run_with(self.BAD)
+        self.fix()
+        self.run_with()
+        self.run_with(self.BAD)
+        self.assertEqual(self.state(), "open")
+        self.assertIn("This fix didn't hold: abc1234", la.report(self.book()))
+        self.fix()
+        [self.run_with() for _ in range(3)]
+        self.assertEqual(self.state(), "solved")
+        self.run_with(self.BAD)  # solved, and back
+        self.assertEqual(self.state(), "open")
+        self.assertIn("came back", la.report(self.book()))
+
+    def test_what_goes_away_by_itself_is_never_called_solved(self):
+        self.run_with(self.BAD)
+        [self.run_with() for _ in range(3)]
+        self.assertEqual(self.state(), "passed")
+        self.assertIn("## Solved and proved (0)", la.report(self.book()))
+
+    def test_a_run_on_the_code_before_the_fix_judges_nothing(self):
+        self.run_with(self.BAD)
+        la.note_fix(self.home, self.KEY, "x", "abc", time.strftime("%Y-%m-%d_%H%M", time.localtime(self.now + 3600)))
+        self.run_with(self.BAD)  # started before the PC had the fix
+        self.assertEqual(self.state(), "being proved")
+        self.assertFalse(la.note_fix(self.home, "no-cars|nowhere", "x", "abc"))
 
     def test_a_killed_run_is_closed_by_the_next_one(self):
         a = self.audit()
@@ -197,52 +231,49 @@ class Kept(Base):
         self.assertIn("Reading listing 4 of 9", issues["cut-short|run"]["detail"])
 
 
-class Beat(Base):
-    def test_the_status_always_fits_and_keeps_the_worst(self):
+class Told(Base):
+    """What reaches whoever fixes it: serious trouble at once, and a case file with the evidence at the end."""
+
+    def inbox(self):
+        return [json.loads(x) for x in (self.home / "audit-inbox.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_serious_trouble_is_told_at_once_and_only_once(self):
         a = self.audit()
-        a.step("é" * 200, "ü" * 300)
-        for i, code in enumerate(la.ISSUES):
-            a.issue(code, f"site-with-a-long-name-{i}", "x" * 300)
-            a._say("cargurus", "ö" * 60)
-        st = a.status()
-        self.assertLessEqual(len(json.dumps(st, ensure_ascii=False).encode()), la.STATUS_MAX)
-        self.assertEqual(st["live"]["bad"][0][0], "stop")
-        self.assertEqual(len(st["live"]["bad"]) + st["live"]["more"], len(la.ISSUES))
+        for _ in range(5):
+            a.sent({"op": "add", "search": 14, "items": [{"u": CG}]}, {"error": "HTTP 500"}, 50)
+        a.visit(CG, CG, 403, 50)  # the site's own doing: in the case file, not an alarm
+        self.assertEqual([(r["event"], r["code"], r["where"]) for r in self.inbox()], [("trouble", "not-saved", "cargurus")])
+        a.end()
+        self.assertEqual(self.inbox()[-1]["event"], "case-ready")
+        self.assertEqual({k: self.inbox()[-1][k] for k in ("stop", "fix", "watch")}, {"stop": 0, "fix": 1, "watch": 1})
 
-    def test_it_beats_while_the_run_works_and_says_the_end(self):
-        got, seen = [], threading.Event()
-        with patch.object(la, "BEAT", 0.05):
-            a = la.LiveAudit(self.home, time.time(), send=lambda s: (got.append(s), seen.set(), [])[2]).begin()
-            self.assertTrue(seen.wait(5))
+    def test_the_case_file_holds_what_led_to_it(self):
+        a = self.audit()
+        a.book["usual"]["cargurus|camry||abc"] = [30, 28, 33, 30]
+        a.step("Camry Hybrid: CarGurus")
+        a.visit(CG, CG, 200, 900)
+        a.record(self.record("cargurus", 0))
+        a.end()
+        text = (self.home / "runs" / f"case-{a.run}.md").read_text(encoding="utf-8")
+        for x in ("key `no-cars|cargurus`", "usually about 30", "During: Camry Hybrid: CarGurus", "collect.ts", '"kind": "visit"', "maxPrice=15000"):
+            self.assertIn(x, text)
+
+    def test_a_clean_run_says_so_and_raises_no_alarm(self):
+        a = self.clean_run()
+        a.end()
+        self.assertEqual([r["event"] for r in self.inbox()], ["case-ready"])
+        self.assertIn("Nothing wrong was found.", (self.home / "runs" / f"case-{a.run}.md").read_text(encoding="utf-8"))
+
+    def test_silence_is_noticed_while_it_lasts(self):
+        a = self.audit()
+        with patch.object(la, "TICK", 0.02):
+            a.begin()
+            self.now += la.QUIET + 5
+            end = time.time() + 5
+            while not (self.home / "audit-inbox.jsonl").exists() and time.time() < end:
+                time.sleep(0.02)
             a.end()
-        self.assertTrue(got[0]["running"])
-        self.assertFalse(got[-1]["running"])
-        self.assertTrue(got[-1]["live"]["done"])
-        n = len(got)
-        time.sleep(0.2)
-        self.assertEqual(len(got), n)  # nothing between runs
-
-    def test_the_key_never_leaves_and_his_phones_request_is_answered(self):
-        calls = []
-
-        class Res:
-            def __init__(self, body): self.body = body
-            def read(self): return self.body
-            def __enter__(self): return self
-            def __exit__(self, *a): return False
-
-        def fake(req, timeout):
-            calls.append((req.full_url, req.data.decode()))
-            return Res(b'[{"id": 7, "kind": "run", "arg": null}]' if "agent_beat" in req.full_url else b"")
-
-        send = la.sender("my-key", {"url": "https://abc.supabase.co", "key": "public"})
-        with patch.object(la.urllib.request, "urlopen", fake):
-            self.assertEqual(len(send({"v": "run"})), 1)
-        self.assertEqual([u.rsplit("/", 1)[1] for u, _ in calls], ["agent_beat", "agent_done"])
-        self.assertIn('"p_ok": false', calls[1][1])
-        self.assertNotIn("my-key", str(calls))
-        for bad in ({}, {"url": "https://evil.example.com", "key": "x"}, {"url": "http://abc.supabase.co", "key": "x"}, {"url": "https://abc.supabase.co.evil.com", "key": "x"}):
-            self.assertIsNone(la.sender("k", bad))
+        self.assertEqual(self.inbox()[0]["code"], "stuck")
 
 
 class RealBrowser(Base):
