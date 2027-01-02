@@ -27,6 +27,7 @@ os.environ.update(VV_PROFILE_PAGES="30", VV_PROFILE_LISTINGS="20")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
+import live_audit as la  # noqa: E402
 import profile_jobs as pj  # noqa: E402
 
 HOUR = 3600
@@ -769,6 +770,14 @@ class CraigslistTowns(unittest.TestCase):
             ("Camry &amp; more", "$6 490", "Montreal", "Roxboro", "QC"), ("2015 Camry", "$9,000", "", "Coeur d'Alene", "ID")]))]
         self.assertEqual([g[2] for g in got], ["Coquitlam, BC", "Pleasanton, CA", "Roxboro, QC", "Coeur d'Alene, ID"])
         self.assertEqual(got[1][3], "Call 510-256-3207")
+
+    def test_a_full_page_without_its_towns_is_told(self):
+        rows = [(f"201{i % 9} Camry {i}", "$9,000", "here", "Reno", "NV") for i in range(30)]
+        self.assertEqual(ac.cl_cards(self.page(rows)).without_town(), 0)
+        gone = self.page(rows).replace("itemListElement", "items")
+        self.assertEqual((ac.cl_cards(gone).without_town(), len(ac.cl_cards(gone))), (30, 30))
+        self.assertEqual(ac.cl_cards(self.page(rows[:5]).replace("itemListElement", "items")).without_town(), 0)
+        self.assertIn("no-towns", la.ISSUES)
 
     def test_a_town_is_never_guessed(self):
         alike = ac.cl_cards(self.page([("2014 Camry", "$9,000", "", "Vancouver", "WA"), ("2014 Camry", "$9,000", "", "Vancouver", "BC"), ("2016 Camry", "$8,000", "here", "", "")]))

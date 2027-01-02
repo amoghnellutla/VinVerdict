@@ -60,6 +60,7 @@ ISSUES: dict[str, tuple[str, str, str]] = {
     "cars-not-read": ("fix", "Cars on the page couldn't be read.", "The reader in collect.ts misses this card layout."),
     "count-mismatch": ("fix", "The cars counted on a page don't add up.", "extracted + skipped + unread should equal the cards on the page (coverage record)."),
     "filters-changed": ("fix", "The site changed or dropped the search's filters.", "The address's filters for this site are out of date."),
+    "no-towns": ("fix", "Cards came without the town the car is in.", "Craigslist's list for search engines changed (cl_places in auto_collect.py): cars abroad can't be told apart without it."),
     "nothing-fits": ("watch", "None of a page's cars fit the search.", "The search may be showing other cars than it asks for."),
     "model-missed": ("fix", "A site was asked for one of the nationwide list's models and gave none of it.", "The site may file the model under another name: see `sites` in src/lib/profile/seeds.ts."),
     "not-saved": ("fix", "Cars were read but not saved.", "VinVerdict refused or didn't answer the save: see the detail."),

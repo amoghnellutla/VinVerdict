@@ -528,7 +528,11 @@ def _unhtml(x: str) -> str:
 class ClCards(list):
     """A plain page's cards. `boxes`: the results on the page, counted without reading them; `twice`: the same post again."""
 
-    boxes, twice, refused = 0, 0, None
+    boxes, twice, refused, towns = 0, 0, None, 0
+
+    def without_town(self) -> int:
+        """Cards without their town, when that's most of a full page: Craigslist's list of places is no longer read."""
+        return len(self) - self.towns if len(self) >= 20 and self.towns * 2 < len(self) else 0
 
 
 def cl_places(page_html: str) -> dict[tuple[str, str], str]:
@@ -573,7 +577,9 @@ def cl_cards(page_html: str) -> list[dict]:
             continue
         seen.add(u)
         # The town Craigslist knows comes before the seller's own words for it.
+        # (a page without most of them is told: `without_town`)
         place, said = places.get((parts["title"], re.sub(r"\D", "", parts.get("price", ""))), ""), parts.get("location", "")
+        out.towns += bool(place)
         out.append({"u": u, "t": "\n".join(x for x in (parts["title"], parts.get("price", ""), place, said if said != place else "") if x)})
     return out
 
@@ -666,7 +672,10 @@ def _cl_read(url: str) -> tuple[list[dict], bool]:
         raise
     if "This IP has been automatically blocked" in body:
         raise ClLimited("blocked")
-    return cl_cards(body), there and "cl-static-search-results" in body
+    cards = cl_cards(body)
+    if (n := cards.without_town()):
+        LIVE.issue("no-towns", "craigslist", f"{n} of {len(cards)} cards")
+    return cards, there and "cl-static-search-results" in body
 
 
 # ---- Seeing the plain reads (Amogh 2026-12-15: "i am not able to see what it is viewing everything i should be able
