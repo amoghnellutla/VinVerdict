@@ -156,6 +156,48 @@ class RunOrder(unittest.TestCase):
         market = [self.page("market", "web", "cargurus", 9)]
         self.assertEqual(ac.run_order(his, [], market), his + market)
 
+
+class AskLess(unittest.TestCase):
+    """What the logs to 2027-01-02 showed, and what a run does about it."""
+
+    def test_one_page_after_a_refusal_then_one_more_for_each_run_that_went_well(self):
+        st = {}
+        self.assertEqual(ac.truecar_most(st), ac.TRUECAR_PAGES)
+        seen = []
+        for refused, read in ((True, 1), (False, 1), (False, 0), (False, 2), (False, 3), (True, 0)):
+            ac.truecar_went(st, refused, read)
+            seen.append(ac.truecar_most(st))
+        self.assertEqual(seen, [1, 2, 2, 3, 3, 1])
+        for odd in ("9", True, -4, None, 99):
+            self.assertIn(ac.truecar_most({"truecar_most": odd}), (1, ac.TRUECAR_PAGES))
+
+    def test_a_page_that_never_has_a_car_for_him_waits_longer_and_is_still_read(self):
+        st = {"done": {"14|web|carvana": 1000.0, "14|fb|nyc": 1500.0}}
+        for _ in range(ac.NONE_FIT - 1):
+            ac.page_fit(st, "14|web|carvana", 24, 0)
+        self.assertEqual(ac.page_due(st, "14|web|carvana"), 1000.0)
+        ac.page_fit(st, "14|web|carvana", 0, 0)  # a page that showed no cars at all proves nothing
+        self.assertEqual(ac.page_due(st, "14|web|carvana"), 1000.0)
+        ac.page_fit(st, "14|web|carvana", 24, 0)
+        self.assertEqual(ac.page_due(st, "14|web|carvana"), 1000.0 + ac.NONE_FIT_WAIT)
+        self.assertEqual(ac.page_due(st, "14|fb|nyc"), 1500.0)
+        ac.page_fit(st, "14|web|carvana", 24, 1)
+        self.assertEqual(ac.page_due(st, "14|web|carvana"), 1000.0)
+
+    def test_over_two_weeks_every_page_is_read_and_the_empty_ones_give_their_places_away(self):
+        st, now, reads = {"done": {}, "none_fit": {"0|web|carvana": ac.NONE_FIT, "1|web|carvana": ac.NONE_FIT}}, 1_000_000.0, {}
+        keys = [f"{i}|web|{x}" for i in range(3) for x in ac.SITES] + [f"{i}|fb|{h}" for i in range(3) for h in ac.FB_HUBS]
+        for _ in range(56):
+            for k in sorted(keys, key=lambda k: ac.page_due(st, k))[:30]:
+                st["done"][k] = now
+                reads.setdefault(k, []).append(now)
+                now += 1
+            now += 6 * 3600 - 30
+        gaps = {k: max(b - a for a, b in zip(v, v[1:])) / 3600 for k, v in reads.items()}
+        self.assertEqual(len(reads), len(keys))
+        self.assertLessEqual(max(gaps.values()), 36)
+        self.assertLess(len(reads["0|web|carvana"]), len(reads["2|web|carvana"]) * 0.6)
+
 if __name__ == "__main__":
     unittest.main()
 

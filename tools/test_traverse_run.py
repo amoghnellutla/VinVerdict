@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import sys
+import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -125,6 +126,33 @@ class Whole(Run):
         self.assertEqual((end["state"], end["stop"], bool(end["nextRetry"])), ("partial", "http-429", True))
         self.go_run()
         self.assertEqual(len(self.sent("autotrader")), 67)
+
+    def test_truecar_refusing_its_page_2_is_not_asked_again_this_run(self):
+        self.go_run()
+        self.sites["truecar"].fail[2] = (403, "no", {})
+        self.go_run()
+        self.assertEqual((self.sites["truecar"].asked, self.sent("truecar")), ([2], []))
+        self.assertEqual(json.loads(ac.STATE.read_text(encoding="utf-8"))["truecar_most"], 1)
+
+    def test_the_coverage_report_and_the_live_auditor_take_every_record_whole(self):
+        got = []
+        kept = ac.coverage.RunCoverage.log
+        with mock.patch.object(ac, "PAGE_LOG", None), mock.patch.object(ac.coverage.RunCoverage, "log", lambda c, r: (got.append(r), kept(c, r))[1]):
+            ac.cover_begin(time.time())
+            ac.live_start(time.time())
+            try:
+                self.go_run()
+                troubles = {k: v["detail"] for k, v in ac.LIVE.found.items()}
+            finally:
+                ac.cover_end()
+                ac.live_end()
+        self.assertGreater(len(got), 8)
+        self.assertFalse([k for k in troubles if k[0] in ("count-mismatch", "out-of-order", "not-saved")], troubles)
+        bad = {(r["kind"], r["source"], *b) for r in got if (b := ac.coverage.clean(r)[1])}
+        self.assertEqual(bad, set())
+        self.assertNotIn("Coverage report:", self.out)
+        u = "https://www.autotrader.com/cars-for-sale/vehicle/712345678?x=1"
+        self.assertEqual(ac.coverage.offer_id(ac.listing_key(u)), tv.offer_id(u))
 
     def test_a_reader_that_breaks_leaves_the_old_way(self):
         with mock.patch.object(tv.Reader, "_walk", side_effect=RuntimeError("x")):

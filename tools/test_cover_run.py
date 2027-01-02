@@ -94,7 +94,7 @@ class CoverRun(unittest.TestCase):
         ac.cover_end()
         r = self.report()
         low, rest = (next(x for x in r["lanes"] if x["lane"] == k) for k in ("budget", "nationwide"))
-        self.assertEqual((r["nationwide"], r["nation"]["worker"], r["nation"]["reach"], low["state"], rest["state"]), ("on", "finished", "partial", "pages-read", "pages-read"))
+        self.assertEqual((r["nationwide"], r["nation"]["worker"], r["nation"]["reach"], low["state"], rest["state"]), ("on", "finished", "partial", "partial", "partial"))  # its pages now leave records: they say how far each search got
         self.assertEqual(low["planned"]["planned"] + rest["planned"]["planned"], 60)
         self.assertTrue(low["offers"]["submitted"] and rest["offers"]["submitted"])
         cl = next(x for x in r["nation"]["waits"] if x["id"] == "craigslist")["regions"]

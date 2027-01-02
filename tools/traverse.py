@@ -346,21 +346,26 @@ KEYS = "(hs) => hs.map((h) => { try { const u = new URL(h); return window.__vvKe
 MORE = r"^\s*(?:(?:show |view |see |load )?more(?: [\w.]+)? (?:results|listings|cars|vehicles)|load more|show more)\s*$"
 
 
+READER_MOST = 400  # cards the page reader hands over at a time
+
+
 def extract(page, script: str, pid: str) -> tuple[list[dict], list[dict], bool]:
     """
-    The page reader's answer for this page only: (cards, cards left out with why, whether it said so itself). What an
-    earlier page left is cleared first and the answer carries the id it was asked under. A reader from an older VinVerdict
-    doesn't know the id: its answer is taken the old way, from the address it would have opened.
+    The page reader's answer for this page only: (cards, cards left out with why, whether it may have stopped at its own
+    limit with more on the page). What an earlier page left is cleared first and the answer carries the id it was asked
+    under. Past READER_MOST it's asked again for the rest. A reader from an older VinVerdict doesn't know the id and can't
+    be asked again: its answer is taken the old way, from the address it would have opened.
     """
+    over: list = []
     items, left, have = [], [], {}
     for _ in range(12):
-        page.evaluate("(q) => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; window.__vv = null; window.__vvOut = null; window.__vvId = q.id; window.__vvHave = q.have; window.__vvMax = 400; window.__vvPhotos = true; }", {"id": pid, "have": have})
+        page.evaluate("(q) => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; window.__vv = null; window.__vvOut = null; window.__vvId = q.id; window.__vvHave = q.have; window.__vvMax = q.most; window.__vvPhotos = true; }", {"id": pid, "have": have, "most": READER_MOST})
         page.evaluate(script)
         out = page.evaluate("() => window.__vvOut || null")
         if not out:
             sent = page.evaluate("() => window.__vv || null")
             got = json.loads(urllib.parse.unquote(sent.split("#collect=", 1)[1])).get("items", []) if isinstance(sent, str) and "#collect=" in sent else []
-            return [i for i in got if isinstance(i, dict) and isinstance(i.get("u"), str)], [], False
+            return [i for i in got if isinstance(i, dict) and isinstance(i.get("u"), str)], [], len(got) >= READER_MOST
         if out.get("id") != pid:
             return [], [], False
         new = [i for i in out.get("items") or [] if isinstance(i, dict) and isinstance(i.get("u"), str)]
@@ -370,7 +375,7 @@ def extract(page, script: str, pid: str) -> tuple[list[dict], list[dict], bool]:
         if not over or not new:
             break
         have.update({i["u"]: 1 for i in new})
-    return items, [{**x, "t": year_first(x.get("t") or "")} for x in left], True
+    return items, [{**x, "t": year_first(x.get("t") or "")} for x in left], bool(over)
 
 
 def year_first(t: str) -> str:
@@ -549,6 +554,7 @@ class Walk:
         self.expected: int | None = None
         self.pager = self.none = self.guess = False
         self.off = None                 # a filter the cards don't keep
+        self.cut = False                # the page reader stopped at its own limit, with cars left on the page
         self.saved_at = None
         self.cursor: str | None = None
 
@@ -686,7 +692,7 @@ class Reader:
         pid = f"{self.n}-{fingerprint(self.page.url)}"
         for _ in range(3):
             boxes, how = self._here(w)
-            items, left, _known = extract(self.page, self.script, pid)
+            items, left, cut = extract(self.page, self.script, pid)
             again, _ = self._here(w)
             if self._sign(again) == self._sign(boxes):
                 break
@@ -764,6 +770,7 @@ class Reader:
             except Exception as e:
                 print(f"  couldn't save a page: {type(e).__name__}")
                 saved = "failed"
+        w.cut = w.cut or (cut and bad > 0)
         if saved == "failed":
             status, stop = "partial", "save-failed"
         elif filters.startswith("mismatch"):
@@ -915,6 +922,11 @@ class Reader:
 
     # -- the end
     def _ended(self, w: Walk, step: dict) -> tuple[str, str]:
+        """How a list with nothing left to press ended. Cars the reader's own limit left on a page are never an end."""
+        state, why = self._end_shown(w, step)
+        return ("partial", "cap") if w.cut and state in ("complete", "end-unknown-total") else (state, why)
+
+    def _end_shown(self, w: Walk, step: dict) -> tuple[str, str]:
         """Nothing left to press: whether that is the end, from what the page shows."""
         have, t = len(w.ids - w.paid) + w.others, w.total
         last = step["pager"] and (step["off"] or (step["active"] is not None and step["last"] is not None and step["active"] >= step["last"]))
@@ -1057,7 +1069,7 @@ class Reader:
                 state, why = self._ended(w, step)
                 self._finished(w, state, why)
                 return state, why
-            if w.total["kind"] == "exact" and len(w.ids - w.paid) + w.others >= w.total["n"] and go["how"] == "more":
+            if w.total["kind"] == "exact" and len(w.ids - w.paid) + w.others >= w.total["n"] and go["how"] == "more" and not w.cut:
                 self._finished(w, "complete", "end")
                 return "complete", "end"
             if go["how"] != "more" and (self._opened() >= self.src.a_turn or not self.budget.take(key)):

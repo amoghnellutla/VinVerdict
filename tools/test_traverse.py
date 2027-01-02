@@ -419,6 +419,21 @@ class OnePage(Base):
         end = self.go(site)
         self.assertEqual((end["state"], end["distinct"], end["cards"], len(self.store)), ("complete", 437, 437, 437))
 
+    def test_400_cards_is_the_readers_limit_and_never_the_end(self):
+        """AutoTempest's market pages, each "400 cars" (2026-12): a reader that can't be asked for the rest says it stopped short."""
+        end = self.go(Site(list(range(437)), size=500), script=OLD_SCRIPT, job=self.job("cards"))
+        self.assertEqual((end["state"], end["stop"], end["distinct"], end["cards"]), ("partial", "cap", 400, 437))
+        end = self.go(Site(list(range(400)), size=500), script=OLD_SCRIPT, job=self.job("cards"))
+        self.assertEqual((end["state"], end["distinct"]), ("complete", 400))
+        # The old way of reading a page goes past it too, and says so when it can't.
+        type(self).site = Site(list(range(900)), size=900)
+        self.page.goto(f"{self.home}/list?make=honda")
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(len({i["u"] for i in ac.collect_page(self.page, SCRIPT)}), 900)
+            self.assertEqual(said.getvalue(), "")
+            self.assertEqual(len(ac.collect_page(self.page, OLD_SCRIPT)), 400)
+        self.assertIn("first 400", said.getvalue())
+
     def test_photos_without_prices_and_cards_that_say_nothing(self):
         site = Site(list(range(20)), size=30)
         site.extra = lambda n: ("", card(100, price="Call for price") + card(101, price="See price") + f'<li class="card"><a href="{url(102)}"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="60" height="40"></a></li>'
