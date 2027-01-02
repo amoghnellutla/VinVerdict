@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createSupabase: async () => ({
     rpc: async (fn: string, args: never) => (st.rpcs.push(fn), fn) &&
       fn === "collector_searches" ? { data: [{ id: 1, name: "Camry", make: "Toyota", model: "Camry", hybrid: true, min_year: 2013, max_year: 2017, max_price: 15_000, seller: "all", clean_title: false, zip: "08540", active: true, last_dealer_run: st.lastDealers }], error: null }
-        : fn === "collector_found" ? (st.foundFails ? { data: null, error: { message: "timeout" } } : { data: st.rows, error: null })
+        : fn === "collector_found" || fn === "collector_found_urls" ? (st.foundFails ? { data: null, error: { message: "timeout" } } : { data: st.rows, error: null })
           : fn === "collector_add" ? (st.saved.push(args), { data: 0, error: null })
           : fn === "collector_rules" && st.rules ? st.rules : { data: null, error: { message: "not here" } },
   }),
@@ -148,7 +148,7 @@ it("Auto.dev's feed is only counted until it's switched on: nothing saved, nothi
   st.lastDealers = ago(2);
   const of = (searches: { note: string }[]) => searches.filter((x) => x.note.startsWith("Dealer feed"));
   const { searches } = await ask({ op: "dealers", search: 1 });
-  expect(of(searches)).toEqual([{ search: 1, name: "Camry", ran: false, deals: [], note: `Dealer feed (Auto.dev, only counted for now): 20 read, 1 fit, 1 not seen before (2015 Camry Hybrid $9,500 ${vin(77).slice(-6)}).` }]);
+  expect(of(searches)).toEqual([{ search: 1, name: "Camry", ran: false, source: "autodev", why: "feed-only-counted", deals: [], note: `Dealer feed (Auto.dev, only counted for now): 20 read, 1 fit, 1 not seen before (2015 Camry Hybrid $9,500 ${vin(77).slice(-6)}).` }]);
   expect(searches).toHaveLength(2);
   expect(st.saved).toEqual([]);
   st.foundFails = true;

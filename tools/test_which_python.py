@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
 
 VENV = Path("C:/VinVerdict/.venv/Scripts/python.exe")

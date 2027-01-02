@@ -18,12 +18,13 @@ import { BestBoard } from "@/components/searches/BestBoard";
 import { LookBoard } from "@/components/searches/LookBoard";
 import { ProfileBoard } from "@/components/searches/ProfileBoard";
 import { LastRunCard } from "@/components/searches/LastRunCard";
+import { SearchedSummary } from "@/components/searches/SearchedSummary";
 import { YourPc } from "@/components/agent/YourPc";
 import { carsStarters } from "@/lib/assistant/cars";
 import { askedCars } from "@/lib/assistant/cars-from";
-import { placeAndCost } from "@/lib/searches/board-view";
 import { emptyBest } from "@/lib/searches/look";
-import { genRowsOnce } from "./board-data";
+import { searchedView } from "@/lib/searches/run-lanes";
+import { genRowsOnce, runsOnce } from "./board-data";
 import { loadBoard, loadLastRun, loadProfile, LOOK_ON, lookOf } from "./load";
 
 export const metadata: Metadata = { title: "Auto search" };
@@ -57,6 +58,9 @@ async function Searches() {
       </Suspense>
       <section aria-label="Your PC">
         <YourPc />
+        <Suspense fallback={null}>
+          <Searched any={r.value.some((s) => s.active)} nation={r.value.some((s) => s.active && isProfileSearch(s))} />
+        </Suspense>
       </section>
       <Suspense fallback={null}>
         <LastRuns searches={r.value} />
@@ -120,11 +124,18 @@ async function BestSoFar({ searches }: { searches: SavedSearch[] }) {
   const board = await loadBoard(searches);
   const profile = await loadProfile(searches, undefined, board);
   const look = LOOK_ON ? lookOf(board, profile?.board.scan.next ?? null) : null;
-  const zips = new Map(board.items.map((i) => [i.search.id, i.zip]));
-  const ask = <AskCars starters={carsStarters(askedCars(board.view.groups.every, board.now, (x) => placeAndCost(x.r, zips.get(x.search.id) ?? null)))} onAsk={askCarsAction} />;
-  const under = <>{ask}{look && <LookBoard view={look} onWatch={watchAction} />}</>;
+  const ask = <AskCars starters={carsStarters(askedCars(board.view.groups.every, board.now, board.where))} onAsk={askCarsAction} />;
+  // What he came for first, the question box under it.
+  const under = <>{look && <LookBoard view={look} onWatch={watchAction} />}{ask}</>;
   if (profile) return <ProfileBoard b={profile.board} look={look ? { board: under, none: emptyBest(look) } : undefined} />;
   return <div className="space-y-6"><BestBoard view={board.view} none={look && emptyBest(look)} />{under}</div>;
+}
+
+/** What each search covered, and whether one is missing: from the stored runs and the clock, so it's said with the PC off. */
+async function Searched({ any, nation }: { any: boolean; nation: boolean }) {
+  const runs = await runsOnce();
+  // Nothing is claimed while the runs can't be read: the run card below says so.
+  return any && runs.ok ? <SearchedSummary view={searchedView(runs.value, new Date(), nation)} /> : null;
 }
 
 /**

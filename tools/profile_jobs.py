@@ -5,14 +5,19 @@ tools/test_profile_jobs.py can play hundreds of runs.
 
 VinVerdict sends the queries and areas (op "searches", src/lib/profile/queries.ts). Each query and place is one job. A run
 reads about as many as its page budget, never all of them, and:
+- some of its pages are the budget lane's in every run (Turns.cheap): the searches up to the discovery price ($4,000 unless
+  VinVerdict says another), private sellers first. That price only says where to look: it rules no car out;
 - two in three of its pages go to the jobs that waited longest and the states read longest ago, whatever they gave
   before; the rest to the ones that gave the most cars priced well under their model's middle asking price;
 - every job it planned ends as read, failed, refused or left, and the ones left are first in line in the next run;
 - a site that refuses is left alone as long as it asks (Retry-After), else 6, 12, 24, then 48 hours. A refusal, an empty
   page or a timeout is never news about a car.
+That a run got through its list (`worker`) and how much of it was really read (`reach`) are two things, said apart.
 """
+import copy
 import math
 import re
+import statistics
 import time
 import urllib.parse
 from datetime import datetime, timezone
@@ -24,14 +29,36 @@ WEB = ("autotempest", "autotrader", "autolist")
 # TrueCar blocks quick visits (spread_truecar): one page a run, so only the body queries; AutoTempest shows its cars too.
 SITE_LIMIT = {"truecar": 1}
 # Cards at which a site's list was cut short, so the job is split by model year next time.
-CUT_AT = {"craigslist": 330, "autotrader": 95}
+CUT_AT = {"craigslist": 300, "autotrader": 95}
 CUT_ANY = 395
 SPLIT_MOST = 4
 BACKOFF = (6, 12, 24, 48)
 LINE_DAYS = 10
 # Listing pages opened on one site in a run (the same as VinVerdict's own re-checks: lib/searches/listed-plan).
-SITE_PAGES = 4
+SITE_PAGES = 15
 LINE_MOST = 3000
+# The budget lane's share: one Craigslist area in eight, two browser pages in fifteen (at least one in all), one listing
+# page in five, and three times the room for new cars an ordinary page gets (only a saved car is ever compared).
+LANE_AREAS = 8
+LANE_PAGES = (2, 15)
+LANE_OF = 30
+LANE_OPENS = 5
+LANE_ROOM = 3
+# Pages a Craigslist area gets a run. One each took 12 runs to get round the country however many browser pages there were
+# (2027-01-02). So they double after each run Craigslist answered to the end, until every search is read, and halve after it
+# refuses: what it bears is found out, not guessed. The same for the browser's sites (`site_most`), each by its own answers.
+EACH_START = {"craigslist": 1}
+SITE_START = 10
+# Sources tried one after another when none of the lane's planned pages could be read.
+LANE_SPARE = 6
+# The cars he searches for by name already: the lane opens the others first.
+FAVORITES = ("accord", "camry")
+# A "price" under this is a down payment or a placeholder nearly every time: the lane keeps no place for it.
+CASH_LEAST = 1000
+# How a list's reading ended, for the ones that may be called read to the end.
+TO_END = ("complete", "end-unknown-total")
+# How far ahead the next turns are worked out.
+AHEAD = 60
 
 
 # ---- Slots ----------------------------------------------------------------------------------------------------------
@@ -86,9 +113,29 @@ def queries_of(profile: dict) -> list[dict]:
     return out
 
 
+def budget_of(profile: dict) -> dict | None:
+    """What VinVerdict sent for the budget lane, checked: {max, models, words, except}. An older VinVerdict sends none: the lane is then its low-price searches alone."""
+    b = profile.get("budget")
+    if not isinstance(b, dict) or not _num(b.get("maxPrice")) or b["maxPrice"] < 1000:
+        return None
+    strs = lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else []  # noqa: E731
+    return {"max": b["maxPrice"], "models": strs(b.get("models")), "words": [w for w in map(strs, b["words"] if isinstance(b.get("words"), list) else []) if w],
+            "except": [plain(x) for x in strs(b.get("except"))] or list(FAVORITES)}
+
+
+def plain(x) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(x).lower())
+
+
+def is_low(q: dict) -> bool:
+    """A search with a highest price and no lowest one."""
+    return _num(q.get("maxPrice")) is not None and q.get("minPrice") is None
+
+
 def jobs_of(profile: dict, splits: dict | None = None) -> list[dict]:
-    """Every job: {key, kind ("web", "cl", "fb"), site, hub, q, states}. A job whose list was cut short is several, by years."""
+    """Every job: {key, kind ("web", "cl", "fb"), site, hub, q, states, lane ("budget", "nationwide")}. A job whose list was cut short is several, by years."""
     qs, out = queries_of(profile), []
+    budget = budget_of(profile)
     regions = [r for r in profile.get("regions") or [] if isinstance(r, dict) and isinstance(r.get("hub"), str) and re.fullmatch(r"[a-z]+", r["hub"])]
 
     def add(kind: str, site: str, hub: str, q: dict, states: list) -> None:
@@ -98,19 +145,34 @@ def jobs_of(profile: dict, splits: dict | None = None) -> list[dict]:
             # A new model year joins the newest part by itself.
             y1 = q["maxYear"] if [y0, y1] == parts[-1] else y1
             key = base if len(parts) == 1 else f"{base}#{y0}"
-            out.append({"key": key, "base": base, "kind": kind, "site": site, "hub": hub, "q": {**q, "minYear": y0, "maxYear": y1}, "states": states})
+            out.append({"key": key, "base": base, "kind": kind, "site": site, "hub": hub, "q": {**q, "minYear": y0, "maxYear": y1}, "states": states, "lane": "budget" if is_low(q) else "nationwide"})
+
+    def turns(kind: str, site: str, hub: str, name: str, models: list, states: list, **more) -> None:
+        """One job that asks for the next of `models` each time."""
+        key = f"{site}|{hub}|{name}"
+        out.append({"key": key, "base": key, "kind": kind, "site": site, "hub": hub, "q": models[0], "models": models, "states": states, "lane": "nationwide", **more})
+
+    # The lane's own: on Craigslist the models he doesn't search by name, from private sellers; on Facebook one such model at a time.
+    low = next((q for q in qs if q["kind"] == "body" and is_low(q)), None)
+    names, each = [], []
+    if budget and low:
+        names = [{"id": f"budget-names-{k}", "kind": "words", "hybrid": None, "minYear": low["minYear"], "maxYear": low["maxYear"], "minPrice": None, "maxPrice": budget["max"], "words": w, "seller": "private"} for k, w in enumerate(budget["words"], 1)]
+        each = [{**q, "id": f"budget-{q['id']}", "minPrice": None, "maxPrice": budget["max"]} for q in qs if q["kind"] == "model" and q["id"] in budget["models"]]
 
     for q in qs:
         if q["kind"] in ("model", "body"):
             for site in WEB + (("truecar",) if q["kind"] == "body" else ()):
                 add("web", site, f"{site} {q['id']}", q, [])
-    for r in regions:
+    for n, r in enumerate(regions):
         states = [x for x in r.get("states") or [] if isinstance(x, str) and re.fullmatch(r"[A-Z]{2}", x)]
         if r.get("kind") == "cl":
             for q in qs:
                 # Each area's words and body searches; a hybrid is found by its model's name.
                 if q["kind"] == "words" or (q["kind"] == "body" and not q.get("hybrid")):
                     add("cl", "craigslist", r["hub"], q, states)
+            if names:
+                # Each area starts at another set, so a run asks for many different models.
+                turns("cl", "craigslist", r["hub"], "budget", names, states, lane="budget", first=n)
         elif r.get("kind") == "fb":
             for q in qs:
                 if q["kind"] == "body":
@@ -118,7 +180,9 @@ def jobs_of(profile: dict, splits: dict | None = None) -> list[dict]:
             # One more job a hub, which asks for the next model each time.
             models = [q for q in qs if q["kind"] == "model"]
             if models:
-                out.append({"key": f"facebook|{r['hub']}|models", "base": f"facebook|{r['hub']}|models", "kind": "fb", "site": "facebook", "hub": r["hub"], "q": models[0], "models": models, "states": states})
+                turns("fb", "facebook", r["hub"], "models", models, states)
+            if each:
+                turns("fb", "facebook", r["hub"], "budget", each, states, lane="budget", first=n)
     return out
 
 
@@ -136,7 +200,7 @@ def url_of(job: dict, zip_: str = "66952") -> str:
     if site == "craigslist":
         # Craigslist's "a|b|c": a title with any of them. No lowest price: a floor would hide the cheapest cars.
         return f"https://www.craigslist.org/search/area/{job['hub']}?" + enc({
-            "cat": "cta", **({"query": "|".join(f'"{w}"' if " " in w else w for w in q["words"])} if q["kind"] == "words" else {"auto_bodytype": 8}),
+            "cat": "cto" if q.get("seller") == "private" else "cta", **({"query": "|".join(f'"{w}"' if " " in w else w for w in q["words"])} if q["kind"] == "words" else {"auto_bodytype": 8}),
             "min_auto_year": y0, "max_auto_year": y1, **some(min_price=lo, max_price=hi), "sort": "date"})
     if site == "facebook":
         base = f"https://www.facebook.com/marketplace/{job['hub']}/"
@@ -163,10 +227,30 @@ def url_of(job: dict, zip_: str = "66952") -> str:
     raise ValueError(site)
 
 
+MONEY = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d{3,6})(?![\d,]*\d)")
+# The words that make an amount something else than the price to pay, right after it or right before it.
+PART_AFTER = re.compile(r"^\s*(?:(?:dollars?|cash|total|only|as|is|the|a|your|low|min(?:imum)?)\s+)*(?:down(?: ?payments?)?\b(?!\s*(?:from|to)\b)|dn\b|deposit\b|(?:de\s+)?enganche\b|to drive\b|drives? (?:it|you)\b|gets? you\b|(?:/|per|a|an)\s*(?:mo|month|wk|week|bi)|monthly\b|weekly\b|off\b|discount\b|/\s*(?:mo|wk))", re.I)
+PART_BEFORE = re.compile(r"(?:\bdown ?payments?|\b(?:money|cash) down|\bdeposits?|\benganche|\bdown\s*[:=]|\bpayments?|\bmonthly|\bsave|\bdiscount)\s*(?:(?:of|is|are|only|just|as low as|from|starting at|required|de|desde)\s*|[:=]\s*)*$", re.I)
+
+
 def price_of(t: str) -> float:
-    """A card's first price, to send a page's cheapest cars first; one with none goes last."""
-    m = re.search(r"\$\s?(\d{1,3}(?:,\d{3})+|\d{3,6})", t or "")
-    return float(m.group(1).replace(",", "")) if m else math.inf
+    """A card's first price, to send a page's cheapest cars first; one with none goes last. A down payment, a deposit, a
+    monthly payment or an amount off is never the price (VinVerdict's own reading is lib/profile/cash)."""
+    t, used = t or "", 0  # `used`: the words up to here are already another amount's
+    for m in MONEY.finditer(t):
+        line = t.rfind("\n", 0, m.start()) + 1
+        after = PART_AFTER.match(t[m.end():m.end() + 40].split("\n")[0])
+        if after:
+            used = m.end() + after.end()
+        elif not PART_BEFORE.search(t[max(line, used, m.start() - 50):m.start()]):
+            return float(m.group(1).replace(",", ""))
+    return math.inf
+
+
+def part_price(t: str, price) -> bool:
+    """Whether a card's words say `price` is a down payment or the like, and not what the car costs."""
+    said = [float(m.group(1).replace(",", "")) for m in MONEY.finditer(t or "")]
+    return isinstance(price, (int, float)) and price in said and price_of(t) != price and not any(price_of(x) == price for x in (t or "").split("\n"))
 
 
 # ---- A run ----------------------------------------------------------------------------------------------------------
@@ -176,17 +260,22 @@ class Turns:
     def __init__(self, state: dict, profile: dict, now: float, pages: int = 30, slot: str | None = None, by: str = "pc"):
         m = state.get("profile")
         self.m = state["profile"] = m if isinstance(m, dict) else {}
-        for k in ("done", "tries", "yield", "sources", "split", "states", "line", "cursor", "cut"):
+        # "done": when a job's page was read and VinVerdict confirmed it kept it. "attempted": when it was last asked for, whatever came of it.
+        for k in ("done", "tries", "strikes", "attempted", "yield", "sources", "split", "states", "line", "cursor", "cut", "pace", "bears"):
             if not isinstance(self.m.get(k), dict):
                 self.m[k] = {}
         self.by, self.pages, self.slot = by, pages, slot
+        self.profile = profile
         self.all = jobs_of(profile, self.m["split"])
+        low = [j["q"]["maxPrice"] for j in self.all if j["lane"] == "budget"]
+        self.budget = {"max": max(low), "except": (budget_of(profile) or {}).get("except") or list(FAVORITES)} if low else None
         self.asks = profile.get("asks") if isinstance(profile.get("asks"), dict) else {}
         # The first new-car room is a guess for a server that didn't say.
         self.room = profile["room"] if _num(profile.get("room")) is not None else 100
         self.cars = {"read": 0, "saved": 0, "noRoom": 0, "ruledOut": 0, "cut": 0, "unread": 0}
         keys = {j["key"] for j in self.all}
         self.m["done"] = {k: t for k, t in self.m["done"].items() if k in keys and isinstance(t, (int, float))}
+        self.m["attempted"] = {k: t for k, t in self.m["attempted"].items() if k in keys and isinstance(t, (int, float))}
         self.m["round"] = self.m["round"] if isinstance(self.m.get("round"), (int, float)) else now
         run = self.m.get("run") if isinstance(self.m.get("run"), dict) else {}
         # The same slot again, after a crash: what's left of the same plan, not a new one.
@@ -195,6 +284,8 @@ class Turns:
             self.cars = {**self.cars, **{k: v for k, v in (run.get("cars") or {}).items() if k in self.cars and _num(v) is not None}}
         else:
             self.run = self.m["run"] = {"slot": slot, "at": now, "plan": [j["key"] for j in self.pick(now)], "end": {}, "sources": {}}
+        self.run.setdefault("ends", {})
+        self.run.setdefault("lane", {"cars": 0, "saved": 0, "noRoom": 0, "opened": 0})
         by_key = {j["key"]: j for j in self.all}
         self.todo = [by_key[k] for k in self.run["plan"] if k in by_key and k not in self.run["end"]]
 
@@ -203,24 +294,76 @@ class Turns:
         return float((self.m["sources"].get(site) or {}).get("nextRetry") or 0) > now
 
     def last(self, job: dict) -> float:
-        """When it was last tried, read or not: a page that keeps failing takes its turn like any other, not everyone's."""
+        """When it was last tried, read or not: a page that keeps failing takes its turn like any other, not everyone's. Each
+        time its turn comes it gets a second try before it goes to the back: a timeout shouldn't cost a search the round."""
+        if self.m["strikes"].get(job["key"], 0) % 2 == 1:
+            return self.m["done"].get(job["key"], 0)
         return max(self.m["done"].get(job["key"], 0), self.m["tries"].get(job["key"], 0))
 
+    def cl_each(self) -> int:
+        """Pages a Craigslist area gets a run."""
+        return self._most("craigslist", 1)
+
+    def site_most(self, site: str) -> int:
+        """Pages one of the browser's sites gets a run."""
+        return SITE_LIMIT[site] if site in SITE_LIMIT else self._most(site, SITE_START)
+
+    def _most(self, site: str, start: int) -> int:
+        n = (self.m["bears"]).get(site)
+        return max(1, min(100_000, n)) if isinstance(n, int) and not isinstance(n, bool) else start
+
+    def _bears(self) -> None:
+        """How each site took this run's pages decides its next run's."""
+        by: dict[str, list[str]] = {}
+        site = {j["key"]: j["site"] for j in self.all}
+        for k in self.run["plan"]:
+            if k in site:
+                by.setdefault(site[k], []).append(self.run["end"].get(k, "left"))
+        for name, ends in by.items():
+            now = self._most(name, EACH_START.get(name, SITE_START))
+            if "refused" in ends:
+                self.m["bears"][name] = max(1, now // 2)
+            elif sum(e == "read" for e in ends) * 10 >= len(ends) * 9:
+                self.m["bears"][name] = min(now * 2, 1_000)
+            elif ends.count("left") * 4 >= len(ends):
+                # The run's time ended first. Less is planned next time, so what comes after the nationwide search (the market
+                # pages the price check learns from) gets its turn too. Nothing is dropped: these searches are the next in line.
+                self.m["bears"][name] = max(1, now // 2)
+
     def pick(self, now: float) -> list[dict]:
-        """The run's jobs: Craigslist's areas (plain pages, one job each), then the browser's, two in three by need and the rest by promise."""
+        """The run's jobs: Craigslist's areas (plain pages, one job each), then the browser's, two in three by need and the rest by promise. The budget lane's come first in both."""
         free = [j for j in self.all if not self.resting(j["site"], now)]
         out, seen = [], set()
         areas: dict[str, list] = {}
         for j in free:
             if j["kind"] == "cl":
                 areas.setdefault(j["hub"], []).append(j)
-        # Every area gets one a run, the areas read longest ago first, in case Craigslist stops answering midway.
-        for hub in sorted(areas, key=lambda h: (max(self.last(j) for j in areas[h]), h)):
-            out.append(min(areas[hub], key=lambda j: (self.last(j), j["key"])))
+        # Every area gets one a run, the areas read longest ago first, in case Craigslist stops answering midway. One area
+        # in eight gives its turn to a budget search, the ones whose budget search waited longest.
+        hubs = sorted(areas, key=lambda h: (max(self.last(j) for j in areas[h]), h))
+        cheap = {h: min((j for j in areas[h] if j["lane"] == "budget"), key=lambda j: (self.last(j), j["key"]), default=None) for h in hubs}
+        first = sorted([h for h in hubs if cheap[h]], key=lambda h: (self.last(cheap[h]), hubs.index(h)))[:math.ceil(len(hubs) / LANE_AREAS)]
+        out += [cheap[h] for h in first]
+        for hub in hubs:
+            if hub not in first:
+                out.append(min(areas[hub], key=lambda j: (self.last(j), j["lane"] == "budget", j["key"])))
+        # Then the areas' further pages, after everyone's first: a refusal midway costs the extra ones, never an area's turn.
+        planned = {j["key"] for j in out}
+        for _ in range(self.cl_each() - 1):
+            before = len(out)
+            for hub in hubs:
+                due = [j for j in areas[hub] if j["key"] not in planned and now - self.last(j) > 20 * HOUR]
+                if due:
+                    out.append(min(due, key=lambda j: (self.last(j), j["lane"] == "budget", j["key"])))
+                    planned.add(out[-1]["key"])
+            if len(out) == before:
+                break  # nothing else is due
         web = [j for j in free if j["kind"] != "cl"]
-        waiting = sorted(web, key=lambda j: (self.last(j), j["key"]))
+        # Among equals, a site that gets one page a run goes first: its searches need a run each.
+        waiting = sorted(web, key=lambda j: (self.last(j), j["site"] not in SITE_LIMIT, j["key"]))
         # The Facebook areas of the states read longest ago.
-        far = sorted([j for j in web if j["states"]], key=lambda j: (min(self.m["states"].get(s, 0) for s in j["states"]), self.last(j), j["key"]))
+        late = lambda j: min((self.m["states"].get(s, 0) for s in j["states"]), default=0)  # noqa: E731
+        far = sorted([j for j in web if j["states"]], key=lambda j: (late(j), self.last(j), j["key"]))
         # Nothing is known of a job never read, so it comes by need; the best givers come back at most once a day.
         good = sorted([j for j in web if self.m["yield"].get(j["key"], 0) > 0 and now - self.last(j) > 20 * HOUR], key=lambda j: (-self.m["yield"][j["key"]], self.last(j), j["key"]))
         n: dict[str, int] = {}
@@ -231,7 +374,7 @@ class Turns:
             for j in rows:
                 if len(picked) >= self.pages or got >= most:
                     break
-                if j["key"] in seen or n.get(j["site"], 0) >= SITE_LIMIT.get(j["site"], self.pages) or (one_a_hub and j["hub"] in hubs):
+                if j["key"] in seen or n.get(j["site"], 0) >= self.site_most(j["site"]) or (one_a_hub and j["hub"] in hubs):
                     continue
                 seen.add(j["key"])
                 hubs.add(j["hub"])
@@ -240,23 +383,60 @@ class Turns:
                 got += 1
             return got
 
+        # The budget lane's browser pages: three in four to Facebook, where private sellers are, the rest to the big sites,
+        # each by the longest wait. With Craigslist's own budget areas a small run may have none; without them, always one.
+        # Only those go ahead of the line, however long the run is: as a share of a run without a limit they took a one-page
+        # site's only place every time, and its other searches were never read.
+        lane = min(self.pages, LANE_OF) * LANE_PAGES[0] // LANE_PAGES[1]
+        lane = min(self.pages, lane if first else max(1, lane))
+        private = sorted([j for j in web if j["lane"] == "budget" and j["kind"] == "fb"], key=lambda j: (self.last(j), late(j), j["key"]))
+        # At a site with one page a run, only the search that waited longest may have it, cheap or not: two cheap ones taking
+        # turns there kept the others out for good.
+        mine = {j["key"] for j in waiting if j["site"] not in SITE_LIMIT} | {next(j["key"] for j in waiting if j["site"] == s) for s in {j["site"] for j in waiting} & set(SITE_LIMIT)}
+        sites = sorted([j for j in web if j["lane"] == "budget" and j["kind"] == "web" and j["key"] in mine], key=lambda j: (self.last(j), j["q"]["id"], j["site"]))
+        take(private, lane - lane // 4, True)
+        take(sites, lane - len(picked))
+        take(private, lane - len(picked))
         need = self.pages - self.pages // 3
-        take(far, need // 4, True)
+        take(far, min(need // 4, max(0, need - len(picked))), True)
         take(waiting, need - len(picked))
         take(good, self.pages - len(picked))
         take(waiting, self.pages)
         return out + picked
 
+    def spare(self, now: float, skip=()) -> dict | None:
+        """One more budget search, when none of the planned ones was read and none is still to come: on a source not asked
+        yet, else the one asked least. A source that refused, or is in `skip`, is never asked again."""
+        lane = [j for j in self.all if j["lane"] == "budget"]
+        mine = [j for j in lane if j["key"] in self.run["plan"]]
+        end, added = self.run["end"], self.run.setdefault("spare", [])
+        shut = lambda j: self.resting(j["site"], now) or j["site"] in skip  # noqa: E731
+        if len(added) >= LANE_SPARE or any(end.get(j["key"]) == "read" or (j["key"] not in end and not shut(j)) for j in mine):
+            return None
+        asked = lambda site: sum(1 for j in mine if j["site"] == site and j["key"] in end)  # noqa: E731
+        planned = [k.split("|")[0] for k in self.run["plan"]]
+        left = [j for j in lane if j["key"] not in self.run["plan"] and not shut(j) and planned.count(j["site"]) < SITE_LIMIT.get(j["site"], math.inf)]
+        if not left:
+            return None
+        job = min(left, key=lambda j: (asked(j["site"]), self.last(j), j["kind"] == "web", j["key"]))
+        added.append(job["key"])
+        self.run["plan"].append(job["key"])
+        self.todo.append(job)
+        return job
+
     # -- what became of a job
     def query(self, job: dict) -> dict:
         """The job with the query it asks this time (a hub's models take turns)."""
         ms = job.get("models")
-        return job if not ms else {**job, "q": ms[int(self.m["cursor"].get(job["key"], 0)) % len(ms)]}
+        return job if not ms else {**job, "q": ms[(int(self.m["cursor"].get(job["key"], 0)) + job.get("first", 0)) % len(ms)]}
 
-    def room_now(self) -> int:
-        """How many new cars this page may add: an even share of the room left, so the first pages can't use it all."""
-        left = sum(1 for j in self.todo if j["key"] not in self.run["end"])
-        return min(100, max(0, self.room // max(1, left))) if self.room > 0 else 0
+    def room_now(self, job: dict | None = None) -> int:
+        """How many new cars this page may add: an even share of the room left, so the first pages can't use it all. A budget
+        search's share is three times as big, and never nothing while there is room: a car that isn't saved is never compared."""
+        left = [j for j in self.todo if j["key"] not in self.run["end"]]
+        low = bool(job) and job.get("lane") == "budget"
+        shares = sum(LANE_ROOM if j["lane"] == "budget" else 1 for j in left)
+        return min(100, max(int(low), self.room * (LANE_ROOM if low else 1) // max(1, shares))) if self.room > 0 else 0
 
     def _source(self, job: dict, now: float, **add) -> None:
         s = self.run["sources"].setdefault(job["site"], {"tried": 0, "read": 0, "listings": 0})
@@ -264,13 +444,17 @@ class Turns:
         for k, v in add.items():
             s[k] = s.get(k, 0) + v if isinstance(v, int) and not isinstance(v, bool) else v
         self.m["sources"].setdefault(job["site"], {})["lastAttempt"] = now
+        self.m["attempted"][job["key"]] = now
 
-    def read(self, job: dict, now: float, cards: int, got: dict | None = None) -> None:
-        """Its page was read (`cards` on it, none is an answer too when the page says so) and VinVerdict took it (`got`)."""
+    def read(self, job: dict, now: float, cards: int, got: dict | None = None, end: str | None = None) -> None:
+        """Its page was read (`cards` on it, none is an answer too when the page says so) and VinVerdict took it (`got`).
+        `end`: how the reading of its list ended ("complete", "end-unknown-total", "partial"); None when nobody checked, and
+        then the list isn't called read to its end."""
         got = got or {}
         k = job["key"]
         self.m["done"][k] = now
         self.m["tries"].pop(k, None)
+        self.m["strikes"].pop(k, None)
         for s in job["states"]:
             self.m["states"][s] = now
         if job.get("models"):
@@ -283,6 +467,11 @@ class Turns:
         self.room = max(0, self.room - added)
         for a, b in (("read", cards), ("saved", added), ("noRoom", _num(got.get("over")) or 0), ("unread", _num(got.get("unread")) or 0), ("ruledOut", sum(v for v in (got.get("out") or {}).values() if _num(v)))):
             self.cars[a] += b
+        if job.get("lane") == "budget":
+            for a, b in (("cars", cards), ("saved", added), ("noRoom", _num(got.get("over")) or 0)):
+                self.run["lane"][a] = self.run["lane"].get(a, 0) + b
+        if end:
+            self.run["ends"][k] = str(end)[:30]
         self.m["yield"][k] = round(0.5 * float(self.m["yield"].get(k, 0)) + 0.5 * self.offer(job, got.get("opens") or [], now), 3)
         if cards >= CUT_AT.get(job["site"], CUT_ANY):
             self.cars["cut"] += 1
@@ -300,6 +489,7 @@ class Turns:
     def failed(self, job: dict, now: float, why: str) -> None:
         """A timeout, an error, an address that isn't there, a page with nothing on it: tried, and nothing learned."""
         self.m["tries"][job["key"]] = now
+        self.m["strikes"][job["key"]] = self.m["strikes"].get(job["key"], 0) + 1
         self._source(job, now, why=str(why)[:100])
         self._end(job["key"], "failed")
 
@@ -330,15 +520,32 @@ class Turns:
             share = o["price"] / mid if isinstance(mid, (int, float)) and mid > 0 else 0.9
             good += share <= 0.8
             # Under half is nearly always a down payment shown as the price: last, not left out.
-            score = 1.5 if share < 0.5 else round(share, 3)
+            score = 1.5 if share < 0.5 or o.get("part") else round(share, 3)
             # Craigslist's and Facebook's cards leave out most of what their pages say. The big sites' cards say it, except
             # the VIN on nearly all of them (stored cards of Dec 25: 402 of 418), and a car with no VIN can't be checked.
             if (job["kind"] in ("cl", "fb") or o.get("n") == 1) and o["u"] not in line:
                 line[o["u"]] = {"s": score, "at": now}
+                # In the lane's price range, whichever search found it: it has places of its own (to_open). "q": its real share.
+                if self.budget and CASH_LEAST <= o["price"] <= self.budget["max"] and not o.get("part"):
+                    named = ((o.get("k") or "").split("|") + [""])[1]
+                    line[o["u"]].update(b=1, q=round(share, 3), **({"f": 1} if named in self.budget["except"] else {}))
         return good
 
+    def unpriced(self, cards: list, now: float) -> int:
+        """Cards of a car from 2010 on that name no cash price (none, "$1", only a down payment): VinVerdict can't keep one
+        by its card, so its own page is opened for the price. Nothing is guessed. Returns how many joined the line."""
+        line, n = self.m["line"], 0
+        for c in cards:
+            year = re.search(r"\b(20[1-9]\d)\b", str(c.get("t") or "").split("\n")[0])
+            if isinstance(c.get("u"), str) and c["u"] not in line and year and price_of(c.get("t") or "") == math.inf:
+                line[c["u"]] = {"s": 1.0, "at": now, "np": 1}
+                n += 1
+        return n
+
     def to_open(self, now: float, n: int, opened: set, key_of, skip=lambda u: False, site_of=None) -> list[str]:
-        """The listings to open: two in three the best priced, the rest the ones that waited longest. With `site_of`, a
+        """The listings to open: first the budget lane's one in five (other models than the two he searches by name first,
+        half by price (one under a fifth of its model's middle ask after the others) and half by wait, and one with no price on its card), then two in three of the whole the best priced,
+        and the rest the ones that waited longest. With `site_of`, a
         site gets SITE_PAGES of them; only Craigslist and Facebook get more, when places are left. A Facebook page seldom
         gives a VIN (24 of 193 opened by Dec 25) and is often the cheapest, so by price alone it would take every place, and
         a burst of pages is what a big site's bot check answers."""
@@ -357,7 +564,8 @@ class Turns:
         late = sorted(best, key=lambda u: (line[u]["at"], u))
         out: list[str] = []
         used: dict[str, int] = {}
-        for rows, upto, spare in ((best, n - n // 3, False), (late, n, False), (best, n, True)):
+
+        def fill(rows: list, upto: int, spare: bool = False) -> None:
             for u in rows:
                 site = site_of(u) if site_of else ""
                 if len(out) >= upto:
@@ -365,6 +573,15 @@ class Turns:
                 if u not in out and (not site_of or used.get(site, 0) < SITE_PAGES or (spare and site in ("craigslist", "facebook"))):
                     out.append(u)
                     used[site] = used.get(site, 0) + 1
+
+        mine = n // LANE_OPENS or min(n, 1)
+        low = sorted([u for u in best if line[u].get("b")], key=lambda u: (line[u].get("f", 0), line[u]["q"] < 0.2, line[u]["q"], line[u]["at"], u))
+        fill(low, math.ceil(mine / 2))
+        fill(sorted(low, key=lambda u: (line[u].get("f", 0), line[u]["at"], u)), mine)
+        fill([u for u in late if line[u].get("np")], min(n, len(out) + 1))
+        fill(best, n - n // 3)
+        fill(late, n)
+        fill(best, n, True)
         return out
 
     def put_back(self, url: str, now: float, site: str | None = None) -> None:
@@ -373,30 +590,164 @@ class Turns:
         if site:
             self.rest("page:" + site, now)
         if url in self.m["line"]:
-            self.m["line"][url] = {"s": 1.5, "at": now}
+            self.m["line"][url] = {**self.m["line"][url], "s": 1.5, "at": now}
+
+    def again(self, url: str, now: float) -> bool:
+        """Its page didn't open: it goes to the back of the line, twice at most. False: it leaves the line."""
+        x = self.m["line"].get(url)
+        if not x or x.get("x", 0) >= 2:
+            return False
+        self.m["line"][url] = {**x, "s": 1.5, "at": now, "x": x.get("x", 0) + 1}
+        return True
 
     def page_read(self, site: str) -> None:
         self.m["sources"].pop("page:" + site, None)
 
     def was_opened(self, url: str) -> None:
-        self.m["line"].pop(url, None)
+        x = self.m["line"].pop(url, None) or {}
+        self.run["lane"]["opened"] = self.run["lane"].get("opened", 0) + (1 if x.get("b") or x.get("np") else 0)
 
     # -- what the run says
-    def counts(self) -> dict:
-        how = list(self.run["end"].values())
+    def counts(self, lane: str | None = None) -> dict:
+        mine = {j["key"] for j in self.all if j["lane"] == lane} if lane else None
+        plan = [k for k in self.run["plan"] if mine is None or k in mine]
+        how = [self.run["end"][k] for k in plan if k in self.run["end"]]
         c = {k: how.count(k) for k in ("read", "failed", "refused")}
-        return {"planned": len(self.run["plan"]), **c, "left": len(self.run["plan"]) - sum(c.values())}
+        return {"planned": len(plan), **c, "left": len(plan) - sum(c.values()), "toEnd": sum(1 for k in plan if self.run["end"].get(k) == "read" and self.run["ends"].get(k) in TO_END)}
 
     def round(self, now: float) -> dict:
         """Where the round of all jobs is; a new one starts once every job was read since the last began."""
         read = sum(1 for j in self.all if self.m["done"].get(j["key"], 0) >= self.m["round"])
         if self.all and read == len(self.all):
             self.m["round"], self.m["rounds"], read = now, int(self.m.get("rounds") or 0) + 1, 0
+            self.m["full"] = now
         waiting = [j for j in self.all if self.m["done"].get(j["key"], 0) < self.m["round"]]
         ts = [self.m["done"][j["key"]] for j in waiting if j["key"] in self.m["done"]]
-        pace = self.counts()["read"]
-        runs = math.ceil(len(waiting) / pace) if pace else None
-        return {"total": len(self.all), "read": read, "never": len(waiting) - len(ts), "oldest": iso(min(ts)) if ts else None, "next": iso(now + runs * 6 * HOUR) if runs else None}
+        turns = self.forecast(now)["sites"]
+        return {"total": len(self.all), "read": read, "never": len(waiting) - len(ts), "oldest": iso(min(ts)) if ts else None,
+                "next": iso(max(turns.values())) if turns and None not in turns.values() else None, "full": iso(self.m.get("full"))}
+
+    def _pace(self) -> None:
+        """Once a run: how many of the pages asked of a source were really read lately, which the turns ahead go by. One
+        answer says little (a refusal is one, and the wait it asks for is counted by itself), five or more say half."""
+        if self.run.get("paced"):
+            return
+        self.run["paced"] = True
+        for site, s in self.run["sources"].items():
+            new = min(0.5, 0.1 * s["tried"])
+            self.m["pace"][site] = round((1 - new) * float(self.m["pace"].get(site, 1)) + new * s["read"] / max(1, s["tried"]), 3)
+
+    def forecast(self, now: float) -> dict:
+        """When each source's last waiting search gets its turn (`sites`) and when the budget lane's next one comes (`lane`).
+        Played forward slot by slot with the same choosing as a real run: each source's own line, its limits, how long it
+        asked to be left alone, and how many of its pages were read lately. None: not within 15 days."""
+        mark = (now, len(self.run["end"]), len(self.run["plan"]), self.m["round"])
+        if getattr(self, "_ahead", (None,))[0] == mark:
+            return self._ahead[1]
+        t = copy.copy(self)
+        t.m = {**self.m, **{k: dict(self.m[k]) for k in ("done", "tries", "strikes", "states", "bears")}}
+        t.all = jobs_of(self.profile, self.m["split"])
+        wait: dict[str, set] = {}
+        for j in t.all:
+            wait.setdefault(j["site"], set())
+            if t.m["done"].get(j["key"], 0) < t.m["round"]:
+                wait[j["site"]].add(j["key"])
+        ends: dict = {s: now for s, x in wait.items() if not x}
+        lane, due = None, {s: 0.0 for s in wait}
+        at = (int(now) // (6 * HOUR) + 1) * 6 * HOUR
+        for n in range(AHEAD):
+            if len(ends) == len(wait) and (lane or not self.budget):
+                break
+            when = at + n * 6 * HOUR
+            by: dict[str, list] = {}
+            for j in t.pick(when):
+                by.setdefault(j["site"], []).append(j)
+                lane = lane or (when if j["lane"] == "budget" else None)
+            for site, jobs in by.items():
+                if float(self.m["pace"].get(site, 1)) >= 0.9:  # it will be asked for more, as after a real run (`_bears`)
+                    t.m["bears"][site] = min(1_000, 2 * t._most(site, EACH_START.get(site, SITE_START)))
+                jobs.sort(key=lambda j: t.last(j))  # the ones that waited longest are the ones taken to be read
+                due[site] += len(jobs) * max(0.1, float(self.m["pace"].get(site, 1)))
+                reads = min(len(jobs), int(due[site] + 1e-6))
+                due[site] -= reads
+                for j in jobs[:reads]:
+                    t.m["done"][j["key"]] = when
+                    t.m["tries"].pop(j["key"], None)
+                    t.m["strikes"].pop(j["key"], None)
+                    t.m["states"].update({s: when for s in j["states"]})
+                    wait[site].discard(j["key"])
+                if not wait[site]:
+                    ends.setdefault(site, when)
+        got = {"sites": {s: ends.get(s) for s in wait}, "lane": lane}
+        self._ahead = (mark, got)
+        return got
+
+    def waits(self, now: float, lane: str | None = None, all_regions: bool = False) -> list[dict]:
+        """For each source: hours since each of its searches was last read and saved (the typical one and the longest), the
+        same for its regions, and when the last one waiting gets its turn. One never read is counted apart, never as zero."""
+        hours = lambda ts: [max(0.0, now - t) / HOUR for t in ts]  # noqa: E731
+        mid = lambda v: round(statistics.median(v), 1) if v else None  # noqa: E731
+        top = lambda v: round(max(v), 1) if v else None  # noqa: E731
+        ahead, out = self.forecast(now)["sites"], []
+        for site in sorted({j["site"] for j in self.all if lane in (None, j["lane"])}):
+            jobs = [j for j in self.all if j["site"] == site and lane in (None, j["lane"])]
+            old = hours(self.m["done"][j["key"]] for j in jobs if j["key"] in self.m["done"])
+            row = {"id": site, "jobs": len(jobs), "never": len(jobs) - len(old), "typical": mid(old), "worst": top(old), "next": iso(ahead.get(site)), "retry": iso((self.m["sources"].get(site) or {}).get("nextRetry")) if self.resting(site, now) else None}
+            hubs: dict[str, float | None] = {}
+            for j in jobs:
+                if j["kind"] != "web":
+                    hubs[j["hub"]] = max([t for t in (hubs.get(j["hub"]), self.m["done"].get(j["key"])) if t is not None], default=None)
+            if hubs:
+                there = hours(t for t in hubs.values() if t is not None)
+                line = sorted(hubs, key=lambda h: (hubs[h] or 0, h))
+                row["regions"] = {"total": len(hubs), "never": len(hubs) - len(there), "typical": mid(there), "worst": top(there), "oldest": line[:5]}
+                if all_regions:
+                    row["regions"]["last"] = {h: iso(hubs[h]) for h in line}
+            # A search that takes its models in turn is "read" with one of them: how many it has really asked for.
+            many = [j for j in jobs if j.get("models")]
+            if many:
+                row["models"] = {"total": sum(len(j["models"]) for j in many), "asked": sum(min(len(j["models"]), int(self.m["cursor"].get(j["key"], 0))) for j in many)}
+            out.append(row)
+        return out
+
+    def lane(self, now: float) -> dict | None:
+        """What the budget lane did this run. `state`: "read" (every planned page), "partial", "failed" (asked, none read),
+        "cooling-down" (every source of it asked to be left alone: `nextRetry`), or "not-run". No page read is never a success."""
+        if not self.budget:
+            return None
+        mine = [j for j in self.all if j["lane"] == "budget"]
+        keys = {j["key"] for j in mine}
+        c = self.counts("budget")
+        asked = c["read"] + c["failed"] + c["refused"]
+        rest = {s: float(self.m["sources"][s]["nextRetry"]) for s in {j["site"] for j in mine} if self.resting(s, now)}
+        cold = len(rest) == len({j["site"] for j in mine})
+        state = "read" if c["read"] and c["read"] == c["planned"] else "partial" if c["read"] else "cooling-down" if cold else "failed" if asked else "not-run"
+        last = lambda js: iso(max((self.m["done"][j["key"]] for j in js if j["key"] in self.m["done"]), default=None))  # noqa: E731
+        by: dict[str, dict] = {}
+        for k in self.run["plan"]:
+            if k in keys:
+                x = by.setdefault(k.split("|")[0], {"planned": 0, "read": 0})
+                x["planned"] += 1
+                x["read"] += self.run["end"].get(k) == "read"
+        x = self.run["lane"]
+        return {"max": self.budget["max"], "state": state, "jobs": c, "bySource": by, "cars": {k: x.get(k, 0) for k in ("cars", "saved", "noRoom", "opened")},
+                "waiting": sum(1 for v in self.m["line"].values() if v.get("b")), "noPrice": sum(1 for v in self.m["line"].values() if v.get("np")),
+                "lastSuccess": last(mine), "general": last([j for j in mine if not j["q"].get("hybrid") and not j.get("models")]), "hybrid": last([j for j in mine if j["q"].get("hybrid") and not j.get("models")]),
+                "others": last([j for j in mine if j.get("models")]),
+                "nextRetry": iso(min(rest.values())) if cold and rest else None, "next": iso(self.forecast(now)["lane"]), "waits": self.waits(now, "budget")}
+
+    def worker(self) -> str:
+        """Whether this machine got to the end of its own list: nothing about what was found there. A page left because its
+        source is closed for now was come to all the same; one left without a reason means the run was cut short."""
+        shut = {k.split("|")[0] for k, how in self.run["end"].items() if how == "refused"} | set(self.run.get("closed") or [])
+        at = self.run.get("ended") or self.run["at"]
+        cut = [k for k in self.run["plan"] if k not in self.run["end"] and k.split("|")[0] not in shut and not self.resting(k.split("|")[0], at)]
+        return "stopped" if cut else "finished"
+
+    def reach(self) -> str:
+        """How much of the planned searches was covered: "complete" only when each was read to the end of its list."""
+        c = self.counts()
+        return "none" if not c["read"] else "complete" if c["toEnd"] == c["planned"] and not self.cars["cut"] else "partial"
 
     def sources(self) -> list[dict]:
         out = []
@@ -410,20 +761,26 @@ class Turns:
                 out.append({"id": site, "tried": 0, "read": 0, "listings": 0, "lastAttempt": iso(m.get("lastAttempt")), "lastSuccess": iso(m.get("lastSuccess")), "nextRetry": iso(m["nextRetry"])})
         return out
 
-    def coverage(self, now: float) -> dict:
-        """The run report's `coverage` (src/lib/profile/coverage.ts)."""
+    def coverage(self, now: float, closed=()) -> dict:
+        """The run report's `coverage` (src/lib/profile/coverage.ts). `closed`: sources shut for this run by his other searches."""
+        self.run["closed"] = sorted(closed)
         jobs = self.counts()
+        self._pace()
         rnd = self.round(now)
-        return {"rev": 1, "by": self.by, "slot": self.slot, "state": "done" if self.by == "pc" and jobs["read"] and not jobs["left"] else "partial",
-                "states": {s: iso(t) for s, t in sorted(self.m["states"].items())}, "round": rnd, "jobs": jobs, "cars": dict(self.cars), "sources": self.sources()}
+        # "done" only when every planned page was read and saved: an older VinVerdict shows this one word.
+        return {"rev": 1, "by": self.by, "slot": self.slot, "state": "done" if self.by == "pc" and jobs["read"] and jobs["read"] == jobs["planned"] else "partial",
+                "worker": self.worker(), "reach": self.reach(), "states": {s: iso(t) for s, t in sorted(self.m["states"].items())}, "round": rnd, "jobs": jobs, "cars": dict(self.cars),
+                "sources": self.sources(), "waits": self.waits(now), **({"budget": self.lane(now)} if self.budget else {})}
 
     def mark(self, now: float) -> dict:
         """What a claimed slot keeps on the server while it's worked on: enough for another machine to see how far it got."""
-        return {"at": iso(now), "jobs": self.counts(), "states": {s: iso(t) for s, t in sorted(self.m["states"].items())}}
+        return {"at": iso(now), "worker": self.worker() if self.run.get("ended") else "running", "reach": self.reach(), "jobs": self.counts(), **({"budget": self.counts("budget")} if self.budget else {}), "states": {s: iso(t) for s, t in sorted(self.m["states"].items())}}
 
     def finish(self, now: float) -> str:
         """Ends the run and says it in one line."""
         self.run["ended"] = now
+        self._pace()
+        self._bears()
         j, r, c = self.counts(), self.round(now), self.cars
         parts = [f"Nationwide search: {j['read']} of {j['planned']} pages read"]
         if j["failed"] or j["refused"] or j["left"]:
@@ -438,6 +795,11 @@ class Turns:
             parts.append(f"{len(self.m['line'])} listings wait to be opened")
         if self.run.get("dropped"):
             parts.append(f"{self.run['dropped']} dropped from that line after {LINE_DAYS} days or for being too many")
+        x = self.lane(now)
+        if x:
+            what = {"read": f"{x['jobs']['read']} of {x['jobs']['planned']} pages read", "partial": f"{x['jobs']['read']} of {x['jobs']['planned']} pages read",
+                    "failed": "no page could be read", "not-run": "not reached", "cooling-down": "nothing read: every source of it asked to be left alone, the first one until " + (x["nextRetry"] or "")[:16].replace("T", " ") + " UTC"}[x["state"]]
+            parts.append(f"Budget lane (up to ${x['max']:,}): {what}" + (f", {x['cars']['saved']} new cars saved, {x['cars']['opened']} listings opened" if x["jobs"]["read"] else ""))
         return ". ".join(parts) + "."
 
 

@@ -304,6 +304,67 @@ describe("real Autotrader search cards (price without '$')", () => {
   });
 });
 
+describe("the page reader's own account of a page (2027-01-01)", () => {
+  const SRC = collectSource("https://vinverdict.vercel.app");
+  type Box = { href: string; text: string };
+  /** The reader run on a made-up page: each card is a link in a box of its own. */
+  function read(page: string, cards: Box[], vv: Record<string, unknown> = {}) {
+    const links = cards.map(({ href, text }) => {
+      const u = new URL(href);
+      const a = { href: u.href, origin: u.origin, pathname: u.pathname, hostname: u.hostname, search: u.search, hash: u.hash, innerText: text, parentElement: null, querySelector: () => null, querySelectorAll: () => [], contains: (x: unknown) => x === a };
+      return a;
+    });
+    const loc = new URL(page);
+    const win: Record<string, unknown> = { open: (x: string) => { win.__vv = x; }, ...vv };
+    new Function("window", "document", "location", "alert", SRC)(win, { querySelectorAll: () => links, body: { innerText: "" } }, { href: loc.href, origin: loc.origin, pathname: loc.pathname, hostname: loc.hostname, search: loc.search, hash: loc.hash }, () => {});
+    const sent = typeof win.__vv === "string" ? (JSON.parse(decodeURIComponent(win.__vv.split("#collect=")[1])).items as { u: string; t: string }[]) : null;
+    return { win, sent, out: win.__vvOut as { id: string; items: { u: string; t: string }[]; left: { u: string; why: string; t?: string }[]; n: Record<string, number> } | undefined };
+  }
+  const at = "https://www.autotrader.com/cars-for-sale/used-cars/honda/civic/";
+  const cars = "https://www.cars.com/shopping/results/";
+
+  it("Autotrader's price with no dollar sign is a price, and is handed on with its sign", () => {
+    const text = "Used\n2015 Honda Civic\nLX\n239K mi\n3,499\nAspire Motoring LLC\n1,435 mi. away\nCheck Availability";
+    const { sent } = read(at, [{ href: "https://www.autotrader.com/cars-for-sale/vehicle/790337875?x=1", text }]);
+    expect(sent).toHaveLength(1);
+    expect(sent![0].t).toContain("\n$3,499\n");
+    expect(cardToCar(sent![0], "autotrader.com")).toMatchObject({ year: 2015, model: "Civic", price: 3_499, miles: 239_000 });
+    const drop = read(at, [{ href: "https://www.autotrader.com/cars-for-sale/vehicle/794882515", text: "Used\n2015 Honda Civic\nLX\n266K mi\nGreat Price\nPrice Drop -$500\n5,499\nEst.\n$99/mo.*\nDealer Fees Included" }]).sent!;
+    expect(cardToCar(drop[0], "autotrader.com")).toMatchObject({ price: 5_499, miles: 266_000 });
+    // Anywhere else a bare number may be the miles.
+    expect(read(cars, [{ href: "https://www.cars.com/vehicledetail/a1/", text }]).sent).toBeNull();
+  });
+  it("keeps the number a site carries after its ? or #, so its cards don't become one", () => {
+    const t = "2015 Honda Civic LX\n$9,500\n80,000 mi";
+    const u = (page: string, hrefs: string[]) => read(page, hrefs.map((href) => ({ href, text: t }))).sent!.map((i) => i.u);
+    const cg = "https://www.cargurus.com/Cars/inventorylisting/viewDetailsFilterViewInventoryListing.action?zip=08540#listing=";
+    expect(u("https://www.cargurus.com/search", [`${cg}463347531/NONE`, `${cg}463347532`])).toEqual(["https://www.cargurus.com/Cars/listing/463347531", "https://www.cargurus.com/Cars/listing/463347532"]);
+    expect(u(at, ["https://www.autotrader.com/cars-for-sale/vehicledetails.xhtml?listingId=700000001&zip=1", "https://www.autotrader.com/cars-for-sale/vehicledetails.xhtml?zip=1&listingId=700000002"])).toEqual(["https://www.autotrader.com/cars-for-sale/vehicle/700000001", "https://www.autotrader.com/cars-for-sale/vehicle/700000002"]);
+    // One already in the address stays, and tracking codes still go.
+    expect(u(cars, ["https://www.cargurus.com/Cars/listing/463347531?sid=9", "https://www.cars.com/vehicledetail/a1/?aff=x"])).toEqual(["https://www.cargurus.com/Cars/listing/463347531", "https://www.cars.com/vehicledetail/a1/"]);
+  });
+  it("a page with no cars doesn't hand on the page before's", () => {
+    expect(read(cars, [], { __vv: "https://x/collect#collect=%7B%22items%22%3A%5B%5D%7D" }).win.__vv).toBeNull();
+    const { out } = read(cars, [], { __vvId: "p2", __vvOut: { id: "p1", items: [1] } });
+    expect(out).toMatchObject({ id: "p2", items: [], left: [] });
+  });
+  it("says what it left out and why, and opens nothing, for a collector that gives the page's id", () => {
+    const link = (n: number) => `https://www.cars.com/vehicledetail/${n}/`;
+    const { out, sent } = read(cars, [{ href: link(1), text: "2015 Honda Civic LX\n$9,500\n80,000 mi" }, { href: link(1), text: "2015 Honda Civic LX\n$9,500\nSponsored" }, { href: link(2), text: "2014 Honda Civic\nCall for price" }, { href: link(3), text: "" }, { href: link(4), text: "$5,500" }], { __vvId: "p1", __vvMax: 400 });
+    expect(sent).toBeNull();
+    expect(out!.items.map((i) => i.u)).toEqual([link(1)]);
+    expect(out!.n).toEqual({ dup: 1, "no-price": 1, "image-only": 1, malformed: 1 });
+    expect(out!.left.find((x) => x.why === "no-price")).toMatchObject({ u: link(2), t: "2014 Honda Civic\nCall for price" });
+  });
+  it("stays plain ES5 and small enough for a bookmark", () => {
+    const code = decodeURIComponent(collectHref("https://vinverdict.vercel.app").slice("javascript:".length));
+    expect(() => new Function(code)).not.toThrow();
+    expect(code.replace(/"(?:[^"\\]|\\.)*"/g, '""')).not.toMatch(/=>|\b(?:let|const)\b|`|\.\.\./);
+    expect(code).not.toMatch(/(?:^|[;{}])\s*\/\//);
+    expect(collectHref("https://vinverdict.vercel.app").length).toBeLessThan(8_000);
+  });
+});
+
 describe("real Autolist search cards (collector's browser, Dec 23, 2026)", () => {
   // Autolist's cards link to its search page with the car's VIN in the fragment.
   const search = "https://www.autolist.com/listings#limit=20&make=Honda&model=Accord%20Hybrid&page=1&price_max=15000&radius=any&sort_filter=price:asc&year_min=2014";

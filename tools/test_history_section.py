@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
 
 URL = "https://www.truecar.com/used-cars-for-sale/listing/4T1BD1FK9GU912345/2016-toyota-camry/"

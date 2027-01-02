@@ -1,6 +1,7 @@
 /**
- * What "Have a look" does with the cars it was given (components/searches/LookBoard): which are listed, in what order,
- * and what happens to them when the page is read again under him. It never judges a car: the server did (./look-types). Pure.
+ * What "Have a look" does with the cars it was given (components/searches/LookBoard): which list each is in, in what
+ * order, and what happens to them when the page is read again under him. It never judges a car: the server did
+ * (./look-types). Pure.
  */
 import type { LookRow, LookView } from "./look-types";
 import type { Section } from "./place";
@@ -10,21 +11,24 @@ export const SECTION_TEXT: Record<Section, string> = {
 };
 
 export type LookFilter = "titled" | "clean" | "private";
-/** "Documented clean title" reaches past "Have a look" to every price; the others narrow what's listed. */
-export const FILTER_TEXT: Record<LookFilter, string> = { titled: "Documented clean title, any price", clean: "No accidents on record", private: "Private seller" };
+/** They narrow every list alike. No car is only reachable with one on. */
+export const FILTER_TEXT: Record<LookFilter, string> = { titled: "Clean title on record", clean: "No accidents reported", private: "Private seller" };
 const PASS: Record<LookFilter, (r: LookRow) => boolean> = { titled: (r) => r.titled, clean: (r) => r.cleanHistory, private: (r) => r.privateSeller };
 export const FILTERS = Object.keys(FILTER_TEXT) as LookFilter[];
 
-export type LookSort = "default" | "price" | "delivered" | "miles" | "mpg" | "new";
-export const SORT_TEXT: Record<LookSort, string> = { default: "Best match", price: "Cash price", delivered: "Cost at home (estimate)", miles: "Mileage", mpg: "MPG", new: "Newest" };
+export type LookSort = "default" | "miles" | "cost" | "delivered" | "mpg" | "new" | "clean";
+export const SORT_TEXT: Record<LookSort, string> = {
+  default: "Lower miles + good price", miles: "Fewest miles", cost: "Lowest price with fees", delivered: "Cost at home (estimate)", mpg: "MPG", new: "Newest", clean: "Confirmed history",
+};
 export const SORTS = Object.keys(SORT_TEXT) as LookSort[];
 /** Smallest first; null when it isn't known. The default is the order the server gave. */
 const BY: Record<Exclude<LookSort, "default">, (r: LookRow) => number | null> = {
-  price: (r) => r.sort.price,
-  delivered: (r) => r.sort.delivered,
   miles: (r) => r.sort.miles,
+  cost: (r) => r.sort.cost,
+  delivered: (r) => r.sort.delivered,
   mpg: (r) => (r.sort.mpg == null ? null : -r.sort.mpg),
   new: (r) => -Date.parse(r.sort.found),
+  clean: (r) => (r.cleanHistory ? 0 : r.check === "done" ? 1 : 2),
 };
 
 /** Every key in the chosen order: unknown values last, ties in the order given. */
@@ -34,34 +38,59 @@ function orderOf(rows: LookRow[], sort: LookSort): string[] {
   return rows.map((r) => r.key).sort((a, b) => { const x = value.get(a)!, y = value.get(b)!; return x === y ? 0 : x - y; });
 }
 
-/** How he left the board: all that's kept in the tab (keys and choices, nothing about a car). */
-export type LookPrefs = { filters: LookFilter[]; sort: LookSort; open: string | null; all: boolean; waiting: boolean };
-export const START: LookPrefs = { filters: [], sort: "default", open: null, all: false, waiting: false };
+/**
+ * The lists, from the top. A car is in one of them at most.
+ *  - main         verified, under 200,000 miles; `high` the verified ones over it
+ *  - pending      no accidents reported, something else missing; `pendingHigh` the ones over 200,000
+ *  - first        "Check these first", when nothing is verified; taken out of the next one
+ *  - unconfirmed  nobody has confirmed the history; `unpriced` the ones too few cars compare with, `worn` the ones over 200,000
+ *  - waiting      costs too much for now
+ */
+export type Part = "main" | "high" | "pending" | "pendingHigh" | "first" | "unconfirmed" | "unpriced" | "worn" | "waiting";
+export const PARTS: Part[] = ["main", "high", "pending", "pendingHigh", "first", "unconfirmed", "unpriced", "worn", "waiting"];
+export const PART_TEXT: Record<Part, string> = {
+  main: "Have a look", high: "Higher mileage", pending: "No accidents reported · other checks pending", pendingHigh: "Higher mileage", first: "Check these first",
+  unconfirmed: "History unconfirmed", unpriced: "Price not judged yet", worn: "Higher mileage", waiting: SECTION_TEXT.waiting,
+};
 
-/** What the tab's storage held, with anything it couldn't have written left out. */
+/** How he left the board: all that's kept in the tab (keys and choices, nothing about a car). `shown`: the lists he opened. */
+export type LookPrefs = { filters: LookFilter[]; sort: LookSort; open: string | null; all: boolean; shown: Part[] };
+export const START: LookPrefs = { filters: [], sort: "default", open: null, all: false, shown: [] };
+/** Goes up when what's stored means something else. Version 1 (to 2027-01-01) had no number, a "Cash price" sort and a filter that changed which cars were listed. */
+const VERSION = 2;
+const OLD_SORT: Record<string, LookSort> = { price: "cost" };
+
+export const writePrefs = (p: LookPrefs): string => JSON.stringify({ v: VERSION, ...p });
+/** What the tab's storage held, with anything it couldn't have written left out. From an older version his sort is kept under its new name; its filters, which meant something else, aren't. */
 export function readPrefs(raw: string | null): LookPrefs {
   try {
-    const v = JSON.parse(raw ?? "null") as Partial<Record<keyof LookPrefs, unknown>> | null;
+    const v = JSON.parse(raw ?? "null") as Partial<Record<keyof LookPrefs | "v" | "waiting", unknown>> | null;
     if (!v || typeof v !== "object") return START;
+    const old = v.v === undefined;
+    if (!old && v.v !== VERSION) return START;
     return {
-      filters: FILTERS.filter((f) => Array.isArray(v.filters) && v.filters.includes(f)),
-      sort: SORTS.find((s) => s === v.sort) ?? START.sort,
+      filters: old ? [] : FILTERS.filter((f) => Array.isArray(v.filters) && v.filters.includes(f)),
+      sort: SORTS.find((s) => s === (old && typeof v.sort === "string" ? OLD_SORT[v.sort] ?? v.sort : v.sort)) ?? START.sort,
       open: typeof v.open === "string" ? v.open : null,
       all: v.all === true,
-      waiting: v.waiting === true,
+      shown: old ? (v.waiting === true ? ["waiting"] : []) : PARTS.filter((p) => Array.isArray(v.shown) && v.shown.includes(p)),
     };
   } catch {
     return START;
   }
 }
 
-export type Part = "main" | "waiting";
-/** Which list a car is in now, or null for neither. With the title filter on, the cars waiting for a price are in the main one. */
+/** Which list a car is in now, or null for none. */
 export function partOf(r: LookRow, filters: LookFilter[]): Part | null {
-  if (r.section === "excluded" || !filters.every((f) => PASS[f](r))) return null;
-  if (filters.includes("titled") || r.section === "look") return "main";
-  return r.section === "waiting" ? "waiting" : null;
+  if (!filters.every((f) => PASS[f](r))) return null;
+  if (r.section === "look") return r.high ? "high" : "main";
+  if (r.section === "waiting") return "waiting";
+  if (r.group === "pending") return r.high ? "pendingHigh" : "pending";
+  if (r.group === "unconfirmed") return r.first ? "first" : r.high ? "worn" : r.unpriced ? "unpriced" : "unconfirmed";
+  return null;
 }
+/** Lists always in sight. The others count as seen once he opens them. */
+const IN_SIGHT = new Set<Part>(["main", "first", "pending"]);
 
 /** A car that was listed and isn't now: its line stays where it was, with why. */
 export type Gone = { key: string; name: string; why: string; report: string; part: Part };
@@ -75,8 +104,12 @@ export type LookList = {
   said: string;
 };
 
-/** The list as first read, and again whenever he picks a filter or a sort. */
-export const listOf = (view: LookView, sort: LookSort): LookList => ({ view, order: { main: orderOf(view.rows, sort), waiting: orderOf(view.rows, "default") }, gone: [], added: 0, said: "" });
+const each = (f: (p: Part) => string[]) => Object.fromEntries(PARTS.map((p) => [p, f(p)])) as Record<Part, string[]>;
+/** The list as first read, and again whenever he picks a filter or a sort. What to check first and the price watch keep their own order. */
+export const listOf = (view: LookView, sort: LookSort): LookList => {
+  const [own, his] = [orderOf(view.rows, "default"), orderOf(view.rows, sort)];
+  return { view, order: each((p) => (p === "waiting" || p === "first" ? own : his)), gone: [], added: 0, said: "" };
+};
 
 /** The new order, with each car that left still in its place: after the car it came after. */
 function withGone(prev: string[], next: string[], gone: Set<string>): string[] {
@@ -96,6 +129,12 @@ function held(prev: string[], next: string[], gone: Set<string>): string[] {
   return [...prev.filter((k) => now.has(k) || gone.has(k)), ...next.filter((k) => !had.has(k))];
 }
 
+/** Where a car went, in the words of its list. */
+const wentTo = (r: LookRow): string => {
+  const p = partOf(r, []);
+  return `It's under "${p ? PART_TEXT[p] : SECTION_TEXT[r.section]}" now`;
+};
+
 /**
  * The page was read again. A car that isn't listed any more goes at once, with the reason in its place. While a row is
  * open the others keep their order and new ones go last; with none open, the new order is taken.
@@ -103,26 +142,28 @@ function held(prev: string[], next: string[], gone: Set<string>): string[] {
 export function refreshed(prev: LookList, view: LookView, p: LookPrefs): LookList {
   const seen = (r: LookRow | undefined): Part | null => {
     const part = r ? partOf(r, p.filters) : null;
-    return part === "waiting" && !p.waiting ? null : part;
+    return part && !IN_SIGHT.has(part) && !p.shown.includes(part) ? null : part;
   };
-  const now = new Map(view.rows.map((r) => [r.key, r]));
+  const latest = new Map(view.rows.map((r) => [r.key, r]));
   const old = new Map(prev.view.rows.map((r) => [r.key, r]));
   const left = prev.view.rows.flatMap((r): Gone[] => {
     const part = seen(r);
-    const next = now.get(r.key);
-    if (!part || (next && partOf(next, p.filters) === part)) return [];
-    const why = !next ? view.left[r.key] ?? "It isn't in the latest results" : next.section !== r.section ? `It's under "${SECTION_TEXT[next.section]}" now` : "It doesn't match your filters any more";
+    const next = latest.get(r.key);
+    const now = next ? partOf(next, p.filters) : null;
+    // Overtaken in "Check these first", it's still listed just below: no news, unless he was reading it.
+    if (!part || now === part || (now && p.open !== r.key && part === "first" && now === "unconfirmed")) return [];
+    const why = !next ? view.left[r.key] ?? "It isn't in the latest results" : partOf(next, []) !== partOf(r, []) ? wentTo(next) : "It doesn't match your filters any more";
     return [{ key: r.key, name: r.name, why, report: r.report, part }];
   });
   const open = p.open !== null && seen(old.get(p.open)) !== null;
-  const back = (g: Gone) => { const r = now.get(g.key); return !!r && partOf(r, p.filters) === g.part; };
+  const back = (g: Gone) => { const r = latest.get(g.key); return !!r && partOf(r, p.filters) === g.part; };
   const gone = [...(open ? prev.gone.filter((g) => !back(g) && !left.some((x) => x.key === g.key)) : []), ...left];
   const fresh = view.rows.filter((r) => !old.has(r.key) && partOf(r, p.filters) === "main").length;
   const next = listOf(view, p.sort);
   const place = (part: Part) => (open ? held : withGone)(prev.order[part], next.order[part], new Set(gone.filter((g) => g.part === part).map((g) => g.key)));
   return {
     view,
-    order: { main: place("main"), waiting: place("waiting") },
+    order: each(place),
     gone,
     added: open ? fresh : 0,
     said: [

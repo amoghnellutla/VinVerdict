@@ -15,7 +15,7 @@ import type { AskedCar } from "@/lib/assistant/cars";
 
 const POOL = [{
   key: "A", vin: "A", name: "2016 Toyota Camry Hybrid LE", year: 2016, model: "Camry Hybrid", trim: "LE", color: "Black", city: "Trenton", state: "NJ", cities: ["Trenton"], states: ["NJ"], away: 30, price: 11_000, cost: 11_000, money: "$11,000", miles: 90_000,
-  facts: [], under: 0.02, section: "investigating", holds: ["Title not confirmed"], title: "unknown", accidents: "unknown", oneOwner: false, stale: false, heavy: false, private: false, found: "2026-12-31T00:00:00Z", next: "Ask", free: null, url: "https://example.com/a", site: "Example", report: "/r",
+  facts: [], under: 0.02, section: "investigating", group: null, first: false, rank: 0, high: false, holds: ["Title not confirmed"], title: "unknown", accidents: "unknown", oneOwner: false, stale: false, heavy: false, private: false, found: "2026-12-31T00:00:00Z", next: "Ask", free: null, url: "https://example.com/a", site: "Example", report: "/r",
 } satisfies AskedCar];
 
 let id = 0;

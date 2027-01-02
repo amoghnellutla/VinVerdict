@@ -4,8 +4,21 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
 import { dirname } from "node:path";
 import { expect, it, vi } from "vitest";
+import { NO_PREFS } from "@/lib/patient/prefs";
+import { lookAudit } from "@/lib/searches/look-report";
+import { whereOf } from "@/lib/searches/look-where";
 import { codes, firstCodes, firstStop, offersOf, sample } from "./funnel";
 import { replay, type ReplayFile, type Rules } from "./replay";
+
+/** The last audit's numbers, or null when this is the first one. */
+const before = (file: string) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+};
 
 vi.mock("next/cache", () => ({ cacheLife: () => {}, cacheTag: () => {} }));
 const shut = (what: string) => () => { throw new Error(`The replay can't use ${what}`); };
@@ -42,6 +55,22 @@ it("replays a private file", async () => {
     console.log(`Every block: ${codes(offers).slice(0, 40).map((x) => `${x.code} ${x.n}`).join(", ")}`);
     if (r.zero) console.log(`Requirements: ${JSON.stringify({ ...r.zero, sets: r.zero.sets.slice(0, 8) })}`);
     if (r.wrong.length) console.log(`DOESN'T ADD UP: ${r.wrong.join("; ")}`);
+    if (env("LOOK")) {
+      const decided = [...new Set([...r.decided.values()].map((v) => v.x))];
+      const zip = file.searches.find((s) => s.zip)?.zip ?? null;
+      const now = new Date(file.at);
+      const to = env("RULES").includes(",") || !env("RULES") ? env("LOOK").replace(/\.md$/i, `-${rules}.md`) : env("LOOK");
+      const numbers = to.replace(/\.md$/i, ".json");
+      const a = lookAudit({
+        decided, now, where: whereOf(decided.map((x) => ({ search: x.search, zip: file.searches.find((s) => s.id === x.search.id)?.zip ?? zip })), NO_PREFS, now), code: env("CODE"), data: `${rules} rules, input ${versions.input}`,
+        was: before(numbers), tasks: file.line ?? null, recovered: null, budget: file.budget ?? null,
+      });
+      mkdirSync(dirname(to), { recursive: true });
+      writeFileSync(to, a.md);
+      writeFileSync(numbers, JSON.stringify(a.state));
+      console.log(`Have a look: ${a.problems.length ? `FAILED, ${a.problems.length} problems` : "passed"}, ${JSON.stringify(a.state.counts)}`);
+      wrong += a.problems.length;
+    }
     // The samples to check by hand: at most this many of each kind for each source, always the same for one seed.
     const n = Number(env("SAMPLE")) || 0;
     const kind = (t: (typeof offers)[number]) => { const d = r.decided.get(t.id)?.x.decision; return !d || d.outcome === "excluded" ? "excluded" : d.outcome === "unavailable" || d.code === "offer-stale" || d.gates?.some((g) => g.id === "offer" && g.state === "pending") ? "stale" : "incomplete"; };

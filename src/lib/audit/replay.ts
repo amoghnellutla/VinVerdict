@@ -22,6 +22,7 @@ import { deepLookup } from "@/lib/searches/deep-lookup";
 import type { DeepShown } from "@/lib/searches/deep-result";
 import type { Decision } from "@/lib/searches/eligibility";
 import { ledgerOf, strictLedger, type Ledger } from "@/lib/searches/listed";
+import type { LookTask } from "@/lib/searches/look-report";
 import { sourceOf, toRow, whyNot, type SavedSearch } from "@/lib/searches/match";
 import { trainPriceModels } from "@/lib/searches/price-model";
 import { phoneWorthy, reviewFound, sightingsOf, type Reviewed, type VinInfo } from "@/lib/searches/review";
@@ -43,6 +44,9 @@ export type ReplayFile = {
   /** Stored deep checks and the ledger of re-opened pages, when the file has them. */
   deep?: DeepShown[];
   listed?: Parameters<typeof ledgerOf>[0][number];
+  /** For the audit of "Have a look" (lib/searches/look-report), when the file has them: the PC's line, and when the low-budget search last read a page. */
+  line?: LookTask[];
+  budget?: { last: string };
 };
 export type Rules = "nationwide" | "older";
 export type Replay = {

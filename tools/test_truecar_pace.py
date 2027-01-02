@@ -9,11 +9,13 @@ import json
 import os
 import sys
 import tempfile
+import random
 import unittest
 from pathlib import Path
 
 os.environ["VV_COLLECTOR_HOME"] = tempfile.mkdtemp(prefix="vv-collector-test-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
 
 S = [{"id": i, "name": f"s{i}"} for i in range(3)]
@@ -124,6 +126,78 @@ class LensChrome(unittest.TestCase):
         (self.data / "Profile 2" / "Preferences").write_text("not json", encoding="utf-8")
         self.assertIsNone(ac.lens_chrome())
 
+
+class RunOrder(unittest.TestCase):
+    """His own searches, then the nationwide one straight after, then the market sampler: one run, in that order."""
+
+    def page(self, who, kind, hub, n):
+        return ({"id": who}, kind, hub, f"https://x/{who}/{n}")
+
+    def test_nationwide_follows_his_last_page_and_the_sampler_is_last(self):
+        rnd = random.Random(7)
+        for _ in range(300):
+            mk = lambda who, n, tc: [self.page(who, *rnd.choice([("web", "cargurus"), ("fb", "nyc"), ("cl", "newyork")]), i) for i in range(n)] + [self.page(who, "web", "truecar", 100 + i) for i in range(tc)]  # noqa: E731
+            his, nation, market = mk("his", rnd.randint(0, 35), rnd.randint(0, 5)), mk("nation", rnd.randint(0, 40), rnd.randint(0, 2)), mk("market", rnd.randint(0, 10), 0)
+            rnd.shuffle(his); rnd.shuffle(nation)
+            out = ac.run_order(his, nation, market)
+            who = [x[0]["id"] for x in out]
+            last = max((i for i, w in enumerate(who) if w == "his"), default=-1)
+            self.assertNotIn("nation", who[:last + 1])
+            self.assertNotIn("market", who[:last + 1])
+            not_tc = lambda xs: [x for x in xs if x[2] != "truecar"]  # noqa: E731
+            # Every page is kept, in its own order; only TrueCar's may wait for a later run.
+            self.assertEqual(not_tc(out), not_tc(his) + not_tc(nation) + market)
+            browser = [x for x in out if x[1] != "cl"]
+            at = [i for i, x in enumerate(browser) if x[2] == "truecar"]
+            self.assertTrue(all(b - a >= ac.TRUECAR_GAP for a, b in zip(at, at[1:])), at)
+            self.assertLessEqual(sum(w == "nation" and x[2] == "truecar" for w, x in zip(who, out)), 1)
+
+    def test_with_the_nationwide_search_off_a_run_is_his_pages_then_the_sampler(self):
+        his = [self.page("his", "web", "cargurus", i) for i in range(4)]
+        market = [self.page("market", "web", "cargurus", 9)]
+        self.assertEqual(ac.run_order(his, [], market), his + market)
+
+
+class AskLess(unittest.TestCase):
+    """What the logs to 2027-01-02 showed, and what a run does about it."""
+
+    def test_one_page_after_a_refusal_then_one_more_for_each_run_that_went_well(self):
+        st = {}
+        self.assertEqual(ac.truecar_most(st), ac.TRUECAR_PAGES)
+        seen = []
+        for refused, read in ((True, 1), (False, 1), (False, 0), (False, 2), (False, 3), (True, 0)):
+            ac.truecar_went(st, refused, read)
+            seen.append(ac.truecar_most(st))
+        self.assertEqual(seen, [1, 2, 2, 3, 3, 1])
+        for odd in ("9", True, -4, None, 99):
+            self.assertIn(ac.truecar_most({"truecar_most": odd}), (1, ac.TRUECAR_PAGES))
+
+    def test_a_page_that_never_has_a_car_for_him_waits_longer_and_is_still_read(self):
+        st = {"done": {"14|web|carvana": 1000.0, "14|fb|nyc": 1500.0}}
+        for _ in range(ac.NONE_FIT - 1):
+            ac.page_fit(st, "14|web|carvana", 24, 0)
+        self.assertEqual(ac.page_due(st, "14|web|carvana"), 1000.0)
+        ac.page_fit(st, "14|web|carvana", 0, 0)  # a page that showed no cars at all proves nothing
+        self.assertEqual(ac.page_due(st, "14|web|carvana"), 1000.0)
+        ac.page_fit(st, "14|web|carvana", 24, 0)
+        self.assertEqual(ac.page_due(st, "14|web|carvana"), 1000.0 + ac.NONE_FIT_WAIT)
+        self.assertEqual(ac.page_due(st, "14|fb|nyc"), 1500.0)
+        ac.page_fit(st, "14|web|carvana", 24, 1)
+        self.assertEqual(ac.page_due(st, "14|web|carvana"), 1000.0)
+
+    def test_over_two_weeks_every_page_is_read_and_the_empty_ones_give_their_places_away(self):
+        st, now, reads = {"done": {}, "none_fit": {"0|web|carvana": ac.NONE_FIT, "1|web|carvana": ac.NONE_FIT}}, 1_000_000.0, {}
+        keys = [f"{i}|web|{x}" for i in range(3) for x in ac.SITES] + [f"{i}|fb|{h}" for i in range(3) for h in ac.FB_HUBS]
+        for _ in range(56):
+            for k in sorted(keys, key=lambda k: ac.page_due(st, k))[:30]:
+                st["done"][k] = now
+                reads.setdefault(k, []).append(now)
+                now += 1
+            now += 6 * 3600 - 30
+        gaps = {k: max(b - a for a, b in zip(v, v[1:])) / 3600 for k, v in reads.items()}
+        self.assertEqual(len(reads), len(keys))
+        self.assertLessEqual(max(gaps.values()), 36)
+        self.assertLess(len(reads["0|web|carvana"]), len(reads["2|web|carvana"]) * 0.6)
 
 if __name__ == "__main__":
     unittest.main()

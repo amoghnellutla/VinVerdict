@@ -8,9 +8,11 @@ import contextlib
 import io
 import json
 import os
+import random
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.parse
 from datetime import datetime, timezone
@@ -20,7 +22,10 @@ from unittest import mock
 
 HOME = tempfile.TemporaryDirectory()
 os.environ["VV_COLLECTOR_HOME"] = HOME.name
+# These tests count pages by hand: a run of 30 and 20, whatever the collector's own numbers are.
+os.environ.update(VV_PROFILE_PAGES="30", VV_PROFILE_LISTINGS="20")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import offline  # noqa: E402,F401  (no test reaches the internet)
 import auto_collect as ac  # noqa: E402
 import profile_jobs as pj  # noqa: E402
 
@@ -139,7 +144,8 @@ class Rotation(unittest.TestCase):
             t = play(state, NOW + r * 6 * HOUR, act=lambda j: "failed" if j["key"] in bad else "read")
             for k in t.run["plan"]:
                 tried[k] = tried.get(k, 0) + 1
-        self.assertLessEqual(max(tried[k] for k in bad), 4)
+        # Two tries each time its turn comes, so one timeout doesn't cost a search the round: never a place in every run.
+        self.assertLessEqual(max(tried[k] for k in bad), 6)
         self.assertEqual(state["profile"].get("rounds", 0), 0)  # a round with a search never read isn't said to be done
         self.assertNotIn("autolist|m1", state["profile"]["done"])
 
@@ -282,8 +288,11 @@ class Line(unittest.TestCase):
         site = lambda u: u.split("/")[0]  # noqa: E731
         t.offer(self.job(t), [{"u": f"facebook/{i:02d}", "price": 3000 + i, "n": 1} for i in range(40)], NOW)
         t.offer(self.job(t), [{"u": f"{s}/{i}", "price": 9000 + i, "n": 1} for s in ("cars", "cargurus", "autotrader") for i in range(9)], NOW)
+        few = patch.object(pj, "SITE_PAGES", 4)
+        few.start()
+        self.addCleanup(few.stop)
         got = t.to_open(NOW, 20, set(), lambda u: u, site_of=site)
-        # Four a site, and the places left go to Facebook's plain pages, never to a burst on a big site.
+        # Here four a site, and the places left go to Facebook's plain pages, never to a burst on a big site.
         self.assertEqual({s: sum(site(u) == s for u in got) for s in ("facebook", "cars", "cargurus", "autotrader")}, {"facebook": 8, "cars": 4, "cargurus": 4, "autotrader": 4})
         self.assertEqual(len(set(got)), 20)
         self.assertEqual(len(t.to_open(NOW, 20, {u for u in t.m["line"] if site(u) != "cars"}, lambda u: u, site_of=site)), 4)
@@ -304,9 +313,11 @@ class Line(unittest.TestCase):
 
     def test_the_first_pages_cant_use_all_the_room(self):
         t = pj.Turns({}, plan(room=300), NOW, 30, "s")
-        self.assertEqual(t.room_now(), 300 // 81)
+        low = next(j for j in t.todo if j["lane"] == "budget")
+        shares = sum(3 if j["lane"] == "budget" else 1 for j in t.todo)  # a budget page's share is three times as big
+        self.assertEqual((t.room_now(), t.room_now(low)), (300 // shares, 900 // shares))
         for job in t.todo:
-            t.read(job, NOW, 50, {"added": t.room_now(), "over": 1})
+            t.read(job, NOW, 50, {"added": t.room_now(job), "over": 1})
         self.assertGreaterEqual(t.room, 0)
         self.assertEqual(t.cars["noRoom"], 81)
         t.cars["unread"] = 0
@@ -477,16 +488,28 @@ class Pages(unittest.TestCase):
         self.assertTrue(all(p[3].startswith("https://") for p in pages))
         self.state["seen"]["7"] = [self.cards(3)[2]["u"]]
         report = []
-        s, kind, hub, url = pages[0]
+        s, kind, hub, url = next(p for p in pages if p[0]["job"]["lane"] == "nationwide")
         ac.nation_take({}, self.state, self.marker, nation, slot, s["job"], self.cards(100), report)
         adds = [b for b in self.asked if b["op"] == "add"]
         self.assertEqual([len(b["items"]) for b in adds], [80, 20])
         self.assertEqual(adds[0]["token"], 5)
         self.assertIn("$8,010", adds[0]["items"][0]["t"])
-        self.assertEqual([adds[0]["room"], adds[1]["room"]], [4, 3])
+        self.assertEqual([adds[0]["room"], adds[1]["room"]], [3, 2])
         self.assertEqual([c["u"] for b in adds for c in b["items"] if c.get("o")], [self.cards(3)[2]["u"]])
         self.assertEqual((report[0]["read"], report[0]["fit"], report[0]["new"]), (100, 2, 2))
         self.assertEqual(nation.run["end"][s["job"]["key"]], "read")
+
+    def test_a_down_payment_keeps_no_place_and_a_car_with_no_price_gets_its_page_opened(self):
+        nation, slot = ac.nation_start({}, self.state, self.marker)
+        u = lambda n: f"https://bham.craigslist.org/cto/d/x/710000000{n}.html"  # noqa: E731
+        cards = [{"u": u(1), "t": "2013 Kia Rio\n$1,500 down"}, {"u": u(2), "t": "2013 Kia Rio\n$3,500"}, {"u": u(3), "t": "2013 Kia Rio\n$1"}]
+        opens = [{"u": u(1), "price": 1500, "k": "kia|rio||2013"}, {"u": u(2), "price": 3500, "k": "kia|rio||2013"}]
+        self.answers = [{"read": 3, "added": 2, "kept": [u(1), u(2)], "over": 0, "out": {}, "opens": opens, "unread": 1}]
+        ac.nation_take({}, self.state, self.marker, nation, slot, nation.todo[0], cards, [])
+        line = nation.m["line"]
+        self.assertEqual([line[u(n)].get("b") for n in (1, 2, 3)], [None, 1, None])
+        self.assertEqual((line[u(1)]["s"], line[u(3)]["np"]), (1.5, 1))
+        self.assertEqual([x[1] for x in ac.nation_opens(nation, self.marker, self.state, set(), set())][:2], [u(2), u(3)])
 
     def test_a_page_vinverdict_didnt_take_isnt_read(self):
         nation, slot = ac.nation_start({}, self.state, self.marker)
@@ -591,7 +614,9 @@ class WholeRun(unittest.TestCase):
         self.assertTrue(all("token" not in b for b in self.of("add", 1)))
         run = self.of("run")[-1]
         c = run["report"]["coverage"]
-        self.assertEqual((run["token"], c["state"], c["jobs"]), (5, "done", {"planned": 60, "read": 60, "failed": 0, "refused": 0, "left": 0}), out)
+        self.assertEqual((run["token"], c["state"], c["jobs"]), (5, "done", {"planned": 60, "read": 60, "failed": 0, "refused": 0, "left": 0, "toEnd": 0}), out)
+        # Every page was read, but nobody proved that a list was read to its end.
+        self.assertEqual((c["worker"], c["reach"], c["budget"]["state"]), ("finished", "partial", "read"))
         self.assertEqual(len(c["states"]), 51)
         self.assertEqual(sum(1 for b in mine if b["items"][0].get("p")), 20)
         self.assertEqual([b["do"] for b in self.of("slot")], ["claim", "finish"])
@@ -624,9 +649,33 @@ class WholeRun(unittest.TestCase):
         cl = next(s for s in c["sources"] if s["id"] == "craigslist")
         self.assertTrue(cl["nextRetry"])
         self.assertFalse([u for u in self.opened if "craigslist" in u])  # not through the browser either
-        self.assertEqual(sum("fb" in u.split("/marketplace/")[-1][:3] for u in self.opened if "facebook.com/marketplace/fb" in u), 1)
+        # Refused (and told when to come back) on his own search's page: not asked again by either search.
+        self.assertEqual(sum("facebook.com/marketplace/" in u for u in self.opened), 1)
         self.assertEqual({b["op"] for b in self.asked if "sold" in json.dumps(b) or "gone" in json.dumps(b)}, set())
         self.assertGreater(state["profile"]["sources"]["craigslist"]["nextRetry"], ac.time.time() + 3000)
+        # The budget lane's Craigslist and Facebook pages were turned away: it still got a page from a source that answers.
+        self.assertEqual((c["worker"], c["budget"]["state"]), ("finished", "partial"))
+        self.assertTrue(any(x["read"] for s, x in c["budget"]["bySource"].items() if s not in ("craigslist", "facebook")), c["budget"])
+
+    def test_a_page_whose_cards_werent_saved_isnt_done(self):
+        self.searches = [self.camry]
+        real = self.api
+        with mock.patch.object(ac, "api", lambda cfg, b, **k: {"error": "busy"} if b["op"] in ("add", "market") else real(cfg, b, **k)):
+            _, state = self.go()
+        self.assertFalse([k for k in state["done"] if "|cl|" not in k])  # Craigslist's pages named no Camry: nothing to save
+        self.assertTrue(state["tried"] and all(x["n"] == 1 and x["at"] for x in state["tried"].values()))
+        _, state = self.go()
+        self.assertTrue(state["done"])
+        self.assertFalse(set(state["done"]) & set(state["tried"]))
+
+    def test_a_page_that_isnt_kept_is_first_again_once_then_takes_its_turn(self):
+        state = {"done": {"a": 5, "b": 9}}
+        ac.page_tried(state, "a", False)
+        self.assertEqual((state["done"]["a"], ac.page_turn(state, "a")), (5, 5))
+        ac.page_tried(state, "a", False)
+        self.assertGreater(ac.page_turn(state, "a"), 9)
+        ac.page_tried(state, "a", True)
+        self.assertEqual((state["tried"], ac.page_turn(state, "a")), ({}, state["done"]["a"]))
 
 
 class Answers(unittest.TestCase):
@@ -674,6 +723,301 @@ class Addresses(unittest.TestCase):
     def test_a_cards_price(self):
         self.assertEqual([pj.price_of(t) for t in ("2015 Civic $9,500 90k mi", "$850", "no price", "")], [9500, 850, float("inf"), float("inf")])
 
+
+PLAN = json.loads((Path(__file__).resolve().parent.parent / "src/lib/profile/fixtures/plan-2027-01-01.json").read_text(encoding="utf-8"))
+START = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()
+SLOT = 6 * HOUR
+SOURCES = ("craigslist", "facebook", "autotempest", "autotrader", "autolist", "truecar")
+
+
+def slot_run(state, now, pages=30, down=None, profile=PLAN):
+    """One slot as auto_collect plays it: `down` maps a source to "refused" (a 429) or "failed" (timeouts). Returns the run and its coverage."""
+    t, down, closed = pj.Turns(state, profile, now, pages, pj.slot_of(now)), down or {}, set()
+    for job in t.todo:  # grows while it's read, like the run's own list
+        site = job["site"]
+        if site not in closed and not t.resting(site, now):
+            how = down.get(site)
+            if how == "refused":
+                closed.add(site)
+                t.refused(job, now, "HTTP 429")
+            elif how == "failed":
+                t.failed(job, now, "timed out")
+            else:
+                t.read(job, now, 25)
+        t.spare(now, closed)
+    c = t.coverage(now)
+    t.finish(now)
+    return t, c
+
+
+class Budget(unittest.TestCase):
+    def test_the_plan_before_the_lane(self):
+        old = {k: v for k, v in PLAN.items() if k != "budget"}
+        count = lambda p: {s: sum(j["site"] == s for j in pj.jobs_of(p)) for s in SOURCES}  # noqa: E731
+        self.assertEqual(count(old), {"craigslist": 567, "facebook": 105, "autotempest": 71, "autotrader": 71, "autolist": 71, "truecar": 6})
+        self.assertEqual(count(PLAN), {**count(old), "craigslist": 630, "facebook": 120})
+        # An older VinVerdict sends no lane: its own low-price searches still get their turn in every run.
+        t, c = slot_run({}, START, profile=old)
+        self.assertEqual((c["budget"]["state"], c["budget"]["max"]), ("read", 4000))
+
+    def test_every_run_has_budget_pages_and_all_of_them_come_round(self):
+        state, lane, rest, each = {}, {}, {}, []
+        for r in range(28):
+            t, c = slot_run(state, START + r * SLOT)
+            self.assertEqual(c["budget"]["state"], "read")
+            self.assertGreaterEqual(c["budget"]["bySource"]["craigslist"]["read"], 8)
+            self.assertGreaterEqual(c["budget"]["jobs"]["read"], 12)
+            each.append(t)
+            for k in t.run["plan"]:
+                (lane if next(j for j in t.all if j["key"] == k)["lane"] == "budget" else rest).setdefault(k, r + 1)
+        self.assertEqual(len(lane) + len(rest), 969)
+        self.assertLessEqual(max(rest.values()), 16)  # before the lane the whole round took 16 runs
+        self.assertLessEqual(max(lane.values()), 14)
+        # Every source, area and kind of budget search, and nothing waiting much longer than the rest.
+        self.assertEqual({k.split("|")[0] for k in lane}, set(SOURCES))
+        self.assertEqual({k.split("|")[1] for k in lane if k.startswith("craigslist")}, {r["hub"] for r in PLAN["regions"] if r["kind"] == "cl"})
+        b = c["budget"]
+        self.assertTrue(b["general"] and b["hybrid"] and b["others"])
+        for w in b["waits"]:
+            self.assertEqual(w["never"], 0, w)
+            self.assertLessEqual(w["worst"], 14 * 6, w)
+        # No named search of the lane is for an Accord or a Camry.
+        asked = [m for t in each for j in t.todo if j.get("lane") == "budget" for m in j.get("models") or []]
+        self.assertFalse([m for m in asked if "accord" in json.dumps(m).lower() or "camry" in json.dumps(m).lower()])
+
+    def test_28_slots_and_more_with_changing_budgets_and_outages(self):
+        rnd, state, other, cold, lean, spent = random.Random(7), {}, {}, 0, 0, 0
+        every = {j["key"] for j in pj.jobs_of(PLAN) if j["lane"] != "budget"}
+        for r in range(100):
+            if r >= 32 and set(other) == every:
+                break
+            now = START + r * SLOT
+            pages = (30, 12, 30, 6, 45, 30, 3, 30)[r % 8]
+            down = {s: rnd.choice(("refused", "failed")) for s in SOURCES if rnd.random() < 0.35}
+            if r in (10, 11, 30):
+                down = dict.fromkeys(SOURCES, "refused")
+            before = json.loads(json.dumps(state)).get("profile", {}).get("sources", {})
+            up = [s for s in SOURCES if s not in down and not (before.get(s) or {}).get("nextRetry", 0) > now]
+            t, c = slot_run(state, now, pages, down)
+            # TrueCar gets one page a run. When another search took it and no other source answers, its limit is kept.
+            if up == ["truecar"] and any(k.startswith("truecar") and how == "read" for k, how in t.run["end"].items()) and not c["budget"]["jobs"]["read"]:
+                spent += 1
+                continue
+            state = json.loads(json.dumps(state))
+            b = c["budget"]
+            if up:
+                self.assertGreaterEqual(b["jobs"]["read"], 1, (r, pages, up, b))
+                lean += len(up) == 1
+            else:
+                self.assertEqual(b["jobs"]["read"], 0)
+                self.assertIn(b["state"], ("cooling-down", "failed"))
+                self.assertEqual(c["reach"], "none")
+                self.assertEqual(c["state"], "partial")
+                if b["state"] == "cooling-down":
+                    cold += 1
+                    self.assertGreater(b["nextRetry"], pj.iso(now))
+            self.assertEqual(c["jobs"]["planned"], sum(c["jobs"][k] for k in ("read", "failed", "refused", "left")))
+            self.assertLessEqual(len([k for k in t.run["plan"] if not k.startswith("craigslist")]), pages + pj.LANE_SPARE)
+            self.assertLessEqual(sum(k.startswith("truecar") for k in t.run["plan"]), 1)
+            for j in t.all:
+                if j["lane"] != "budget" and t.run["end"].get(j["key"]) == "read":
+                    other.setdefault(j["key"], r + 1)
+        self.assertGreater(cold, 0)
+        self.assertGreater(lean, 0)
+        self.assertLessEqual(spent, 2)
+        # The other searches all got their turn too, with a third of the source visits failing.
+        self.assertEqual(set(other), every)
+        self.assertGreaterEqual(r, 32)
+
+    def test_every_source_cooling_down_is_said_with_its_next_try(self):
+        state = {}
+        slot_run(state, START, down=dict.fromkeys(SOURCES, "refused"))
+        t, c = slot_run(state, START + HOUR)  # a new slot id isn't needed: the run before ended
+        b = c["budget"]
+        self.assertEqual((c["jobs"]["planned"], c["worker"], c["reach"], c["state"]), (0, "finished", "none", "partial"))
+        self.assertEqual((b["state"], b["nextRetry"], b["next"], b["lastSuccess"]), ("cooling-down", "2027-01-01T06:00:00Z", "2027-01-01T06:00:00Z", None))
+        self.assertIn("nothing read: every source of it asked to be left alone, the first one until 2027-01-01 06:00 UTC", t.finish(START + HOUR))
+
+    def test_one_page_read_of_93_isnt_coverage(self):
+        t = pj.Turns({}, PLAN, START, 30, "s")
+        for n, job in enumerate(t.todo):
+            t.read(job, START, 25) if n == 0 else t.failed(job, START, "timed out")
+        c = t.coverage(START)
+        self.assertEqual((len(t.todo), c["state"], c["worker"], c["reach"]), (93, "partial", "finished", "partial"))
+        t = pj.Turns({}, PLAN, START, 30, "s")
+        for job in t.todo[:50]:
+            t.read(job, START, 25)
+        self.assertEqual(t.coverage(START)["worker"], "stopped")  # 43 pages nobody came to
+
+    def test_only_lists_read_to_their_end_are_complete(self):
+        for last, want in (("end-unknown-total", "complete"), ("partial", "partial"), (None, "partial")):
+            t = pj.Turns({}, PLAN, START, 30, "s")
+            for n, job in enumerate(t.todo):
+                t.read(job, START, 25, end="complete" if n else last)
+            self.assertEqual((t.coverage(START)["state"], t.coverage(START)["reach"]), ("done", want))
+
+    def test_a_try_is_kept_apart_from_a_success(self):
+        state = {}
+        t = pj.Turns(state, PLAN, START, 30, "s")
+        ok, bad, no = t.todo[0], t.todo[1], next(j for j in t.todo if j["site"] == "facebook")
+        t.read(ok, START, 5)
+        t.failed(bad, START, "VinVerdict didn't save it")
+        t.refused(no, START, "HTTP 429")
+        m = state["profile"]
+        self.assertEqual([j["key"] in m["done"] for j in (ok, bad, no)], [True, False, False])
+        self.assertEqual([m["attempted"][j["key"]] for j in (ok, bad, no)], [START] * 3)
+        self.assertEqual(next(s for s in t.sources() if s["id"] == "facebook")["lastSuccess"], None)
+
+    def test_the_forecast_is_when_the_last_one_really_comes(self):
+        for down in ({}, {"facebook": "refused"}):
+            state = {}
+            _, c = slot_run(state, START, down=down)
+            said, rounds, r = c["round"]["next"], 0, 0
+            while not rounds:
+                r += 1
+                t, c = slot_run(state, START + r * SLOT)
+                rounds = t.m.get("rounds", 0)
+                self.assertLess(r, 40)
+            late = (START + r * SLOT - datetime.fromisoformat(said).timestamp()) / SLOT
+            self.assertLessEqual(abs(late), 1 if down else 0, (said, r))
+        self.assertEqual(c["round"]["full"], pj.iso(START + r * SLOT))
+
+    def test_a_slow_source_is_forecast_by_its_own_pace(self):
+        state = {}
+        for r in range(4):
+            _, c = slot_run(state, START + r * SLOT, down={"autotrader": "failed"})
+        by = {w["id"]: w for w in c["waits"]}
+        self.assertEqual((by["autotrader"]["never"], by["autotrader"]["typical"]), (71, None))
+        self.assertTrue(by["autotrader"]["next"] is None or by["autotrader"]["next"] > by["truecar"]["next"])
+        self.assertEqual(by["craigslist"]["regions"]["never"], 0)
+        self.assertEqual(len(pj.Turns(state, PLAN, START + 4 * SLOT, 30, "z").waits(START, all_regions=True)[3]["regions"]["last"]), 63)
+
+    def test_part_of_a_price_is_never_the_price(self):
+        for t, want in (("2012 Civic\n$500 down", None), ("2012 Civic $1,500 Down Payment $7,900", 7900), ("Deposit: $300\n2013 Elantra\n$3,200", 3200), ("$199/mo\n$8,995", 8995), ("$250 a month", None),
+                        ("2011 Corolla\n$3,900\n$500 down from last week", 3900), ("Price: $3,500 cash", 3500), ("down to $2,900", 2900), ("2014 Sentra $1", None), ("enganche $1000\n$6500", 6500), ("Save $700 $3,400", 3400)):
+            self.assertEqual(pj.price_of(t), want if want else float("inf"), t)
+        self.assertTrue(pj.part_price("2012 Civic\n$1,500 down", 1500))
+        self.assertFalse(pj.part_price("2012 Civic\n$3,900", 3900))
+        self.assertFalse(pj.part_price("", 3900))
+
+    def test_cheap_cars_have_places_of_their_own_to_be_opened(self):
+        t = pj.Turns({}, PLAN, START, 30, "s")
+        t.asks = {"kia|rio||2013": 9000, "honda|civic||2018": 15000, "toyota|camry||2012": 9000}
+        job = next(j for j in t.all if j["kind"] == "cl")
+        opens = [{"u": f"dear{i:02d}", "price": 9000 + i, "k": "honda|civic||2018"} for i in range(30)]
+        opens += [{"u": f"rio{i}", "price": 3500 + i, "k": "kia|rio||2013"} for i in range(5)] + [{"u": "camry", "price": 2500, "k": "toyota|camry||2012"}]
+        opens += [{"u": "deposit", "price": 1500, "k": "kia|rio||2013", "part": 1}, {"u": "tiny", "price": 500, "k": "kia|rio||2013"}]
+        t.offer(job, opens, START)
+        self.assertEqual(t.unpriced([{"u": "none", "t": "2014 Kia Forte\nAlbany"}, {"u": "one", "t": "2014 Kia Forte\n$1"}, {"u": "old", "t": "1999 Kia\n"}, {"u": "rio1", "t": "2013 Kia Rio"}], START), 2)
+        got = t.to_open(START, 20, set(), lambda u: u)
+        self.assertEqual(len(got), 20)
+        self.assertEqual(set(got[:4]), {f"rio{i}" for i in range(4)})  # a fifth of the places, other models than his first
+        self.assertIn(got[4], ("none", "one"))
+        self.assertEqual(sum(u.startswith("dear") for u in got), 14)  # dearer bargains keep the rest
+        self.assertFalse({"deposit", "tiny"} & set(got))
+        t.was_opened("rio0")
+        self.assertEqual(t.lane(START)["cars"]["opened"], 1)
+        self.assertEqual([t.again("rio1", START) for _ in range(3)], [True, True, False])
+
+    def test_its_addresses_and_the_way_without_a_price(self):
+        jobs = {j["key"]: j for j in pj.jobs_of(PLAN)}
+        t = pj.Turns({}, PLAN, START, 30, "s")
+        cl, fb = pj.url_of(t.query(jobs["craigslist|bham|budget"])), pj.url_of(t.query(jobs["facebook|dallas|budget"]))
+        self.assertIn("cat=cto", cl)
+        self.assertIn("max_price=4000", cl)
+        self.assertIn("maxPrice=4000", fb)
+        self.assertNotIn("min", "".join(x for x in (cl + fb).lower().split("&") if "price" in x))
+        # Hubs start at different models, so one run asks for many.
+        self.assertGreater(len({t.query(j)["q"]["id"] for j in jobs.values() if j["key"].startswith("facebook") and j["key"].endswith("budget")}), 10)
+        # With no price asked, a car without one is still on the page: every area and every model has such a search.
+        free = [j for j in jobs.values() if j["lane"] == "nationwide" and not j["q"].get("minPrice") and not j["q"].get("maxPrice")]
+        self.assertEqual(len({j["hub"] for j in free if j["kind"] == "cl"}), 63)
+        self.assertTrue(all("price=" not in pj.url_of(t.query(j)).lower() for j in free))
+
+    def test_the_price_it_looks_up_to_can_be_changed(self):
+        p = json.loads(json.dumps(PLAN))
+        p["budget"]["maxPrice"] = 6000
+        for q in p["queries"]:
+            if q["id"].endswith("-low"):
+                q["maxPrice"] = 6000
+        t = pj.Turns({}, p, START, 30, "s")
+        self.assertEqual(t.budget["max"], 6000)
+        self.assertTrue(all("6000" in pj.url_of(t.query(j)) for j in t.all if j["lane"] == "budget"))
+        for bad in ("x", {"maxPrice": "4000"}, {"maxPrice": 4000, "words": "x", "models": [3]}, {"maxPrice": True}):
+            self.assertEqual(len(pj.jobs_of({**PLAN, "budget": bad})), 891)
+
+
+class Bears(unittest.TestCase):
+    """No fixed number: what a site answers to the end doubles, what it refuses halves, until every search is read."""
+
+    def run_it(self, st, now, refuse=None, after=3):
+        t = pj.Turns(st, PLAN, now, 100_000, pj.slot_of(now))
+        n = 0
+        shut = False
+        for j in list(t.todo):
+            if j["site"] == refuse:
+                n += 1
+                if shut:
+                    continue
+                if n > after:
+                    t.refused(j, now, "HTTP 403")
+                    shut = True
+                    continue
+            t.read(j, now, 20)
+        t.finish(now)
+        return t.todo
+
+    def count(self, todo, site):
+        return sum(j["site"] == site for j in todo)
+
+    def test_it_grows_until_a_run_reads_everything_due(self):
+        st, now, seen = {}, NOW, set()
+        for k in range(8):
+            todo = self.run_it(st, now)
+            hubs = len({j["hub"] for j in todo if j["site"] == "craigslist"})
+            self.assertEqual(len({j["key"] for j in todo}), len(todo))
+            if k == 0:
+                self.assertEqual(self.count(todo, "craigslist"), hubs)
+                self.assertEqual(len({j["hub"] for j in todo[:hubs]}), hubs)
+            seen |= {j["key"] for j in todo}
+            now += 6 * 3600
+            if len(seen) >= len([j for j in pj.jobs_of(PLAN) if j["site"] not in pj.SITE_LIMIT]):
+                break
+        self.assertLessEqual(k + 1, 5)  # it was 12 runs
+
+    def test_a_run_its_time_cut_short_plans_less_next_time(self):
+        """Or the market pages, which come last, would never be read again once the nationwide list fills a run."""
+        st = {}
+        t = pj.Turns(st, PLAN, NOW, 100_000, pj.slot_of(NOW))
+        mine = [j for j in t.todo if j["site"] == "autotrader"]
+        for j in mine[:len(mine) // 2]:
+            t.read(j, NOW, 20)
+        t.finish(NOW)
+        self.assertEqual(st["profile"]["bears"]["autotrader"], len(mine) // 2)
+
+    def test_every_search_gets_its_turn_even_at_a_site_with_one_page_a_run(self):
+        """With no page limit, two cheap TrueCar searches took turns at its only page and two others were never read."""
+        st, now, seen = {}, NOW, set()
+        for _ in range(8):
+            seen |= {j["key"] for j in self.run_it(st, now)}
+            now += 6 * 3600
+        self.assertEqual({j["key"] for j in pj.jobs_of(PLAN)} - seen, set())
+
+    def test_a_refusal_halves_that_site_and_no_other(self):
+        st, now = {}, NOW
+        for _ in range(3):
+            self.run_it(st, now)
+            now += 6 * 3600
+        before = dict(st["profile"]["bears"])
+        self.run_it(st, now + 20 * 3600, refuse="autotrader", after=1)
+        after = st["profile"]["bears"]
+        self.assertEqual(after["autotrader"], max(1, before["autotrader"] // 2))
+        self.assertGreaterEqual(after["facebook"], before["facebook"])
+
+    def test_odd_memory_starts_over(self):
+        for odd in (None, "9", True):
+            t = pj.Turns({"profile": {"bears": {"craigslist": odd, "facebook": odd}}}, PLAN, NOW)
+            self.assertEqual((t.cl_each(), t.site_most("facebook"), t.site_most("truecar")), (1, pj.SITE_START, 1))
 
 if __name__ == "__main__":
     unittest.main()

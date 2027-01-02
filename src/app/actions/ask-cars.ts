@@ -10,7 +10,6 @@ import { takeGuestAllowance } from "@/lib/guest/allowance";
 import { ownerAccount } from "@/lib/plan/entitlements";
 import { rateLimit } from "@/lib/rate-limit";
 import { redact } from "@/lib/report/redact";
-import { placeAndCost } from "@/lib/searches/board-view";
 import { listSearches } from "@/lib/searches/store";
 
 export type AskCarsState = { status: "ok"; answer: CarsAnswer; /** The parts of the question nothing could look up. */ unread: string[]; query: CarsQuery | null } | { status: "error"; message: string };
@@ -34,8 +33,7 @@ export async function askCarsAction(input: { question: unknown; was?: unknown })
   const searches = await listSearches();
   const board = searches.ok ? await loadBoard(searches.value).catch(() => null) : null;
   if (!searches.ok || !board) return { status: "error", message: "Couldn't read your cars just now. Try again in a minute." };
-  const zips = new Map(board.items.map((i) => [i.search.id, i.zip]));
-  const pool = askedCars(board.view.groups.every, board.now, (x) => placeAndCost(x.r, zips.get(x.search.id) ?? null));
+  const pool = askedCars(board.view.groups.every, board.now, board.where);
 
   const careful = (a: CarsAnswer): CarsAnswer => (paysFirst(question) ? { ...a, text: `${PAY_WARNING} ${a.text}` } : a);
   const two = compareCars(question, pool, board.now);
