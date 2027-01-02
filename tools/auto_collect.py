@@ -56,6 +56,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import coverage  # noqa: E402
 import nightly_audit  # noqa: E402
 import profile_jobs as pj  # noqa: E402
 
@@ -152,6 +153,54 @@ def with_ages(payload: dict, now: float | None = None) -> dict:
 
 def api(cfg: dict, payload: dict, timeout: int = 60) -> dict:
     """POST to VinVerdict's collector API with the key; never prints the key."""
+    try:
+        got = api_ask(cfg, payload, timeout)
+    except OSError:
+        if COVER:
+            COVER.answered(payload, {"error": "no answer"})
+        raise
+    if COVER:
+        COVER.answered(payload, got)
+    return got
+
+
+# The going search's own record of what it covered (coverage.py); None outside a search.
+COVER: "coverage.RunCoverage | None" = None
+
+
+def cover_log(record: dict) -> None:
+    """One page, search or offers record, for the run's coverage report. Nothing outside a search."""
+    if COVER:
+        COVER.log(record)
+
+
+def collector_version() -> str:
+    """The commit this copy of the collector is at, with a + when its files were changed since; "unknown" without git."""
+    def git(*a: str) -> str:
+        return subprocess.run(["git", "-C", str(Path(__file__).resolve().parent), *a], capture_output=True, text=True, timeout=10, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+    try:
+        return git("rev-parse", "--short=12", "HEAD") + ("+" if git("status", "--porcelain", "--untracked-files=no", "--", ".") else "")
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def cover_begin(started: float) -> None:
+    """Starts the coverage report of a search. It also says which search times went by with none, and finishes the report of one that was killed."""
+    global COVER
+    try:
+        COVER = coverage.RunCoverage(HOME, started, collector_version(), key_of=listing_key)
+    except Exception as e:
+        print(f"No coverage report this run ({type(e).__name__}).")
+
+
+def cover_end(why: str | None = None) -> None:
+    global COVER
+    mine, COVER = COVER, None
+    if mine:
+        mine.finish(why)
+
+
+def api_ask(cfg: dict, payload: dict, timeout: int) -> dict:
     body = json.dumps({"key": cfg["key"], **NIGHT.carry(), **with_ages(payload)}).encode()
     req = urllib.request.Request(cfg["base"].rstrip("/") + "/api/collector", data=body, headers={"Content-Type": "application/json", "User-Agent": "VinVerdict-collector/1"}, method="POST")
     try:
@@ -3041,6 +3090,10 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
         **({"choices": state["choices"][-120:]} if state and isinstance(state.get("choices"), list) else {}),
         **NIGHT.for_report(),
     }
+    # What each search covered, in counts (coverage.py): a search's own report only.
+    covered_lanes = COVER.so_far() if COVER and not kind else None
+    if covered_lanes:
+        report["lanes"] = covered_lanes
     if not report["pages"]:
         return None if deals else set()
     work = work_items(state or {})
@@ -4306,15 +4359,20 @@ def main() -> int:
         started = time.time()
         sys.stdout = sys.stderr = RunLog(sys.stdout, LOG)
         run_began()
+        cover_begin(started)
         try:
             try:
                 code = run("corner" if a.ask or a.watch else "full" if a.show else "hidden")
-                run_ended("it couldn't get your searches from VinVerdict (often no internet)" if code == 1 else None)
+                why = "it couldn't get your searches from VinVerdict (often no internet)" if code == 1 else None
+                cover_end(why or ("no collector key on this PC" if code else None))
+                run_ended(why)
             except KeyboardInterrupt:  # stopped by hand: the owner knows
+                cover_end("stopped by hand")
                 run_ended()
                 raise
             except Exception as e:
                 traceback.print_exc()  # in the run's log before it's archived
+                cover_end(f"it crashed ({type(e).__name__})")
                 run_ended(f"it crashed ({type(e).__name__})")
                 code = 1
             tell_stopped(load(CONFIG, None))
