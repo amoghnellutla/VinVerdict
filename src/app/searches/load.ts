@@ -1,11 +1,8 @@
 import "server-only";
 import { marketCounts } from "@/lib/market/store";
 import { cleanDays } from "@/lib/patient/history";
-import { zipToState } from "@/lib/geo/zip";
-import { carName } from "@/lib/deal/market";
-import { costed } from "@/lib/patient/policy";
-import { NO_PREFS, type PatientPrefs } from "@/lib/patient/prefs";
-import { boardView, placeAndCost } from "@/lib/searches/board-view";
+import { NO_PREFS } from "@/lib/patient/prefs";
+import { boardView } from "@/lib/searches/board-view";
 import { deepLookup } from "@/lib/searches/deep-lookup";
 import { auditLines, auditOf } from "@/lib/profile/audit-report";
 import { NO_FACTS } from "@/lib/profile/facts";
@@ -14,7 +11,9 @@ import { factsWith, PARTS, type ProfileParts } from "@/lib/profile/parts";
 import { isProfileSearch, policyFor } from "@/lib/profile/policy";
 import { profileBoard, type ProfileBoard, type ProfileInput } from "@/lib/profile/view";
 import { optionsOf } from "@/lib/searches/car-options";
-import { lookView, type Target, type Where } from "@/lib/searches/look";
+import { lookView, type Target } from "@/lib/searches/look";
+import { lookAudit, type LookAuditInput } from "@/lib/searches/look-report";
+import { whereOf } from "@/lib/searches/look-where";
 import type { LookView } from "@/lib/searches/look-types";
 import type { SavedSearch } from "@/lib/searches/match";
 import type { Grouped } from "@/lib/searches/best";
@@ -86,22 +85,12 @@ export function lookOf(b: Awaited<ReturnType<typeof loadBoard>>, next: string | 
   return lookView({ decided: b.view.groups.every, now: b.now, next, target, where: b.where, queued: b.queued });
 }
 
-/** Where a car is and what it costs at home, for its own search's ZIP. One copy, so every list orders the cars alike. */
-function whereOf(items: { search: { id: number }; zip: string | null }[], prefs: PatientPrefs, now: Date): Where {
-  const zips = new Map(items.map((i) => [i.search.id, i.zip]));
-  const known = new Map<Grouped, ReturnType<Where>>();
-  return (x) => {
-    const had = known.get(x);
-    if (had) return had;
-    const zip = zips.get(x.search.id) ?? null;
-    const { place, away } = placeAndCost(x.r, zip);
-    const money = x.r.buyer?.money?.delivered;
-    const { home } = costed({ r: x.r, name: carName(x.r.car), charges: x.decision.price.charges, away, state: zip ? zipToState(zip) : null, prefs, now });
-    const at = { place, away, home: money ?? { low: Math.round(home.low / 100), high: home.high == null ? null : Math.round(home.high / 100) } };
-    known.set(x, at);
-    return at;
-  };
-}
+/**
+ * have-a-look-audit.md for the board as it stands (lib/searches/look-report), for whoever keeps the coverage report: pass it
+ * the last one's `state`, the PC's line and when the low-budget search last read a page. Read only.
+ */
+export const lookAuditOf = (b: Awaited<ReturnType<typeof loadBoard>>, more: Pick<LookAuditInput, "code" | "was" | "tasks" | "recovered" | "budget">) =>
+  lookAudit({ decided: b.view.groups.every, now: b.now, where: b.where, queued: b.queued, data: "the live board", ...more });
 
 /** The board for a page that isn't the board (lib/searches/standing): null when it can't be read, so nothing gets praised. */
 export async function boardOrNull(searches: SavedSearch[] | null): Promise<Board | null> {

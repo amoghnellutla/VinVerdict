@@ -211,7 +211,7 @@ function open({ r, decision: d, deep }: Car, now: Date): Need[] {
   if (s.state === "partial") out.push(...s.missing.filter((m) => m !== "its price check").map((m): Need => ({ code: "deep-open", text: `Its deep check still needs ${m}`, next: DEEP_RUN })));
   // Last: it waits until everything else is known (./deep-plan), which is the order of things and not a gap in this car. It
   // doesn't hold one either: its price is already judged against the cars his searches read, and this is a second opinion on it.
-  if (deep?.done?.priced === false) out.push({ code: "price-check", text: "Its full price check hasn't run", next: "That runs once its accident history is known" });
+  if (deep?.done?.priced === false) out.push({ code: "price-check", text: "Its full price check hasn't run", next: cleanRecord(d) ? "A later search runs it" : "That runs once its accident history is known" });
   return out;
 }
 

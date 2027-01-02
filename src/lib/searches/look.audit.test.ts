@@ -130,6 +130,11 @@ describe("the rows", () => {
     const row = view(decided([car(301)], checked({ photoSigns: { hold: [], look: ["Possible dent, photo 2"] } }))).rows[0];
     expect(row.words[0]).toEqual({ text: "History unconfirmed", tone: "warn" });
     expect(row.answers[1].a).toContain("Accident history unconfirmed. Possible dent, photo 2.");
+    // With a clean report and too few cars to compare: what's missing is on the closed row, not the guess from a photo.
+    const [x] = decided([good(302)], almost({ photoSigns: { hold: [], look: ["Possible dent, photo 2"] } }));
+    const waits = view([{ ...x, r: { ...x.r, tier: null, typical: null, below: null } }]).rows[0];
+    expect(waits.group).toBe("pending");
+    expect(waits.words[1].text).toBe("Price uncertain: too few similar cars");
   });
   it("one car from two sellers is one row; each offer keeps its own price and address", () => {
     const d = decided([car(301), car(301, {}, { url: url(301, "other"), source: "other", price: 15_100 })]);
@@ -184,6 +189,10 @@ describe("the rows", () => {
     const next = view(d as never).rows[0].answers.at(-1)!.a;
     expect(next).toContain("Every search looks for a dated report.");
     expect(next).not.toContain("Look its VIN up");
+    // A verified one has no step of his own to take, so a chore would be seen at once.
+    const sure = view(decided([good(302)], almost()).map((x) => ({ ...x, decision: { ...x.decision, gates: [{ id: "recalls" as const, state: "pending" as const, text: "No dated recall check", next: "Look its VIN up at nhtsa.gov/recalls and paste the result", ids: [] }] } })) as never).rows[0];
+    expect(sure).toMatchObject({ section: "look" });
+    expect(sure.answers.at(-1)!.a).toBe("A later search runs it.");
   });
   it("a watched car says what changed since, and nothing about it changes its place", () => {
     const [x] = decided([car(301)]);

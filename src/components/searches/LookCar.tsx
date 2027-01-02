@@ -60,7 +60,7 @@ function Steps({ row, which }: { row: LookRow; which: React.ReactNode }) {
   return (
     <>
       {row.free ? <ExternalLink href={row.free.url} className="btn btn-secondary min-h-11 text-sm"><span>Open its {row.free.label}{which}</span></ExternalLink>
-        : row.closed ? listing : row.ask && <CopyButton text={row.ask} label="Copy a message asking for its report" className="btn btn-secondary min-h-11 text-sm" />}
+        : row.closed ? listing : row.ask && <CopyButton text={row.ask} label="Copy a message to the seller" className="btn btn-secondary min-h-11 text-sm" />}
       <Link href={row.attach} prefetch={false} className={`link ${TARGET}`}><span>Add the report{which}</span></Link>
       {(row.free || !row.closed) && listing}
     </>
@@ -118,7 +118,7 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
             </dl>
             {row.target && <p className="nums">{row.target.text}</p>}
             {row.money !== row.total && <p className="nums">Price: {row.money}.</p>}
-            {!lead && row.group && !row.cleanHistory && <div className="flex flex-wrap items-center gap-x-6 gap-y-1"><Steps row={row} which={which} /></div>}
+            {!lead && row.group && !(row.cleanHistory && row.titled) && <div className="flex flex-wrap items-center gap-x-6 gap-y-1"><Steps row={row} which={which} /></div>}
             {row.others.length > 0 && (
               <div className="nums">
                 <p className="font-semibold">The same car is also listed at</p>

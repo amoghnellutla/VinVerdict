@@ -184,7 +184,7 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
   const drawer = (part: Part, o: { entries?: Entry[]; skip?: number; count?: number; note?: string | null; inside?: React.ReactNode } = {}) => {
     const entries = o.entries ?? entriesOf(list, filters, part, now);
     const on = o.count ?? carsIn(entries);
-    const title = <><span className="font-semibold">{PART_TEXT[part]}</span> <span className="font-normal text-muted">{o.count != null && !filters.length ? on.toLocaleString("en-US") : numbers(part, on)}{on > 0 && o.note && ` · ${o.note}`}</span></>;
+    const title = <><span className="font-semibold">{PART_TEXT[part]}</span> <span className="font-normal text-muted">{o.count && !filters.length ? on.toLocaleString("en-US") : numbers(part, on)}{on > 0 && o.note && ` · ${o.note}`}</span></>;
     if ((!on && !entries.length) || (o.skip && entries.length <= o.skip)) return <p key={part} className={`border-t border-border ${PAD}`}>{title}</p>;
     return (
       <details key={part} className="border-t border-border" open={prefs.shown.includes(part)} onToggle={(e) => {
@@ -272,15 +272,15 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
           )}
           {near.length > 0 && (
             <div className="mt-5">
-              <h3 className="text-lg font-semibold">{PART_TEXT.pending}</h3>
-              <p className="max-w-[70ch] text-sm text-muted">Not verified yet: what each one still needs is in amber.</p>
+              <h3 className="text-lg font-semibold">{PART_TEXT.pending.replace(" ·", "\u00a0·")}</h3>
+              <p className="mt-1 max-w-[70ch] text-sm text-muted">Not verified yet: what each one still needs is in amber.</p>
               <ol className="mt-1">{rows(near, "pending")}</ol>
             </div>
           )}
           {first.length > 0 && (
             <div className="mt-5">
               <h3 className="text-lg font-semibold">{PART_TEXT.first}</h3>
-              <p className="max-w-[70ch] text-sm text-muted">Nobody has confirmed their history, so these aren&apos;t recommendations. They&apos;re the ones most worth five minutes: open the history report, add it here, and the car moves by itself.</p>
+              <p className="mt-1 max-w-[70ch] text-sm text-muted">Nobody has confirmed their history, so these aren&apos;t recommendations. They&apos;re the ones most worth five minutes: open the history report, add it here, and the car moves by itself.</p>
               <ol className="mt-1">{rows(first, "first")}</ol>
             </div>
           )}

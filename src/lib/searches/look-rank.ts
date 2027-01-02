@@ -135,24 +135,24 @@ export function inLookOrder<T extends { rank: Ranked }>(rows: T[]): T[] {
 /** Near enough in miles and age for a sentence to set two cars side by side. */
 const PAIR_YEARS = 2;
 const near = (x: number, to: number) => Math.round(x / to) * to;
-/** The next car down that this one can fairly be set beside: the same kind, both with every charge stated, close in age. */
+/** The next car down that this one can fairly be set beside: in the same part of the list, the same kind, both with every charge stated, close in age. */
 export const nextLike = <T extends { rank: Ranked }>(rows: T[], k: number): T | null => {
   const a = rows[k].rank;
   return a.miles == null || !a.exact || a.year == null ? null
-    : rows.slice(k + 1).find(({ rank: b }) => b.kind === a.kind && b.exact && b.miles != null && b.year != null && Math.abs(b.year - a.year!) <= PAIR_YEARS) ?? null;
+    : rows.slice(k + 1).find(({ rank: b }) => b.tier === a.tier && (b.score == null) === (a.score == null) && b.kind === a.kind && b.exact && b.miles != null && b.year != null && Math.abs(b.year - a.year!) <= PAIR_YEARS) ?? null;
 };
 
-/** "32,000 fewer miles for $450 more than the next comparable option.", from two cars on the list. Null when they barely differ. */
+/** "32,000 fewer miles for $450 more than the next comparable option.", from two cars on the list. Null when they barely differ, or when the figures alone say the other one is better. */
 export function pairWords(a: Ranked, b: Ranked): string | null {
   const miles = near(b.miles! - a.miles!, 1_000);
   const money = near(a.cost - b.cost, 50);
   const than = "than the next comparable option";
-  if (!miles && !money) return null;
-  if (!miles) return money < 0 ? `${usd(-money)} less ${than}, with about the same miles.` : `About the same miles as the next comparable option, for ${usd(money)} more.`;
   const fewer = `${Math.abs(miles).toLocaleString("en-US")} ${miles > 0 ? "fewer" : "more"} miles`;
+  // No fewer miles and no cheaper: only its year is left to say for it.
+  if (miles <= 0 && money >= 0) return a.year! > b.year! ? `${a.year! - b.year!} year${a.year! - b.year! === 1 ? "" : "s"} newer ${than}, with ${miles ? fewer : "about the same miles"}${money ? `, for ${usd(money)} more` : ""}.` : null;
+  if (!miles) return `${usd(-money)} less ${than}, with about the same miles.`;
   if (!money) return `${fewer} at about the same price as the next comparable option.`;
-  if (miles > 0) return money > 0 ? `${fewer} for ${usd(money)} more ${than}.` : `${fewer} and ${usd(-money)} less ${than}.`;
-  return money > 0 ? `${fewer} and ${usd(money)} more ${than}, but newer.` : `${usd(-money)} less ${than}, for ${fewer}.`;
+  return miles < 0 ? `${usd(-money)} less ${than}, for ${fewer}.` : money > 0 ? `${fewer} for ${usd(money)} more ${than}.` : `${fewer} and ${usd(-money)} less ${than}.`;
 }
 
 /** How much dearer it could get before the other car takes its place, to the next $50; null when no price would do it. */

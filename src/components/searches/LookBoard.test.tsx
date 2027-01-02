@@ -95,7 +95,7 @@ describe("Have a look", () => {
     const card = (k: string) => { const from = t.indexOf(`Yaris iA ${k} $`); return t.slice(from, t.indexOf("Why this car?", from)); };
     expect(card("F")).toMatch(/Open its Carfax.*Add the report.*Open listing on Cars\.com/);
     expect(card("T")).toMatch(/Open its page on TrueCar.*Add the report/);
-    expect(card("S")).toMatch(/Copy a message asking for its report.*Add the report.*Open listing/);
+    expect(card("S")).toMatch(/Copy a message to the seller.*Add the report.*Open listing/);
     expect(html).toMatch(/<a href="https:\/\/www\.carfax\.com\/x" target="_blank" rel="noopener noreferrer"/);
     expect(t).not.toMatch(/\bfree\b|accident-free|verified match\b|recommended/i);
     // One count for all of them, and who has been checked.

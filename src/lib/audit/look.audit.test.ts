@@ -503,6 +503,10 @@ describe("trying to break it", () => {
   });
   it("nationwide: an ad that says it needs a new transmission isn't a car to go and see", () => {
     expect(POSITIVE).not.toContain(nationwide(but({ value: "too-few" }), { car: { adText: "Check engine light is on, needs a new transmission" } }).p.section);
+    // With nothing else missing it's the ad alone that holds it, and it isn't listed as only waiting for a check.
+    const x = one();
+    expect(x.p.section).toBe("look");
+    expect(placeOf({ ...x, r: { ...x.r, car: { ...x.r.car, adText: "Check engine light is on, needs a new transmission" } } }, NOW)).toMatchObject({ section: "investigating", group: null, needs: [{ code: "review" }] });
   });
   it("a serious question the deep check left open keeps it in research", () => {
     expect(section({}, { deep: (r) => deepOk(r, ago(2), { open: ["The VIN was sold as salvage on an auction site"] }) })).toBe("investigating");

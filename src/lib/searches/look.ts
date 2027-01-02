@@ -128,7 +128,7 @@ function checkOf(c: Placed, queued: ReadonlySet<string> | undefined): HistoryChe
 }
 const historyWords = ({ x }: Placed, check: HistoryCheck): string =>
   x.decision.accident.state === "stale" ? "Its report is too old" : x.decision.accident.state === "none" ? "Only your own check says no accidents"
-    : check === "done" ? (x.deep ? `Checked ${day(x.deep.at)}, no report found` : "No report found") : check === "queued" ? "Check queued" : "Check needed";
+    : check === "done" ? (x.deep ? `Checked ${day(x.deep.at)}, no accident record found` : "No accident record found") : check === "queued" ? "Check queued" : "Check needed";
 
 /** The row's one line: its price, its title, and the thing most worth knowing before opening it. */
 function wordsOf(c: Placed, check: HistoryCheck | null): LookRow["words"] {
