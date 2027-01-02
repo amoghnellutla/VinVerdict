@@ -356,14 +356,16 @@ def reach(cfg: dict, wait: int = OFFLINE_WAIT) -> dict:
 
 def floor_of(s: dict):
     """Where a Facebook or Craigslist search starts: an explicit price band, else the search's believable-price floor
-    from VinVerdict (below it a car is bait or a down payment shown as the price), else $1,000. Those two sort newest
+    from VinVerdict (below it a car is bait or a down payment shown as the price), else $1,000. Never cheapest
     first (the live run of 2026-12-11: sorted cheapest first, all 24 Facebook cards sat at the floor itself, "$5,000
     down" bait and other makes; a new listing priced right is what a run every 6 hours should catch)."""
     return s.get("minPrice") or s.get("floor") or "1000"
 
 
 def fb_url(s: dict, hub: str) -> str:
-    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "sortBy": "creation_time_descend", "minPrice": floor_of(s), "minYear": s["minYear"], "maxYear": s["maxYear"]}
+    """Never sorted: logged out, a sorted search shows mostly other models (2027-01-02, "Honda Accord hybrid": newest first, 3 Accords
+    in 24 cards around Chicago and around Atlanta; in Facebook's own order 14 of 14 and 13 of 14, and that was the whole list)."""
+    q = {"query": f"{s['make']} {s['model']}{' hybrid' if s.get('hybrid') else ''}", "radius": "805", "minPrice": floor_of(s), "minYear": s["minYear"], "maxYear": s["maxYear"]}
     if s.get("maxPrice"):
         q["maxPrice"] = s["maxPrice"]
     if s.get("maxMiles"):
@@ -445,7 +447,8 @@ def autolist_url(s: dict) -> str:
 
 
 # CarMax left out (2026-12-11): its bot check refused every page, every run.
-SITES = ["autotempest", "autotrader", "carvana", "truecar", "offerup", "autolist"]
+# Not OfferUp (out 2027-01-02): its robots.txt asks automated visitors to keep off its search, and two runs found nothing new there.
+SITES = ["autotempest", "autotrader", "carvana", "truecar", "autolist"]
 # The market sampler (Amogh, 2026-12-09): every Camry Hybrid (2013+) and Accord Hybrid (2014+) at any price, read
 # in price bands so each page isn't only the cheapest cars, and sent to VinVerdict's market table as comparison data
 # (op "market"; supabase/migrations/20261209b_market_listings.sql). Never candidates, never alerts; free (no quota).
@@ -455,7 +458,7 @@ MARKET = [
 ]
 MARKET_BANDS = [(1000, 10000), (10000, 14000), (14000, 18000), (18000, 23000), (23000, None)]
 MARKET_LOCAL_BANDS = [(6000, 16000), (16000, None)]
-MARKET_SITES = ["autotempest", "autotrader", "truecar", "offerup", "autolist"]
+MARKET_SITES = ["autotempest", "autotrader", "truecar", "autolist"]
 MARKET_PAGES = int(os.environ.get("VV_MARKET_PAGES", "60"))
 
 
@@ -524,7 +527,7 @@ def _unhtml(x: str) -> str:
 class ClCards(list):
     """A plain page's cards. `boxes`: the results on the page, counted without reading them; `twice`: the same post again."""
 
-    boxes, twice = 0, 0
+    boxes, twice, refused = 0, 0, None
 
 
 def cl_cards(page_html: str) -> list[dict]:
@@ -544,6 +547,59 @@ def cl_cards(page_html: str) -> list[dict]:
         seen.add(u)
         out.append({"u": u, "t": "\n".join(x for x in (parts["title"], parts.get("price", ""), parts.get("location", "")) if x)})
     return out
+
+
+# A page with this many results may be cut short, and Craigslist doesn't say so (2027-01-02: 267 of 537 around Reno; every page
+# under 200 held the same posts as its two halves).
+CL_FULL = 200
+CL_PARTS = 24  # the most pages one search is read in
+
+
+def cl_whole(url: str, read=None, rest=None) -> tuple[list[dict], bool]:
+    """
+    A Craigslist search read whole: a page that may be cut short is asked for again in two halves by model year, and each half
+    the same way. `boxes` on the answer is what its fullest unsplit page showed, so a caller still sees one that stays too full.
+    A refusal in between keeps what was read and is on the answer as `refused`: nothing more is asked.
+    """
+    read, rest = read or cl_read, rest or (lambda: time.sleep(random.uniform(1.5, 3.0)))
+    items, there = read(url)
+    size = lambda x: getattr(x, "boxes", None) or len(x)  # noqa: E731
+    p = urllib.parse.urlsplit(url)
+    q = dict(urllib.parse.parse_qsl(p.query))
+    years = [int(q[k]) for k in ("min_auto_year", "max_auto_year") if str(q.get(k, "")).isdigit()]
+    if not there or size(items) < CL_FULL or len(years) < 2 or years[0] >= years[1]:
+        return items, there
+    out, seen, fullest, pages = ClCards(items), {c["u"] for c in items}, 0, 1
+    out.twice, out.refused = getattr(items, "twice", 0), None
+    halves = lambda a, b: [(a, (a + b) // 2), ((a + b) // 2 + 1, b)]  # noqa: E731
+    line = halves(*years)
+    while line:
+        a, b = line.pop(0)
+        if pages >= CL_PARTS:
+            fullest = max(fullest, CL_FULL)
+            break
+        rest()
+        try:
+            part, ok = read(urllib.parse.urlunsplit(p._replace(query=urllib.parse.urlencode({**q, "min_auto_year": a, "max_auto_year": b}))))
+        except ClLimited as e:
+            out.refused, fullest = e, max(fullest, CL_FULL)
+            break
+        except Exception as e:
+            print(f"  Craigslist {a}-{b}: couldn't be read ({type(e).__name__})")
+            fullest = max(fullest, CL_FULL)
+            continue
+        pages += 1
+        for c in part if ok else []:
+            if c["u"] not in seen:
+                seen.add(c["u"])
+                out.append(c)
+        if ok and size(part) >= CL_FULL and a < b:
+            line += halves(a, b)
+        else:
+            fullest = max(fullest, size(part) if ok else CL_FULL)
+    out.boxes = fullest
+    print(f"  Craigslist showed {len(items)} and had more: {len(out)} in {pages} pages by year.")
+    return out, there
 
 
 def cl_static(url: str) -> list[dict]:
@@ -3746,7 +3802,7 @@ def run(view: str = "hidden") -> int:
         walled: set[str] = set()
         still_walled: list[str] = []
         slow = 0  # pages that didn't load in time and get a second try (retry_slow)
-        cl_plain = True
+        cl_plain, cl_told = True, []
         cl_reach: dict[str, dict] = {}  # by search: what Craigslist's wide pages had, and its areas' own (wide_reach)
         # Pages a site's bot check refused, tried once more at the end of the run (retry_wall).
         again: list[tuple[dict, str, str, str]] = []
@@ -3824,7 +3880,7 @@ def run(view: str = "hidden") -> int:
             end = None
             try:
                 if kind == "cl":
-                    items, there = cl_read(url)
+                    items, there = cl_whole(url)
                     boxes = getattr(items, "boxes", None)  # None: nobody counted
                     end = None if boxes is None else "partial" if boxes >= tv.SOURCES["craigslist"].cap else "end-unknown-total"
                     if not there:
@@ -3903,6 +3959,8 @@ def run(view: str = "hidden") -> int:
                 nation_take(cfg, state, marker, nation, slot, job, items, report, photos, end=end)
                 if kind == "cl":
                     plain_read(s, hub, url, items, items, nation.run["end"].get(job["key"]) != "failed")
+                    if getattr(items, "refused", None):  # what came before the refusal is saved
+                        raise items.refused
             except ClLimited as e:
                 walled.add(site)
                 nation.refused(job, time.time(), str(e), pj.retry_after(e.after, time.time()))
@@ -4096,7 +4154,11 @@ def run(view: str = "hidden") -> int:
             try:
                 if kind == "cl" and cl_plain:
                     try:
-                        items, there = cl_read(url)
+                        if cl_told:
+                            raise cl_told[0]
+                        items, there = cl_whole(url)
+                        if getattr(items, "refused", None):  # its next page isn't asked for
+                            cl_told.append(items.refused)
                         if hub in pj.WIDE and not there:
                             LIVE.issue("filters-changed", "craigslist", f"{hub}: it no longer says it reaches {pj.WIDE_MILES} miles")
                     except ClLimited as e:

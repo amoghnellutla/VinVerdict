@@ -78,6 +78,7 @@ const SITES: [RegExp, string, string][] = [
   [/(^|\.)carvana\.com$/, "carvana", "Carvana"],
   [/(^|\.)carmax\.com$/, "carmax", "CarMax"],
   [/(^|\.)offerup\.com$/, "offerup", "OfferUp"],
+  [/(^|\.)privateauto\.com$/, "privateauto", "PrivateAuto"],
   [/(^|\.)autotempest\.com$/, "autotempest", "AutoTempest"],
   [/(^|\.)autolist\.com$/, "autolist", "Autolist"],
 ];
@@ -219,6 +220,7 @@ function sentToInventory(url: string, final: string, vin: string | null, text: s
 
 /** The one signal that's a guess, not the listing's own word: its address now opens the dealer's inventory search. */
 const INFERRED = "sent to its inventory search, the car isn't there";
+export const EXPIRED = "Autotrader sent it to its page for ended listings";
 const REDIRECTED = "sent to its inventory search: that doesn't say it sold";
 /**
  * What a gone mark rests on. "sold": the listing's own page says so. "removed": the address is gone (a 404, the site's
@@ -268,6 +270,10 @@ export function classifyListingPage(e: PageEvidence, o: { strict?: boolean } = {
     const vin = e.expect?.vin ? String(e.expect.vin) : null;
     if (sentToInventory(e.url, final, vin, `${title}\n${h1}\n${main}`)) return o.strict ? { state: "unknown", why: REDIRECTED } : { state: "gone", signal: `${site.name}: ${INFERRED}` };
   }
+
+  // Autotrader sends an ended listing to a results page marked so (seen 2027-01-02). Only counted for now: a new way to call a car
+  // gone is watched for four runs first (CLAUDE.md, Releases).
+  if (site.id === "autotrader" && /[?&]redirectExpiredPage=1\b/.test(final)) return { state: "unknown", why: EXPIRED };
 
   // Nothing read.
   if (n < 200 && main.trim().length < 100) return { state: "unknown", why: "the page was empty" };

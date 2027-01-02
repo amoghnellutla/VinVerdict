@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carGone, classifyListingPage, cleanEvidence, cleanLedger, goneText, ledgerOf, listedKey, listedNote, nextEntry, type ListedEntry, type PageEvidence } from "./listed";
+import { EXPIRED, carGone, classifyListingPage, cleanEvidence, cleanLedger, goneText, ledgerOf, listedKey, listedNote, nextEntry, type ListedEntry, type PageEvidence } from "./listed";
 import { listingKey } from "./run-view";
 
 // Synthetic pages (made up for these tests, in each site's shape): removed, listed, bot wall, timeout, a "SOLD" tile
@@ -223,5 +223,15 @@ describe("is the car gone? (carGone)", () => {
   it("the owner's 'Put it back' clears a mark first seen before it; a later take-down counts again", () => {
     expect(carGone([{ url: FB, vin: null, firstSeen: at(10), kept: { at: at(17) } }], ledgerOf([[gone(FB, 17)]]))).toBeNull();
     expect(carGone([{ url: FB, vin: null, firstSeen: at(10), kept: { at: at(17) } }], ledgerOf([[gone(FB, 19)]]))).not.toBeNull();
+  });
+});
+
+describe("Autotrader's page for ended listings", () => {
+  it("is counted and named, and takes no car off yet", () => {
+    const url = "https://www.autotrader.com/cars-for-sale/vehicle/795886435";
+    const main = `Used Toyota Camry XLE for sale in Prescott, AZ. ${"2018 Toyota Camry $14,500. ".repeat(40)}`;
+    const ended = classifyListingPage(page({ url, final: "https://www.autotrader.com/cars-for-sale/hybrid/toyota/camry/xle/prescott-az?redirectExpiredPage=1", h1: "Used Toyota Camry", main }), { strict: true });
+    expect(ended.state).toBe("unknown");
+    expect(ended).toMatchObject({ why: EXPIRED });
   });
 });

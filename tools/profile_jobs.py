@@ -29,7 +29,7 @@ WEB = ("autotempest", "autotrader", "autolist")
 # TrueCar blocks quick visits (spread_truecar): one page a run, so only the body queries; AutoTempest shows its cars too.
 SITE_LIMIT = {"truecar": 1}
 # Cards at which a site's list was cut short, so the job is split by model year next time.
-CUT_AT = {"craigslist": 300, "autotrader": 95}
+CUT_AT = {"craigslist": 200, "autotrader": 95}
 CUT_ANY = 395
 SPLIT_MOST = 4
 BACKOFF = (6, 12, 24, 48)
@@ -242,7 +242,7 @@ def url_of(job: dict, zip_: str = "66952") -> str:
             "min_auto_year": y0, "max_auto_year": y1, **some(min_price=lo, max_price=hi), "sort": "date"})
     if site == "facebook":
         base = f"https://www.facebook.com/marketplace/{job['hub']}/"
-        rest = {"radius": 805, "sortBy": "creation_time_descend", "minYear": y0, "maxYear": y1, **some(minPrice=lo, maxPrice=hi)}
+        rest = {"radius": 805, "minYear": y0, "maxYear": y1, **some(minPrice=lo, maxPrice=hi)}  # never sorted: auto_collect.fb_url
         if body:
             return base + "vehicles?" + enc({**rest, "carType": "sedan", **({"query": "hybrid"} if hyb else {})})
         return base + "search?" + enc({"query": f"{q['make']} {q['model']}{' hybrid' if hyb else ''}", **rest})
@@ -599,7 +599,8 @@ class Turns:
         if end:
             self.run["ends"][k] = str(end)[:30]
         self.m["yield"][k] = round(0.5 * float(self.m["yield"].get(k, 0)) + 0.5 * self.offer(job, got.get("opens") or [], now), 3)
-        if cards >= CUT_AT.get(job["site"], CUT_ANY):
+        # Craigslist's is read on by year until no page is full (auto_collect.cl_whole): only one that stays too full was cut.
+        if cards >= CUT_AT.get(job["site"], CUT_ANY) and not (job["site"] == "craigslist" and end == "end-unknown-total"):
             self.cars["cut"] += 1
             self._split(job)
         self._end(k, "read")

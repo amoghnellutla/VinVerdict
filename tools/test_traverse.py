@@ -415,6 +415,20 @@ class OnePage(Base):
         self.assertGreater(len(self.pages()), 3)
         self.assertEqual({p["method"] for p in self.pages()[1:]}, {"scroll"})
 
+    def test_an_address_the_site_rewrites_isnt_a_lost_filter(self):
+        """Autotrader, 2027-01-02: on page 2 it drops its own price filter from the address while it scrolls; the last 2 cards, too few to judge, ended the list as "the site changed the filters"."""
+        site = Site()
+        js = """var all=%s, at=0, ul=document.getElementById('in'); function more(n){ ul.innerHTML+=all.slice(at,at+n).join(''); at+=n; } more(6); history.replaceState(null,'','/list?page=2'); addEventListener('scroll',function(){ if(at<8&&scrollY>50) more(2); });""" % json.dumps([card(i) for i in range(30, 38)])
+
+        def raw(path):
+            if "page=2" not in path:
+                return html(f'<h2>38 results</h2><ul class="results">{"".join(card(i) for i in range(30))}</ul>{pager(1, 2, "/list?make=honda&max_price=20000")}')
+            return html(f'<h2>38 results</h2><ul id="in" class="results"></ul><div style="height:900px"></div>{pager(2, 2, "/list?make=honda&max_price=20000")}<script>{js}</script>')
+        site.raw = raw
+        end = self.go(site)
+        self.assertNotEqual(end["stop"], "filter-mismatch")
+        self.assertEqual(end["distinct"], 38)
+
     def test_more_than_400_cards(self):
         site = Site(list(range(437)), size=500)
         end = self.go(site)
@@ -522,6 +536,17 @@ class OnePage(Base):
         self.page.goto(self.job().url)
         end = self.reader().watch(self.job())
         self.assertEqual((site.asked, self.batches, end["state"], end["stop"], end["distinct"], end["pagesExpected"]), ([1], [], "partial", "budget", 30, 3))
+        self.adds_up()
+
+
+class AdLinks(Base):
+    def test_an_advertisers_closed_link_is_an_ad_not_a_car_that_couldnt_be_read(self):
+        """AutoTempest's LotLinx cards (2027-01-02): a counted ad link to a host whose robots.txt closes every page."""
+        site = Site(list(range(5)))
+        site.extra = lambda n: ("", card(900).replace("<a href=", "<a data-x=", 9).replace("</li>", '<a href="https://autos.lotlinx.com/?ad=5YFS4MCE9VP311418&request=AdLink">See it</a></li>'))
+        self.go(site)
+        p = self.pages()[0]
+        self.assertEqual((p["extracted"], p["parseFailed"], p["skipped"].get("ad")), (5, 0, 1))
         self.adds_up()
 
 

@@ -403,6 +403,13 @@ describe("real Autolist search cards (collector's browser, Dec 23, 2026)", () =>
     const c = cardToCar({ u, t: "2014 Honda Accord Hybrid EXL\n$12,345\n181,749 mi.\nOct 1st, 2026\n Hopkins, MN (440 mi. from 66952)\nLuther Hopkins Honda" }, "www.autotempest.com")!;
     expect(c).toMatchObject({ vin: "1HGCR6F75EA007880", year: 2014, make: "Honda", model: "Accord", hybrid: true, price: 12_345, miles: 181_749, state: "MN" });
   });
+  it("PrivateAuto's private sellers, from AutoTempest's other sources, are read as private", () => {
+    const u = "https://privateauto.com/listing/2022-toyota-corolla-vcswdyuiepc?utm_source=autotempest&utm_medium=referral";
+    expect(new RegExp(LISTING_LINK, "i").test(u)).toBe(true);
+    expect(new RegExp(LISTING_LINK, "i").test("https://privateauto.com/search?make=toyota")).toBe(false);
+    const c = cardToCar({ u, t: "2022 Toyota Corolla LE\n$19,000\n39,050 mi.\n9 days ago\n Wilson, NC\nOne owner" }, "privateauto.com")!;
+    expect(c).toMatchObject({ year: 2022, make: "Toyota", model: "Corolla", price: 19_000, miles: 39_050, state: "NC", seller: "private" });
+  });
   it("joins the same car's CarGurus card from AutoTempest (no VIN there): one car, with the VIN", () => {
     const al = cardToCar({ u: "https://www.autolist.com/listings/1HGCR6F75EA007880", t: card }, "www.autolist.com")!;
     const cg = cardToCar({ u: "https://www.cargurus.com/Cars/listing/463347531", t: "2014 Honda Accord Hybrid Touring\n$6,390\n Good Deal\n246,003 mi.\nNov 4th\n Columbus, OH (447 mi. from 08540)\nUrban Auto Outlet\n14 Honda Accord Hybrid - 246,003 miles 47.7 mpg for $6,390 Good Deal\n Share" }, "www.cargurus.com")!;

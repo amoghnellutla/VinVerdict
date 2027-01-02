@@ -5,13 +5,17 @@
  * this is what everyone sees, visitors included, before or without the AI's why.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_RULES } from "@/lib/rules/rules";
 import { answerIntent, type PageContext } from "./answers";
 import { askFacts, sellFacts } from "./ask-facts";
 import { asReply, directAnswer, milesView, starters, unknownAnswer } from "./direct";
 import { routeMessage } from "./route";
 import type { Topic } from "./topics";
+
+// The facts on file were written on this day: "miles a year" counts from today, and on 2027-01-02 it moved without them.
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T17:00:00Z") }); });
+afterAll(() => { vi.useRealTimers(); });
 
 type Id = "fair" | "cheap" | "bad";
 const raw = JSON.parse(readFileSync("src/lib/assistant/fixtures/ask-cars.json", "utf8")) as Record<Id, PageContext>;
