@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cleanLedger, ledgerOf, listedKey, nextEntry, resting, type ListedEntry } from "./listed";
 import { recheckPlan } from "./listed-plan";
 import { obs } from "./replay/fixtures";
 import { apply, arrival, at, base, fakeDecode, REFERENCE, SEARCHES, synthVin, type Obs } from "./replay/harness";
 import { reviewFound } from "./review";
 import { foundFrom } from "./store";
+// These tests are about how a page that shows a history is re-read. TrueCar's were the only ones, and its robots.txt closes them
+// (./closed-pages, 2027-01-01): the rule is lifted here so the re-reading stays tested. closed-pages.test.ts tests the rule.
+vi.mock("./closed-pages", () => ({ closedSite: () => null }));
 
 const NOW = new Date(at("09:00"));
 const tc = (n: number) => `https://www.truecar.com/used-cars-for-sale/listing/${synthVin(n)}/`;

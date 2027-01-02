@@ -1623,6 +1623,20 @@ def site_of(kind: str, hub: str) -> str:
     return "facebook" if kind == "fb" else "craigslist" if kind == "cl" else hub.split(" ")[0]
 
 
+# Single-listing pages a site's robots.txt asks automated visitors not to open (read on the date given). The same list is
+# in src/lib/searches/closed-pages.ts, which plans the reads; this one holds whatever a plan says.
+CLOSED_PAGES = [("truecar.com", re.compile(r"^/(?:used|new)-cars-for-sale/listing/"), "2027-01-01")]
+
+
+def page_closed(url: str) -> bool:
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    return any((host == h or host.endswith("." + h)) and p.match(u.path or "") for h, p, _ in CLOSED_PAGES)
+
+
 def bot_wall(page) -> bool:
     """The page is a bot check instead of listings (only a short page counts: a results page can say 'unavailable')."""
     try:
@@ -1955,6 +1969,8 @@ def best_opens(cands: list[tuple[dict, str, float]], state: dict, n: int) -> lis
     out, keys, before = [], set(), {}
     whole = set(state.get("fb_whole") or [])
     for s, u, score in sorted(cands, key=lambda c: c[2]):
+        if page_closed(u):
+            continue
         k, sid = listing_key(u), str(s["id"])
         if sid not in before:
             opened = {listing_key(x) for x in state["seen"].get(sid, [])}
@@ -2796,6 +2812,8 @@ def gather_page(win, status, url: str, walled: set[str], budget: float = DEEP_GA
 
     if not web_url(url):
         return page_dict(str(url)[:300], "", [], [], "not a web address")
+    if page_closed(url):
+        return page_dict(url, "", [], [], "its site asks automated visitors not to open it")
     site = listing_site(url)
     if site in walled:
         return page_dict(url, "", [], [], "the site's bot check refused the browser earlier this run")
@@ -2933,7 +2951,7 @@ def recheck_plan(cfg: dict, state: dict, walled: set[str], n: int) -> list[dict]
             print("Still listed?:", got["error"])
         return []
     items = [x for x in got.get("items") or [] if isinstance(x, dict) and isinstance(x.get("url"), str)]
-    ok = lambda u: listing_site(u) not in walled  # noqa: E731
+    ok = lambda u: listing_site(u) not in walled and not page_closed(u)  # noqa: E731
     rows = [x for x in items if ok(x["url"])][:n]
     # The night check's own sample, inside the same number of pages: up to 3 a run, after the first ones on the list.
     more = NIGHT.wanted({listing_key(x["url"]) for x in rows}, ok, listing_key, min(nightly_audit.OPENS_A_RUN, n // 2))

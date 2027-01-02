@@ -13,6 +13,7 @@
 import { askFirst, bestAcross, boardGroups } from "./best";
 import { ageOf, decide, twinsByVin } from "./eligibility";
 import { listedKey, resting, type Ledger } from "./listed";
+import { closedSite } from "./closed-pages";
 import { LOOK_ON } from "./look-flag";
 import { awaitsLook, lastSeen } from "./place";
 import { fraudDoubt, isPassed, noAccidentSeen, type Reviewed } from "./review";
@@ -31,7 +32,7 @@ export type RecheckItem = { url: string; expect: { year: number | null; model: s
 const HISTORY_SITES = /(?:^|\.)truecar\.com$/;
 export const readsHistory = (url: string) => {
   try {
-    return HISTORY_SITES.test(new URL(url).hostname);
+    return HISTORY_SITES.test(new URL(url).hostname) && !closedSite(url);
   } catch {
     return false;
   }
@@ -126,7 +127,7 @@ export function recheckPlan(items: Items, ledger: Ledger, max = 6, now = new Dat
       if (keys.has(k)) continue;
       keys.add(k);
       const e = ledger.get(k);
-      if (e?.state === "gone" || resting(e, now)) continue;
+      if (e?.state === "gone" || resting(e, now) || closedSite(l.url)) continue;
       out.push({ url: l.url, expect: { year, model, vin: l.vin }, last: e ? Date.parse(e.at) : 0, n: out.length });
     }
   }
@@ -158,8 +159,8 @@ export function recheckPlan(items: Items, ledger: Ledger, max = 6, now = new Dat
     return e && e.state !== "unknown" ? Date.parse(e.at) || 0 : 0;
   };
   const reads = historyReads(items, Infinity).filter((x) => !tried(x.url)).sort((a, b) => opened(a.url) - opened(b.url)).slice(0, HISTORY_READS);
-  const lost = lostReads(items).filter((x) => !tried(x.url)).sort((a, b) => opened(a.url) - opened(b.url)).slice(0, LOST_READS);
-  const titled = titledReads(items, now).filter((x) => !waits(x.url) && !picks.has(listedKey(x.url)) && ![...reads, ...lost].some((y) => listedKey(y.url) === listedKey(x.url))).slice(0, TITLED_READS);
+  const lost = lostReads(items).filter((x) => !closedSite(x.url) && !tried(x.url)).sort((a, b) => opened(a.url) - opened(b.url)).slice(0, LOST_READS);
+  const titled = titledReads(items, now).filter((x) => !closedSite(x.url) && !waits(x.url) && !picks.has(listedKey(x.url)) && ![...reads, ...lost].some((y) => listedKey(y.url) === listedKey(x.url))).slice(0, TITLED_READS);
   const asked = new Set([...titled, ...reads, ...lost].map((x) => listedKey(x.url)));
   const perSite = new Map<string, number>();
   const left = rest.filter((x) => {

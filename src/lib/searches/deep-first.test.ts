@@ -1,5 +1,5 @@
 /** Best so far names a car only after a complete deep check (the owner, 2026-12-25): the gate, what counts as done, and what's checked next. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pageAgainstCard, pageIdentity, wholePage } from "@/lib/buyer-report/page";
 import { bestAcross, boardGroups } from "./best";
 import { deepCopies } from "./deep-alt";
@@ -14,6 +14,9 @@ import { listedKey } from "./listed";
 import { recheckPlan } from "./listed-plan";
 import { VIN_MATCH_TEXT, type Reviewed } from "./review";
 import { backed, listingKey, notBacked, runView } from "./run-view";
+// These tests are about how a page that shows a history is re-read. TrueCar's were the only ones, and its robots.txt closes them
+// (./closed-pages, 2027-01-01): the rule is lifted here so the re-reading stays tested. closed-pages.test.ts tests the rule.
+vi.mock("./closed-pages", () => ({ closedSite: () => null }));
 
 const NOW = new Date("2026-12-25T18:00:00Z");
 const at = "2026-12-25T12:00:00Z";

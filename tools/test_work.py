@@ -304,10 +304,29 @@ class GatherPage(Base):
 
     def test_the_same_listing_goes_to_its_search_with_its_history(self):
         u = "https://www.truecar.com/used-cars-for-sale/listing/4T1BD1FK0GU100000/"
-        read = self.one(Page(), u)["read"]
+        with patch.object(ac, "page_closed", lambda u: False):  # the reader itself, for the day a site with a history section may be opened
+            read = self.one(Page(), u)["read"]
         self.assertEqual(read["item"]["u"], u)
         self.assertTrue(read["item"]["t"].startswith(f"{ac.HISTORY_START}\nNo accidents reported"))
         self.assertEqual(self.one(Page())["read"]["item"]["t"], Page().text)
+
+    def test_a_page_closed_to_automated_visitors_is_never_opened(self):
+        """TrueCar's robots.txt (2027-01-01) closes its single-listing pages; its search pages are open."""
+        tc = "https://www.truecar.com/used-cars-for-sale/listing/4T1BD1FK0GU100000/"
+
+        class Never:
+            def alive(self):
+                raise AssertionError("the browser was asked for a closed page")
+
+        got = ac.gather_page(Never(), SILENT, tc, set())
+        self.assertEqual(got["error"], "its site asks automated visitors not to open it")
+        self.assertNotIn("read", got)
+        s = {"id": 1, "maxPrice": 15000}
+        self.assertEqual([u for _, u in ac.best_opens([(s, tc, 0.1), (s, car(2), 0.5)], {"seen": {}}, 5)], [car(2)])
+        with patch.object(ac, "api", lambda *a, **k: {"items": [{"url": tc, "expect": {}}, {"url": car(3), "expect": {}}]}), patch.object(ac.NIGHT, "wanted", lambda *a: []):
+            self.assertEqual([x["url"] for x in ac.recheck_plan({}, {"listed": {}}, set(), 5)], [car(3)])
+        for u, closed in ((tc, True), (tc.replace("www.", ""), True), ("https://www.truecar.com/used-cars-for-sale/listings/toyota/camry/", False), ("https://nottruecar.com/used-cars-for-sale/listing/x/", False), ("http://[bad", False)):
+            self.assertEqual(bool(ac.page_closed(u)), closed, u)
 
     def test_another_page_instead_doesnt(self):
         self.assertNotIn("item", self.one(Page(final="https://www.dealer1.com/inventory"))["read"])
