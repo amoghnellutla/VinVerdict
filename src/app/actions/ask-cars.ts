@@ -1,11 +1,11 @@
 "use server";
 
-import { loadBoard } from "@/app/searches/load";
+import { loadBoard, lookParts } from "@/app/searches/load";
 import { aiJson } from "@/lib/ai/client";
 import { ASK_ORDER } from "@/lib/ai/providers";
 import { answerCars, CARS_QUESTION, compareCars, NO_QUERY, PAY_WARNING, paysFirst, readCars, type CarsAnswer, type CarsQuery } from "@/lib/assistant/cars";
 import { carsMessages, checkCarsRead, cleanQuery } from "@/lib/assistant/cars-ai";
-import { askedCars } from "@/lib/assistant/cars-from";
+import { askedCars, waitingAsShown } from "@/lib/assistant/cars-from";
 import { takeGuestAllowance } from "@/lib/guest/allowance";
 import { ownerAccount } from "@/lib/plan/entitlements";
 import { rateLimit } from "@/lib/rate-limit";
@@ -53,9 +53,23 @@ export async function askCarsAction(input: { question: unknown; was?: unknown })
   }
   if (!query && paysFirst(question)) return { status: "ok", answer: { text: PAY_WARNING, meaning: null, rows: [], more: 0, points: [] }, unread: [], query: null };
   if (!query) return { status: "error", message: CANT };
-  return { status: "ok", answer: careful(answerCars(query, pool, board.now)), unread: pool.length ? left : [], query };
+  const answer = answerCars(query, pool, board.now);
+  // Their order needs each one's target price, which takes a moment: only worked out for an answer that lists them.
+  const waiting = new Set(pool.filter((c) => c.section === "waiting").map((c) => c.key));
+  const ordered = waiting.size > 1 && answer.rows.some((r) => waiting.has(r.key)) ? answerCars(query, waitingAsShown(pool, pageOrder(board, searches.value)), board.now) : answer;
+  return { status: "ok", answer: careful(ordered), unread: pool.length ? left : [], query };
 }
 
+/** The waiting cars as the page lists them: his own searches' first, then the nationwide ones. None when it can't be worked out: the board's order stands. */
+function pageOrder(board: Awaited<ReturnType<typeof loadBoard>>, searches: Parameters<typeof lookParts>[1]): string[] {
+  try {
+    const { own, nation } = lookParts(board, searches);
+    return [...own.rows, ...(nation?.rows ?? [])].filter((r) => r.section === "waiting").map((r) => r.key);
+  } catch (e) {
+    console.error("ask order", e instanceof Error ? e.message.slice(0, 120) : "");
+    return [];
+  }
+}
 const overlap = (a: string, b: string) => a.toLowerCase().includes(b.toLowerCase()) || b.toLowerCase().includes(a.toLowerCase());
 /** Every figure code used, so the AI can't use one again ("over 20k" as a limit of $20,000). */
 const figures = (q: CarsQuery) => new Set(Object.values(q).filter((v): v is number => typeof v === "number"));

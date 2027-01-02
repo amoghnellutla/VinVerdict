@@ -16,6 +16,18 @@ const unique = (xs: string[]) => xs.filter((t, k) => xs.indexOf(t) === k);
 const tidy = (t: string) => (t === t.toUpperCase() ? t.toLowerCase().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : t);
 const said = (xs: (string | null)[]) => unique(xs.filter((t): t is string => !!t));
 
+/**
+ * The cars waiting for a better price in the page's own order (`page`: their keys, from lib/searches/look): it puts the nearest
+ * to its target first, which the board's order doesn't know. Every other car keeps its place.
+ */
+export function waitingAsShown(pool: AskedCar[], page: string[]): AskedCar[] {
+  const at = new Map(page.map((k, i) => [k, i]));
+  const mine = pool.filter((c) => c.section === "waiting" && at.has(c.key));
+  const ranks = mine.map((c) => c.rank).sort((a, b) => a - b);
+  const now = new Map([...mine].sort((a, b) => at.get(a.key)! - at.get(b.key)!).map((c, i) => [c.key, ranks[i]]));
+  return pool.map((c) => (now.has(c.key) ? { ...c, rank: now.get(c.key)! } : c));
+}
+
 export function askedCars(decided: Grouped[], now: Date, where: Where): AskedCar[] {
   return inBoardOrder(decided, now, where).map(({ offers, rank, first }, k) => {
     const { x, p } = offers[0];
