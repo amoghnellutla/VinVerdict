@@ -12,7 +12,7 @@ const { OfferReportView } = await import("./OfferReportView");
 function report(specs: Spec[], trim = specs[0].trim) {
   const own = rowFor(input(specs), (r) => r.car.trim === trim)!;
   const rep = offerReport({ r: own.x.r, row: own.row, money: own.money, at: NOW, gaps: ["Not read lately: Autotrader (never)."] });
-  return { rep, own, html: renderToStaticMarkup(<OfferReportView rep={rep} listing={{ url: own.x.r.url, deepLink: null }} attach={<p>ATTACH</p>} />) };
+  return { rep, own, html: renderToStaticMarkup(<OfferReportView rep={rep} listing={{ url: own.x.r.url, deepLink: null, place: null }} attach={<p>ATTACH</p>} />) };
 }
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const pages = (html: string) => html.split(/<section class="offer-page/).slice(1).map((x) => text(`<${x}`));
@@ -43,7 +43,7 @@ describe("the nationwide report", () => {
   it("before the rules or the money are worked out, it says that instead of a number", () => {
     const own = rowFor(input([{ serial: 603, trim: "Bare", money: null, evidence: [], gates: { value: "pending" } }]), () => true)!;
     const bare = { ...own.row, checks: [], sources: [] };
-    const html = renderToStaticMarkup(<OfferReportView rep={offerReport({ r: own.x.r, row: bare, money: null, at: NOW, gaps: [] })} listing={{ url: own.x.r.url, deepLink: null }} />);
+    const html = renderToStaticMarkup(<OfferReportView rep={offerReport({ r: own.x.r, row: bare, money: null, at: NOW, gaps: [] })} listing={{ url: own.x.r.url, deepLink: null, place: null }} />);
     const t = text(html);
     expect(t).toContain("Only the asking price is known");
     expect(t).toContain("Nothing beyond the asking price has been worked out for this car yet.");

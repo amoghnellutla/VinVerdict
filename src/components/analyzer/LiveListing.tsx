@@ -47,6 +47,7 @@ export function LiveFacts({ l }: { l: Live }) {
         className="mt-2"
         car={[l.year, l.make, l.model, l.trim].filter(Boolean).join(" ") || `VIN ${l.vin}`}
         url={l.url}
+        place={where || null}
         fill={carFill({ name: [l.year, l.make, l.model, l.trim].filter(Boolean).join(" "), price: l.price, miles: l.miles, vin: l.vin, place: where, url: l.url })}
         gone={!!l.removedAt}
       >

@@ -136,7 +136,8 @@ export const foundFrom = (r: FoundRow): FoundListing => ({ id: r.id, searchId: r
 export async function listFound(searchId: number, days = 21): Promise<Result<FoundListing[]>> {
   const db = await createSupabase();
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  const all = await readAll<FoundRow>((after) => db.from("found_listings").select("*", after == null ? { count: "exact" } : undefined).eq("search_id", searchId).gte("last_seen", since).gt("id", after ?? 0).order("id").limit(PAGE));
+  const rows = (count: boolean) => db.from("found_listings").select("*", count ? { count: "exact" } : undefined).eq("search_id", searchId).gte("last_seen", since);
+  const all = await readAll<FoundRow>((after) => rows(after == null).gt("id", after ?? 0).order("id").limit(PAGE), undefined, (from, to) => rows(false).order("id").range(from, to));
   if (!all.rows) return fail(all.error);
   return { ok: true, value: all.rows.map(foundFrom).sort((a, b) => Date.parse(b.lastSeen) - Date.parse(a.lastSeen) || b.id - a.id) };
 }
@@ -146,14 +147,16 @@ export async function listFound(searchId: number, days = 21): Promise<Result<Fou
  * teach what such a car was priced at): the price model's training data. At most 5,000, the newest found first (a page of
  * 1,000 at a time: one request gives no more, so it used to train on the last 1,000).
  */
+/** What a price is learned from, without the ad's text: that was most of what a page waited for. */
+const TRAINS = "id, price, year:car->year, make:car->make, model:car->model, trim:car->trim, miles:car->miles, state:car->state, seller:car->seller, hybrid:car->hybrid, vin:car->vin, fee:car->fee, feesIncluded:car->feesIncluded, titleBranded:car->titleBranded" as const;
 export async function listTraining(make: string, model: string): Promise<Result<{ car: MarketCar; price: number }[]>> {
   const db = await createSupabase();
   const s = await db.from("saved_searches").select("id").ilike("make", make).ilike("model", model);
   if (s.error) return fail(s.error);
   const ids = (s.data as { id: number }[]).map((x) => x.id);
   if (!ids.length) return { ok: true, value: [] };
-  const got = await readFirst<{ id: number; car: MarketCar; price: number }>((before) => db.from("found_listings").select("id, car, price").in("search_id", ids).lt("id", before ?? Number.MAX_SAFE_INTEGER).order("id", { ascending: false }).limit(PAGE), 5_000);
-  return got.rows ? { ok: true, value: got.rows } : fail(got.error);
+  const got = await readFirst<{ id: number; price: number } & Partial<MarketCar>>((before) => db.from("found_listings").select(TRAINS).in("search_id", ids).lt("id", before ?? Number.MAX_SAFE_INTEGER).order("id", { ascending: false }).limit(PAGE), 5_000);
+  return got.rows ? { ok: true, value: got.rows.map(({ price, id: _id, ...car }) => { void _id; return { price, car: car as unknown as MarketCar }; }) } : fail(got.error);
 }
 
 /** This make and model's listings the owner's searches saw in the last 7 days (still listed), at most the 2,000 newest found. */
@@ -268,13 +271,14 @@ export async function setFoundVin(ids: number[], vin: string): Promise<Result<tr
 export async function setTrack(id: number, track: Track): Promise<Result<true>> {
   const db = await createSupabase();
   // "Put it back" (`kept`, below) and his attached reports aren't the tracker's fields: a tracker save without them keeps them.
-  if (track.kept === undefined || track.reports === undefined || track.watch === undefined || track.history) {
+  if (track.kept === undefined || track.reports === undefined || track.watch === undefined || track.deep === undefined || track.history) {
     const was = await db.from("found_listings").select("track").eq("id", id).maybeSingle();
     if (was.error) return fail(was.error);
     const old = (was.data as { track?: Track | null } | null)?.track;
     if (track.kept === undefined && old?.kept) track = { ...track, kept: old.kept };
     if (track.reports === undefined && old?.reports?.length) track = { ...track, reports: old.reports };
     if (track.watch === undefined && old?.watch) track = { ...track, watch: old.watch };
+    if (track.deep === undefined && old?.deep) track = { ...track, deep: old.deep };
     // His history mark keeps the day he made it: editing the note doesn't make it a fresh check.
     if (track.history) track = { ...track, historyAt: old?.history === track.history ? old.historyAt ?? old.at : track.at };
   }
@@ -297,6 +301,19 @@ export async function setWatch(id: number, on: boolean): Promise<Result<Track["w
   const { data, error } = await db.from("found_listings").update({ track: { ...base, watch } }).eq("id", id).select("id");
   if (error) return fail(error);
   return (data as unknown[]).length ? { ok: true, value: watch } : { ok: false, reason: "not-found" };
+}
+
+/** "I found an accident" (or takes it back): his own history mark, which counts for every listing of the VIN. The rest of the tracker stays. */
+export async function setAccident(id: number, on: boolean): Promise<Result<true>> {
+  const db = await createSupabase();
+  const was = await db.from("found_listings").select("track").eq("id", id).maybeSingle();
+  if (was.error) return fail(was.error);
+  if (!was.data) return { ok: false, reason: "not-found" };
+  const at = new Date().toISOString();
+  const base: Track = (was.data as { track: Track | null }).track ?? { status: null, quote: null, note: "", at, history: null, nicb: null };
+  const { data, error } = await db.from("found_listings").update({ track: { ...base, history: on ? "problem" : null, historyAt: on ? at : null } }).eq("id", id).select("id");
+  if (error) return fail(error);
+  return (data as unknown[]).length ? { ok: true, value: true } : { ok: false, reason: "not-found" };
 }
 
 /** One found car's VIN (the row's, else its listing's), for binding a pasted report to it. */

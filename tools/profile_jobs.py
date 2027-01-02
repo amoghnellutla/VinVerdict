@@ -329,8 +329,8 @@ class Pool:
                 if x["m"]:
                     miles.setdefault(x["k"], []).append(x["m"])
         mid = lambda v, n: sorted(v)[len(v) // 2] if v and len(v) >= n else None  # noqa: E731
-        # These are the cars left over when each page's cheapest were saved, so their middle is a little high; with few of them, the saved cars' own.
-        ask = {k: mid(v, 8) or _num(asks.get(k)) for k, v in prices.items()}
+        # The saved cars' middle first: VinVerdict leaves down payments and wrecks out of it. Without one, these cars' own.
+        ask = {k: _num(asks.get(k)) or mid(v, 8) for k, v in prices.items()}
         far = {k: mid(v, 8) for k, v in miles.items()}
 
         def rank(key: str) -> tuple:

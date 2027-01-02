@@ -8,6 +8,7 @@
 import { STATES } from "@/lib/geo/zip";
 import { isDealerFee, offerDates, type PriceTerms } from "./price-terms";
 import { byStateWords } from "./page-fee";
+import { LEAST } from "@/lib/searches/real-price";
 import type { MarketCar } from "./market";
 
 export type Side = {
@@ -45,6 +46,12 @@ export function feeMoved(c: Pick<MarketCar, "seller" | "fee" | "feesIncluded" | 
   const charges = (c.priceTerms?.charges ?? []).filter((x) => !fee || !isDealerFee(x.label)).map((x) => x.amount);
   return [fee, ...charges, charges.reduce((a, b) => a + b, fee)].some((x) => x > 0 && Math.abs(was - now - x) <= 1);
 }
+
+/**
+ * A lower number that isn't a price drop: a fee moved out of the price, or one of the two was never the car's price
+ * (lib/searches/real-price: an ad that showed $15,900 and now shows its $895 down payment).
+ */
+export const notADrop = (c: Parameters<typeof feeMoved>[0], was: number, now: number): boolean => now < LEAST * was || feeMoved(c, was, now);
 
 /** An offer from a found listing. */
 export function sideOf(x: { price: number; url: string; car: MarketCar }, site: string, seen: string | null): Side {

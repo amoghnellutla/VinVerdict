@@ -154,7 +154,7 @@ export async function replay(file: ReplayFile, rules: Rules): Promise<Replay> {
   const facts = policy ? factsWith(PARTS, { policy, now, all: every }, () => zip) : null;
   const standing: Standing[] = facts ? standings(every, facts) : [];
   const told = new Set(policy ? standing.filter((s) => s.flag === "best").flatMap((s) => s.urls) : every.filter((x) => phoneWorthy(x.r, { now, deep: x.deep })).map((x) => x.r.url));
-  const page = policy && facts ? profileBoard({ policy, now, decided: every, ranked: board.ranked, facts, sources: null, coverage: [], options: (r) => ({ fill: r.url, deepLink: null, taken: false }), until: () => null, scan: null }) : null;
+  const page = policy && facts ? profileBoard({ policy, now, decided: every, ranked: board.ranked, facts, sources: null, coverage: [], options: (r) => ({ fill: r.url, deepLink: null, taken: false, place: null }), until: () => null, scan: null }) : null;
   const shown = new Set(page ? [page.best, ...page.others].flatMap((r) => (r ? [r.url] : [])) : board.picks.map((p) => p.url));
 
   // Every stored row to the offer that speaks for it.

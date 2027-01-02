@@ -52,6 +52,7 @@ export function SameCarCard({ match, onCheckVin, onUsePhotos, usingPhotos }: {
             className="mt-2"
             car="the car this may be"
             url={c.url}
+            place={where || null}
             fill={carFill({ name: [c.year, c.trim].filter(Boolean).join(" "), price: c.price, miles: c.miles, vin: c.vin, place: where, url: c.url })}
             openLabel="Open the dealer's listing"
           />

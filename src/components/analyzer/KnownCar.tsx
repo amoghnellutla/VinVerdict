@@ -58,7 +58,7 @@ export function KnownCar({ vin, url, price, privateSeller }: { vin: string | nul
           {k.listings.map((l) => (
             <li key={l.url}>
               {usd(l.price)} {l.where}{l.miles != null ? `, ${mi(l.miles)}` : ""}, last seen {day(l.lastSeen)}
-              <CarOptions className="" car={`this car ${l.where}`} url={l.url} fill={carFill({ name: "", price: l.price, miles: l.miles, vin, url: l.url })} />
+              <CarOptions className="" car={`this car ${l.where}`} url={l.url} place={l.place ?? null} fill={carFill({ name: "", price: l.price, miles: l.miles, vin, url: l.url })} />
             </li>
           ))}
         </ul>

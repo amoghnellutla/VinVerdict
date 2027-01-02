@@ -24,6 +24,7 @@ export function altOf(r: Reviewed, worth: boolean): Alt {
     feesIn: fee != null || /price includes fees/i.test(r.car.adText ?? ""), tier: r.tier,
     note: !worth ? "title not on record yet" : from === "listing" ? "every check passed; clean title by the ad's word only" : "every check passed",
     ...(vin ? { vin } : {}),
+    ...(r.car.city || r.car.state ? { place: [r.car.city, r.car.state].filter(Boolean).join(", ") } : {}),
     // On record: his own history check, or a dealer feed's Carfax (`cleanTitleFrom`); never the ad's word alone.
     ...(from === "you" || from === "carfax" ? { titleOnRecord: true } : {}),
   };

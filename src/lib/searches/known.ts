@@ -1,5 +1,5 @@
 import type { MarketCar } from "@/lib/deal/market";
-import { feeMoved } from "@/lib/deal/offers";
+import { notADrop } from "@/lib/deal/offers";
 import { placeOf, sourceName } from "./review";
 
 /**
@@ -21,7 +21,7 @@ export type KnownCar = {
   dropped: number | null;
   /** Every listing of it, cheapest first. */
   /** `self`: this is the listing being checked (its link, with or without tracking). */
-  listings: { site: string; where: string; url: string; price: number; miles: number | null; lastSeen: string; self: boolean }[];
+  listings: { site: string; where: string; url: string; price: number; miles: number | null; lastSeen: string; self: boolean; /** Where it's sold, when its listing says. */ place: string | null }[];
   /** The listings' miles disagree by 3,000 or more (odometer or a typo). */
   milesSpread: { low: number; high: number } | null;
 };
@@ -37,7 +37,7 @@ export function knownCar(rows: KnownRow[], self: string[] = []): KnownCar | null
   const longest = [...rows].sort((a, b) => (b.prices?.length ?? 0) - (a.prices?.length ?? 0))[0];
   const history = (longest.prices ?? []).filter((x, i, all) => i === 0 || x.p !== all[i - 1].p);
   // A drop is only ever within one listing: two sites asking different prices isn't a price cut.
-  const drop = Math.max(0, ...rows.map((r) => { const top = Math.max(...pointsOf(r).map((x) => x.p)); return r.car && feeMoved(r.car, top, r.price) ? 0 : top - r.price; }));
+  const drop = Math.max(0, ...rows.map((r) => { const top = Math.max(...pointsOf(r).map((x) => x.p)); return r.car && notADrop(r.car, top, r.price) ? 0 : top - r.price; }));
   const miles = rows.map((r) => r.car?.miles).filter((m): m is number => typeof m === "number");
   const spread = miles.length >= 2 && Math.max(...miles) - Math.min(...miles) >= 3_000 ? { low: Math.min(...miles), high: Math.max(...miles) } : null;
   return {
@@ -48,7 +48,7 @@ export function knownCar(rows: KnownRow[], self: string[] = []): KnownCar | null
     history: history.length >= 2 ? history : [],
     dropped: drop >= 100 ? drop : null,
     listings: rows
-      .map((r) => ({ site: sourceName(r), where: placeOf(sourceName(r)), url: r.url, price: r.price, miles: r.car?.miles ?? null, lastSeen: r.last_seen, self: self.includes(r.url) }))
+      .map((r) => ({ site: sourceName(r), where: placeOf(sourceName(r)), url: r.url, price: r.price, miles: r.car?.miles ?? null, lastSeen: r.last_seen, self: self.includes(r.url), place: [r.car?.city, r.car?.state].filter(Boolean).join(", ") || null }))
       .sort((a, b) => a.price - b.price),
     milesSpread: spread,
   };

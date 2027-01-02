@@ -5,6 +5,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { ExternalLink } from "@/components/ExternalLink";
 import { sentence } from "@/lib/profile/facts";
 import type { CheckRow, Group, ProfileBoard as Board, ProfileRow, SourceRow, Tone } from "@/lib/profile/view";
+import { AccidentButton } from "./AccidentButton";
 import { HELD_HREF } from "./BestBoard";
 import { PausedNotice } from "./PausedNotice";
 import { WhileCurrent } from "./WhileCurrent";
@@ -67,6 +68,7 @@ export function ProfileCar({ row, big = false }: { row: ProfileRow; big?: boolea
         <span>{row.miles}</span>
         <span>{row.mpg}</span>
         {(row.outcome === "review" || row.outcome === "unavailable") && <span className={TONE[row.tone]}>{row.status}</span>}
+        {row.outcome === "checking" && row.unproven && <span className="text-warn">Accident history not confirmed yet</span>}
       </p>
       <p className="nums mt-1.5 max-w-[72ch] [overflow-wrap:anywhere]">{row.reason}</p>
       <p className="mt-1 max-w-[72ch] [overflow-wrap:anywhere]"><span className="font-semibold">Next:</span> {row.next}</p>
@@ -128,9 +130,10 @@ export function ProfileCar({ row, big = false }: { row: ProfileRow; big?: boolea
           </Fold>
         </Fold>
       </div>
-      <CarOptions car={row.name} url={row.url} fill={row.fill} deep={row.deepLink} gone={row.taken}>
+      <CarOptions car={row.name} url={row.url} place={row.place} fill={row.fill} deep={row.deepLink} gone={row.taken}>
         <Link href={row.report} prefetch={false} className="link inline-flex min-h-6 items-center pointer-coarse:min-h-10">Report<span className="sr-only">: {row.name}</span></Link>
         <Link href={row.pdf} prefetch={false} className="link inline-flex min-h-6 items-center pointer-coarse:min-h-10">PDF<span className="sr-only">: {row.name}</span></Link>
+        {row.outcome !== "excluded" && <AccidentButton id={row.id} car={row.name} className="relative inline-flex min-h-6 items-center pointer-coarse:min-h-10" />}
       </CarOptions>
     </article>
   );
@@ -143,7 +146,7 @@ function Cars({ g }: { g: Group }) {
   const n = g.total.toLocaleString("en-US");
   if (!g.total) return <p className="border-t border-border py-2.5"><span className="font-semibold">{g.title}</span> <span className="text-muted">none</span></p>;
   return (
-    <details id={ANCHOR[g.id]} className="scroll-mt-20 border-t border-border">
+    <details id={ANCHOR[g.id]} open={g.id === "promising"} className="scroll-mt-20 border-t border-border">
       <summary className={`${SUMMARY} pointer-coarse:py-3 py-2.5`}>
         {g.title} <span className="nums font-normal text-muted">{n}{g.note ? `, ${g.note}` : ""}</span>
       </summary>

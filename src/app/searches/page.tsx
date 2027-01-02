@@ -25,7 +25,7 @@ import { askedCars } from "@/lib/assistant/cars-from";
 import { emptyBest } from "@/lib/searches/look";
 import { searchedView } from "@/lib/searches/run-lanes";
 import { genRowsOnce, runsOnce } from "./board-data";
-import { loadBoard, loadLastRun, loadProfile, LOOK_ON, lookOf } from "./load";
+import { loadBoard, loadLastRun, loadProfile, LOOK_ON, lookParts } from "./load";
 
 export const metadata: Metadata = { title: "Auto search" };
 
@@ -123,12 +123,13 @@ async function BestSoFar({ searches }: { searches: SavedSearch[] }) {
   if (!searches.some((s) => s.active)) return null;
   const board = await loadBoard(searches);
   const profile = await loadProfile(searches, undefined, board);
-  const look = LOOK_ON ? lookOf(board, profile?.board.scan.next ?? null) : null;
+  const look = LOOK_ON ? lookParts(board, searches, profile?.board.scan.next ?? null, profile ? [profile.board.best, ...profile.board.others, ...profile.board.groups.filter((g) => g.id === "promising").flatMap((g) => g.rows)].flatMap((r) => (r ? [r.key] : [])) : board.view.picks.map((p) => p.key)) : null;
+  const none = look && emptyBest({ counts: { ...look.own.counts, look: look.own.counts.look + (look.nation?.counts.look ?? 0) } });
   const ask = <AskCars starters={carsStarters(askedCars(board.view.groups.every, board.now, board.where))} onAsk={askCarsAction} />;
   // What he came for first, the question box under it.
-  const under = <>{look && <LookBoard view={look} onWatch={watchAction} />}{ask}</>;
-  if (profile) return <ProfileBoard b={profile.board} look={look ? { board: under, none: emptyBest(look) } : undefined} />;
-  return <div className="space-y-6"><BestBoard view={board.view} none={look && emptyBest(look)} />{under}</div>;
+  const under = <>{look && <LookBoard view={look.own} nation={look.nation} onWatch={watchAction} />}{ask}</>;
+  if (profile) return <ProfileBoard b={profile.board} look={none ? { board: under, none } : undefined} />;
+  return <div className="space-y-6"><BestBoard view={board.view} none={none} />{under}</div>;
 }
 
 /** What each search covered, and whether one is missing: from the stored runs and the clock, so it's said with the PC off. */

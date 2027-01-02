@@ -6,6 +6,7 @@
  */
 import type { MarketCar } from "@/lib/deal/market";
 import { baseModel } from "@/lib/searches/price-model";
+import { priceReader, realPrices } from "@/lib/searches/real-price";
 
 /** Cars kept for the marker search at once (those seen in the last 21 days). */
 export const STORE_MAX = 6_000;
@@ -20,7 +21,7 @@ export function roomFor(stored: number, cut: boolean): number {
   return stored <= ROOMY ? RUN_NEW : Math.max(40, Math.floor((STORE_MAX - stored) / 4));
 }
 
-type Priced = { price: number; car: Pick<MarketCar, "make" | "model" | "year" | "hybrid"> & { titleBranded?: boolean | null } };
+type Priced = { price: number; car: Pick<MarketCar, "make" | "model" | "year" | "hybrid"> & { miles?: number | null } & { titleBranded?: boolean | null } };
 const plain = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 /** One model of one year, a hybrid apart from the gas car. */
 export const askKey = (c: Priced["car"]): string | null => (c.make && c.model && c.year ? `${plain(c.make)}|${plain(baseModel(c.model))}|${c.hybrid === true ? "h" : ""}|${c.year}` : null);
@@ -31,7 +32,7 @@ export const askKey = (c: Priced["car"]): string | null => (c.make && c.model &&
  */
 export function middleAsks(rows: Priced[]): Record<string, number> {
   const by = new Map<string, number[]>();
-  for (const r of rows) {
+  for (const r of realPrices(rows)) {
     if (r.car.titleBranded || !r.car.year) continue;
     for (const d of [-1, 0, 1]) {
       const k = askKey({ ...r.car, year: r.car.year + d });
@@ -41,13 +42,19 @@ export function middleAsks(rows: Priced[]): Record<string, number> {
   return Object.fromEntries([...by].flatMap(([k, ps]) => (ps.length >= 5 ? [[k, Math.round(ps.sort((a, b) => a - b)[ps.length >> 1])]] : [])));
 }
 
-/** The new cars that fit in `room`: the cheapest of each model and year in turn, so one common model can't fill it. The rest are `over`. */
+/**
+ * The new cars that fit in `room`: the cheapest of each model and year in turn, so one common model can't fill it, and a
+ * number that can't be a price (a down payment) after every real one: cheapest first gave those the room. The rest are `over`.
+ */
 export function keepSome<R extends Priced>(rows: R[], room: number): { kept: R[]; over: R[] } {
   if (rows.length <= room) return { kept: rows, over: [] };
   const by = new Map<string, R[]>();
-  for (const r of [...rows].sort((a, b) => a.price - b.price)) by.set(askKey(r.car) ?? "?", [...(by.get(askKey(r.car) ?? "?") ?? []), r]);
+  const not = priceReader(rows);
+  const last = new Set(rows.filter((r) => not(r)));
+  for (const r of [...rows].sort((a, b) => a.price - b.price).filter((r) => !last.has(r))) by.set(askKey(r.car) ?? "?", [...(by.get(askKey(r.car) ?? "?") ?? []), r]);
   const turns = [...by.values()];
   const kept = new Set<R>();
   for (let i = 0; kept.size < room && turns.some((t) => t[i]); i++) for (const t of turns) if (t[i] && kept.size < room) kept.add(t[i]);
+  for (const r of last) if (kept.size < room) kept.add(r);
   return { kept: rows.filter((r) => kept.has(r)), over: rows.filter((r) => !kept.has(r)) };
 }

@@ -55,7 +55,7 @@ export function buyBlockers(e: BuyEvidence | null | undefined): string[] {
  * same car, never an alternative to itself); `titleOnRecord`: its clean title is on record (his history check or a
  * dealer feed's Carfax), not just the ad's word. Both absent on reports made before 2026-12-24.
  */
-export type Alt = { name: string; url: string; year: number | null; miles: number | null; price: number; cost: number; feesIn: boolean; tier: string | null; note: string; vin?: string | null; titleOnRecord?: boolean };
+export type Alt = { name: string; url: string; year: number | null; miles: number | null; price: number; cost: number; feesIn: boolean; tier: string | null; note: string; vin?: string | null; titleOnRecord?: boolean; place?: string };
 
 /** Another listing of this same VIN (another site or seller): what it asks, its miles, who sells it. */
 export type Copy = { url: string; price: number; miles: number | null; seller: string | null };
@@ -95,6 +95,8 @@ export type BuyerReport = {
   key: string;
   url: string;
   name: string;
+  /** Where it's sold, when its listing says. */
+  place?: string;
   price: number;
   miles: number | null;
   vin: string | null;
@@ -475,7 +477,7 @@ export function buildReport(input: ReportInput): BuyerReport {
   if (!m) gaps.push("Not priced: no fair price or offer this time.");
 
   return {
-    v: 1, key: i.key, url: i.url, name: i.name, price: i.price, miles: i.miles, vin: i.vin, at: i.at,
+    v: 1, key: i.key, url: i.url, name: i.name, ...(where ? { place: where } : {}), price: i.price, miles: i.miles, vin: i.vin, at: i.at,
     call, ...(call === "not-as-listed" ? { because: m && asks > m.likely ? "price" as const : "better-car" as const } : {}), headline: clip(i.verdict.headline, 300), why: why.slice(0, 6).map((w) => clip(w, 400)), by: i.verdict.by,
     conditions: conditions.slice(0, 6), instead,
     rules, car, timeline: life.timeline.slice(0, 8),

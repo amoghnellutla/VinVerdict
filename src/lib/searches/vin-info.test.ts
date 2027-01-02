@@ -5,11 +5,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { vinCheckDigit } from "@/lib/vin";
 
-const { batches, fail } = vi.hoisted(() => ({ batches: [] as string[][], fail: { on: new Set<number>(), how: "reject" as "reject" | "hang" } }));
+const { batches, fail } = vi.hoisted(() => ({ batches: [] as string[][], fail: { on: new Set<number>(), how: "reject" as "reject" | "hang" | "refuse" } }));
 vi.mock("@/lib/nhtsa/client", () => ({
   decodeVinBatch: async (vins: string[]) => {
     const n = batches.push(vins) - 1;
-    if (fail.on.has(n)) return fail.how === "hang" ? new Promise(() => {}) : Promise.reject(new Error("NHTSA 503"));
+    if (fail.on.has(n)) return fail.how === "hang" ? new Promise(() => {}) : Promise.reject(Object.assign(new Error("NHTSA"), { status: fail.how === "refuse" ? 403 : 503 }));
     return Object.fromEntries(vins.map((v) => [v, { year: 2015, make: "Toyota", model: "Camry" }]));
   },
 }));
@@ -33,6 +33,18 @@ describe("a long list of VINs", () => {
     const r = await vinInfo(VINS, 200);
     for (const p of [1, 60, 61, 141, 151, 160]) expect(r[at(p)], String(p)).toMatchObject({ valid: true, status: "decoded", model: "Camry" });
     expect(batches.map((b) => b.length)).toEqual([50, 50, 50, 10]);
+  });
+
+  it("refused by NHTSA: it stops asking after one round, unless some of them still came from the cache", async () => {
+    const many = Array.from({ length: 900 }, (_, i) => { const v = `4T1BD1FK0FU${200_001 + i}`; return v.slice(0, 8) + vinCheckDigit(v) + v.slice(9); });
+    fail.on = new Set(Array.from({ length: 99 }, (_, k) => k));
+    fail.how = "refuse";
+    expect(Object.values(await vinInfo(many, Infinity, 5_000, true)).every((x) => x.status === "no-answer")).toBe(true);
+    expect(batches).toHaveLength(8);
+    batches.length = 0;
+    fail.on.delete(3);
+    await vinInfo(many, Infinity, 5_000, true);
+    expect(batches).toHaveLength(16);
   });
 
   it.each(["reject", "hang"] as const)("the second batch fails (%s): only its cars get no answer, and the next run finishes them", async (how) => {

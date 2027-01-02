@@ -4,7 +4,7 @@
  */
 import { carName } from "@/lib/deal/market";
 import type { Decision } from "@/lib/searches/eligibility";
-import type { Reviewed } from "@/lib/searches/review";
+import { priceQuestion, type Reviewed } from "@/lib/searches/review";
 import { list, openGates, vinOf } from "./facts";
 import type { GateId } from "./types";
 
@@ -38,6 +38,8 @@ export function sellerQuestions(r: Reviewed, d: Decision): string[] {
 /** The draft, or null when nothing is left to ask this seller. */
 export function sellerDraft(r: Reviewed, d: Decision): string | null {
   if (d.outcome === "excluded" || d.outcome === "unavailable") return null;
+  // Its number can't be the price: that's the one thing to ask first.
+  if (r.notPrice) return priceQuestion(r);
   const asks = sellerQuestions(r, d);
   if (!asks.length) return null;
   const send = asks.filter((a) => !a.startsWith("confirm "));

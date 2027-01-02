@@ -163,7 +163,7 @@ export type Finish = Grouped & { summary: string; free: { url: string; label: st
  * availability check before a report he has to ask for, then the VIN (never the price, so it doesn't read as a ranking of deals).
  */
 export function finishChecking(checking: Grouped[], max = 3): Finish[] {
-  const HIS = new Set(["history-stale", "history-unread", "history-missing", "title-missing", "fees-missing", "price-unsettled", "conditional-price", "offer-stale"]);
+  const HIS = new Set(["history-stale", "history-unread", "history-missing", "title-missing", "fees-missing", "price-unsettled", "not-a-price", "conditional-price", "offer-stale"]);
   const missing = (d: Decision) => d.checks.filter((c) => c.status === "missing" || c.status === "unavailable").length;
   const kind = (x: Finish) => (x.free && x.decision.code.startsWith("history") ? 0 : 1);
   const quick = (x: Finish) => (["fees-missing", "price-unsettled", "conditional-price", "offer-stale"].includes(x.decision.code) ? 0 : 1);

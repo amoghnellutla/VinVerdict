@@ -191,7 +191,7 @@ describe("9. a history found, then bad news", () => {
     const rs = reviewed([spec, ...[13, 14, 15, 16, 17].map((n): Spec => ({ n, price: 8_300 + n * 20, miles: 95_000 + n * 1_000, history: null }))]);
     const on = (r: Reviewed) => decideOn([r, ...rs.slice(1)]);
     const before = on(rs[0]);
-    expect(inPart(before, "first")).toEqual([12, 13, 14, 15, 16].map(v));
+    expect(inPart(before, "first")).toEqual([12, 13, 14, 15, 16, 17].map(v));
     const found = on(attach(rs[0], report(0)));
     expect(placeOf(found[0], NOW)).toMatchObject({ section: "look", group: null });
     expect(inPart(found, "main")).toEqual([v(12)]);
@@ -243,9 +243,9 @@ describe("10. 880 cars investigated, and the best one on the last page of the da
 
 describe("what to check first", () => {
   const leads = (n: number, o: Partial<Spec> = {}): Spec => ({ n, price: 8_300, miles: 92_000, history: null, ...o });
-  it("five at most, and only while nothing is verified", () => {
-    const specs = Array.from({ length: 9 }, (_, k) => leads(30 + k, { miles: 90_000 + k * 2_000 }));
-    expect(inPart(boardOf(specs, () => undefined), "first")).toEqual([30, 31, 32, 33, 34].map(v));
+  it("ten at most, and only while nothing is verified", () => {
+    const specs = Array.from({ length: 14 }, (_, k) => leads(30 + k, { miles: 90_000 + k * 2_000 }));
+    expect(inPart(boardOf(specs, () => undefined), "first")).toEqual([30, 31, 32, 33, 34, 35, 36, 37, 38, 39].map(v));
     const d = boardOf([...specs, { n: 50, price: 8_300 }], (r) => (r.vin === v(50) ? ready(r) : undefined));
     expect(inPart(d, "first")).toEqual([]);
     expect(inPart(d, "main")).toEqual([v(50)]);

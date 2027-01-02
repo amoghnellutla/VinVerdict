@@ -101,7 +101,7 @@ function Bullets({ items }: { items: string[] }) {
 }
 
 function AltOptions({ a, deep }: { a: Alt; deep: Record<string, DeepOption> }) {
-  return <CarOptions car={a.name} url={a.url} fill={carFill(a)} deep={linkedDeep(deep, a.url)} />;
+  return <CarOptions car={a.name} url={a.url} place={a.place ?? null} fill={carFill(a)} deep={linkedDeep(deep, a.url)} />;
 }
 
 function CarFacts({ year, mi, price, cost, feesIn }: { year?: number | null; mi: number | null; price: number; cost: number; feesIn: boolean }) {
@@ -203,6 +203,7 @@ export function BuyerReportView({ report: r, id, earlier, gone, deep = {}, held 
             className="mt-4"
             car={r.name}
             url={r.url}
+            place={r.place ?? null}
             fill={carFill({ ...r, url: r.url })}
             deep={linkedDeep(deep, r.url) ?? (id ? { href: `#${id}`, note: "this report" } : undefined)}
             gone={!!gone}

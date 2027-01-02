@@ -70,11 +70,14 @@ const BASIC: GateId[] = ["offer", "identity", "body", "year", "mpg"];
  * offer, a VIN that matches, the basic filters, nothing known against it, the first fraud checks done, and a cost clearly
  * under comparable cars on the same terms. With too few of those it goes on being researched, without a note.
  */
-export function leadOf(x: Pick<Grouped, "r" | "decision">, money: Money | null): Lead {
+export function leadOf(x: Pick<Grouped, "r" | "decision"> & Partial<Pick<Grouped, "deep">>, money: Money | null): Lead {
   const { r, decision: d } = x;
   const no = (why: string): Lead => ({ state: "no", missing: [], why });
   const gates = gatesOf(d);
   if (outcomeOf(d) !== "checking") return no("It isn't waiting on a check");
+  // Known or disputed accident, whatever gate it came through: never near a pick (the owner, 2027-01-02).
+  if (d.accident.state === "reported" || d.accident.state === "conflict") return no(d.accident.text);
+  if (x.deep?.decision === "skip") return no("Its deep check says skip");
   if (!gates) return no("The nationwide rules haven't been applied to it yet");
   const bad = inOrder(gates).find((g) => g.state === "fail" || g.state === "conflict");
   if (bad) return no(bad.text);

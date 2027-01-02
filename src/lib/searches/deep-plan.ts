@@ -181,7 +181,7 @@ export function openable(r: Reviewed, now: Date, ledger?: Ledger, walled?: Set<s
  * believable price; it's never left out (on 2027-01-02 a $500 2024 Civic and an $800 2018 Fusion took two of the day's checks).
  */
 export const stubPrice = (r: Reviewed, now: Date): boolean =>
-  r.typical != null ? r.price < 0.35 * r.typical : r.price < (r.car.year != null && r.car.year >= now.getFullYear() - 10 ? 2_500 : 1_000);
+  !!r.notPrice || (r.typical != null ? r.price < 0.35 * r.typical : r.price < (r.car.year != null && r.car.year >= now.getFullYear() - 10 ? 2_500 : 1_000));
 
 export type Turn = { r: Reviewed; why: "ready" | "titled" | "great" | "title" | "miles" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
 

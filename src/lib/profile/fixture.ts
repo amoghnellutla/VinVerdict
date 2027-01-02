@@ -69,7 +69,7 @@ export function cars(specs: Spec[], now = NOW): { decided: Grouped[]; facts: (x:
 export function input(specs: Spec[], o: Partial<ProfileInput> = {}): ProfileInput {
   const { decided, facts } = cars(specs, o.now);
   return {
-    policy: NATIONWIDE_SEDAN, now: NOW, decided, facts, ranked: decided.filter((x) => x.decision.outcome === "best"), options: (r) => ({ fill: r.url, deepLink: null, taken: false }), until: () => null,
+    policy: NATIONWIDE_SEDAN, now: NOW, decided, facts, ranked: decided.filter((x) => x.decision.outcome === "best"), options: (r) => ({ fill: r.url, deepLink: null, taken: false, place: null }), until: () => null,
     scan: { at: at("07:00"), pages: 151, failed: 0 }, sources: null, coverage: [], ...o,
   };
 }

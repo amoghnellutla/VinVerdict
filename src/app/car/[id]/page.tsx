@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { CarOptions } from "@/components/CarOptions";
+import { findPlace } from "@/lib/listing/parse";
 import { CarActions } from "@/components/cars/CarActions";
 import { SetupNote } from "@/components/cars/SetupNote";
 import { linkedDeep } from "@/lib/searches/car-options";
@@ -68,7 +69,7 @@ async function Car({ id }: { id: number }) {
           <strong>{usdWithFee(c.price, c.facts.docFee)}</strong>
           {c.dealLabel && <span>{savedDealText(c)}{c.fairLow && c.fairHigh ? ` (fair ${usd(c.fairLow)}–${usd(c.fairHigh)})` : ""}</span>}
         </div>
-        <CarOptions className="mt-2" car={c.title} url={c.sourceUrl} fill={again ?? undefined} deep={linkedDeep(deep, c.sourceUrl, c.vin)} openLabel={`Open the original listing${c.sourceHost ? ` on ${c.sourceHost}` : ""}`} />
+        <CarOptions className="mt-2" car={c.title} url={c.sourceUrl} place={c.listingText ? findPlace(c.listingText) : null} fill={again ?? undefined} deep={linkedDeep(deep, c.sourceUrl, c.vin)} openLabel={`Open the original listing${c.sourceHost ? ` on ${c.sourceHost}` : ""}`} />
         {/* The verdict above is a snapshot of the day it was saved: say which day, and when the checks have changed since. */}
         {checkAge(f.checked) === "older" ? (
           <p className="mt-3 max-w-prose rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-sm">

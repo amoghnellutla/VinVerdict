@@ -14,17 +14,21 @@ import { reviewFound, sightingsOf, type Reviewed, type Sighting } from "./review
 import { reviewWithPages } from "./review-pages";
 import { listingKey } from "./run-view";
 import type { FoundListing } from "./store";
+import { NOT_PRICE_FLAG } from "./real-price";
 import { vinInfo } from "./vin-info";
 
 /**
  * With the nationwide profile on a search can hold thousands of cars, too many VINs to ask NHTSA about while a page
- * loads. These are the ones whose answer can matter now: asking less than a typical price, or with no typical price yet, nothing serious against them. With his policy, also any car within a day's drive (at the usual price it can still cost the least at home) or with a record on file, whatever it asks: the phone's check reads its VIN, so the board has to.
+ * loads. These are the ones whose answer can matter now. With his policy that's every one not priced above three quarters of
+ * the others (2027-01-02: only the cheap ones were asked about, so fairly priced cars never passed the VIN check and were on no list): asking less than a typical price, or with no typical price yet, nothing serious against them. With his policy, also any car within a day's drive (at the usual price it can still cost the least at home) or with a record on file, whatever it asks: the phone's check reads its VIN, so the board has to.
  * Every one of them, never the first so many; a car left out shows its VIN as not checked and can't be a pick.
  * `buyer`: the policy's stamp, so an old search's price, years and miles don't keep a VIN from being asked about.
  */
+/** Nothing serious against it but a number that can't be its price: it's listed as "Price not stated", so its VIN counts too. */
+const onlyPrice = (r: Reviewed) => !!r.notPrice && r.flags.every((f) => f.level !== "stop" || f.text.startsWith(NOT_PRICE_FLAG));
 export const vinsWorthAsking = (rows: FoundListing[], s: SavedSearch, sightings: Sighting[], buyer?: Stamp): string[] =>
   [...new Set(reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...trainPriceModels(rows), strict: true, buyer })
-    .filter((r) => !r.stop && (r.typical == null || r.tier === "great" || r.tier === "good" || (r.below ?? 0) > 0 || (!!buyer && ((awayFrom(s.zip, r.car) ?? Infinity) <= DAY_TRIP || [r, ...(r.merged ?? [])].some((x) => !!x.car.history || !!x.track?.reports?.length))))).flatMap((r) => [r, ...(r.merged ?? [])]).map((r) => r.vin ?? r.car.vin).filter((v): v is string => !!v))];
+    .filter((r) => (!r.stop || onlyPrice(r)) && (r.typical == null || (!!buyer && r.tier !== "overpay") || r.tier === "great" || r.tier === "good" || (r.below ?? 0) > 0 || (!!buyer && ((awayFrom(s.zip, r.car) ?? Infinity) <= DAY_TRIP || [r, ...(r.merged ?? [])].some((x) => !!x.car.history || !!x.track?.reports?.length))))).flatMap((r) => [r, ...(r.merged ?? [])]).map((r) => r.vin ?? r.car.vin).filter((v): v is string => !!v))];
 
 /**
  * Every search's stored listings checked as the run card checks them (lib/searches/run-view), each with its search's

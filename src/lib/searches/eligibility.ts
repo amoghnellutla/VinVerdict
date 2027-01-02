@@ -49,6 +49,7 @@ import { yearlyMiles } from "./match";
 import { listingCheck } from "./listing-check";
 import { badNews, fraudDoubt, isPassed, newAccountDoubt, ODOMETER_FLAG, sameSeller, saysAsMuch, titleDoubt, VIN_MATCH_TEXT, VIN_PARTIAL_FLAG, type Reviewed, type Sighting } from "./review";
 import { listingKey } from "./run-view";
+import { LEAST, NOT_PRICE_FLAG } from "./real-price";
 import { DEEP_NEXT, gateRev, profileGates } from "@/lib/profile/gates";
 import { NATIONWIDE_SEDAN, policyRev, type BuyerPolicy } from "@/lib/profile/policy";
 import type { Gate, Money } from "@/lib/profile/types";
@@ -74,7 +75,7 @@ export type ReasonCode =
   | "outside-search" | "passed" | "branded" | "accident-rule" | "stop" | "deep-skip" | "overpriced"
   | "accident" | "odometer" | "mileage-basis" | "title-risk" | "new-account" | "web-damage" | "taxi" | "use-conflict" | "two-sellers" | "pending" | "charges-over-limit" | "deep-against"
   | "no-vin" | "vin-no-answer" | "vin-partial" | "vin-not-matched" | "listing-unchecked" | "no-miles" | "no-typical" | "conditional-price"
-  | "history-stale" | "history-unread" | "history-missing" | "one-source" | "title-missing" | "fees-missing" | "price-unsettled" | "offer-stale"
+  | "history-stale" | "history-unread" | "history-missing" | "one-source" | "title-missing" | "fees-missing" | "price-unsettled" | "not-a-price" | "offer-stale"
   | "policy-fail" | "policy-conflict" | "policy-pending"
   | "records-unread" | "deep-needed" | "deep-incomplete" | "deep-outdated" | "ai-pending" | "report-pending" | "deep-open"
   | "best";
@@ -396,7 +397,7 @@ function priceStory(r: Reviewed, others: Reviewed[], all: Reviewed[], now: Date)
   const known = new Set(others.map((x) => x.url));
   const rest: Side[] = [
     ...others.map(side),
-    ...r.alsoOn.filter((a) => !known.has(a.url) && a.url !== r.url).map((a) => ({ ...bare, price: a.price, site: site(a.url), url: a.url, feesIncluded: false, total: null })),
+    ...r.alsoOn.filter((a) => !known.has(a.url) && a.url !== r.url && a.price >= LEAST * r.price).map((a) => ({ ...bare, price: a.price, site: site(a.url), url: a.url, feesIncluded: false, total: null })),
     ...all.flatMap((x) => reportsOn(x)).filter((a) => a.vin && a.offer?.price).map((a) => ({ ...bare, price: a.offer!.price!, site: a.offer!.site, url: a.offer!.url, feesIncluded: a.offer!.feesIncluded === true, total: a.offer!.feesIncluded === true ? a.offer!.price : null, seen: confirmedWords(a.at), pasted: true as const })),
   ].filter((o, k, a) => a.findIndex((y) => y.site === o.site && y.price === o.price) === k).sort((a, b) => a.price - b.price || (a.site < b.site ? -1 : 1));
   const own = side(r);
@@ -590,7 +591,8 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   if (totalLoss) return out("excluded", "stop", `${naming(totalLoss)} reports a total loss`, "Skip it");
   if (hurt && ctx.rules?.noAccidents) return out("excluded", "accident-rule", `Excluded by your accident filter: ${accident.text}`, "Kept here with its report; skip it unless you change your rules");
   if (words?.serious.length) return out("excluded", "stop", `The free listing check found: ${words.serious.slice(0, 2).join("; ")}`, "Skip it");
-  if (r.stop || r.check?.level === "stop") return out("excluded", "stop", r.flags.find((f) => f.level === "stop")?.text ?? r.check?.text ?? "A serious warning", "Skip it");
+  const serious = r.flags.find((f) => f.level === "stop" && !f.text.startsWith(NOT_PRICE_FLAG));
+  if ((r.stop && (serious || !r.notPrice)) || r.check?.level === "stop") return out("excluded", "stop", serious?.text ?? r.check?.text ?? "A serious warning", "Skip it");
   if (ctx.deep?.decision === "skip" || ctx.deep?.report?.call === "skip") return out("excluded", "deep-skip", `The deep check said skip${ctx.deep.reasons[0] ? `: ${ctx.deep.reasons[0]}` : ""}`, "Skip it");
   const failed = inState("fail").filter((g) => !ctx.anyPrice || g.id !== "value");
   /** Its price is the only thing known against it: what else there is to say is kept with it. */
@@ -619,6 +621,7 @@ export function decide(row: Reviewed, ctx: DecideContext = {}): Decision {
   if (basis) return out("review", "mileage-basis", basis.text, "Decide which figure your limit is about: the report's rate for its owner, or the miles over the model year's age");
   if (deep.state === "against") return out("review", "deep-against", "The deep check says don't buy it as listed", "Open its deep check for what has to change first");
   // 4. Checking: the first missing fact, with its one action.
+  if (r.notPrice) return out("checking", "not-a-price", r.flags.find((f) => f.text.startsWith(NOT_PRICE_FLAG))?.text ?? NOT_PRICE_FLAG, "Ask for the full cash price");
   if (!realVin) return out("checking", "no-vin", "No VIN in the listing", "Ask the seller for the VIN");
   if (!vinOk) return r.vinStatus === "no-answer" ? out("checking", "vin-no-answer", vinText, "Nothing to do: the next run asks NHTSA again") : out("checking", vinPartial ? "vin-partial" : "vin-not-matched", vinText, "Check the VIN on the car's title and dashboard, or paste it into VinVerdict");
   if (!words) return out("checking", "listing-unchecked", "The free check of its listing couldn't run", "Nothing to do: the next look runs it again");

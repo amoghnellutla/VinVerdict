@@ -18,7 +18,7 @@ import { parseListing } from "@/lib/listing/parse";
 import { keepPageReads, type SavedSearch } from "./match";
 
 // Supabase faked as it answers: at most 1,000 rows a request, whatever the limit asked for.
-const db = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], failAt: 0, calls: 0, updates: [] as Record<string, unknown>[] }));
+const db = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], failAt: 0, failFrom: 0, calls: 0, updates: [] as Record<string, unknown>[] }));
 vi.mock("@/lib/supabase/server", () => {
   const query = () => {
     let rows = [...db.rows];
@@ -35,13 +35,14 @@ vi.mock("@/lib/supabase/server", () => {
       ilike: () => q,
       order: (k: string, o?: { ascending?: boolean }) => (rows.sort((a, b) => (o?.ascending === false ? -1 : 1) * (Number(a[k]) - Number(b[k]))), q),
       limit: (n: number) => ((limit = Math.min(n, 1_000)), q),
+      range: (a: number, b: number) => ((rows = rows.slice(a, b + 1)), q),
       update: (x: Record<string, unknown>) => ((update = x), q),
       insert: async () => ({ error: null }),
       maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
       then: (ok: (x: unknown) => unknown) => {
         db.calls++;
         if (update) return db.updates.push(update), ok({ data: rows, error: null });
-        if (db.failAt === db.calls) return ok({ data: null, error: { code: "57014", message: "timeout" } });
+        if (db.failAt === db.calls || (db.failFrom && db.calls >= db.failFrom)) return ok({ data: null, error: { code: "57014", message: "timeout" } });
         const total = rows.length;
         // The sightings' own columns, as their select names them.
         const data = rows.filter(rest).slice(0, limit).map((r) => ({ ...r, firstSeen: r.first_seen, lastSeen: r.last_seen, ...((c) => ({ miles: c.miles, history: c.history, accident: c.accident, titleBranded: c.titleBranded }))((r.car ?? {}) as Record<string, unknown>) }));
@@ -82,7 +83,7 @@ const judge = (rows: FoundListing[], extra: Sighting[] = [], o: { unread?: boole
 };
 const raw = (f: FoundListing): Record<string, unknown> => ({ ...f, search_id: f.searchId, first_seen: f.firstSeen, last_seen: f.lastSeen }) as unknown as Record<string, unknown> & FoundRow;
 
-beforeEach(() => Object.assign(db, { rows: [], failAt: 0, calls: 0, updates: [] }));
+beforeEach(() => Object.assign(db, { rows: [], failAt: 0, failFrom: 0, calls: 0, updates: [] }));
 
 it("control: car 1 with nothing against it anywhere is a pick", () => expect(judge(lot).d).toMatchObject({ outcome: "best" }));
 
@@ -204,13 +205,17 @@ describe("a list that wasn't read to its end is never taken for all of it", () =
     expect(await collectorFound(fake(all, true), "h", 1)).toMatchObject({ cut: false, rows: { length: 1_300 } });
     expect(await collectorFound({ rpc: async () => ({ data: null, error: { code: "x" } }) }, "h", 1)).toEqual({ rows: null, cut: true });
   });
-  it("a search of 2,300: all of them, in three requests; a page that fails, or too many rows, is an error", async () => {
+  it("a search of 2,300: all of them, in three requests; a page that fails once is read again; one that keeps failing, or too many rows, is an error", async () => {
     db.rows = Array.from({ length: 2_300 }, (_, k) => raw(row(k + 1, { vin: null })));
     const got = await listFound(1);
     expect(got.ok && new Set(got.value.map((x) => x.id)).size).toBe(2_300);
     expect(db.calls).toBe(3);
     Object.assign(db, { calls: 0, failAt: 2 });
+    const again = await listFound(1);
+    expect(again.ok && new Set(again.value.map((x) => x.id)).size).toBe(2_300);
+    Object.assign(db, { calls: 0, failAt: 0, failFrom: 2 });
     expect(await listFound(1)).toEqual({ ok: false, reason: "error" });
+    db.failFrom = 0;
     expect((await readAll(async (after) => ({ data: [{ id: (after ?? 0) + 1 }], error: null }), 50)).rows).toBeNull();
   });
   it("a small search costs one request", async () => {

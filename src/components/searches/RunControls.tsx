@@ -34,7 +34,7 @@ export function NotInterested({ id, track }: { id: number; track: Track | null }
   );
 }
 
-export type ChipCar = { key: string; text: string; why: string; url: string; where: string; id: number | null; track: Track | null; fill?: string; deepLink?: DeepOption | null; taken?: boolean };
+export type ChipCar = { key: string; text: string; why: string; url: string; where: string; id: number | null; track: Track | null; fill?: string; deepLink?: DeepOption | null; taken?: boolean; place?: string | null };
 export type ChipGroup = { reason: string; label: string; short: string; cars: ChipCar[] };
 
 /** The cars left out, as one chip per reason with its count; a chip opens its cars (one open at a time). */
@@ -71,7 +71,7 @@ export function LeftChips({ groups }: { groups: ChipGroup[] }) {
                   <p className="nums text-[0.95rem] [overflow-wrap:anywhere]">{c.text}</p>
                   {c.why && <p className="text-sm text-muted [overflow-wrap:anywhere]">{c.why}</p>}
                 </div>
-                <CarOptions car={c.text} url={c.url} fill={c.fill} deep={c.deepLink ?? null} gone={c.taken} openLabel={`Open the listing on ${c.where}`} className="mt-0.5">
+                <CarOptions car={c.text} url={c.url} place={c.place ?? null} fill={c.fill} deep={c.deepLink ?? null} gone={c.taken} openLabel={`Open the listing on ${c.where}`} className="mt-0.5">
                   {shown.reason === "passed" && c.id != null && <NotInterested id={c.id} track={c.track} />}
                 </CarOptions>
               </li>

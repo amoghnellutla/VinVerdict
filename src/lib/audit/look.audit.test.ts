@@ -119,11 +119,11 @@ function opened(url: string, e: Partial<PageEvidence>, hours = 1): Ledger {
 const seven = Array.from({ length: 7 }, (_, i): Ad => ({ n: i + 1, price: FAIR + i * 20, dealer: `Dealer ${i + 1}`, url: `https://dealer-${i + 1}.example.com/car/${i + 1}` }));
 
 describe("zero Best, seven fair cars with a documented title and no accidents reported", () => {
-  it("all seven are worth a look, three of them on the closed board, and none is a pick", () => {
+  it("all seven are worth a look, all on the closed board, and none is a pick", () => {
     const { all, items } = board(seven);
     expect(all.map((x) => x.p.section)).toEqual(Array(7).fill("look"));
     expect(new Set(all.map((x) => x.r.vin)).size).toBe(7);
-    expect(Math.min(TOP_LOOK, all.length)).toBe(3);
+    expect(Math.min(TOP_LOOK, all.length)).toBe(7);
     expect(bestAcross(items, 5, READY, { now: NOW })).toEqual([]);
     expect(all.every((x) => /^https:\/\/dealer-\d\.example\.com\/car\/\d$/.test(x.r.url))).toBe(true);
   });

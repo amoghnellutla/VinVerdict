@@ -13,6 +13,8 @@ import { LeftCar, LookCar, TARGET, type OnWatch } from "./LookCar";
 import { useMinute } from "./useMinute";
 
 const KEY = "vv-look";
+const NATION_KEY = "vv-look-nation";
+const NATION = "nationwide-reliable";
 const SCROLL_KEY = "vv-look-y";
 /** Coming back to the tab reads the board again, at most this often. */
 const REFRESH_MS = 2 * 60_000;
@@ -81,26 +83,46 @@ function useScrollKept(ready: boolean) {
  * the few whose history is most worth his five minutes, and never lets those read as endorsed: "History unconfirmed" is on
  * every one. The server placed, ordered and worded every car (lib/searches/look-types); this lists them, and how they're
  * listed, filtered or opened changes nothing about them. `onWatch`: the server action that saves a watch. `start`: how the
- * board begins, before the tab's own memory of it.
+ * board begins, before the tab's own memory of it. `nation`: the cars only his nationwide search of reliable cars found, in
+ * a part of their own inside this one (the owner, 2027-01-02), with the same lists, filters and rules.
  */
-export function LookBoard({ view, onWatch, start = START }: { view: LookView; onWatch: OnWatch; start?: LookPrefs }) {
+export function LookBoard({ view, nation = null, onWatch, start = START }: { view: LookView; nation?: LookView | null; onWatch: OnWatch; start?: LookPrefs }) {
+  const ready = useSyncExternalStore(never, () => true, () => false);
+  useFreshOnReturn();
+  useScrollKept(ready);
+  return (
+    <section className="card" aria-labelledby="have-a-look">
+      <Lists view={view} onWatch={onWatch} start={start} ready={ready} nation={nation ? listedIn(nation) : null} />
+      {nation && (
+        <section id={NATION} aria-labelledby={`${NATION}-title`} className="mt-8 scroll-mt-20 border-t-2 border-border pt-5">
+          <Lists view={nation} onWatch={onWatch} start={start} ready={ready} nested />
+        </section>
+      )}
+    </section>
+  );
+}
+
+/** The cars a part lists, whatever list they're in. */
+const listedIn = (v: LookView) => v.rows.length;
+
+/** One part's lists: his own searches' cars, or (`nested`) the nationwide ones. `nation`: how many cars that part lists, for the link to it. */
+function Lists({ view, onWatch, start, ready, nested = false, nation = null }: { view: LookView; onWatch: OnWatch; start: LookPrefs; ready: boolean; nested?: boolean; nation?: number | null }) {
   const router = useRouter();
+  const key = nested ? NATION_KEY : KEY;
+  const Sub = nested ? "h4" : "h3";
   const id = useId();
   const filterButton = useRef<HTMLButtonElement>(null);
   const minute = useMinute();
-  const ready = useSyncExternalStore(never, () => true, () => false);
   const [restored, setRestored] = useState(false);
   const [prefs, setPrefs] = useState(start);
   const [list, setList] = useState(() => listOf(view, start.sort));
   const [picking, setPicking] = useState(false);
   const [said, setSaid] = useState("");
-  useFreshOnReturn();
-  useScrollKept(ready);
-  useEffect(() => { if (restored) keep(KEY, writePrefs(prefs)); }, [restored, prefs]);
+  useEffect(() => { if (restored) keep(key, writePrefs(prefs)); }, [restored, prefs, key]);
 
   // Both before anything is drawn, so he never sees the wrong list first.
   if (ready && !restored) {
-    const p = readPrefs(load(KEY));
+    const p = readPrefs(load(key));
     setRestored(true);
     setPrefs(p);
     setList(listOf(view, p.sort));
@@ -151,6 +173,7 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
           <LookCar
             row={e.row}
             part={part}
+            nested={nested}
             open={prefs.open === e.key}
             panel={`${id}-${e.key}`}
             delivered={sort === "delivered" && part === "main"}
@@ -200,13 +223,19 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
   };
   const worn = `${view.highMiles.toLocaleString("en-US")} miles or more`;
   const unconfirmed = entriesOf(list, filters, "unconfirmed", now);
-  const open = ["first", "unconfirmed", "unpriced", "worn"] as const;
-  const nested = (["unpriced", "worn"] as const).filter((p) => entriesOf(list, filters, p, now).length > 0);
+  const open = ["first", "unconfirmed", "unpriced", "noprice", "worn"] as const;
+  const apart = (["unpriced", "noprice", "worn"] as const).filter((p) => entriesOf(list, filters, p, now).length > 0);
   const checks = [view.groups.checked && `${view.groups.checked} checked`, view.groups.queued && `${view.groups.queued} queued`, view.groups.needed && `${view.groups.needed} not checked yet`].filter(Boolean).join(", ");
 
   return (
-    <section className="card" aria-labelledby="have-a-look">
-      <h2 id="have-a-look" className="text-xl font-semibold">Have a look {look > 0 && <span className="nums text-base font-normal text-muted">{cars(look)}</span>}</h2>
+    <>
+      {nested ? (
+        <>
+          <h3 id={`${NATION}-title`} className="text-lg font-semibold">Nationwide: best reliable cars <span className="nums text-base font-normal text-muted">{cars(view.rows.length)}</span></h3>
+          <p className="mt-1 max-w-[70ch] text-sm text-muted">Only the models and years on your reliable list, 30 MPG or better, from anywhere in the country.</p>
+        </>
+      ) : <h2 id="have-a-look" className="text-xl font-semibold">Have a look {look > 0 && <span className="nums text-base font-normal text-muted">{cars(look)}</span>}</h2>}
+      {nation != null && <p className="text-sm"><a href={`#${NATION}`} className={`link ${TARGET}`}>Nationwide: best reliable cars ({nation.toLocaleString("en-US")})</a></p>}
       <p role="status" className="sr-only">{said}{lapsed > 0 && ` ${cars(lapsed)} left the list: not confirmed lately.`}</p>
 
       {look === 0 && !stale && (
@@ -272,14 +301,14 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
           )}
           {near.length > 0 && (
             <div className="mt-5">
-              <h3 className="text-lg font-semibold">{PART_TEXT.pending.replace(" ·", "\u00a0·")}</h3>
+              <Sub className="text-lg font-semibold">{PART_TEXT.pending.replace(" ·", "\u00a0·")}</Sub>
               <p className="mt-1 max-w-[70ch] text-sm text-muted">Not verified yet: what each one still needs is in amber.</p>
               <ol className="mt-1">{rows(near, "pending")}</ol>
             </div>
           )}
           {first.length > 0 && (
             <div className="mt-5">
-              <h3 className="text-lg font-semibold">{PART_TEXT.first}</h3>
+              <Sub className="text-lg font-semibold">{PART_TEXT.first}</Sub>
               <p className="mt-1 max-w-[70ch] text-sm text-muted">Nobody has confirmed their history, so these aren&apos;t recommendations. They&apos;re the ones most worth five minutes: open the history report, add it here, and the car moves by itself.</p>
               <ol className="mt-1">{rows(first, "first")}</ol>
             </div>
@@ -297,7 +326,7 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
           entries: unconfirmed, of: open, note: [carsIn(first) > 0 && `${carsIn(first)} above`, checks].filter(Boolean).join(" · "),
           inside: (
             <>
-              {nested.length > 0 && <div className="mb-3 border-b border-border pl-3">{nested.map((p) => drawer(p, { note: p === "worn" ? worn : "too few cars like them" }))}</div>}
+              {apart.length > 0 && <div className="mb-3 border-b border-border pl-3">{apart.map((p) => drawer(p, { note: p === "worn" ? worn : p === "noprice" ? "the ad's number is too low to be the price: ask for the full cash price" : "too few cars like them" }))}</div>}
               {view.groups.risky > 0 && !filters.length && <p className="max-w-[70ch] pb-3 text-sm text-muted">{cars(view.groups.risky)} more {view.groups.risky === 1 ? "costs" : "cost"} so much less than others like {view.groups.risky === 1 ? "it" : "them"} that the title comes first. <Link href={`${HELD_HREF}#checking-title`} prefetch={false} className="link">See {view.groups.risky === 1 ? "it" : "them"}</Link></p>}
             </>
           ),
@@ -346,6 +375,6 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
           </details>
         )}
       </div>
-    </section>
+    </>
   );
 }

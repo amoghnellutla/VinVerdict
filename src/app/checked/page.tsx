@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { OwnerHub } from "@/components/cars/OwnerHub";
 import { SetupNote } from "@/components/cars/SetupNote";
 import { CarOptions } from "@/components/CarOptions";
+import { findPlace } from "@/lib/listing/parse";
 import { accidentText, cleanRecord, mpgText, powertrainText, titleText } from "@/lib/cars/display";
 import { listCars, priceChange } from "@/lib/cars/store";
 import { mi, shortDate, usd, usdWithFee, VERDICT_TAG, VERDICT_TEXT } from "@/lib/format";
@@ -70,7 +71,7 @@ async function CarList() {
                     </span>
                   )}
                 </div>
-                <CarOptions car={c.title} url={c.sourceUrl} fill={c.listingText ?? c.vin ?? undefined} deep={linkedDeep(deep, c.sourceUrl, c.vin)} />
+                <CarOptions car={c.title} url={c.sourceUrl} place={c.listingText ? findPlace(c.listingText) : null} fill={c.listingText ?? c.vin ?? undefined} deep={linkedDeep(deep, c.sourceUrl, c.vin)} />
               </div>
             </li>
           );

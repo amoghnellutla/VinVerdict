@@ -40,7 +40,7 @@ async function joined(cars: Reviewed[], zip: string | null = "08540", policy = N
   const deepOf = deepLookup(deep);
   const rules = { noAccidents: true, cleanTitle: true };
   const view = boardView({ searches: [marker], items: [{ search, reviewed, zip }], deepOf, deepRead: true, rules, now: NOW, policy });
-  const input: ProfileInput = { policy, now: NOW, decided: view.groups.every, ranked: view.ranked, facts: factsWith(PARTS, { policy: NATIONWIDE_SEDAN, now: NOW, all: view.groups.every }, () => zip), sources: null, coverage: [], options: () => ({ fill: "", deepLink: null, taken: false }), until: () => null, scan: null };
+  const input: ProfileInput = { policy, now: NOW, decided: view.groups.every, ranked: view.ranked, facts: factsWith(PARTS, { policy: NATIONWIDE_SEDAN, now: NOW, all: view.groups.every }, () => zip), sources: null, coverage: [], options: () => ({ fill: "", deepLink: null, taken: false, place: null }), until: () => null, scan: null };
   return { reviewed, view, board: profileBoard(input), standings: standingsOf({ policy: NATIONWIDE_SEDAN, searches: [marker], reviewed, deepOf, rules, now: NOW }) };
 }
 const like = () => LIKE.map((p, k) => car(k + 20, p, plain));

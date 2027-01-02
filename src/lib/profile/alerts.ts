@@ -6,12 +6,13 @@
  * nothing here is sent, because nothing could be corrected. Pure.
  */
 import { carName } from "@/lib/deal/market";
-import { feeMoved } from "@/lib/deal/offers";
+import { notADrop } from "@/lib/deal/offers";
 import type { Grouped } from "@/lib/searches/best";
 import type { Decision } from "@/lib/searches/eligibility";
 import { HOLD_HOURS, nextAt, notedPrice, QUIET_UNTIL, quietHours, type DueRow } from "@/lib/push/policy";
 import { sameSeller, type Reviewed } from "@/lib/searches/review";
 import { listingKey } from "@/lib/searches/run-view";
+import { LEAST } from "@/lib/searches/real-price";
 import { gatesOf, inOrder, leadOf, outcomeOf, sentence, vinOf, type CarFacts, type Lead } from "./facts";
 import { sellerDraft } from "./message";
 import type { GateId, Money } from "./types";
@@ -193,9 +194,10 @@ export function notesFor(all: Standing[], told: Told[], now: Date, tz: string): 
     if (fixes > AGAIN) return [];
     const before = (fixes ? mine.slice(0, mine.findIndex((t) => t.kind === "fix")) : mine).filter((t) => t.kind !== "fix");
     // The lowest price he was told: a price that goes up and comes back down isn't news.
-    const least = Math.min(...before.map((t) => t.price ?? Infinity));
+    // A number that wasn't the car's price (lib/searches/real-price) isn't one he was told.
+    const least = Math.min(...before.map((t) => (t.price != null && t.price >= LEAST * s.price ? t.price : Infinity)));
     // Nor is one a few dollars lower: a real price drop is $100 or more, and not a fee moved out of the price.
-    const low = least - s.price >= 100 && !feeMoved(s.x.r.car, least, s.price) ? s.price : Math.min(least, before.length ? Infinity : s.price);
+    const low = least - s.price >= 100 && !notADrop(s.x.r.car, least, s.price) ? s.price : Math.min(least, before.length ? Infinity : s.price);
     const state = `${materialState(s.x.decision, s.flag, low)}${fixes ? `|again${fixes}` : ""}`;
     if (before.some((t) => t.state === state)) return [];
     if (s.flag === "lead" && before.some((t) => t.kind === "best" && (t.price ?? Infinity) <= s.price)) return [];
