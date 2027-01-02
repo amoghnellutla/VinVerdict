@@ -23,7 +23,33 @@ describe("coverage", () => {
   it("a slot nobody ran is missed, never done", () => {
     const late = coverageOf([{ at: "2026-12-28T07:00:00Z", coverage: clean() }], { now: new Date("2026-12-29T07:00:00Z") });
     expect(late.missed).toEqual(["2026-12-28T12Z", "2026-12-28T18Z", "2026-12-29T00Z"]);
-    expect(late.lastDone).toBe("2026-12-28T06Z");
+    // Its worker may have got through the list, but ten of its forty pages weren't read: the slot isn't done.
+    expect(late).toMatchObject({ lastDone: null, lastSlot: { slot: "2026-12-28T06Z", state: "partial", reach: "partial" } });
+  });
+  it("a worker that got through its list isn't coverage: one page read and 92 failed", () => {
+    const jobs = { planned: 93, read: 1, failed: 92, refused: 0, left: 0 };
+    // As a collector from before 2027-01-01 said it, and as reports already stored have it.
+    expect(clean({ jobs })).toMatchObject({ state: "partial", worker: "finished", reach: "partial" });
+    const got = coverageOf([{ at: now.toISOString(), coverage: clean({ jobs }) }], { now });
+    expect(got).toMatchObject({ lastDone: null, lastWorked: "2026-12-28T06Z", lastSlot: { state: "partial", worker: "finished", reach: "partial" } });
+    const all = { planned: 93, read: 93, failed: 0, refused: 0, left: 0 };
+    expect(clean({ jobs: all })).toMatchObject({ state: "done", reach: "partial" });
+    // Complete needs every list read to its end, whatever the sender says.
+    expect(clean({ jobs: { ...all, toEnd: 92 }, worker: "finished", reach: "complete" })!.reach).toBe("partial");
+    expect(clean({ jobs: { ...all, toEnd: 93 }, worker: "finished", reach: "complete" })!.reach).toBe("partial"); // one list was cut short
+    expect(clean({ jobs: { ...all, toEnd: 93 }, cars: { ...base.cars, cut: 0 }, worker: "finished", reach: "complete" })!.reach).toBe("complete");
+  });
+  it("no page read is never a success", () => {
+    const none = { planned: 0, read: 0, failed: 0, refused: 0, left: 0 };
+    const c = clean({ jobs: none, worker: "finished", reach: "complete", budget: { max: 4000, state: "read", jobs: none, cars: {}, nextRetry: null } })!;
+    expect(c).toMatchObject({ state: "partial", worker: "finished", reach: "none", budget: { state: "not-run" } });
+    const cold = clean({ budget: { max: 4000, state: "cooling-down", jobs: none, cars: {}, nextRetry: "2026-12-28T18:00:00Z" } })!;
+    expect(cold.budget).toMatchObject({ state: "cooling-down", nextRetry: "2026-12-28T18:00:00.000Z", lastSuccess: null });
+    expect(clean()).not.toHaveProperty("budget");
+  });
+  it("a source's waits are kept as plain numbers of known sources", () => {
+    const w = { id: "craigslist", jobs: 630, never: 40, typical: 30.04, worst: 66, next: "2026-12-29T06:00:00Z", retry: null, regions: { total: 63, never: 2, typical: 6, worst: 12, oldest: ["bham", "<b>"] }, models: { total: 315, asked: 400 } };
+    expect(clean({ waits: [w, { ...w, id: "nowhere" }, 7] })!.waits).toEqual([{ ...w, typical: 30, next: "2026-12-29T06:00:00.000Z", regions: { ...w.regions, oldest: ["bham"] }, models: { total: 315, asked: 315 } }]);
   });
   it("no run, no claims", () => {
     const none = coverageOf([], { now });
@@ -32,7 +58,7 @@ describe("coverage", () => {
   });
   it("a job nothing accounts for keeps a slot from being done", () => {
     const c = clean({ jobs: { ...base.jobs, left: 4 } })!;
-    expect(c.state).toBe("partial");
+    expect(c).toMatchObject({ state: "partial", worker: "stopped" });
     expect(coverageOf([{ at: now.toISOString(), coverage: c }], { now }).jobs!.unaccounted).toBe(1);
   });
   it("the cloud is never done, and a date in the future is no reading", () => {

@@ -573,6 +573,27 @@ def spread_truecar(todo: list[tuple], most: int = TRUECAR_PAGES, gap: int = TRUE
     return out
 
 
+def run_order(his: list[tuple], nation: list[tuple], market: list[tuple]) -> list[tuple]:
+    """One run's pages: his own searches (Camry, Accord) to their last page, the nationwide search straight after them,
+    then the market sampler, which only feeds the price model (Amogh, 2027-01-01: "so everything stays together"). None of
+    his pages waits behind a nationwide one. TrueCar's stay `TRUECAR_GAP` browser pages apart across all of it, and the
+    nationwide search adds one at most."""
+    first = spread_truecar(his)
+    is_tc = lambda x: x[1] == "web" and site_of(x[1], x[2]) == "truecar"  # noqa: E731
+    seen = [x for x in first if x[1] != "cl"]
+    since = next((n for n, x in enumerate(reversed(seen)) if is_tc(x)), TRUECAR_GAP)
+    rest = [x for x in nation if not is_tc(x)] + market
+    mine = [x for x in nation if is_tc(x)][:1]
+    if mine:
+        wait, at = max(0, TRUECAR_GAP - since), 0
+        while wait and at < len(rest):
+            wait -= rest[at][1] != "cl"
+            at += 1
+        if not wait:
+            rest.insert(at, mine[0])
+    return first + rest
+
+
 def lens_chrome() -> tuple[str, str] | None:
     """Chrome and the profile in it where Lens is loaded (chrome://extensions, Load unpacked: extension/dist), or None.
     The refused pages open there, so Lens can add their cars (the default browser can be another one: Edge on this PC,
@@ -1623,6 +1644,20 @@ def site_of(kind: str, hub: str) -> str:
     return "facebook" if kind == "fb" else "craigslist" if kind == "cl" else hub.split(" ")[0]
 
 
+# Single-listing pages a site's robots.txt asks automated visitors not to open (read on the date given). The same list is
+# in src/lib/searches/closed-pages.ts, which plans the reads; this one holds whatever a plan says.
+CLOSED_PAGES = [("truecar.com", re.compile(r"^/(?:used|new)-cars-for-sale/listing/"), "2027-01-01")]
+
+
+def page_closed(url: str) -> bool:
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    return any((host == h or host.endswith("." + h)) and p.match(u.path or "") for h, p, _ in CLOSED_PAGES)
+
+
 def bot_wall(page) -> bool:
     """The page is a bot check instead of listings (only a short page counts: a results page can say 'unavailable')."""
     try:
@@ -1955,6 +1990,8 @@ def best_opens(cands: list[tuple[dict, str, float]], state: dict, n: int) -> lis
     out, keys, before = [], set(), {}
     whole = set(state.get("fb_whole") or [])
     for s, u, score in sorted(cands, key=lambda c: c[2]):
+        if page_closed(u):
+            continue
         k, sid = listing_key(u), str(s["id"])
         if sid not in before:
             opened = {listing_key(x) for x in state["seen"].get(sid, [])}
@@ -2796,6 +2833,8 @@ def gather_page(win, status, url: str, walled: set[str], budget: float = DEEP_GA
 
     if not web_url(url):
         return page_dict(str(url)[:300], "", [], [], "not a web address")
+    if page_closed(url):
+        return page_dict(url, "", [], [], "its site asks automated visitors not to open it")
     site = listing_site(url)
     if site in walled:
         return page_dict(url, "", [], [], "the site's bot check refused the browser earlier this run")
@@ -2933,7 +2972,7 @@ def recheck_plan(cfg: dict, state: dict, walled: set[str], n: int) -> list[dict]
             print("Still listed?:", got["error"])
         return []
     items = [x for x in got.get("items") or [] if isinstance(x, dict) and isinstance(x.get("url"), str)]
-    ok = lambda u: listing_site(u) not in walled  # noqa: E731
+    ok = lambda u: listing_site(u) not in walled and not page_closed(u)  # noqa: E731
     rows = [x for x in items if ok(x["url"])][:n]
     # The night check's own sample, inside the same number of pages: up to 3 a run, after the first ones on the list.
     more = NIGHT.wanted({listing_key(x["url"]) for x in rows}, ok, listing_key, min(nightly_audit.OPENS_A_RUN, n // 2))
@@ -3121,6 +3160,25 @@ NATION_LISTINGS = int(os.environ.get("VV_PROFILE_LISTINGS", "20"))
 NATION_SITE = {**SITE_NAME, "craigslist": "Craigslist", "facebook": "Facebook"}
 
 
+def page_tried(state: dict, key: str, saved: bool) -> None:
+    """A search page was read. `done` moves only once VinVerdict confirmed it kept the page's cards; a try that wasn't kept is counted apart."""
+    tried = state.get("tried")
+    if not isinstance(tried, dict):
+        tried = state["tried"] = {}
+    now = time.time()
+    if saved:
+        state["done"][key] = now
+        tried.pop(key, None)
+    else:
+        tried[key] = {"at": now, "n": (tried.get(key) or {}).get("n", 0) + 1}
+
+
+def page_turn(state: dict, key: str) -> float:
+    """What a page's place in line goes by: when it was last kept. One that wasn't kept is first again in the next run; from the second time in a row it takes its turn like the others."""
+    x = (state.get("tried") or {}).get(key) if isinstance(state.get("tried"), dict) else None
+    return max(state["done"].get(key, 0), x["at"] if isinstance(x, dict) and x.get("n", 0) >= 2 else 0)
+
+
 def no_car(s: dict) -> bool:
     """The nationwide search's marker, which names no car: never searched like the others, whatever VinVerdict sent with it."""
     return str(s.get("make", "")).strip().lower() == "any" and str(s.get("model", "")).strip().lower() == "nationwide sedan"
@@ -3138,25 +3196,34 @@ def nation_start(cfg: dict, state: dict, marker: dict | None):
         print(f"Nationwide search: {slot.note}")
     nation = pj.Turns(state, marker["profile"], time.time(), NATION_PAGES, slot.id)
     print(f"Nationwide search for the {slot.id} slot: {len(nation.todo)} pages of {len(nation.all)} searches, the ones that waited longest first.")
+    low = nation.lane(time.time())
+    if low:
+        print(f"  Budget lane (up to ${low['max']:,}): " + (f"{low['jobs']['planned']} of those pages." if low["jobs"]["planned"] else f"none this run: every source of it asked to be left alone, the first one until {low['nextRetry'] or 'a later run'}."))
     save(STATE, state)
     return nation, slot
 
 
-def nation_pages(nation, marker: dict | None) -> list[tuple]:
+def nation_spare(nation, marker: dict | None, walled: set[str]) -> list[tuple]:
+    """One more budget page for the run when none of its planned ones could be read and another source may answer."""
+    job = nation.spare(time.time(), walled) if nation else None
+    return nation_pages(nation, marker, [job]) if job else []
+
+
+def nation_pages(nation, marker: dict | None, jobs: list | None = None) -> list[tuple]:
     zip_ = (marker or {}).get("zip") or "66952"
     out = []
-    for job in (nation.todo if nation else []):
+    for job in (jobs if jobs is not None else nation.todo if nation else []):
         job = nation.query(job)
         out.append(({"id": marker["id"], "name": marker.get("name") or "Nationwide search", "make": "", "model": "", "job": job}, job["kind"], job["hub"], pj.url_of(job, zip_)))
     return out
 
 
-def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, items: list[dict], report: list[dict], photos=None) -> None:
-    """One page's cars to VinVerdict, the cheapest first, with how many new ones it may keep."""
+def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, items: list[dict], report: list[dict], photos=None, end: str | None = None) -> None:
+    """One page's cars to VinVerdict, the cheapest first, with how many new ones it may keep. `end`: how the reading of its list ended (Turns.read)."""
     now = time.time()
     seen = {listing_key(x) for x in state["seen"].get(str(marker["id"]), [])}
     cards = sorted((c for c in items if isinstance(c, dict) and isinstance(c.get("u"), str)), key=lambda c: pj.price_of(c.get("t") or ""))
-    room, got, kept = nation.room_now(), {"added": 0, "over": 0, "unread": 0, "out": {}, "opens": []}, []
+    room, got, kept = nation.room_now(job), {"added": 0, "over": 0, "unread": 0, "out": {}, "opens": []}, []
     for i in range(0, len(cards), 80):
         part = [{**c, "read_at": now, **({"o": 1} if listing_key(c["u"]) in seen else {})} for c in cards[i:i + 80]]
         r = api(cfg, {"op": "add", "search": marker["id"], "items": part, "room": max(0, room - got["added"]), **slot.stamp()})
@@ -3172,7 +3239,10 @@ def nation_take(cfg: dict, state: dict, marker: dict, nation, slot, job: dict, i
         for k, v in (r.get("out") or {}).items():
             got["out"][k] = got["out"].get(k, 0) + v
         kept += [u for u in r.get("kept") or [] if isinstance(u, str)]
-    nation.read(job, now, len(items), got)
+    text = {listing_key(c["u"]): c.get("t") or "" for c in cards}
+    got["opens"] = [{**o, **({"part": 1} if isinstance(o.get("u"), str) and pj.part_price(text.get(listing_key(o["u"]), ""), o.get("price")) else {})} for o in got["opens"] if isinstance(o, dict)]
+    nation.read(job, now, len(items), got, end)
+    nation.unpriced(cards, now)
     if photos is not None:
         mine = {listing_key(u) for u in kept}
         photos.add([c for c in cards if listing_key(c["u"]) in mine])
@@ -3198,12 +3268,12 @@ def nation_opens(nation, marker: dict | None, state: dict, walled: set[str], tak
     return [(marker, u) for u in nation.to_open(time.time(), NATION_LISTINGS, opened, listing_key, skip=lambda u: listing_site(u) in walled, site_of=listing_site)]
 
 
-def nation_end(nation, state: dict, report: list[dict]) -> dict | None:
+def nation_end(nation, state: dict, report: list[dict], closed=()) -> dict | None:
     """Closes its part of the run, says it, and gives the report's coverage."""
     if not nation:
         return None
     now = time.time()
-    covered = nation.coverage(now)
+    covered = nation.coverage(now, closed)
     print(nation.finish(now))
     rows = [r for r in report if r.get("nation")]
     # The run's report holds only so many cars: the best priced of these, after his other searches'. The rest are saved
@@ -3309,19 +3379,16 @@ def run(view: str = "hidden") -> int:
         [(s, "web", site, site_url(s, site)) for s in searches for site in SITES]
         + [(s, "fb", hub, fb_url(s, hub)) for s in searches for hub in FB_HUBS]
     )
-    queue.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
+    queue.sort(key=lambda x: page_turn(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
     cl_pages = [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
-    todo = cl_pages + queue[:PAGES_PER_RUN]
+    his = cl_pages + queue[:PAGES_PER_RUN]
     # The market sampler's pages that waited longest (stale first), after the searches' own pages.
     market = market_queue(next((s.get("zip") for s in searches if s.get("zip")), None) or "08540")
-    market.sort(key=lambda x: state["done"].get(f"{x[0]['id']}|{x[1]}|{x[2]}", 0))
-    todo += [m for m in market if site_of(m[1], m[2]) != "truecar"][:MARKET_PAGES]
+    market.sort(key=lambda x: page_turn(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
+    market = [m for m in market if site_of(m[1], m[2]) != "truecar"][:MARKET_PAGES]
     # The nationwide search's own pages, on top of the ones above: his other searches keep every page they had.
     nation, slot = nation_start(cfg, state, marker)
-    if nation:
-        tc = [x for x in todo if site_of(x[1], x[2]) == "truecar"]
-        todo = [x for x in todo if x not in tc[TRUECAR_PAGES:]] + nation_pages(nation, marker)
-    todo = spread_truecar(todo, TRUECAR_PAGES + (1 if nation else 0))
+    todo = run_order(his, nation_pages(nation, marker), market)
 
     from playwright.sync_api import sync_playwright
 
@@ -3442,7 +3509,7 @@ def run(view: str = "hidden") -> int:
                 where = f"Market sampler: {where_of(kind, hub)} ({kept_n} kept, {added_n} new)"
                 report.append({"search": s["name"], "searchId": None, "where": where, "url": url, "read": len(items), "fit": 0, "new": 0, "error": err, "kept": []})
                 market_total += added_n
-                state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
+                page_tried(state, f"{s['id']}|{kind}|{hub}", not err)
                 save(STATE, state)
                 print(f"{s['name']}: {where}: {len(items)} read" + (f" ({err})" if err else ""))
                 return []
@@ -3459,6 +3526,7 @@ def run(view: str = "hidden") -> int:
                 ranked = [o for o in r.get("opens") or [] if isinstance(o, dict) and isinstance(o.get("u"), str)]
                 opens += ranked or [{"u": u, "score": 1} for u in r.get("open", []) if isinstance(u, str)]
                 err = err or r.get("error")
+            page_tried(state, f"{s['id']}|{kind}|{hub}", not err)
             if kind == "fb" and fb_out:
                 err = err or FB_LOGGED_OUT_PAGE
             added_total += added
@@ -3467,7 +3535,6 @@ def run(view: str = "hidden") -> int:
             report.append({"search": s["name"], "searchId": s["id"], "where": where_of(kind, hub), "url": url,
                            "read": len(items), "fit": matched, "new": added, "error": err,
                            "kept": [{"url": u, "label": label.get(u) or label.get(u.rstrip("/")) or u} for u in kept]})
-            state["done"][f"{s['id']}|{kind}|{hub}"] = time.time()
             print(f"{s['name']}: {where_of(kind, hub)}: {len(items)} read, {matched} fit, {added} new" + (f" ({err})" if err else ""))
             # Cards to open later (their miles, VIN and words aren't on a Facebook, Craigslist or OfferUp card; the
             # big sites' cards have all but the VIN, which `recheck_listings` reads for the well-priced): the ones that fit, ranked by the server, gathered from every page first.
@@ -3543,6 +3610,7 @@ def run(view: str = "hidden") -> int:
                     nation_page(s, kind, hub, url)
                     if kind != "cl":
                         pause()
+                todo += nation_spare(nation, marker, walled)  # read by this same loop
                 continue
             if site in walled:
                 if site == "craigslist" and marker:
@@ -3665,14 +3733,16 @@ def run(view: str = "hidden") -> int:
                 if g:
                     item["g"] = g
                 got = api(cfg, {"op": "add", "search": s["id"], "items": [item], "since": since, "listed": listed_out(state, gone_only=True, n=500), **slot.stamp(s is marker)})
-                if s is marker and got.get("error"):
+                if got.get("error"):
                     print("  couldn't save a listing:", str(got["error"])[:80])
-                    continue  # not opened as far as VinVerdict knows: it keeps its place in line
+                    continue  # not opened as far as VinVerdict knows: a later run may open it again
                 keep(leads(got), got.get("drops"))
                 for why in drop_left(deals, got.get("left"), u):
                     print(f"  Not a deal after reading its page: {why}")
             except Exception as e:
                 print("  couldn't open a listing:", str(e)[:80])
+                if nation and s is marker and nation.again(u, time.time()):
+                    continue
             if nation and s is marker:
                 nation.was_opened(u)
             seen = state["seen"].setdefault(str(s["id"]), [])
@@ -3711,11 +3781,13 @@ def run(view: str = "hidden") -> int:
     work_sync(cfg, state, walled)
     # The run's "good deal" notices (worked out page by page) lose any car the whole run's review left out or the
     # deep check said to skip; then the phone alerts and the PC report go out.
-    covered = nation_end(nation, state, report)
+    covered = nation_end(nation, state, report, walled)
     try:
         out = send_run(cfg, report, deals, base, since, deep, state, coverage=covered, token=slot.token if covered else None)
         if out is not None and covered:
-            slot.finish(covered["state"] == "done", nation.mark(time.time()))
+            # This closes the slot, so no one runs its list again: nothing left on it, something read. It isn't a claim of
+            # full coverage: that is `reach`, in the mark and the report.
+            slot.finish(not covered["jobs"]["left"] and covered["jobs"]["read"] > 0, nation.mark(time.time()))
     except Exception as e:  # a network blip at the end: the PC report, the digest and the strip still finish
         print("Run report not sent to VinVerdict:", str(e)[:120])
         out = None

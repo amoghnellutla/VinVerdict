@@ -1,5 +1,5 @@
 /** The work ledger: every promising offer has one outcome, whatever happens to it (P0, 2026-12-26). Pure, no clock. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { feesIncluded } from "@/lib/deal/offer";
 import { readFee } from "@/lib/deal/page-fee";
 import { deepLookup } from "./deep-lookup";
@@ -11,6 +11,9 @@ import { listedKey, type ListedEntry } from "./listed";
 import { reviewFound, VIN_MATCH_TEXT, type Reviewed } from "./review";
 import { listingKey } from "./run-view";
 import { cleanCounts, cleanWork, LEASE_MS, reconcile, unaccounted, workCounts, type WorkInput, type WorkItem } from "./work";
+// These tests are about how a page that shows a history is re-read. TrueCar's were the only ones, and its robots.txt closes them
+// (./closed-pages, 2027-01-01): the rule is lifted here so the re-reading stays tested. closed-pages.test.ts tests the rule.
+vi.mock("./closed-pages", () => ({ closedSite: () => null }));
 
 const NOW = new Date("2026-12-26T18:00:00Z");
 const at = "2026-12-26T12:00:00Z";

@@ -9,7 +9,7 @@
  * collector fetches one. No report date was given, so none is made up.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cardToCar } from "@/lib/deal/collect";
 import type { MarketCar } from "@/lib/deal/market";
 import { readPriceTerms } from "@/lib/deal/price-terms";
@@ -29,6 +29,9 @@ import { reviewFound, VIN_MATCH_TEXT, type Reviewed, type VinInfo } from "./revi
 import { vinCheckDigit } from "@/lib/vin";
 import { notBacked, runView, withdrawn } from "./run-view";
 import { foundFrom, type FoundRow } from "./store";
+// These tests are about how a page that shows a history is re-read. TrueCar's were the only ones, and its robots.txt closes them
+// (./closed-pages, 2027-01-01): the rule is lifted here so the re-reading stays tested. closed-pages.test.ts tests the rule.
+vi.mock("./closed-pages", () => ({ closedSite: () => null }));
 
 /** Another 2014 Camry Hybrid's VIN with a correct check digit (synthetic). */
 const OTHER = (() => {
