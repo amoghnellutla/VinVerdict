@@ -508,6 +508,7 @@ def cl_url(s: dict, site: str) -> str:
 # IP has been automatically blocked") stops the plain reads for the run; the rest go through the browser as before.
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 CL_CARD = re.compile(r'<li class="cl-static-search-result"[^>]*>\s*<a href="(https://[^"]+)"[^>]*>(.*?)</a>', re.S)
+CL_LD = re.compile(r'<script[^>]*ld\+json[^>]*>(.*?)</script>', re.S)
 CL_PART = re.compile(r'<div class="(title|price|location)">(.*?)</div>', re.S)
 
 
@@ -530,11 +531,37 @@ class ClCards(list):
     boxes, twice, refused = 0, 0, None
 
 
+def cl_places(page_html: str) -> dict[tuple[str, str], str]:
+    """
+    Where each post's car is, by its title and price: "Coquitlam, BC", from the list Craigslist puts in the page for search
+    engines. A card shows only what its seller typed there ("Call 510-256-3207"). Two posts alike in two towns: neither's.
+    """
+    out: dict[tuple[str, str], str] = {}
+    for body in CL_LD.findall(page_html):
+        try:
+            rows = json.loads(body).get("itemListElement") or []
+        except (ValueError, AttributeError):
+            continue
+        for row in rows if isinstance(rows, list) else []:
+            try:
+                item, offer = row["item"], row["item"]["offers"]
+                at = offer["availableAtOrFrom"]["address"]
+                town, region = _unhtml(str(at.get("addressLocality") or "")), str(at.get("addressRegion") or "").strip().upper()
+                key = (_unhtml(str(item["name"])), re.sub(r"\D", "", str(offer.get("price") or "").split(".")[0]))
+            except (KeyError, TypeError, AttributeError):
+                continue
+            if re.fullmatch(r"[^\W\d_][\w .'’-]{1,40}", town) and re.fullmatch(r"[A-Z]{2,3}", region):
+                place = f"{town}, {region}"
+                out[key] = place if out.get(key, place) == place else ""
+    return out
+
+
 def cl_cards(page_html: str) -> list[dict]:
     """The results on a Craigslist search page's plain HTML, as the reader's cards ({u, t}): title, price, place. A post
     with no price is one too (its own page may say it)."""
     out, seen = ClCards(), set()
     out.boxes = page_html.count('<li class="cl-static-search-result"')
+    places = cl_places(page_html)
     for href, inner in CL_CARD.findall(page_html):
         u = href.split("?")[0].split("#")[0]
         if u in seen:
@@ -545,7 +572,9 @@ def cl_cards(page_html: str) -> list[dict]:
         if not parts.get("title"):
             continue
         seen.add(u)
-        out.append({"u": u, "t": "\n".join(x for x in (parts["title"], parts.get("price", ""), parts.get("location", "")) if x)})
+        # The town Craigslist knows comes before the seller's own words for it.
+        place, said = places.get((parts["title"], re.sub(r"\D", "", parts.get("price", ""))), ""), parts.get("location", "")
+        out.append({"u": u, "t": "\n".join(x for x in (parts["title"], parts.get("price", ""), place, said if said != place else "") if x)})
     return out
 
 

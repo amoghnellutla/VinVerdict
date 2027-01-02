@@ -7,6 +7,7 @@ import { alwaysHybrid } from "@/lib/cars/generations";
 import { carAgeYears } from "@/lib/car-age";
 import type { MarketCar } from "@/lib/deal/market";
 import type { HistoryFacts } from "@/lib/evidence/history-facts";
+import { abroad } from "@/lib/geo/abroad";
 import { checkVin } from "@/lib/vin";
 import { whyNotProfile } from "@/lib/profile/card";
 import { isProfileSearch } from "@/lib/profile/policy";
@@ -90,7 +91,7 @@ export function matches(c: MarketCar, s: SearchInput, now = new Date()): boolean
 }
 
 /** Why a found car doesn't fit the search (the first reason), or null when it does: said when few or none fit. */
-export type Miss = "manual" | "body" | "model" | "year" | "price" | "powertrain" | "plugIn" | "seller" | "title" | "accident" | "miles" | "perYear";
+export type Miss = "manual" | "body" | "model" | "year" | "price" | "powertrain" | "plugIn" | "seller" | "title" | "accident" | "miles" | "perYear" | "abroad";
 export const MISS_TEXT: Record<Miss, string> = {
   manual: "a manual gearbox",
   body: "not a sedan",
@@ -104,6 +105,7 @@ export const MISS_TEXT: Record<Miss, string> = {
   accident: "an accident reported",
   miles: "over your miles",
   perYear: "over your miles a year",
+  abroad: "for sale outside the United States",
 };
 const PLUG_IN = /\bplug-?in\b|\bphev\b/i;
 
@@ -132,6 +134,7 @@ export function whyNot(c: MarketCar, s: SearchInput, now = new Date()): Miss | n
   if (isProfileSearch(s)) return whyNotProfile(c);
   if (key(c.model) && key(c.model) !== key(s.model) && !key(c.model).startsWith(key(s.model))) return "model";
   if (c.make && key(c.make) !== key(s.make)) return "model";
+  if (abroad(c)) return "abroad";
   if (c.year == null || c.year < s.minYear || c.year > s.maxYear) return "year";
   if (s.maxPrice != null && c.price > s.maxPrice) return "price";
   // A 2025+ Camry is a hybrid whatever its ad or feed says (lib/cars/generations).
@@ -298,7 +301,10 @@ export function stickyAdverse(next: MarketCar, prev: MarketCar): MarketCar {
   };
   return {
     ...next,
-    ...(prev.adSays && !next.adSays ? { adSays: prev.adSays } : {}),
+    // Where it's sold: a card names the town and its opened page only has the map point, so neither blanks the other's.
+    ...(!next.state && prev.state ? { city: prev.city ?? next.city, state: prev.state } : {}),
+    ...(next.lat == null && prev.lat != null ? { lat: prev.lat, lng: prev.lng } : {}),
+    ...(prev.adSays && !next.adSays && !(prev.adSays === "abroad" && next.state) ? { adSays: prev.adSays } : {}),
     ...(prev.accident === "reported" && next.accident !== "reported" ? { accident: "reported" as const } : {}),
     ...(kept ? { history: { ...kept, ...stay } } : {}),
     ...(prev.titleBranded && !next.titleBranded ? { titleBranded: true as const } : {}),

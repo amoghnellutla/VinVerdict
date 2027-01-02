@@ -4,6 +4,7 @@
  * twins and the models (Amogh, 2026-12-09). Pure.
  */
 import type { MarketCar } from "@/lib/deal/market";
+import { abroad } from "@/lib/geo/abroad";
 
 /** The families the market table keeps: make, model, the first model year that counts. */
 export const MARKET_MODELS = [
@@ -24,6 +25,7 @@ export type MarketRow = { url: string; source: string; vin: string | null; make:
 
 /** A car as a market row (the family's own make and model names), or null when it doesn't belong. */
 export function marketRow(c: MarketCar, source: string): MarketRow | null {
+  if (abroad(c)) return null; // another country's prices
   const fam = marketFamily(c);
   if (!fam || !c.url || !/^https?:\/\//.test(c.url) || !(c.price >= 500 && c.price <= 500_000)) return null;
   const vin = c.vin && /^[A-HJ-NPR-Z0-9]{17}$/.test(c.vin) ? c.vin : null;

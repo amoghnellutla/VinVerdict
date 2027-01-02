@@ -11,9 +11,10 @@
 import { alwaysHybrid } from "@/lib/cars/generations";
 import { parseListing, reviewsSayBranded, thisCarPart, withoutSellerReviews } from "@/lib/listing/parse";
 import { pageHistory, readHistoryFacts } from "@/lib/evidence/history-facts";
+import { abroadText } from "@/lib/geo/abroad";
 import { isStateCode } from "@/lib/geo/zip";
 import { checkVin } from "@/lib/vin";
-import { HYBRID_BADGE, hybridFrom, type MarketCar } from "./market";
+import { HYBRID_BADGE, hybridFrom, withoutNotHybrid, type MarketCar } from "./market";
 import { seedNamed } from "@/lib/profile/seeds";
 import { feesIncluded, saysFeesIn } from "./offer";
 import { feeOnPage, feeOpenWords, readFee, settledFee } from "./page-fee";
@@ -170,7 +171,7 @@ const MONEY_LINE = /^\$\s?(\d{1,3}(?:,\d{3})*)$/;
 function fuelHybrid(text: string): boolean | undefined {
   const fuel = /^\s*(?:Fuel type|fuel):\s*(.+)$/im.exec(text)?.[1] ?? null;
   if (!fuel) return undefined;
-  const title = text.split("\n").find((x) => /\b(?:19|20)\d\d\b/.test(x)) ?? "";
+  const title = withoutNotHybrid(text.split("\n").find((x) => /\b(?:19|20)\d\d\b/.test(x)) ?? "");
   if (/\bhybrid\b/i.test(title) || HYBRID_BADGE.test(title) || /hybrid|electric/i.test(fuel)) return true;
   return /gas|diesel|flex/i.test(fuel) ? false : undefined;
 }
@@ -487,6 +488,7 @@ export function cardToCar(raw: { u: string; t: string }, from: string, now = new
     // A Craigslist post's own place, in its title ("(mount joy)"), when nothing else names one.
     city: place?.city ?? (head?.[2] && /^[A-Za-z .'-]{2,40}$/.test(head[2].trim()) && !SHOP.test(head[2]) ? head[2].trim().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : null),
     state: place?.state ?? null,
+    ...(!place && abroadText(text) ? { adSays: "abroad" as const } : {}),
     lat: null,
     lng: null,
     url: card.u,

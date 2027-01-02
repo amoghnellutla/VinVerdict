@@ -773,8 +773,10 @@ export async function POST(request: Request) {
         if (c.url && why) fate.set(c.url, `${miss ? "near" : "out"}:${codeOf(why)}`);
         if (c.adText && c.url && why) left.push({ url: c.url, why: `${MISS_TEXT[why]}${c.miles != null ? ` (its page: ${mi(c.miles)})` : ""}` });
         if (miss) return [{ ...c, miss }];
-        if (c.adText && c.url) corrected.add(c.url);
-        return c.adText ? [c] : [];
+        // A card that says the car is abroad corrects the listing saved before it, as an opened page does.
+        const fixes = !!c.adText || (why === "abroad" && had.has(c.url!));
+        if (fixes && c.url) corrected.add(c.url);
+        return fixes ? [c] : [];
       })
       .map((c) => toRow(c, sourceOf(c.url!)))
       .filter((r): r is NonNullable<typeof r> => r !== null)
@@ -896,7 +898,7 @@ export async function POST(request: Request) {
       // A page or a card that rules its car out corrects the listing saved before it. A new card that does is only counted,
       // unless it names a VIN: a branded title or a manual gearbox is then known about that car on every site.
       // An opened page of a car that isn't one of his (opened because its card didn't say) has nothing to correct.
-      const other = why === "model" || why === "year" || why === "powertrain";
+      const other = why === "model" || why === "year" || why === "powertrain" || why === "abroad";
       const correct = had.has(c.url!) || (!!c.adText && !other) || (!!c.vin && (why === "title" || why === "manual"));
       if (why === "powertrain" && c.hybrid == null && !c.adText) maybe.push(c.url!);
       if (why && correct) left.push({ url: c.url!, why: MISS_TEXT[why] });

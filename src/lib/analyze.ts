@@ -2,6 +2,7 @@ import "server-only";
 import { makeName } from "@/lib/format";
 import { mergeAiRead, type ListingRead } from "@/lib/ai/listing-read";
 import { applyFixes, type ListingFixes } from "@/lib/listing/fixes";
+import { withoutNotHybrid } from "@/lib/deal/market";
 import { parseListing, type ParsedListing } from "@/lib/listing/parse";
 import { sameCar } from "@/lib/listing/subject";
 import { decodeVin, getComplaintSummary, getRecalls, getSafetyRatings, type VehicleKey } from "@/lib/nhtsa/client";
@@ -100,7 +101,7 @@ export async function analyzeListing(text: string, fixes: ListingFixes | null = 
       cylinders: decoded?.cylinders ?? null,
       transmission: decoded?.transmissionKind !== "unknown" && decoded ? decoded.transmissionKind : listing.transmission,
       drive: driveOf(decoded?.driveType ?? null),
-      hybrid: /hybrid|hev/i.test(decoded?.electrification ?? "") || /\bhybrid\b/i.test(text),
+      hybrid: /hybrid|hev/i.test(decoded?.electrification ?? "") || /\bhybrid\b/i.test(withoutNotHybrid(text)),
       electric: /\bBEV\b|battery electric/i.test(decoded?.electrification ?? ""),
       trim: decoded?.trim ?? null,
     };
