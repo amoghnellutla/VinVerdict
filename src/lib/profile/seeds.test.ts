@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isStateCode, STATES } from "@/lib/geo/zip";
-import { profilePlan, profileQueries } from "./queries";
+import { budgetMax, profileBudget, profilePlan, profileQueries } from "./queries";
+import recorded from "./fixtures/plan-2027-01-01.json";
 import { FB_AREAS, STATES_AND_DC } from "./regions";
 import { seedId, SEEDS, seedNamed, seedYears } from "./seeds";
 
@@ -40,6 +41,26 @@ describe("the queries", () => {
     const b = q.filter((x) => x.kind === "body" && x.hybrid === null);
     expect(b.map((x) => [x.minPrice, x.maxPrice])).toEqual([[null, 4000], [4000, 15000], [15000, null]]);
     expect(q.every((x) => x.kind !== "model" || (x.minPrice === null && x.maxPrice === null))).toBe(true);
+  });
+  it("the budget price only says where to look, and can be changed", () => {
+    expect([undefined, "", "6000", " 2500 ", "999", "12001", "4,000", "-5", "1e4"].map((x) => budgetMax(x))).toEqual([4000, 4000, 6000, 2500, 4000, 4000, 4000, 4000, 4000]);
+    const wide = profileQueries(at, 6_000).filter((x) => x.kind === "body");
+    expect(wide.map((x) => [x.minPrice, x.maxPrice]).slice(0, 3)).toEqual([[null, 6000], [6000, 15000], [15000, null]]);
+    // No query of the plan starts at a price and stops there without another that goes on, and the rest ask for no price.
+    expect(q.filter((x) => x.kind !== "body").every((x) => x.minPrice === null && x.maxPrice === null)).toBe(true);
+  });
+  it("the budget lane asks for other models than the two he searches by name, all old enough to be cheap", () => {
+    const b = profileBudget(at);
+    expect(b.maxPrice).toBe(4000);
+    expect(b.models.length).toBeGreaterThan(40);
+    expect(b.models.every((x) => q.some((y) => y.kind === "model" && y.id === x))).toBe(true);
+    expect([...b.models, ...b.words.flat()].filter((x) => /accord|camry/i.test(x))).toEqual([]);
+    expect(b.models).not.toContain("toyota-crown");
+    expect(b.words.every((x) => x.length > 0 && x.length <= 12)).toBe(true);
+  });
+  it("is the plan the collector's own tests play (tools/test_profile_jobs.py)", () => {
+    // Changed on purpose? Write profilePlan(2027-01-01) over the fixture and run both suites.
+    expect(JSON.parse(JSON.stringify(profilePlan(new Date("2027-01-01T00:00:00Z"))))).toEqual(recorded);
   });
   it("reaches the 50 states and DC, Alaska and Hawaii included", () => {
     const p = profilePlan(at);

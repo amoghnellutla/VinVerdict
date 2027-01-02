@@ -17,7 +17,8 @@
 import { carName } from "@/lib/deal/market";
 import { answersFor, listingKeys, vinOfCar, type DeepOf } from "./deep-lookup";
 import { deepState } from "./deep-complete";
-import { asksTitle, canOpen, openable, promising, sharedWith, type Turn } from "./deep-plan";
+import { closedSite } from "./closed-pages";
+import { asksTitle, canOpen, leadOffer, openable, promising, sharedWith, type Turn } from "./deep-plan";
 import { awaitsLook, placeOf } from "./place";
 import { cleanRecovery, lacksOf, nextRecovery, type Recovery } from "./recover";
 import type { DeepResult } from "./deep-result";
@@ -172,6 +173,8 @@ function stateOf(r: Reviewed, d: Decision, i: WorkInput, ctx: { turn: Set<string
   const vin = vinOfCar(r);
   if (!last && !vin) return lacking({ ...d, code: "no-vin" }, r, false);
   if (!last && sharedWith(r, i.board, i.answers)) return blocked("Another car is listed at the same address, and the check there is that car's", "When that car leaves, or this one is listed elsewhere too");
+  const closed = at ? null : closedSite(r.url);
+  if (!last && closed) return blocked(`${closed} asks automated visitors not to open its car pages`, "You open its page, or another listing of this VIN that can be read");
   if (!last && !at) return blocked("Its page couldn't be read (its site refused, or it's waiting after a failed read)", "A run after the wait, or another listing of this VIN that opens");
   if (!last && asksTitle(r, d) && i.turns.some((t) => vinOfCar(t.r) === vin)) return blocked("Another ad of this VIN is checked first: it's the same title", "Judged with what that check finds");
   if (!last) return null;
@@ -192,7 +195,7 @@ function offers(i: WorkInput, now: Date) {
     const titled = awaitsLook(r, d, now, i.deepOf(r), twins.get(vinOfCar(r)));
     // Held for its title alone: still looked into (./deep-plan `asksTitle`), so it's in the books like the others.
     const asks = asksTitle(r, d);
-    return { r, d, titled, asks, grade: promising(r, d) ?? (asks ? ("plausible" as const) : null) ?? (adverse ? ("great" as const) : titled ? ("plausible" as const) : null) };
+    return { r, d, titled, asks, grade: promising(r, d) ?? (asks || leadOffer(r, d) ? ("plausible" as const) : null) ?? (adverse ? ("great" as const) : titled ? ("plausible" as const) : null) };
   });
 }
 

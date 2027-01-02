@@ -12,6 +12,7 @@ import { aboutCar, answersFor, listingKeys, vinOfCar } from "./deep-lookup";
 import type { DeepResult } from "./deep-result";
 import { decide, evidenceRev, readyForDeep, twinsByVin, type Decision } from "./eligibility";
 import { listedKey, resting, type Ledger } from "./listed";
+import { closedSite } from "./closed-pages";
 import { LOOK_ON } from "./look-flag";
 import { awaitsLook } from "./place";
 import { byCarKey, TOO_CHEAP, titleDoubt, titleOpen, type Reviewed } from "./review";
@@ -119,6 +120,17 @@ export const TITLED_A_DAY = 3;
 export const TITLE_ASKS_A_DAY = 3;
 /** Whether an offer is held for its title alone, so its research goes on. */
 export const asksTitle = (r: Reviewed, d: Decision): boolean => d.code === "title-risk" && titleOpen(r);
+/**
+ * Lower-mileage cars checked a day ahead of the run's own finds. The line went by price alone, so one at a fair price was
+ * never looked into: on Jan 1, 2027 46 cars had a VIN, 130,000 miles or less, a fair or better price and nothing against
+ * them, and 5 had ever been checked. Being checked never makes one a pick.
+ */
+export const LEADS_A_DAY = 6;
+export const LEAD_MILES = 130_000;
+export const leadOffer = (r: Reviewed, d: Decision): boolean =>
+  d.outcome === "checking" && !!vinOfCar(r) && !r.maybeSold && !r.titleRisk && !r.stop && r.car.miles != null && r.car.miles > 0 && r.car.miles <= LEAD_MILES && (r.tier === "great" || r.tier === "good" || r.tier === "fair") && !r.flags.some((f) => f.level === "stop");
+/** Fewer miles first, by 25,000s, and the better price among those alike. */
+const byLead = (a: Reviewed, b: Reviewed) => Math.floor(a.car.miles! / 25_000) - Math.floor(b.car.miles! / 25_000) || (b.typical ? (b.below ?? 0) / b.typical : 0) - (a.typical ? (a.below ?? 0) / a.typical : 0) || byCarKey(a, b);
 /** They go after this many plausible cars: a long line can't keep them out, and they never delay the best of it. */
 const NEAR_AFTER = 5;
 
@@ -146,10 +158,10 @@ export function siteName(url: string): string {
   }
 }
 
-/** Whether a listing's page can be asked for now: not seen gone, not resting after a failed read, its site not refusing this run. */
+/** Whether a listing's page can be asked for now: not closed to automated visitors (./closed-pages), not seen gone, not resting after a failed read, its site not refusing this run. */
 export function canOpen(url: string, now: Date, ledger?: Ledger, walled?: Set<string>): boolean {
   const e = ledger?.get(listedKey(url));
-  return e?.state !== "gone" && !resting(e, now) && !walled?.has(siteName(url));
+  return !closedSite(url) && e?.state !== "gone" && !resting(e, now) && !walled?.has(siteName(url));
 }
 
 /** The car as the listing of it whose page can be opened: its own, else the same seller's on another site, with that listing's own price. */
@@ -164,7 +176,7 @@ export function openable(r: Reviewed, now: Date, ledger?: Ledger, walled?: Set<s
  * known (`ready`), together with a new AI review and report: so they all rest on the same evidence, and one offer isn't paid
  * for twice (independent review, 2026-12-26). `rev`: that evidence (`evidenceRev`). `extra`: past the day's 20 it waits.
  */
-export type Turn = { r: Reviewed; why: "ready" | "titled" | "great" | "title" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
+export type Turn = { r: Reviewed; why: "ready" | "titled" | "great" | "title" | "miles" | "run" | "near" | "plausible" | "again"; free: boolean; rev: string; extra: boolean };
 
 /** Whether another car still listed at this very address has the deep check kept for it (one is kept per address). */
 export function sharedWith(r: Reviewed, board: Reviewed[], answers: DeepResult[]): boolean {
@@ -248,6 +260,11 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
   // One place a VIN: two sellers' ads of it ask the same question about the same title.
   const asked = new Set<string>();
   const askingLine = asking.filter((r) => !!openable(r, now, i.ledger, i.walled) && wanted(r, false)).filter((r) => !asked.has(vinOfCar(r)) && !!asked.add(vinOfCar(r)));
+  const leads = decided.filter(({ r, d }) => !isReady.has(r) && leadOffer(r, d)).map((x) => x.r);
+  // One place a VIN here too, and a car checked today has used its place.
+  const leadVins = new Set<string>();
+  const leadLine = leads.filter((r) => !!openable(r, now, i.ledger, i.walled) && wanted(r, false)).sort((a, b) => seenBefore(a) - seenBefore(b) || byLead(a, b)).filter((r) => !leadVins.has(vinOfCar(r)) && !!leadVins.add(vinOfCar(r)));
+  const leadsLeft = Math.max(0, LEADS_A_DAY - new Set(leads.filter((r) => checksOf(r).some((d) => d.at.slice(0, 10) === today)).map(vinOfCar)).size);
   const openVins = new Set(i.board.filter((r) => vinOfCar(r) && !r.maybeSold && openable(r, now, i.ledger, i.walled)).map(vinOfCar));
   const seen = new Set<string>();
   /** The offer on a link that opens. With none, a Great deal is still checked without its page, unless another ad of the VIN can be read. */
@@ -266,10 +283,12 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
     ...titledFirst.flatMap((r) => turn(isGreat.has(r) ? "great" : "titled", true)(r)),
     ...great.filter((r) => wanted(r, false)).flatMap(turn("great", true)),
     ...askingLine.slice(0, askingLeft).flatMap(turn("title", true)),
+    ...leadLine.slice(0, leadsLeft).flatMap(turn("miles", true)),
     ...i.run.filter((r) => wanted(r, false)).flatMap(turn("run", true)),
     ...line.slice(0, NEAR_AFTER).flatMap(turn("plausible", true)),
     ...titledLine.filter((r) => !titledFirst.includes(r)).flatMap(turn("titled", true)),
     ...askingLine.slice(askingLeft).flatMap(turn("title", true)),
+    ...leadLine.slice(leadsLeft).flatMap(turn("miles", true)),
     ...near.filter((r) => openable(r, now, i.ledger, i.walled) && wanted(r, false)).sort(fresh).slice(0, Math.max(0, nearLeft)).flatMap(turn("near", true)),
     ...line.slice(NEAR_AFTER).flatMap(turn("plausible", true)),
     ...ready.filter((r) => again(r, true)).flatMap(turn("again", false)),
