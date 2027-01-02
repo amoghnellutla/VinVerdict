@@ -12,6 +12,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.parse
 from datetime import datetime, timezone
@@ -21,6 +22,8 @@ from unittest import mock
 
 HOME = tempfile.TemporaryDirectory()
 os.environ["VV_COLLECTOR_HOME"] = HOME.name
+# These tests count pages by hand: a run of 30 and 20, whatever the collector's own numbers are.
+os.environ.update(VV_PROFILE_PAGES="30", VV_PROFILE_LISTINGS="20")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_collect as ac  # noqa: E402
 import profile_jobs as pj  # noqa: E402
@@ -284,8 +287,11 @@ class Line(unittest.TestCase):
         site = lambda u: u.split("/")[0]  # noqa: E731
         t.offer(self.job(t), [{"u": f"facebook/{i:02d}", "price": 3000 + i, "n": 1} for i in range(40)], NOW)
         t.offer(self.job(t), [{"u": f"{s}/{i}", "price": 9000 + i, "n": 1} for s in ("cars", "cargurus", "autotrader") for i in range(9)], NOW)
+        few = patch.object(pj, "SITE_PAGES", 4)
+        few.start()
+        self.addCleanup(few.stop)
         got = t.to_open(NOW, 20, set(), lambda u: u, site_of=site)
-        # Four a site, and the places left go to Facebook's plain pages, never to a burst on a big site.
+        # Here four a site, and the places left go to Facebook's plain pages, never to a burst on a big site.
         self.assertEqual({s: sum(site(u) == s for u in got) for s in ("facebook", "cars", "cargurus", "autotrader")}, {"facebook": 8, "cars": 4, "cargurus": 4, "autotrader": 4})
         self.assertEqual(len(set(got)), 20)
         self.assertEqual(len(t.to_open(NOW, 20, {u for u in t.m["line"] if site(u) != "cars"}, lambda u: u, site_of=site)), 4)
@@ -939,6 +945,68 @@ class Budget(unittest.TestCase):
         for bad in ("x", {"maxPrice": "4000"}, {"maxPrice": 4000, "words": "x", "models": [3]}, {"maxPrice": True}):
             self.assertEqual(len(pj.jobs_of({**PLAN, "budget": bad})), 891)
 
+
+class Bears(unittest.TestCase):
+    """No fixed number: what a site answers to the end doubles, what it refuses halves, until every search is read."""
+
+    def run_it(self, st, now, refuse=None, after=3):
+        t = pj.Turns(st, PLAN, now, 100_000, pj.slot_of(now))
+        n = 0
+        shut = False
+        for j in list(t.todo):
+            if j["site"] == refuse:
+                n += 1
+                if shut:
+                    continue
+                if n > after:
+                    t.refused(j, now, "HTTP 403")
+                    shut = True
+                    continue
+            t.read(j, now, 20)
+        t.finish(now)
+        return t.todo
+
+    def count(self, todo, site):
+        return sum(j["site"] == site for j in todo)
+
+    def test_it_grows_until_a_run_reads_everything_due(self):
+        st, now, seen = {}, NOW, set()
+        for k in range(8):
+            todo = self.run_it(st, now)
+            hubs = len({j["hub"] for j in todo if j["site"] == "craigslist"})
+            self.assertEqual(len({j["key"] for j in todo}), len(todo))
+            if k == 0:
+                self.assertEqual(self.count(todo, "craigslist"), hubs)
+                self.assertEqual(len({j["hub"] for j in todo[:hubs]}), hubs)
+            seen |= {j["key"] for j in todo}
+            now += 6 * 3600
+            if len(seen) >= len([j for j in pj.jobs_of(PLAN) if j["site"] not in pj.SITE_LIMIT]):
+                break
+        self.assertLessEqual(k + 1, 5)  # it was 12 runs
+
+    def test_every_search_gets_its_turn_even_at_a_site_with_one_page_a_run(self):
+        """With no page limit, two cheap TrueCar searches took turns at its only page and two others were never read."""
+        st, now, seen = {}, NOW, set()
+        for _ in range(8):
+            seen |= {j["key"] for j in self.run_it(st, now)}
+            now += 6 * 3600
+        self.assertEqual({j["key"] for j in pj.jobs_of(PLAN)} - seen, set())
+
+    def test_a_refusal_halves_that_site_and_no_other(self):
+        st, now = {}, NOW
+        for _ in range(3):
+            self.run_it(st, now)
+            now += 6 * 3600
+        before = dict(st["profile"]["bears"])
+        self.run_it(st, now + 20 * 3600, refuse="autotrader", after=1)
+        after = st["profile"]["bears"]
+        self.assertEqual(after["autotrader"], max(1, before["autotrader"] // 2))
+        self.assertGreaterEqual(after["facebook"], before["facebook"])
+
+    def test_odd_memory_starts_over(self):
+        for odd in (None, "9", True):
+            t = pj.Turns({"profile": {"bears": {"craigslist": odd, "facebook": odd}}}, PLAN, NOW)
+            self.assertEqual((t.cl_each(), t.site_most("facebook"), t.site_most("truecar")), (1, pj.SITE_START, 1))
 
 if __name__ == "__main__":
     unittest.main()

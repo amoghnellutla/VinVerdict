@@ -34,7 +34,7 @@ Usage (from the VinVerdict folder; needs: python -m pip install playwright && py
   python tools/auto_collect.py --flush                send the due notifications now: the installed app's, and from 12 PM the ntfy digest (the 7 AM / 12 PM task)
   python tools/auto_collect.py --report               open the last run's report: every page searched and listing found
 VV_TRAVERSE (or "traverse" in collector.json): "on" reads each results page to the end of its list (tools/traverse.py), at
-most VV_EXTRA_PAGES (16) more pages a run; "watch" reads the old way and records how much of each list that was; "off" is
+most VV_EXTRA_PAGES (1000) more pages a run; "watch" reads the old way and records how much of each list that was; "off" is
 the old way alone.
 The key and the browser profile live in %LOCALAPPDATA%\\VinVerdict, never in the project folder.
 """
@@ -88,8 +88,20 @@ CL_SITES = [
     "kansascity", "dallas", "houston", "austin", "sanantonio", "denver", "phoenix", "saltlakecity", "lasvegas", "losangeles",
     "sandiego", "sfbay", "sacramento", "portland", "seattle",
 ]
-PAGES_PER_RUN = int(os.environ.get("VV_PAGES", "30"))
-LISTINGS_PER_RUN = int(os.environ.get("VV_LISTINGS", "20"))
+# Every other area the nationwide search reads (2027-01-02): a plain page each, a few seconds. The fast lane keeps to CL_SITES.
+CL_MORE = [
+    "bham", "anchorage", "littlerock", "hartford", "delaware", "honolulu", "boise", "desmoines", "wichita", "louisville", "neworleans", "maine",
+    "jackson", "billings", "omaha", "nh", "cnj", "albuquerque", "fargo", "oklahomacity", "providence", "columbia", "siouxfalls", "burlington",
+    "richmond", "charlestonwv", "milwaukee", "wyoming",
+]
+# No number of pages ends a run (Amogh, 2027-01-02: "dont keep a limit at all. read all the listings"). A list is read to its
+# end; a site that refuses is left alone for the run; and RUN_MOST leaves room before the next run. ALL is only there so a test
+# or an environment variable can ask for a short run.
+ALL = 100_000
+PAGES_PER_RUN = int(os.environ.get("VV_PAGES", str(ALL)))
+LISTINGS_PER_RUN = int(os.environ.get("VV_LISTINGS", str(ALL)))
+# Past this many seconds a run opens no more search pages or listings: what's left is first in line in the next one.
+RUN_MOST = int(os.environ.get("VV_RUN_MOST", str(3 * 3600)))
 
 
 def load(path: Path, default):
@@ -441,7 +453,7 @@ MARKET = [
 MARKET_BANDS = [(1000, 10000), (10000, 14000), (14000, 18000), (18000, 23000), (23000, None)]
 MARKET_LOCAL_BANDS = [(6000, 16000), (16000, None)]
 MARKET_SITES = ["autotempest", "autotrader", "truecar", "offerup", "autolist"]
-MARKET_PAGES = int(os.environ.get("VV_MARKET_PAGES", "10"))
+MARKET_PAGES = int(os.environ.get("VV_MARKET_PAGES", "60"))
 
 
 def market_queue(zip_: str) -> list[tuple]:
@@ -1817,8 +1829,8 @@ def collect_page(page, script: str) -> list[dict]:
 # way alone. VV_TRAVERSE, or "traverse" in collector.json, sets it; "off" is the way back.
 TRAVERSE = "on"
 PAGE_TURNS = HOME / "page-turns.json"
-EXTRA_PAGES = int(os.environ.get("VV_EXTRA_PAGES", "16"))
-EXTRA_SECONDS = int(os.environ.get("VV_EXTRA_SECONDS", "240"))
+EXTRA_PAGES = int(os.environ.get("VV_EXTRA_PAGES", "1000"))
+EXTRA_SECONDS = int(os.environ.get("VV_EXTRA_SECONDS", "3600"))
 # Who takes the records instead of the run's coverage report and live auditor (tests).
 PAGE_LOG = None
 
@@ -3100,7 +3112,7 @@ def deep_report_line(result: dict, report) -> str | None:
 # reads it (lib/searches/listed): gone only on positive evidence (a 404, the site's own removed or sold words on the
 # listing's page); a bot check, a log-in wall, a timeout or an empty page is "couldn't check" and keeps the car. The
 # answers are kept here (state["listed"], one entry per listing) and ride along with every request and run report.
-RECHECKS_PER_RUN = int(os.environ.get("VV_RECHECK", "6"))
+RECHECKS_PER_RUN = int(os.environ.get("VV_RECHECK", "12"))
 LISTED_KEEP_DAYS = {"gone": 120, "listed": 45, "unknown": 45}
 # What a listing page shows, for VinVerdict to read: its title, first heading, main block (the listing itself on the
 # big sites and Facebook; the whole page elsewhere), the page's length and where the browser ended up.
@@ -3362,8 +3374,8 @@ def phone_setup(arg: str) -> int:
 
 
 # ---- The nationwide search (tools/profile_jobs.py) ----------------------------------------------------------------
-NATION_PAGES = int(os.environ.get("VV_PROFILE_PAGES", "30"))
-NATION_LISTINGS = int(os.environ.get("VV_PROFILE_LISTINGS", "20"))
+NATION_PAGES = int(os.environ.get("VV_PROFILE_PAGES", str(ALL)))
+NATION_LISTINGS = int(os.environ.get("VV_PROFILE_LISTINGS", "400"))
 NATION_SITE = {**SITE_NAME, "craigslist": "Craigslist", "facebook": "Facebook"}
 
 
@@ -3613,7 +3625,8 @@ def run(view: str = "hidden") -> int:
     if mode == "on":
         queue = with_parts(queue, turns)
     queue.sort(key=lambda x: page_due(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
-    cl_pages = [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
+    # All of them every run; the one read longest ago first, so if Craigslist stops answering midway it isn't always the same ones left.
+    cl_pages = sorted(((s, "cl", site, cl_url(s, site)) for s in searches for site in [*CL_SITES, *CL_MORE]), key=lambda x: page_turn(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
     his = cl_pages + queue[:PAGES_PER_RUN]
     # The market sampler's pages that waited longest (stale first), after the searches' own pages.
     market = market_queue(next((s.get("zip") for s in searches if s.get("zip")), None) or "08540")
@@ -3627,11 +3640,12 @@ def run(view: str = "hidden") -> int:
     LIVE.knows([*searches, *([marker] if marker else [])])
     LIVE.planned([(group.get(id(x), "yours"), x[3]) for x in todo])
 
-    budget = tv.Budget(EXTRA_PAGES, EXTRA_SECONDS)
+    budget = tv.Budget(EXTRA_PAGES, EXTRA_SECONDS, EXTRA_PAGES)
     budget.keep_for(turns.oldest_first([page_job(s, kind, hub, url).key for s, kind, hub, url in todo if tv.source_of(site_of(kind, hub)).a_turn > 1]))
 
     from playwright.sync_api import sync_playwright
 
+    run_from = time.monotonic()
     added_total = 0
     market_total = 0
     opened = 0
@@ -3974,6 +3988,9 @@ def run(view: str = "hidden") -> int:
 
         for n, (s, kind, hub, url) in enumerate(todo, 1):
             site = site_of(kind, hub)
+            if time.monotonic() - run_from > RUN_MOST:
+                LIVE.left(url, "the run's time is up")
+                continue  # first in line next time
             if s.get("job"):
                 if nation and site not in walled:
                     head, sub = watch_words(s, kind, hub)
@@ -4079,8 +4096,8 @@ def run(view: str = "hidden") -> int:
         picks += nation_opens(nation, marker, state, walled, {listing_key(u) for _, u in picks})
         names = {k["url"]: k["label"] for r in report for k in r.get("kept") or [] if isinstance(k, dict)}
         for k, (s, u) in enumerate(picks, 1):
-            if listing_site(u) in told:
-                continue  # its site said when to come back: a later run opens it
+            if listing_site(u) in told or page_closed(u) or time.monotonic() - run_from > RUN_MOST:
+                continue  # its site said when to come back or closes this page, or the run's time is up: a later run opens what it may
             status.say(f"Reading listing {k} of {len(picks)}", f"{names.get(u) or 'A listing that fit'}: its miles, VIN, title and words", 0.8 + 0.15 * (k - 1) / max(1, len(picks)))
             pause()
             try:

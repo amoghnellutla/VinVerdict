@@ -29,20 +29,26 @@ WEB = ("autotempest", "autotrader", "autolist")
 # TrueCar blocks quick visits (spread_truecar): one page a run, so only the body queries; AutoTempest shows its cars too.
 SITE_LIMIT = {"truecar": 1}
 # Cards at which a site's list was cut short, so the job is split by model year next time.
-CUT_AT = {"craigslist": 330, "autotrader": 95}
+CUT_AT = {"craigslist": 300, "autotrader": 95}
 CUT_ANY = 395
 SPLIT_MOST = 4
 BACKOFF = (6, 12, 24, 48)
 LINE_DAYS = 10
 # Listing pages opened on one site in a run (the same as VinVerdict's own re-checks: lib/searches/listed-plan).
-SITE_PAGES = 4
+SITE_PAGES = 15
 LINE_MOST = 3000
 # The budget lane's share: one Craigslist area in eight, two browser pages in fifteen (at least one in all), one listing
 # page in five, and three times the room for new cars an ordinary page gets (only a saved car is ever compared).
 LANE_AREAS = 8
 LANE_PAGES = (2, 15)
+LANE_OF = 30
 LANE_OPENS = 5
 LANE_ROOM = 3
+# Pages a Craigslist area gets a run. One each took 12 runs to get round the country however many browser pages there were
+# (2027-01-02). So they double after each run Craigslist answered to the end, until every search is read, and halve after it
+# refuses: what it bears is found out, not guessed. The same for the browser's sites (`site_most`), each by its own answers.
+EACH_START = {"craigslist": 1}
+SITE_START = 10
 # Sources tried one after another when none of the lane's planned pages could be read.
 LANE_SPARE = 6
 # The cars he searches for by name already: the lane opens the others first.
@@ -255,7 +261,7 @@ class Turns:
         m = state.get("profile")
         self.m = state["profile"] = m if isinstance(m, dict) else {}
         # "done": when a job's page was read and VinVerdict confirmed it kept it. "attempted": when it was last asked for, whatever came of it.
-        for k in ("done", "tries", "strikes", "attempted", "yield", "sources", "split", "states", "line", "cursor", "cut", "pace"):
+        for k in ("done", "tries", "strikes", "attempted", "yield", "sources", "split", "states", "line", "cursor", "cut", "pace", "bears"):
             if not isinstance(self.m.get(k), dict):
                 self.m[k] = {}
         self.by, self.pages, self.slot = by, pages, slot
@@ -294,6 +300,32 @@ class Turns:
             return self.m["done"].get(job["key"], 0)
         return max(self.m["done"].get(job["key"], 0), self.m["tries"].get(job["key"], 0))
 
+    def cl_each(self) -> int:
+        """Pages a Craigslist area gets a run."""
+        return self._most("craigslist", 1)
+
+    def site_most(self, site: str) -> int:
+        """Pages one of the browser's sites gets a run."""
+        return SITE_LIMIT[site] if site in SITE_LIMIT else self._most(site, SITE_START)
+
+    def _most(self, site: str, start: int) -> int:
+        n = (self.m["bears"]).get(site)
+        return max(1, min(100_000, n)) if isinstance(n, int) and not isinstance(n, bool) else start
+
+    def _bears(self) -> None:
+        """How each site took this run's pages decides its next run's."""
+        by: dict[str, list[str]] = {}
+        site = {j["key"]: j["site"] for j in self.all}
+        for k in self.run["plan"]:
+            if k in site:
+                by.setdefault(site[k], []).append(self.run["end"].get(k, "left"))
+        for name, ends in by.items():
+            now = self._most(name, EACH_START.get(name, SITE_START))
+            if "refused" in ends:
+                self.m["bears"][name] = max(1, now // 2)
+            elif sum(e == "read" for e in ends) * 10 >= len(ends) * 9:
+                self.m["bears"][name] = min(now * 2, 1_000)
+
     def pick(self, now: float) -> list[dict]:
         """The run's jobs: Craigslist's areas (plain pages, one job each), then the browser's, two in three by need and the rest by promise. The budget lane's come first in both."""
         free = [j for j in self.all if not self.resting(j["site"], now)]
@@ -311,6 +343,17 @@ class Turns:
         for hub in hubs:
             if hub not in first:
                 out.append(min(areas[hub], key=lambda j: (self.last(j), j["lane"] == "budget", j["key"])))
+        # Then the areas' further pages, after everyone's first: a refusal midway costs the extra ones, never an area's turn.
+        planned = {j["key"] for j in out}
+        for _ in range(self.cl_each() - 1):
+            before = len(out)
+            for hub in hubs:
+                due = [j for j in areas[hub] if j["key"] not in planned and now - self.last(j) > 20 * HOUR]
+                if due:
+                    out.append(min(due, key=lambda j: (self.last(j), j["lane"] == "budget", j["key"])))
+                    planned.add(out[-1]["key"])
+            if len(out) == before:
+                break  # nothing else is due
         web = [j for j in free if j["kind"] != "cl"]
         # Among equals, a site that gets one page a run goes first: its searches need a run each.
         waiting = sorted(web, key=lambda j: (self.last(j), j["site"] not in SITE_LIMIT, j["key"]))
@@ -327,7 +370,7 @@ class Turns:
             for j in rows:
                 if len(picked) >= self.pages or got >= most:
                     break
-                if j["key"] in seen or n.get(j["site"], 0) >= SITE_LIMIT.get(j["site"], self.pages) or (one_a_hub and j["hub"] in hubs):
+                if j["key"] in seen or n.get(j["site"], 0) >= self.site_most(j["site"]) or (one_a_hub and j["hub"] in hubs):
                     continue
                 seen.add(j["key"])
                 hubs.add(j["hub"])
@@ -338,10 +381,15 @@ class Turns:
 
         # The budget lane's browser pages: three in four to Facebook, where private sellers are, the rest to the big sites,
         # each by the longest wait. With Craigslist's own budget areas a small run may have none; without them, always one.
-        lane = self.pages * LANE_PAGES[0] // LANE_PAGES[1]
+        # Only those go ahead of the line, however long the run is: as a share of a run without a limit they took a one-page
+        # site's only place every time, and its other searches were never read.
+        lane = min(self.pages, LANE_OF) * LANE_PAGES[0] // LANE_PAGES[1]
         lane = min(self.pages, lane if first else max(1, lane))
         private = sorted([j for j in web if j["lane"] == "budget" and j["kind"] == "fb"], key=lambda j: (self.last(j), late(j), j["key"]))
-        sites = sorted([j for j in web if j["lane"] == "budget" and j["kind"] == "web"], key=lambda j: (self.last(j), j["q"]["id"], j["site"]))
+        # At a site with one page a run, only the search that waited longest may have it, cheap or not: two cheap ones taking
+        # turns there kept the others out for good.
+        mine = {j["key"] for j in waiting if j["site"] not in SITE_LIMIT} | {next(j["key"] for j in waiting if j["site"] == s) for s in {j["site"] for j in waiting} & set(SITE_LIMIT)}
+        sites = sorted([j for j in web if j["lane"] == "budget" and j["kind"] == "web" and j["key"] in mine], key=lambda j: (self.last(j), j["q"]["id"], j["site"]))
         take(private, lane - lane // 4, True)
         take(sites, lane - len(picked))
         take(private, lane - len(picked))
@@ -593,7 +641,7 @@ class Turns:
         if getattr(self, "_ahead", (None,))[0] == mark:
             return self._ahead[1]
         t = copy.copy(self)
-        t.m = {**self.m, **{k: dict(self.m[k]) for k in ("done", "tries", "strikes", "states")}}
+        t.m = {**self.m, **{k: dict(self.m[k]) for k in ("done", "tries", "strikes", "states", "bears")}}
         t.all = jobs_of(self.profile, self.m["split"])
         wait: dict[str, set] = {}
         for j in t.all:
@@ -612,6 +660,8 @@ class Turns:
                 by.setdefault(j["site"], []).append(j)
                 lane = lane or (when if j["lane"] == "budget" else None)
             for site, jobs in by.items():
+                if float(self.m["pace"].get(site, 1)) >= 0.9:  # it will be asked for more, as after a real run (`_bears`)
+                    t.m["bears"][site] = min(1_000, 2 * t._most(site, EACH_START.get(site, SITE_START)))
                 jobs.sort(key=lambda j: t.last(j))  # the ones that waited longest are the ones taken to be read
                 due[site] += len(jobs) * max(0.1, float(self.m["pace"].get(site, 1)))
                 reads = min(len(jobs), int(due[site] + 1e-6))
@@ -726,6 +776,7 @@ class Turns:
         """Ends the run and says it in one line."""
         self.run["ended"] = now
         self._pace()
+        self._bears()
         j, r, c = self.counts(), self.round(now), self.cars
         parts = [f"Nationwide search: {j['read']} of {j['planned']} pages read"]
         if j["failed"] or j["refused"] or j["left"]:

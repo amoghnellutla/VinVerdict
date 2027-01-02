@@ -200,6 +200,18 @@ export async function POST(request: Request) {
     for (const r of f.rows ?? []) if (r.user_id) owners.add(r.user_id);
     return { rows: f.rows?.map(foundFrom) ?? null, cut: f.cut };
   };
+  /**
+   * What's saved at these addresses. A page's save needs no more than that, and a run saves hundreds of pages: reading the
+   * search's whole list each time was most of what the database sent (2027-01-02), which the free plan counts. The whole list
+   * is read only where the function isn't set up. Null rows: couldn't be read, so nothing is saved over them.
+   */
+  const savedAt = async (s: SavedSearch, urls: string[]) => {
+    const some = [...new Set(urls)];
+    if (!some.length) return { rows: [], cut: false };
+    const one = await db.rpc("collector_found_urls", { p_key_hash: hash, p_search: s.id, p_urls: some });
+    if (one.error) return notSetUp(one.error) ? foundOf(s) : { rows: null, cut: false };
+    return { rows: ((one.data ?? []) as FoundRow[]).map(foundFrom), cut: false };
+  };
   // What's new and priced well in a search since the collector's run started: `leads`, the cars it opens first, and
   // `deals`, the ones the board would name (lib/searches/eligibility). A new car has no deep check yet, so mid-run
   // that's nearly always none: the run's own review (op "run") says which are.
@@ -733,7 +745,7 @@ export async function POST(request: Request) {
     // A card for a listing already opened keeps what its page said (its powertrain, a branded title, its miles): the
     // collector never opens a listing twice, so the next run's card mustn't undo the page (lib/searches/match).
     // What's stored couldn't be read: nothing is saved over it (a card would erase the accident a page reported).
-    const { rows: stored, cut } = await foundOf(s);
+    const { rows: stored, cut } = await savedAt(s, read.flatMap((c) => c.url ?? []));
     if (!stored) return null;
     const had = new Set(stored.map((r) => r.url));
     // What became of each card (lib/searches/ends).
@@ -856,9 +868,7 @@ export async function POST(request: Request) {
     const urls = [...new Set(read.map((x) => x.car.url!))];
     // What's saved for these links. Without its own function (20261228_slots.sql), the search's whole list, which stops at
     // 500 until 20261226_collector_reads.sql is run: then a listing the PC opened before and that isn't in it is left as it is.
-    const one = urls.length ? await db.rpc("collector_found_urls", { p_key_hash: hash, p_search: s.id, p_urls: urls }) : { data: [], error: null };
-    if (one.error && !notSetUp(one.error)) return null;
-    const all = one.error ? await foundOf(s) : { rows: ((one.data ?? []) as FoundRow[]).map(foundFrom), cut: false };
+    const all = await savedAt(s, urls);
     if (!all.rows) return null;
     const had = new Set(all.rows.map((r) => r.url));
     const opened = new Set(items.flatMap((x) => { const it = (x ?? {}) as { u?: unknown; o?: unknown }; try { return it.o === 1 ? [new URL(String(it.u)).toString()] : []; } catch { return []; } }));
