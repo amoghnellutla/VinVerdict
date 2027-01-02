@@ -32,7 +32,7 @@ class CoverRun(unittest.TestCase):
         for name, value in {
             "HOME": home, "CONFIG": home / "c.json", "LOG": home / "last-run.log", "REPORT": home / "last-run.html", "RUNS": home / "runs", "STATE": home / "state.json", "LOCK": home / "lock",
             "RUN_MARK": home / "run-going.json", "STOPPED": home / "run-stopped.json", "READING": home / "reading", "WORKING": home / "working", "AUDIT": home / "audit.json", "WORK_LOG": home / "work.log",
-            "notify": lambda *a: None, "phone_send": lambda *a: True, "has_playwright": lambda: True, "audit_due": lambda *a: False, "collector_version": lambda: "81221d8", "api_ask": self.ask, "COVER": None,
+            "notify": lambda *a: None, "phone_send": lambda *a: True, "has_playwright": lambda: True, "audit_due": lambda *a: False, "collector_version": lambda: "81221d8", "_api": self.ask, "COVER": None,
         }.items():
             p = mock.patch.object(ac, name, value)
             p.start()
@@ -67,6 +67,14 @@ class CoverRun(unittest.TestCase):
         row = {"search": "Camry", "searchId": 14, "where": "Web truecar", "url": None, "read": 1, "fit": 1, "new": 1, "kept": [{"url": "https://www.cars.com/v/1", "label": "x"}]}
         ac.send_run(CFG, [row], {}, CFG["base"], "2027-01-01T00:00:00Z", [], {})
         return 0
+
+    def test_a_page_record_goes_to_the_report_and_the_live_auditor(self):
+        told = mock.MagicMock()
+        ac.cover_begin(time.time())
+        with mock.patch.object(ac, "LIVE", told):
+            ac.cover_log({"kind": "offers", "lane": "camry", "stage": "opened", "n": 2, "reasons": {}})
+        self.assertEqual((told.record.call_count, ac.COVER.records[-1]["n"]), (1, 2))
+        ac.cover_end()
 
     def test_a_whole_run_with_the_nationwide_search_after_his_own(self):
         import test_profile_jobs as tp

@@ -717,6 +717,8 @@ def nation_lines(n: dict, now: str = "") -> list[str]:
     j, b, c, rnd = n["jobs"], n["budget"], n["cars"], n["round"]
     did = {"finished": "The PC got to the end of its list for this run", "stopped": "**The PC stopped before the end of its list**"}.get(n["worker"], "Whether the PC got to the end of its list isn't known")
     much = {"complete": "every planned search was read to its end", "partial": "only part of it was covered", "none": "no page was read"}.get(n["reach"], "how much was covered isn't known")
+    if n["worker"] == "finished" and j.get("left"):
+        did += f", leaving out {j['left']} pages whose site had refused it"
     out = [f"{did}; {much}. {say(j.get('read'))} of {say(j.get('planned'))} pages read ({say(j.get('toEnd'))} to the end of their list), {say(j.get('failed'))} showed nothing, {say(j.get('refused'))} refused, {say(j.get('left'))} left. {say(c.get('read'))} cards read, {say(c.get('saved'))} new saved.",
            "", f"This round: {say(rnd.get('read'))} of {say(rnd.get('total'))} searches read, {say(rnd.get('never'))} never yet. The last ones get their turn " + (f"around {when(rnd['next'])}." if rnd["next"] else "later than can be worked out.") + (f" The last full round ended {when(rnd['full'])}." if rnd["full"] else " No round has been finished yet.")]
     if b:

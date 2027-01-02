@@ -136,6 +136,8 @@ const less = (a: Jobs, b?: Jobs): Jobs => {
   const n = (k: "planned" | "read" | "failed" | "refused" | "left") => Math.max(0, a[k] - (b?.[k] ?? 0));
   return { planned: n("planned"), read: n("read"), failed: n("failed"), refused: n("refused"), left: n("left"), ...(a.toEnd == null ? {} : { toEnd: Math.max(0, a.toEnd - (b?.toEnd ?? 0)) }) };
 };
+/** A time still to come. One that went by with the PC off isn't said as if it were. */
+const ahead = (t: string | null, now: Date): t is string => !!t && Date.parse(t) > now.getTime();
 /** One word for the nationwide search's planned pages. A page that failed is never a success. */
 function pagesState(j: Jobs, said?: BudgetState): State {
   if (j.read && j.read === j.planned) return j.toEnd === j.planned ? "complete" : "pages-read";
@@ -146,7 +148,7 @@ function pagesState(j: Jobs, said?: BudgetState): State {
 const pagesText = (j: Jobs) => [`${count(j.read)} of ${many(j.planned, "planned page")} read`, ...(j.toEnd ? [`${count(j.toEnd)} to the end of ${j.toEnd === 1 ? "its" : "their"} list`] : []), ...(j.failed ? [`${count(j.failed)} showed nothing`] : []), ...(j.refused ? [`${count(j.refused)} refused`] : []), ...(j.left ? [`${count(j.left)} left for later`] : [])].join(", ");
 
 /** The nationwide search's two lines as it counted its own pages, over what the offers alone say about them. */
-function nationLines(c: RunCoverage, ranAt: string, lanes: RunLanes | null): LaneLine[] {
+function nationLines(c: RunCoverage, ranAt: string, lanes: RunLanes | null, now: Date): LaneLine[] {
   const b = c.budget, rest = less(c.jobs, b?.jobs), of = (lane: Lane) => lanes?.lanes.find((x) => x.lane === lane);
   const line = (lane: Lane, j: Jobs, state: State, more: string[], last: string | null): LaneLine => {
     const x = of(lane), fit = x?.sent != null && x.fit != null ? [`${count(x.fit)} of ${count(x.sent)} offers fit`] : [], compared = x?.comparable ? [`${count(x.compared)} of ${count(x.comparable)} compared on price`] : [];
@@ -157,26 +159,27 @@ function nationLines(c: RunCoverage, ranAt: string, lanes: RunLanes | null): Lan
   };
   const low = b && line("budget", b.jobs, pagesState(b.jobs, b.state), [
     ...(b.jobs.read ? [`${many(b.cars.cars, "car")} read, ${count(b.cars.saved)} new saved, ${many(b.cars.opened, "listing")} opened`] : []), ...(b.waiting ? [`${many(b.waiting, "listing")} wait${b.waiting === 1 ? "s" : ""} to be opened`] : []),
-    ...(b.nextRetry ? [`The first of its sites can be asked again after ${clockText(b.nextRetry)}`] : b.next ? [`Its next turn is about ${clockText(b.next)}`] : []),
+    ...(ahead(b.nextRetry, now) ? [`The first of its sites can be asked again after ${clockText(b.nextRetry)}`] : ahead(b.next, now) ? [`Its next turn is about ${clockText(b.next)}`] : []),
   ], b.lastSuccess);
   return [...(low ? [low] : []), line("nationwide", rest, pagesState(rest), [], rest.read ? ranAt : of("nationwide")?.last ?? null)];
 }
 
-const waitText = (w: SourceWait) => {
+const waitText = (w: SourceWait, ranAt: string, now: Date) => {
   const g = w.regions, parts = [
     w.never >= w.jobs ? `none of its ${many(w.jobs, "search", "searches")} has been read yet` : `read ${span(w.typical ?? 0)} ago typically, ${span(w.worst ?? 0)} at the longest${w.never ? `; ${count(w.never)} of ${many(w.jobs, "search", "searches")} never yet` : ""}`,
     ...(g ? [g.never >= g.total ? `none of its ${many(g.total, "region")} yet` : `regions: ${span(g.typical ?? 0)} typically, ${span(g.worst ?? 0)} at the longest${g.never ? `, ${count(g.never)} of ${count(g.total)} never` : ""}`] : []),
-    w.retry ? `left alone until ${clockText(w.retry)}` : w.next ? `the last one waiting gets its turn about ${clockText(w.next)}` : "the last one waiting isn't due within 15 days",
+    // A turn that's "now" for the run that said it: none of them was waiting.
+    ...(ahead(w.retry, now) ? [`left alone until ${clockText(w.retry)}`] : !w.next ? ["the last one waiting isn't due within 15 days"] : Date.parse(w.next) <= Date.parse(ranAt) ? ["none is waiting for its turn"] : ahead(w.next, now) ? [`the last one waiting gets its turn about ${clockText(w.next)}`] : []),
   ];
   return `${parts.join("; ")}.`;
 };
-function nationView(c: RunCoverage): NationView {
+function nationView(c: RunCoverage, ranAt: string, now: Date): NationView {
   const r = c.round, whole = c.reach === "complete" ? "Every planned list was read to its end" : c.reach === "none" ? "No page of it could be read" : "It covered part of what was planned, not the whole country";
   return {
     // Two things: how far the PC got with its list, and how much of the sites that list covered.
-    say: `${c.worker === "finished" ? "The PC got through its whole nationwide list" : "The PC stopped before the end of its nationwide list"}. ${whole}: ${pagesText(c.jobs)}.`,
-    round: r.total ? `This round has read ${count(r.read)} of ${many(r.total, "nationwide search", "nationwide searches")}${r.next ? `; the last ones get their turn about ${clockText(r.next)}` : ""}.` : "",
-    waits: (c.waits ?? []).filter((w) => w.jobs).map((w) => ({ site: SITE[w.id] ?? w.id, text: waitText(w), tone: w.never >= w.jobs || w.retry ? "warn" as const : "plain" as const })),
+    say: `${c.worker === "finished" ? `The PC got to the end of its nationwide list${c.jobs.left ? `, leaving out ${many(c.jobs.left, "page")} whose site had refused it` : ""}` : "The PC stopped before the end of its nationwide list"}. ${whole}: ${pagesText(c.jobs)}.`,
+    round: r.total ? `This round has read ${count(r.read)} of ${many(r.total, "nationwide search", "nationwide searches")}${ahead(r.next, now) ? `; the last ones get their turn about ${clockText(r.next)}` : ""}.` : "",
+    waits: (c.waits ?? []).filter((w) => w.jobs).map((w) => ({ site: SITE[w.id] ?? w.id, text: waitText(w, ranAt, now), tone: w.never >= w.jobs || ahead(w.retry, now) ? "warn" as const : "plain" as const })),
   };
 }
 
@@ -193,7 +196,7 @@ export function searchedView(runs: Ran[], now = new Date(), nationOn = false): S
   const cov = newest?.report.coverage ?? null;
   const without = !cov && lanes?.nationwide !== "on" && lanes?.nationwide !== "not-given";
   const laneLines = (lanes?.lanes ?? []).map(laneLine);
-  const own: LaneLine[] = cov ? nationLines(cov, newest!.ranAt, lanes) : newest && nationOn && without
+  const own: LaneLine[] = cov ? nationLines(cov, newest!.ranAt, lanes, now) : newest && nationOn && without
     ? [{ lane: "nationwide", name: "Nationwide", state: STATE_TEXT["not-part"], tone: "muted", detail: `${lanes?.nationwide === "off" ? "It was switched off then, so nothing was missed or failed. " : ""}It's on now: the next search takes it right after your own.`, last: "" }] : [];
   // Turned on since: one line says so, in place of two that say it's off.
   const shown = [...laneLines.filter((x) => !own.some((o) => o.lane === x.lane) && !(own[0]?.tone === "muted" && x.lane === "budget")), ...own].sort((a, b) => LANES.indexOf(a.lane) - LANES.indexOf(b.lane));
@@ -201,7 +204,7 @@ export function searchedView(runs: Ran[], now = new Date(), nationOn = false): S
   const view = {
     head, tone: n || !beat.last ? ("warn" as const) : ("plain" as const),
     missed: n ? `${many(n, "search", "searches")} ${n === 1 ? "was" : "were"} due since then (${beat.missed.slice(-4).map((s) => clockText(slotTime(s)!.toISOString())).join("; ")}${n > 4 ? "; and earlier ones" : ""}). New cars may have been missed. The PC may be off or asleep.` : null,
-    lanes: shown, nation: cov ? nationView(cov) : null,
+    lanes: shown, nation: cov ? nationView(cov, newest!.ranAt, now) : null,
     note: lanes ? null : newest ? "The last search was made by an older collector, which doesn't say what each search covered." : null,
     blocker, next: `${clockText(beat.next)}, if the PC is on`,
   };

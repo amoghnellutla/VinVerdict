@@ -101,7 +101,7 @@ describe("the nationwide search, straight after his own in the same run", () => 
     expect(v.lanes[2].detail).toMatch(/^37 of 55 planned pages read, 1 to the end of its list, 11 showed nothing, 7 left for later\. 70 of 800 offers fit/);
   });
   it("getting through the list and covering the country are two things", () => {
-    expect(view().nation!.say).toMatch(/^The PC got through its whole nationwide list\. It covered part of what was planned, not the whole country: 40 of 60 planned pages read/);
+    expect(view().nation!.say).toMatch(/^The PC got to the end of its nationwide list, leaving out 7 pages whose site had refused it\. It covered part of what was planned, not the whole country: 40 of 60 planned pages read/);
     expect(view(cov({ worker: "stopped" })).nation!.say).toMatch(/^The PC stopped before the end/);
     expect(view(cov({ jobs: jobs(5, 0, 5) }, { jobs: jobs(5, 0, 5), state: "read" })).lanes[1]).toMatchObject({ state: "Couldn't be read", tone: "warn" });
   });
@@ -110,6 +110,13 @@ describe("the nationwide search, straight after his own in the same run", () => 
       { site: "Craigslist", tone: "plain", text: "read 18 hours ago typically, 4 days at the longest; 210 of 300 searches never yet; regions: 12 hours typically, 31 hours at the longest, 30 of 100 never; the last one waiting isn't due within 15 days." },
       { site: "Facebook", tone: "warn", text: "none of its 20 searches has been read yet; left alone until Sat, Jan 2, 7:00 AM." },
     ]);
+  });
+  it("with the PC off, a time that went by isn't said as one to come, and a site with nothing waiting says so", () => {
+    const late = new Date("2027-01-12T00:00:00Z"), c = cov({ waits: [...waits, { id: "truecar", jobs: 6, never: 0, typical: 20, worst: 30, next: "2027-01-02T06:49:00Z", retry: null }] });
+    const v = searchedView([run(AT, { lanes: nation(), coverage: c })], late, true);
+    expect(v.lanes[1].detail).not.toContain("next turn");
+    expect([v.nation!.round, v.nation!.waits[1].text]).toEqual(["This round has read 120 of 812 nationwide searches.", "none of its 20 searches has been read yet."]);
+    expect(view(c).nation!.waits[2].text).toBe("read 20 hours ago typically, 30 hours at the longest; none is waiting for its turn.");
   });
   it("low prices whose sites all asked to be left alone say until when", () => {
     const x = view(cov({}, { state: "cooling-down", jobs: jobs(0, 0), nextRetry: "2027-01-02T20:00:00Z", waiting: 0 })).lanes[1];

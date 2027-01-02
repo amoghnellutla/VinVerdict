@@ -344,7 +344,7 @@ class NationwideRun(Case):
         self.assertEqual([x["lane"] for x in r["lanes"]], ["camry", "accord", "budget", "nationwide", "market", "dealer"])
         self.assertEqual([(self.lane(r, x)["state"], self.lane(r, x)["planned"]["planned"], self.lane(r, x)["planned"]["read"]) for x in ("budget", "nationwide")], [("partial", 5, 3), ("partial", 55, 37)])
         text = cv.markdown(r)
-        self.assertIn("The PC got to the end of its list for this run; only part of it was covered. 40 of 60 pages read (2 to the end of their list)", text)
+        self.assertIn("The PC got to the end of its list for this run, leaving out 7 pages whose site had refused it; only part of it was covered. 40 of 60 pages read (2 to the end of their list)", text)
         self.assertIn("**The PC stopped before the end of its list**", cv.markdown(self.ran(self.begin(at=AT + 21600, searches=(CAMRY, MARKER), nationwide="on"), worker="stopped")))
 
     def test_waits_by_site_and_region_with_never_read_apart_from_zero(self):
