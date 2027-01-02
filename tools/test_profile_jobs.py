@@ -642,7 +642,8 @@ class WholeRun(unittest.TestCase):
         cl = next(s for s in c["sources"] if s["id"] == "craigslist")
         self.assertTrue(cl["nextRetry"])
         self.assertFalse([u for u in self.opened if "craigslist" in u])  # not through the browser either
-        self.assertEqual(sum("fb" in u.split("/marketplace/")[-1][:3] for u in self.opened if "facebook.com/marketplace/fb" in u), 1)
+        # Refused (and told when to come back) on his own search's page: not asked again by either search.
+        self.assertEqual(sum("facebook.com/marketplace/" in u for u in self.opened), 1)
         self.assertEqual({b["op"] for b in self.asked if "sold" in json.dumps(b) or "gone" in json.dumps(b)}, set())
         self.assertGreater(state["profile"]["sources"]["craigslist"]["nextRetry"], ac.time.time() + 3000)
         # The budget lane's Craigslist and Facebook pages were turned away: it still got a page from a source that answers.

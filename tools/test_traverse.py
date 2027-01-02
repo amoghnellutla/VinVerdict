@@ -100,7 +100,7 @@ class Site:
         before, after = self.extra(n)
         t = self.total(n, lo + 1, lo + len(mine), len(self.cars))
         base = "/list?" + urllib.parse.urlencode({k: v for k, v in q.items() if k != "page"})
-        return 200, html(f'<h2 class="results-count">{t}</h2><ul class="results">{before}{"".join(self.make(i) for i in mine)}{after}</ul>{pager(n, last, base)}'), {}
+        return 200, html(f'<h2 class="results-count" id="results-count">{t}</h2><ul class="results">{before}{"".join(self.make(i) for i in mine)}{after}</ul>{pager(n, last, base)}'), {}
 
 
 class Base(unittest.TestCase):
@@ -230,13 +230,13 @@ class Paged(Base):
 
     def test_a_restart_goes_on_from_the_page_it_was_on_with_an_overlap(self):
         site = Site(list(range(150)))
-        self.go(site, budget=tv.Budget(pages=2))
+        self.go(site, self.job("cards"), budget=tv.Budget(pages=2))
         self.assertEqual((self.log[-1]["stop"], self.log[-1]["distinct"]), ("budget", 90))
         site.asked.clear()
         # What's new since goes to the front of the list: everything else moved down a little.
         site.cars = [900, 901] + site.cars
         self.turns = tv.Turns(self.turns.path)
-        end = self.go(site)
+        end = self.go(site, self.job("cards"))
         self.assertEqual(site.asked, [1, 3, 4, 5, 6])  # the new ones first, then page 3 again and on
         self.assertEqual((end["state"], len(self.store), len(self.alerts)), ("complete", 152, 152))
 
@@ -254,9 +254,9 @@ class Paged(Base):
 
     def test_a_place_the_list_moved_away_from_is_begun_again(self):
         site = Site(list(range(150)))
-        self.go(site, budget=tv.Budget(pages=2))
+        self.go(site, self.job("cards"), budget=tv.Budget(pages=2))
         site.cars = list(range(500, 620))  # none of page 3's cars is there any more
-        end = self.go(site)
+        end = self.go(site, self.job("cards"))
         self.assertIn("cursor-expired", [p["stop"] for p in self.pages()])
         self.assertEqual((end["state"], end["distinct"]), ("complete", 120))
 
@@ -266,6 +266,12 @@ class Paged(Base):
         end = self.go(site)
         self.assertEqual((end["state"], end["distinct"], end["cards"], len(self.alerts)), ("complete", 67, 76, 67))
         self.assertEqual([p["dupes"] for p in self.pages()], [2, 2, 1])
+        # A paid car that isn't one of the results never stands in for a result that's missing.
+        site = Site()
+        site.extra = lambda n: (card(900 + n, ad="Sponsored"), "")
+        site.total = lambda n, lo, hi, of: f"{lo}-{hi} of 69"
+        end = self.go(site)
+        self.assertEqual((end["state"], end["stop"], end["distinct"]), ("partial", "end", 70))
 
     def test_the_list_moves_while_it_is_read(self):
         site = Site()
@@ -409,6 +415,10 @@ class OnePage(Base):
         p = self.pages()[0]
         self.assertEqual((p["cards"], p["extracted"], p["skipped"], p["parseFailed"]), (26, 20, {"no-price": 2, "image-only": 1, "malformed": 1, "ad": 1}, 1))
         self.assertEqual((end["state"], end["distinct"]), ("complete", 20))
+        # The two with words and no price are handed on, so their own page can say it; never counted as offers read.
+        self.assertEqual({pj.price_of(v["t"]) for k, v in self.store.items() if "car-0001" in k}, {float("inf")})
+        self.assertEqual(len([k for k in self.store if "car-0001" in k]), 2)
+        self.assertTrue(all(self.store[k]["t"].startswith("2015 Honda Civic") for k in self.store if "car-0001" in k))
 
     def test_several_ads_with_one_vin_stay_several_ads(self):
         site = Site(list(range(4)), size=30)
@@ -483,10 +493,10 @@ class Saving(Base):
             pass
         site, put = Site(), self.turns.put
 
-        def crash(key, **c):
+        def crash(key, *a, **c):
             if c["n"] == 2:
                 raise Crash
-            put(key, **c)
+            put(key, *a, **c)
         self.turns.put = crash
         with self.assertRaises(Crash):
             self.go(site)

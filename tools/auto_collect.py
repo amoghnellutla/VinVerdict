@@ -58,6 +58,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import nightly_audit  # noqa: E402
 import profile_jobs as pj  # noqa: E402
+import traverse as tv  # noqa: E402
 
 # VV_COLLECTOR_HOME: a different folder for the key, state and browser (tests use one, so the owner's own setup is untouched).
 HOME = Path(os.environ["VV_COLLECTOR_HOME"]) if os.environ.get("VV_COLLECTOR_HOME") else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "VinVerdict"
@@ -427,18 +428,28 @@ def _unhtml(x: str) -> str:
     return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", x))).strip()
 
 
+class ClCards(list):
+    """A plain page's cards. `boxes`: the results on the page, counted without reading them; `twice`: the same post again."""
+
+    boxes, twice = 0, 0
+
+
 def cl_cards(page_html: str) -> list[dict]:
-    """The results on a Craigslist search page's plain HTML, as the reader's cards ({u, t}): title, price, place."""
-    out, seen = [], set()
+    """The results on a Craigslist search page's plain HTML, as the reader's cards ({u, t}): title, price, place. A post
+    with no price is one too (its own page may say it)."""
+    out, seen = ClCards(), set()
+    out.boxes = page_html.count('<li class="cl-static-search-result"')
     for href, inner in CL_CARD.findall(page_html):
         u = href.split("?")[0].split("#")[0]
+        if u in seen:
+            out.twice += 1
         if not re.match(r"^https://(?:[a-z0-9-]+\.)?craigslist\.org/", u) or u in seen:
             continue
         parts = {k: _unhtml(v) for k, v in CL_PART.findall(inner)}
-        if not parts.get("title") or not parts.get("price"):
+        if not parts.get("title"):
             continue
         seen.add(u)
-        out.append({"u": u, "t": "\n".join(x for x in (parts["title"], parts["price"], parts.get("location", "")) if x)})
+        out.append({"u": u, "t": "\n".join(x for x in (parts["title"], parts.get("price", ""), parts.get("location", "")) if x)})
     return out
 
 
@@ -1663,20 +1674,104 @@ def bot_wall(page) -> bool:
     try:
         head = page.evaluate("() => document.title + '\\n' + (document.body ? document.body.innerText.slice(0, 1500) : '')")
         n = page.evaluate("() => document.body ? document.body.innerText.length : 0")
+        if n < 3000 and BOT_WALL_TEXT.search(head):
+            return True
+        # TrueCar's Press & Hold in a frame of its own over "Sorry about that. We'll be back on the road shortly."
+        # (2027-01-01): none of its words are in the page's, so the page read as one with no cars.
+        return n < 3000 and page.evaluate("() => { const e = document.querySelector('#px-captcha-modal, #px-captcha'); return !!e && e.getBoundingClientRect().height > 50; }") is True
     except Exception:
         return False
-    return n < 3000 and bool(BOT_WALL_TEXT.search(head))
 
 
 def collect_page(page, script: str) -> list[dict]:
     """Run the Collect bookmark's own code on the open page and take what it would have sent."""
     # Up to 400 cards a page here (the bookmark's link can carry 80); they go to VinVerdict 80 a call.
-    page.evaluate("() => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; window.__vvMax = 400; window.__vvPhotos = true; }")
+    page.evaluate("() => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; window.__vv = null; window.__vvId = null; window.__vvMax = 400; window.__vvPhotos = true; }")
     page.evaluate(script)
     sent = page.evaluate("() => window.__vv || null")
     if not sent:
         return []
     return json.loads(urllib.parse.unquote(sent.split("#collect=", 1)[1])).get("items", [])
+
+
+# ---- Results pages read to their end (2027-01-01, traverse.py) ------------------------------------------------------
+# "on": each search's pages are counted, saved one by one and followed to the end, inside the run's budget of extra pages.
+# "watch": the old way reads (one page, scrolled), and the record says how much of each search that was. "off": the old
+# way alone. VV_TRAVERSE, or "traverse" in collector.json, sets it; "off" is the way back.
+TRAVERSE = "on"
+PAGE_TURNS = HOME / "page-turns.json"
+PAGE_RECORDS = HOME / "page-records.jsonl"
+PAGE_RECORDS_MAX = 3_000_000
+EXTRA_PAGES = int(os.environ.get("VV_EXTRA_PAGES", "16"))
+EXTRA_SECONDS = int(os.environ.get("VV_EXTRA_SECONDS", "240"))
+# Who takes the records: a callable (the run's coverage report), else they go to PAGE_RECORDS.
+PAGE_LOG = None
+
+
+def traverse_mode(cfg: dict | None) -> str:
+    v = str(os.environ.get("VV_TRAVERSE") or (cfg or {}).get("traverse") or TRAVERSE).strip().lower()
+    return v if v in ("on", "watch") else "off"
+
+
+def page_log(record: dict) -> None:
+    """One record of traverse.py kept; never stops a run."""
+    try:
+        if PAGE_LOG is not None:
+            PAGE_LOG(record)
+            return
+        HOME.mkdir(parents=True, exist_ok=True)
+        if PAGE_RECORDS.exists() and PAGE_RECORDS.stat().st_size > PAGE_RECORDS_MAX:
+            os.replace(PAGE_RECORDS, PAGE_RECORDS.with_name("page-records.1.jsonl"))
+        with PAGE_RECORDS.open("a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(record) + "\n")
+    except Exception as e:
+        print("Couldn't keep a page record:", str(e)[:80])
+
+
+def lane_of(s: dict) -> str:
+    """Which of the run's lanes a page belongs to, for its record."""
+    if s.get("job"):
+        return "budget" if s["job"].get("lane") == "budget" else "nationwide"
+    if str(s.get("id", "")).startswith("market-"):
+        return "market"
+    model = str(s.get("model", "")).lower()
+    return model if model in ("camry", "accord") else "other"
+
+
+def page_job(s: dict, kind: str, hub: str, url: str) -> tv.Job:
+    """A page of the run as traverse.py's job: what it asked for, and a key that stays the same from run to run."""
+    site = site_of(kind, hub)
+    if s.get("job"):
+        j, q = s["job"], s["job"]["q"]
+        return tv.Job(j["key"], site, url, lane_of(s), s.get("id"), {"model": q.get("model") if q.get("kind") == "model" else None, **{k: q.get(k) for k in ("minYear", "maxYear", "minPrice", "maxPrice")}}, False)
+    part = f"#{s['part']}" if s.get("part") else ""
+    asks = {"model": s.get("model"), "minYear": s.get("minYear"), "maxYear": s.get("maxYear"), "minPrice": s.get("minPrice") or s.get("floor"), "maxPrice": s.get("maxPrice")}
+    return tv.Job(f"{s['id']}|{kind}|{hub if not part else site}{part}", site, url, lane_of(s), None if str(s["id"]).startswith("market-") else s["id"], asks, kind == "web" and not str(s["id"]).startswith("market-"))
+
+
+def with_parts(queue: list[tuple], turns: tv.Turns) -> list[tuple]:
+    """A search its site cut short is asked for in parts too (by year, then price), beside itself: a car with no price or year, which a filter leaves out, is still in the whole one."""
+    out = []
+    for s, kind, hub, url in queue:
+        out.append((s, kind, hub, url))
+        for p in turns.parts(f"{s['id']}|{kind}|{hub}") if kind == "web" else []:
+            name = tv.part_name(p)
+            mine = {**s, **{k: p.get(k) for k in ("minYear", "maxYear", "minPrice", "maxPrice")}, "part": name}
+            out.append((mine, kind, f"{hub} {name}", site_url(mine, hub)))
+    return out
+
+
+def merge_row(report: list[dict], first: dict | None, since: int) -> dict | None:
+    """A search's second page in the report is the same line as its first."""
+    if first is None or len(report) <= since:
+        return first or (report[-1] if len(report) > since else None)
+    row = report.pop()
+    for k in ("read", "fit", "new"):
+        first[k] += row.get(k) or 0
+    have = {k["url"] for k in first["kept"]}
+    first["kept"] += [k for k in row.get("kept") or [] if k["url"] not in have]
+    first["error"] = first.get("error") or row.get("error")
+    return first
 
 
 def notify(text: str) -> None:
@@ -3379,6 +3474,10 @@ def run(view: str = "hidden") -> int:
         [(s, "web", site, site_url(s, site)) for s in searches for site in SITES]
         + [(s, "fb", hub, fb_url(s, hub)) for s in searches for hub in FB_HUBS]
     )
+    mode = traverse_mode(cfg)
+    turns = tv.Turns(PAGE_TURNS, save)
+    if mode == "on":
+        queue = with_parts(queue, turns)
     queue.sort(key=lambda x: page_turn(state, f"{x[0]['id']}|{x[1]}|{x[2]}"))
     cl_pages = [(s, "cl", site, cl_url(s, site)) for s in searches for site in CL_SITES]
     his = cl_pages + queue[:PAGES_PER_RUN]
@@ -3389,6 +3488,9 @@ def run(view: str = "hidden") -> int:
     # The nationwide search's own pages, on top of the ones above: his other searches keep every page they had.
     nation, slot = nation_start(cfg, state, marker)
     todo = run_order(his, nation_pages(nation, marker), market)
+
+    budget = tv.Budget(EXTRA_PAGES, EXTRA_SECONDS)
+    budget.keep_for(turns.oldest_first([page_job(s, kind, hub, url).key for s, kind, hub, url in todo if tv.source_of(site_of(kind, hub)).a_turn > 1]))
 
     from playwright.sync_api import sync_playwright
 
@@ -3419,6 +3521,40 @@ def run(view: str = "hidden") -> int:
 
         told: set[str] = set()  # sites that said how long to leave them alone: not tried again at the end of the run
 
+        reader = tv.Reader(lambda: win.page, lambda ms: win.wait(ms), script, log=page_log, wall=bot_wall, rest=pause, turns=turns, budget=budget, retry_after=pj.retry_after,
+                           ident={"run": since, "slot": pj.slot_of(time.time()), "version": os.environ.get("VV_VERSION") or "unknown"})
+
+        def not_read(s: dict, kind: str, hub: str, url: str, stop: str, until: float | None = None) -> None:
+            """A page nobody could read, in the record."""
+            if mode != "off":
+                reader.not_run(page_job(s, kind, hub, url), stop, until)
+
+        def plain_read(s: dict, hub: str, url: str, items: list[dict], named: list[dict], ok: bool) -> str:
+            """Craigslist's plain page in the record. Returns how its list ended."""
+            boxes = getattr(items, "boxes", len(items))
+            priced = [c for c in named if pj.MONEY.search(c["t"])]
+            skipped = {k: n for k, n in (("unrelated", len(items) - len(named)), ("no-price", len(named) - len(priced))) if n}
+            twice = getattr(items, "twice", 0)
+            rows = tv.plain_record(page_job(s, "cl", hub, url), boxes, priced, skipped, reader.ident, time.time(), "ok" if ok else "failed", max(0, boxes - len(items) - twice), twice)
+            for r in rows if mode != "off" else []:
+                page_log(r)
+            return rows[-1]["state"]
+
+        def read_on(s: dict, kind: str, hub: str, url: str, at: str, resp, keep_page) -> dict:
+            """The open page's search read to its end or as far as it goes: each page handed to `keep_page` before the next."""
+            reader.save = keep_page
+            reader.settle, reader.still = (900, 3) if kind == "fb" else (650, 2)
+            reader.behind_login = kind == "fb" and fb_out
+            end = reader.read(page_job(s, kind, hub, url), at, resp.status if resp is not None else None, (resp.headers or {}).get("retry-after") if resp is not None else None)
+            t = end["total"]
+            size = f"{t['n']}{'+' if t['kind'] == 'capped' else ''}" if t["n"] is not None else "an unknown number"
+            print(f"  {where_of(kind, hub)}: {end['distinct']} different cars of {size}, {end['pages']} page(s): {end['state']} ({end['stop']})")
+            return end
+
+        def turned_away(end: dict) -> bool:
+            """The site stopped answering: what was read is kept, and its other pages wait."""
+            return end["stop"] in tv.REFUSED and not (end["stop"] == "login" and end["distinct"] > 0)
+
         def deep_read(u: str) -> dict:
             nation_ok()  # a long line of deep checks mustn't let the slot's claim run out
             return gather_page(win, status, u, walled)
@@ -3441,19 +3577,24 @@ def run(view: str = "hidden") -> int:
             if not nation_ok():
                 return
             if site in walled or nation.resting(site, time.time()):
+                not_read(s, kind, hub, url, "cooling-down", (state["profile"]["sources"].get(site) or {}).get("nextRetry"))
                 return  # left: first in line next time
+            end = None
             try:
                 if kind == "cl":
                     items, there = cl_read(url)
+                    boxes = getattr(items, "boxes", None)  # None: nobody counted
+                    end = None if boxes is None else "partial" if boxes >= tv.SOURCES["craigslist"].cap else "end-unknown-total"
                     if not there:
                         nation.failed(job, time.time(), "not a results page")
                         return
                     time.sleep(random.uniform(1.5, 3.5))
                 else:
                     page = win.alive()
+                    at = reader.start_url(page_job(s, kind, hub, url)) if mode == "on" else url
                     if "#" in url and page.url.split("#")[0] == url.split("#")[0]:
                         page.goto("about:blank")
-                    resp = page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                    resp = page.goto(at, wait_until="domcontentloaded", timeout=45000)
                     win.fit(force=True)
                     win.wait(9000 if kind == "web" else 5000)
                     code = resp.status if resp is not None else None
@@ -3465,20 +3606,65 @@ def run(view: str = "hidden") -> int:
                             told.add(site)
                         nation.refused(job, time.time(), "asked to log in" if login else f"HTTP {code}" if code in (401, 403, 429) else "a bot check", until)
                         print(f"Nationwide search: {NATION_SITE.get(site, site)} refused; left alone until {pj.iso(state['profile']['sources'][site]['nextRetry'])}")
+                        not_read(s, kind, hub, url, "login" if login or code == 401 else f"http-{code}" if code in (403, 429) else "blocked", state["profile"]["sources"][site]["nextRetry"])
                         return
                     if code is not None and code >= 400:
                         nation.failed(job, time.time(), f"HTTP {code}")
                         return
+                    if mode == "on":
+                        pages = 0
+
+                        def keep_page(batch: list[dict]) -> bool:
+                            """One page to VinVerdict. The search is one turn however many pages it has, so only the first counts as one."""
+                            nonlocal pages
+                            pages += 1
+                            k, src = job["key"], nation.run["sources"].get(site) or {}
+                            was = nation.m["cursor"].get(k), src.get("tried"), src.get("read")
+                            nation_take(cfg, state, marker, nation, slot, job, batch, report, photos)
+                            if nation.run["end"].get(k) == "failed":
+                                return False
+                            if pages > 1:
+                                if was[0] is not None:
+                                    nation.m["cursor"][k] = was[0]
+                                nation.run["sources"][site].update(tried=was[1], read=was[2])
+                            save(STATE, state)
+                            return True
+
+                        done = read_on(s, kind, hub, url, at, resp, keep_page)
+                        if turned_away(done):
+                            walled.add(site)
+                            until = reader.until()
+                            if until:
+                                told.add(site)
+                            if pages:
+                                nation.run["ends"][job["key"]] = "partial"
+                                nation.rest(site, time.time(), until)
+                            else:
+                                nation.refused(job, time.time(), done["stop"], until)
+                            return
+                        if pages:
+                            nation.run["ends"][job["key"]] = done["state"] if done["state"] in ("complete", "end-unknown-total") else "partial"
+                        elif done["state"] == "complete":  # the page itself says there are none
+                            nation_take(cfg, state, marker, nation, slot, job, [], report, photos, end="complete")
+                        if pages or done["state"] == "complete":
+                            return
+                        # Nothing read and no reason given: the old way has a look at the same open page.
                     load_all(page, win, kind)
+                    if mode == "watch":
+                        done = reader.watch(page_job(s, kind, hub, url))
+                        end = done["state"] if done["state"] in ("complete", "end-unknown-total") else "partial"
                     items = collect_page(page, script)
                     if not items:
                         # An empty page may be a page that didn't load: never "no cars there".
                         nation.failed(job, time.time(), "showed no cars")
                         return
-                nation_take(cfg, state, marker, nation, slot, job, items, report, photos)
+                nation_take(cfg, state, marker, nation, slot, job, items, report, photos, end=end)
+                if kind == "cl":
+                    plain_read(s, hub, url, items, items, nation.run["end"].get(job["key"]) != "failed")
             except ClLimited as e:
                 walled.add(site)
                 nation.refused(job, time.time(), str(e), pj.retry_after(e.after, time.time()))
+                not_read(s, kind, hub, url, {"HTTP 403": "http-403", "HTTP 429": "http-429"}.get(str(e), "blocked"), state["profile"]["sources"][site]["nextRetry"])
                 print(f"Nationwide search: Craigslist refused ({e}); left alone until {pj.iso(state['profile']['sources'][site]['nextRetry'])}")
             except Exception as e:
                 nation.failed(job, time.time(), f"{type(e).__name__}: {str(e)[:60]}")
@@ -3561,7 +3747,8 @@ def run(view: str = "hidden") -> int:
             page = win.alive()
             if "#" in url and page.url.split("#")[0] == url.split("#")[0]:
                 page.goto("about:blank")  # the same page with another fragment would only scroll, not search again
-            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            at = reader.start_url(page_job(s, kind, hub, url)) if mode == "on" else url
+            resp = page.goto(at, wait_until="domcontentloaded", timeout=45000)
             win.fit(force=True)
             win.wait(9000 if kind == "web" else 5000)
             if kind == "fb" and ("/login" in page.url or "checkpoint" in page.url):
@@ -3570,6 +3757,7 @@ def run(view: str = "hidden") -> int:
                 # Facebook's other pages wait for the next run. (Reassigning the list being looped over didn't stop
                 # them: every Facebook page still loaded to the log-in wall, about 25 seconds each.)
                 walled.add("facebook")
+                not_read(s, kind, hub, url, "login")
                 return
             if bot_wall(page) and not wait_wall(page, win, status, site, shown):
                 # The site's other pages this run wait for the end too (each would be refused now).
@@ -3577,6 +3765,7 @@ def run(view: str = "hidden") -> int:
                 if not final:
                     again.append((s, kind, hub, url))
                 walled_page(s, kind, hub, url, final)
+                not_read(s, kind, hub, url, "blocked")
                 return
             state.get("walls", {}).pop(site, None)
             if kind == "fb":
@@ -3590,7 +3779,39 @@ def run(view: str = "hidden") -> int:
                     if not fb_out:
                         print(FB_LOGGED_OUT)
                 fb_out = fb_out or out
+            if mode == "on":
+                row = None
+
+                def keep_page(batch: list[dict]) -> bool:
+                    """One page to VinVerdict; every page of a search is one line of the report."""
+                    nonlocal row
+                    n = len(report)
+                    take(s, kind, hub, url, batch)
+                    err = report[-1].get("error") if len(report) > n else None
+                    row = merge_row(report, row, n)
+                    return err in (None, "", FB_LOGGED_OUT_PAGE)
+
+                end = read_on(s, kind, hub, url, at, resp, keep_page)
+                if turned_away(end):
+                    walled.add(site)
+                    if reader.until():
+                        told.add(site)  # it said how long to leave it alone: the nationwide search's pages too
+                        if nation:
+                            nation.rest(site, time.time(), reader.until())
+                    if row is None:
+                        if not final:
+                            again.append((s, kind, hub, url))
+                        walled_page(s, kind, hub, url, final)
+                    return
+                if row is not None:
+                    return
+                if end["state"] == "complete":  # the page itself says there are none
+                    take(s, kind, hub, url, [])
+                    return
+                # Nothing read and no reason given: the old way has a look at the same open page.
             load_all(page, win, kind)
+            if mode == "watch":
+                reader.watch(page_job(s, kind, hub, url))
             items = collect_page(page, script)
             # A big site's page that read nothing failed to load rather than being empty (Dec 13, 9:18 PM: Autotrader's
             # nationwide 2013-2020 Camry Hybrid page read 0; the next runs read 24 to 30 there): tried once more at the
@@ -3643,6 +3864,7 @@ def run(view: str = "hidden") -> int:
                     if len(named) < len(items):
                         print(f"  {where_of(kind, hub)}: {len(items)} on the page, {len(named)} name the {s.get('model')}")
                     kept = take(s, kind, hub, url, named)
+                    plain_read(s, hub, url, items, named, not report[-1].get("error") if report else True)
                     if shown:
                         show_read(win, head, sub, f"page {n} of {len(todo)}", url, items, named, kept)
                     time.sleep(random.uniform(1.5, 3.5))
@@ -3703,6 +3925,8 @@ def run(view: str = "hidden") -> int:
         picks += nation_opens(nation, marker, state, walled, {listing_key(u) for _, u in picks})
         names = {k["url"]: k["label"] for r in report for k in r.get("kept") or [] if isinstance(k, dict)}
         for k, (s, u) in enumerate(picks, 1):
+            if listing_site(u) in told:
+                continue  # its site said when to come back: a later run opens it
             status.say(f"Reading listing {k} of {len(picks)}", f"{names.get(u) or 'A listing that fit'}: its miles, VIN, title and words", 0.8 + 0.15 * (k - 1) / max(1, len(picks)))
             pause()
             try:

@@ -42,16 +42,17 @@ export { LISTING_LINK };
 // "vehicledetails.xhtml?listingId=<number>" (kept as "/cars-for-sale/vehicle/<number>").
 // Autotrader prints a card's price with no "$" ("3,499" on a line of its own, which cardToCar reads): only its cards with
 // a monthly payment or a price drop had one, and the others were left out (2027-01-01: 55 of a page's 60 cars).
+// It's handed on with its "$", so every reader after this one takes it as the price.
 // On a listing's own page (a Facebook item, a Craigslist post), the page itself is collected too, with its whole
 // text (marked p: 1): search cards on some sites leave out the miles, the listing page has them.
 // What the last page left in window.__vv is cleared first: on a site that changes its list without loading a page, a
 // page with no cars yet handed the collector the page before's (an older collector is covered too: it runs this code).
 // A collector that sets window.__vvId (the page it's reading) gets its answer in window.__vvOut under that same id, with
-// every card left out and why: no price, only a photo, a price and nothing else (malformed), past the most it may take
+// every card left out and why: no price (with its words: its own page may say it), only a photo, a price and nothing else (malformed), past the most it may take
 // (over: asked for again with the ones it has in window.__vvHave), or the same listing in a second card (n.dup).
 // Nothing is left out without being counted.
 const SOURCE = String.raw`(function(){
-  var W = window, O = __ORIGIN__, MAX = Math.min(Number(W.__vvMax) || __MAX__, 400), RE = new RegExp(__RE__, "i"), P = /(^|\.)autotrader\.com$/i.test(location.hostname) ? /\$\s?\d|^\s*\d{1,3},\d{3}\s*$/m : /\$\s?\d/, ID = W.__vvId, HAVE = (ID && W.__vvHave) || {}, seen = {}, lost = {}, out = [], left = [], n = { dup: 0 };
+  var W = window, O = __ORIGIN__, MAX = Math.min(Number(W.__vvMax) || __MAX__, 400), RE = new RegExp(__RE__, "i"), AT = /(^|\.)autotrader\.com$/i.test(location.hostname), P = AT ? /\$\s?\d|^\s*\d{1,3},\d{3}\s*$/m : /\$\s?\d/, ID = W.__vvId, HAVE = (ID && W.__vvHave) || {}, seen = {}, lost = {}, out = [], left = [], n = { dup: 0 };
   if (W.__vv) W.__vv = null;
   if (ID) W.__vvOut = null;
   function key(a){ var h = a.hostname, q = (a.search || "") + (a.hash || ""), v;
@@ -71,18 +72,21 @@ const SOURCE = String.raw`(function(){
       if (ID && seen[u].length) { for (var d = 0, b = null; d < seen[u].length && !seen[u][d].contains(a); d++); if (d === seen[u].length) { b = box(a); n.dup++; seen[u].push(b); } }
       continue;
     }
-    if (out.length >= MAX) { lost[u] = "over"; continue; }
+    if (out.length >= MAX) { lost[u] = { u: u, why: "over" }; continue; }
     var el = a, t = "";
     for (var up = 0; up < 8 && el; up++) { if (up > 0 && many(el)) break; t = (el.innerText || "").replace(/\s+\n/g, "\n").trim(); if (P.test(t) && t.length > 15) break; el = el.parentElement; }
     var why = !/[A-Za-z0-9]/.test(t) ? "image-only" : !P.test(t) ? "no-price" : !/[A-Za-z]{2}|\b(19|20)\d\d\b/.test(t) ? "malformed" : "";
-    if (why) { lost[u] = lost[u] || why; continue; }
-    seen[u] = ID ? [box(a)] : [];
+    if (why && !ID) continue;
+    if (why) { el = box(a); t = why === "no-price" ? (el.innerText || "").trim() : ""; }
     t = t.split("\n").filter(function (x) { return /[A-Za-z0-9$]/.test(x); }).join("\n");
+    if (AT) t = t.replace(/^\s*(\d{1,3},\d{3})\s*$/m, "$$$1");
     var card = { u: u, t: t.slice(0, 400) }, im = W.__vvPhotos && el ? el.querySelector("img") : null, src = im ? (im.currentSrc || im.src || "") : "";
     if (src.indexOf("https://") === 0 && src.length < 2000) card.i = src;
+    if (why) { if (!lost[u]) { card.why = why; lost[u] = card; } continue; }
+    seen[u] = ID ? [box(a)] : [];
     out.push(card);
   }
-  for (var z in lost) { if (!seen[z]) { left.push({ u: z, why: lost[z] }); n[lost[z]] = (n[lost[z]] || 0) + 1; } }
+  for (var z in lost) { if (!seen[z]) { left.push(lost[z]); n[lost[z].why] = (n[lost[z].why] || 0) + 1; } }
   if (ID) { W.__vvKey = key; W.__vvOut = { id: ID, from: location.hostname, items: out, left: left, n: n }; return; }
   if (!out.length) { alert("VinVerdict: no car listings with a price found on this page yet. Open a search results page (a list of cars), scroll so the cars load, and try again."); return; }
   W.open(O + "/collect#collect=" + encodeURIComponent(JSON.stringify({ from: location.hostname, items: out })), "_blank", "noopener,noreferrer");

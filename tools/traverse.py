@@ -26,8 +26,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HOUR = 3600
-# A step kept for the next run: by then a third of a list has moved, so it's read from the start again.
+# A step kept for the next run: older than this, too much of a list has moved and it's read from the start again. A site
+# that gives one page a turn gets longer, or its second page would never come.
 CURSOR_HOURS = 36
+SLOW_HOURS = 72
 # However often it was renewed, a list begun this long ago is begun again.
 PASS_HOURS = 7 * 24
 SPLIT_HOURS = 14 * 24
@@ -37,6 +39,7 @@ SPLIT_MOST = 8
 STOPS = ("end", "end-no-total", "blocked", "login", "http-403", "http-429", "timeout", "filter-mismatch", "same-page", "redirected-first",
          "stuck-cursor", "cap", "budget", "save-failed", "incomplete-render", "cursor-expired", "unverified", "cooling-down")
 REFUSED = ("blocked", "login", "http-403", "http-429")
+CODES = {401: "login", 403: "http-403", 429: "http-429"}
 
 
 # ---- What each source can do ------------------------------------------------------------------------------------------
@@ -44,7 +47,7 @@ REFUSED = ("blocked", "login", "http-403", "http-429")
 class Source:
     """
     One site's results pages. `card`: its cards' boxes (None: the biggest list of alike boxes is taken). `total`: where it
-    prints how many results there are (None: only its headings are looked at; `no_total`: seen to print none). `parts`: (a part's box, its count, its
+    prints how many results there are (None: only its headings are looked at; `no_total`: seen to print none). `ads`: the boxes among them that are paid places, which its total leaves out. `parts`: (a part's box, its count, its
     "more" button) on a page that lists several sites apart. `steps`: the steps allowed there. `a_turn`: pages of one
     search opened in a run. `ends`: with no next page and nothing left to load, its list is over (seen live). `cap`: cards
     at which its one page is cut short. `robots_*`: whether its robots.txt lets a program open its results and its
@@ -56,6 +59,7 @@ class Source:
     card: str | None = None
     total: str | None = None
     no_total: bool = False
+    ads: str | None = None
     parts: tuple[str, str, str] | None = None
     steps: tuple = ("next", "number", "more", "scroll")
     a_turn: int = 4
@@ -78,7 +82,7 @@ SOURCES = {s.name: s for s in (
     # so one of its pages a turn, the next one on the next turn.
     Source("truecar", card="[data-test=vehicleListingCard]", no_total=True, a_turn=1, robots_search=True, robots_listing=False,
            proof="live: 30 cards, pager and last page number on page 1; page 2 refused, so the step itself is unverified"),
-    Source("autotrader", card="[data-cmp=inventoryListing],[data-cmp=inventorySpotlightListing],[data-cmp=inventoryAlphaListing],[data-cmp=ListingPlaceholder]", total="#results-count",
+    Source("autotrader", card="[data-cmp=inventoryListing],[data-cmp=inventorySpotlightListing],[data-cmp=inventoryAlphaListing],[data-cmp=ListingPlaceholder]", total="#results-count", ads="[data-cmp=inventorySpotlightListing],[data-cmp=inventoryAlphaListing]",
            robots_search=True, robots_listing=True, proof="live: '60 Matches' and 60 listings on one page of 100; the pager of a longer list unverified (refused)"),
     # Each site it shows is a list of its own, with its own count and "More ... Results" button.
     Source("autotempest", card="li.result-list-item", parts=(".source-results.results-loaded", ".sources-header .results-count", "button.more-results"), steps=("more", "scroll"), ends=True,
@@ -88,7 +92,7 @@ SOURCES = {s.name: s for s in (
     Source("offerup", robots_search=False, robots_listing=True, proof="unverified: its robots.txt disallows /search"),
     Source("facebook", robots_search=False, robots_listing=False, proof="unverified: its robots.txt disallows every page; logged out it shows 24 cards, then a log-in box"),
     # In the browser: one long list that keeps only the cards near the screen ("145 - 153 of 1,049").
-    Source("craigslist", card=".cl-search-result", total=".cl-page-number", steps=("scroll",), fields=("year", "price"), cap=300, robots_search=True, robots_listing=True,
+    Source("craigslist", card=".cl-search-result", total=".visible-counts", steps=("scroll",), fields=("year", "price"), cap=300, robots_search=True, robots_listing=True,
            proof="live: the plain page held 312 of a 1,049-car search, with no total and no next page; the browser's list shows its range"),
 )}
 
@@ -255,6 +259,7 @@ BOXES = r"""(q) => {
     const t = (c.innerText || "").trim(), links = [...c.querySelectorAll("a[href]")]; if (c.matches("a[href]")) links.push(c);
     const pic = !!c.querySelector("img,picture,video,[style*='background-image']"), cls = (c.getAttribute("class") || "") + " " + (c.getAttribute("data-cmp") || "") + " " + (c.getAttribute("data-test") || "");
     return { h: [...new Set(links.map((a) => a.href))].slice(0, 12), t: t.length, pic, price: PRICE.test(t), words: /[A-Za-z]{2}/.test(t), other: other(c),
+      paid: (!!q.ads && c.matches(q.ads)) || /^\s*(?:sponsored|promoted)\s*$/im.test(t),
       ad: /^\s*(?:sponsored|advertisement|ad|promoted)\s*$/im.test(t) || !!c.querySelector("iframe,ins.adsbygoogle"),
       wait: /placeholder|skeleton|shimmer/i.test(cls) || c.getAttribute("aria-busy") === "true" || (!t && !pic && !links.length), s: flat(c).slice(0, 160) };
   });
@@ -326,14 +331,14 @@ STEP = r"""(q) => {
   return out;
 }"""
 
-# One screen down, in the list's own scroll box when it has one. A quarter of the screen overlaps.
+# One screen down, in the list's own scroll box when it has one. A quarter of the screen overlaps. `jump`: to the bottom.
 DOWN = r"""(q) => {
   const root = q.scope ? document.querySelectorAll(q.scope)[q.nth || 0] : document.body, c = root && q.card ? root.querySelector(q.card) : null;
   let box = null;
   for (let e = c ? c.parentElement : null; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { const o = getComputedStyle(e).overflowY; if ((o === "auto" || o === "scroll") && e.scrollHeight > e.clientHeight + 20) { box = e; break; } }
   if (!box && !c && document.documentElement.scrollHeight <= window.innerHeight + 50) box = [...document.querySelectorAll("div,ul,ol,section,main")].filter((e) => { const o = getComputedStyle(e).overflowY; return (o === "auto" || o === "scroll") && e.clientHeight > 250 && e.clientWidth > 300 && e.scrollHeight > e.clientHeight * 1.5; }).sort((a, b) => b.scrollHeight - a.scrollHeight)[0] || null;
   const e = box || document.scrollingElement || document.documentElement, was = e.scrollTop, h = box ? e.clientHeight : window.innerHeight;
-  e.scrollTop = was + Math.round(h * 0.75);
+  e.scrollTop = q.jump ? e.scrollHeight : was + Math.round(h * 0.75);
   return { moved: e.scrollTop > was + 1, end: e.scrollTop + h >= e.scrollHeight - 2, tall: e.scrollHeight };
 }"""
 KEYS = "(hs) => hs.map((h) => { try { const u = new URL(h); return window.__vvKey ? window.__vvKey(u) : u.origin + u.pathname; } catch (e) { return h; } })"
@@ -347,7 +352,7 @@ def extract(page, script: str, pid: str) -> tuple[list[dict], list[dict], bool]:
     earlier page left is cleared first and the answer carries the id it was asked under. A reader from an older VinVerdict
     doesn't know the id: its answer is taken the old way, from the address it would have opened.
     """
-    items, left, have, known = [], [], {}, False
+    items, left, have = [], [], {}
     for _ in range(12):
         page.evaluate("(q) => { window.open = (x) => { window.__vv = x; }; window.alert = () => {}; window.__vv = null; window.__vvOut = null; window.__vvId = q.id; window.__vvHave = q.have; window.__vvMax = 400; window.__vvPhotos = true; }", {"id": pid, "have": have})
         page.evaluate(script)
@@ -358,7 +363,6 @@ def extract(page, script: str, pid: str) -> tuple[list[dict], list[dict], bool]:
             return [i for i in got if isinstance(i, dict) and isinstance(i.get("u"), str)], [], False
         if out.get("id") != pid:
             return [], [], False
-        known = True
         new = [i for i in out.get("items") or [] if isinstance(i, dict) and isinstance(i.get("u"), str)]
         items += new
         over = [x for x in out.get("left") or [] if x.get("why") == "over"]
@@ -366,7 +370,14 @@ def extract(page, script: str, pid: str) -> tuple[list[dict], list[dict], bool]:
         if not over or not new:
             break
         have.update({i["u"]: 1 for i in new})
-    return items, left, known
+    return items, [{**x, "t": year_first(x.get("t") or "")} for x in left], True
+
+
+def year_first(t: str) -> str:
+    """A card's words with the line that names the car first (Turns.unpriced looks there for its year)."""
+    lines = t.split("\n")
+    at = next((i for i, x in enumerate(lines) if re.search(r"\b(?:19|20)\d\d\b", x) and re.search(r"[A-Za-z]{3}", x)), 0)
+    return "\n".join([lines[at], *lines[:at], *lines[at + 1:]])
 
 
 # ---- Where each search got to, kept between runs ------------------------------------------------------------------------
@@ -399,21 +410,22 @@ class Turns:
         tmp.write_bytes(json.dumps(self.data).encode("utf-8"))
         tmp.replace(self.path)
 
-    def get(self, key: str, query: str) -> tuple[dict | None, bool]:
+    def get(self, key: str, query: str, drop: bool = True) -> tuple[dict | None, bool]:
         """Where the search got to, and whether there was a place that's too old to go back to (or was another query's)."""
         c = self.data["jobs"].get(key)
         if not isinstance(c, dict):
             return None, False
         t = self.now()
         if c.get("query") != query or float(c.get("expires") or 0) <= t or t - float(c.get("started") or 0) > PASS_HOURS * HOUR:
-            self.drop(key)
+            if drop:
+                self.drop(key)
             return None, c.get("query") == query
         return c, False
 
-    def put(self, key: str, **c) -> None:
+    def put(self, key: str, hours: float = CURSOR_HOURS, **c) -> None:
         t = self.now()
         old = self.data["jobs"].get(key) or {}
-        self.data["jobs"][key] = {**c, "at": t, "started": c.get("started") or old.get("started") or t, "expires": t + CURSOR_HOURS * HOUR}
+        self.data["jobs"][key] = {**c, "at": t, "started": c.get("started") or old.get("started") or t, "expires": t + hours * HOUR}
         self._save()
 
     def note(self, key: str, **c) -> None:
@@ -517,6 +529,7 @@ class Job:
     lane: str = "other"
     search: object = None
     asks: dict | None = None
+    divides: bool = True  # a list its site cuts short may be asked for in parts (Turns.split)
 
 
 class Walk:
@@ -525,7 +538,7 @@ class Walk:
     def __init__(self, scope: str | None = None, nth: int = 0, origin: str | None = None):
         self.scope, self.nth, self.origin = scope, nth, origin
         self.ids: set[str] = set()      # every offer of this pass
-        self.known: set[str] = set()    # those of them confirmed on an earlier run
+        self.paid: set[str] = set()     # those of them seen only in a paid place: a site's total doesn't count them
         self.keys: set[str] = set()     # the cards of the page that's on
         self.first: set[str] = set()    # the first page's
         self.here: set[str] = set()     # the offers of the page that's on
@@ -543,7 +556,7 @@ class Walk:
 class Reader:
     """
     Reads opened pages for one run. `page()` gives the page that's on, `wait(ms)` waits on it, `save(items)` keeps a batch
-    (True once it's safe), `log(record)` takes the records, `wall(page)` says whether it's a bot check, `rest()` is the
+    (True once it's safe; a car whose card shows no price is in it too), `log(record)` takes the records, `wall(page)` says whether it's a bot check, `rest()` is the
     pause between two pages.
     """
 
@@ -559,6 +572,8 @@ class Reader:
         self.src = Source("?")
         self._code = self._retry = None
         self._heard = None
+        self.still = 2  # looks at the bottom with nothing new before a list is taken to be all there
+        self.behind_login = False  # the site shows a list's start only, to whoever isn't logged in (Facebook)
 
     @property
     def page(self):
@@ -598,7 +613,7 @@ class Reader:
     def _q(self, w: Walk, **more) -> dict:
         s = self.src
         total = s.parts[1] if s.parts else s.total
-        return {"scope": w.scope, "nth": w.nth, "card": s.card, "total": total, "known": bool(total) or s.no_total, **more}
+        return {"scope": w.scope, "nth": w.nth, "card": s.card, "total": total, "known": bool(total) or s.no_total, "ads": s.ads, **more}
 
     def _look(self, w: Walk) -> dict:
         return self.page.evaluate(LOOK, self._q(w))
@@ -625,8 +640,8 @@ class Reader:
 
     def _refusal(self, look: dict, cards: int) -> str | None:
         """What turned the reader away, or None. A results page that merely mentions one of these words isn't a refusal."""
-        if self._code in (401, 403, 429):
-            return {401: "login", 403: "http-403", 429: "http-429"}[self._code]
+        if self._code in CODES:
+            return CODES[self._code]
         if re.search(r"/(?:login|signin|sign-in|checkpoint)\b", urllib.parse.urlsplit(look["url"]).path, re.I) or (look["gate"] and not cards):
             return "login"
         if (look["check"] and not cards) or self.wall(self.page):
@@ -676,9 +691,12 @@ class Reader:
             w.exact.append(total["n"])
         w.none, w.guess = look["none"] and not boxes, how != "known"
         by, why = {i["u"]: i for i in items}, {x["u"]: x["why"] for x in left}
+        bare = {x["u"]: {k: x[k] for k in ("u", "t", "i") if x.get(k)} for x in left if x["why"] == "no-price" and x.get("t")}
         mine: dict[str, dict] = {}
         skipped: dict[str, int] = {}
         cards = bad = hits = 0
+        paid: set[str] = set()
+        plain: set[str] = set()
         skip = lambda k: skipped.__setitem__(k, skipped.get(k, 0) + 1)  # noqa: E731
         extras: list[dict] = []
         for b in boxes:
@@ -697,11 +715,13 @@ class Reader:
                 continue
             if got:
                 hits += len(got)
+                (paid if b["paid"] else plain).update(offer_id(k) for k in got)
                 mine.update({k: by[k] for k in got})
                 continue
             reason = next((why[k] for k in b["k"] if k in why), None)
             if reason in ("no-price", "image-only", "malformed"):
                 skip(reason)
+                extras += [bare[k] for k in b["k"] if k in bare]  # a car all the same: its own page may say the price
             elif b["ad"]:
                 skip("ad")
             elif b["pic"] and not b["words"]:
@@ -742,6 +762,7 @@ class Reader:
         self._record(w, method, status, stop, filters=filters, cards=cards if boxes or how == "known" or w.none else None, extracted=hits, skipped=skipped, parseFailed=bad,
                      distinct=len(ids), dupes=hits - len(ids), ids=ids, saved=saved)
         if saved != "failed":
+            w.paid = (w.paid | (paid - w.ids)) - plain
             w.ids |= set(ids)
             w.here |= set(ids)
             w.cards += cards
@@ -765,21 +786,23 @@ class Reader:
             stop, _ = self._take(w, method, more=method == "more")
             if stop:
                 return stop
-        still, scroll = 0, "scroll" in self.src.may()
+        still, quiet, gone, scroll = 0, 0, False, "scroll" in self.src.may()
         for _ in range(self.rounds if scroll else 0):
-            down = self.page.evaluate(DOWN, self._q(w))
+            down = self.page.evaluate(DOWN, self._q(w, jump=quiet >= 2 and not gone))  # two screens with nothing new and every card still there: on to the bottom
             self.wait(self.settle)
             boxes, _ = self._here(w)
             fresh = [b for b in boxes if not b["wait"] and b["id"] not in w.keys]
+            quiet += 1
+            gone = gone or bool(w.keys - {b["id"] for b in boxes})  # a list that lets go of the cards above is read screen by screen
             if fresh:
-                still = 0
+                still = quiet = 0
                 stop, _ = self._take(w, method if nothing else "scroll", more=not nothing)
                 nothing = False
                 if stop:
                     return stop
             elif down["end"] or not down["moved"]:
                 still += 1
-                if still >= 3:
+                if still >= self.still:
                     break
             if time.monotonic() - started > 90:
                 return "budget"
@@ -845,7 +868,7 @@ class Reader:
         if sign == was and look["check"]:
             return "blocked"  # a check laid over the page that was on
         if sign == was:
-            return "redirected-first" if how != "more" and at == 1 and w.n > 1 else "same-page" if look["url"] != was_url or (at is not None and at == expect) else "stuck-cursor"
+            return "redirected-first" if how != "more" and at == 1 and look["url"] != was_url else "same-page" if look["url"] != was_url or (at is not None and at == expect) else "stuck-cursor"
         if how in ("next", "number"):
             now = {k for k in sign}
             if expect and expect > 2 and (at == 1 or (at is None and now == w.first)):
@@ -882,12 +905,12 @@ class Reader:
     # -- the end
     def _ended(self, w: Walk, step: dict) -> tuple[str, str]:
         """Nothing left to press: whether that is the end, from what the page shows."""
-        have, t = len(w.ids) + w.others, w.total
+        have, t = len(w.ids - w.paid) + w.others, w.total
         last = step["pager"] and (step["off"] or (step["active"] is not None and step["last"] is not None and step["active"] >= step["last"]))
         if w.pager and not step["pager"]:
             last = False  # the pager went away: not an end anybody saw
         if not w.ids and not w.others:
-            return ("complete", "end") if w.none else ("partial" if w.pages else "failed", "incomplete-render")
+            return ("complete", "end") if w.none else ("failed", "incomplete-render")
         if t["kind"] == "exact":
             # A list that grew or shrank while it was read may be off by as much.
             moved = max(w.exact) - min(w.exact) if w.exact else 0
@@ -900,6 +923,8 @@ class Reader:
             return ("partial", "cap") if t["kind"] == "capped" else ("end-unknown-total", "end-no-total")
         if step["pager"]:
             return "partial", "unverified"  # a pager with nothing in it that could be pressed
+        if self.behind_login:
+            return "partial", "login"
         if self.src.ends:
             return ("partial", "cap") if t["kind"] == "capped" else ("end-unknown-total", "end-no-total")
         return "partial", "unverified"
@@ -914,8 +939,8 @@ class Reader:
         here = self.page.url if w.n > 1 and self.page.url != self.job.url else None
         last = sorted(w.here)[:400]
         old = self.turns.data["jobs"].get(self.job.key) or {}
-        self.turns.put(self.job.key, query=query_print(self.job.url), source=self.job.source, n=w.n, url=here, next=go.get("href") if go.get("how") in ("next", "number") else None,
-                       last=last, seen=sorted(w.ids), pages=sorted(w.pages), total=w.total, expected=w.expected, turn=old.get("turn", 0), started=old.get("started"))
+        self.turns.put(self.job.key, SLOW_HOURS if self.src.a_turn == 1 else CURSOR_HOURS, query=query_print(self.job.url), source=self.job.source, n=w.n, url=here, next=go.get("href") if go.get("how") in ("next", "number") else None,
+                       last=last, seen=sorted(w.ids), paid=sorted(w.paid), pages=sorted(w.pages), total=w.total, expected=w.expected, turn=old.get("turn", 0), started=old.get("started"))
 
     # -- one search
     def start_url(self, job: Job) -> str:
@@ -923,11 +948,12 @@ class Reader:
         The address to open for this search now. Its first page; but a site that allows one page a turn gives its next page
         every other turn, and its first, where the new cars come, in between.
         """
-        c, _ = self.turns.get(job.key, query_print(job.url))
+        c, _ = self.turns.get(job.key, query_print(job.url), drop=False)
         if not c or source_of(job.source).a_turn != 1 or not c.get("next") or not source_of(job.source).robots_search:
             return job.url
-        self.turns.note(job.key, turn=int(c.get("turn") or 0) + 1)
-        return job.url if int(c.get("turn") or 0) % 2 else c["next"]
+        n = int(c.get("turn") or 0)
+        self.turns.note(job.key, turn=n + 1)
+        return job.url if n % 2 else c["next"]
 
     def read(self, job: Job, at: str | None = None, code: int | None = None, retry: str | None = None) -> dict:
         """
@@ -940,10 +966,9 @@ class Reader:
         ends: list[tuple[str, str]] = []
         self._listen(True)
         try:
-            look = self._look(Walk())
-            refused = self._refusal(look, len(self._here(Walk())[0]) if code not in (401, 403, 429) else 0)
+            refused = CODES.get(code) or self._refusal(self._look(Walk()), len(self._here(Walk())[0]))
             if refused:
-                return self.not_run(job, refused, self._until())
+                return self.not_run(job, refused, self.until())
             for w in self._lists():
                 walks.append(w)
                 ends.append(self._walk(w, at if at != job.url else None))
@@ -960,9 +985,10 @@ class Reader:
         state, stop = min(ends, key=lambda e: order.index(e[0]))
         if state in ("blocked", "failed") and any(w.ids for w in walks):
             state = "partial"
-        return self._job_end(walks, state, stop, self._until() if stop in REFUSED else None)
+        return self._job_end(walks, state, stop, self.until() if stop in REFUSED else None)
 
-    def _until(self) -> float | None:
+    def until(self) -> float | None:
+        """When the site said it may be asked again, if it did."""
         return self.retry_after(self._retry, self.now()) if self.retry_after and self._retry else None
 
     def _lists(self) -> list[Walk]:
@@ -981,7 +1007,7 @@ class Reader:
             self._record(w, "first", "partial", "cursor-expired")  # begun again from the start; the same cars are known by their address
         if at and kept:  # opened at the page where it was left (a site that gives one page a turn)
             w.n, w.cursor, method = int(kept["n"]) + 1, at, "next"
-            w.ids, w.known, w.pages, w.expected = set(kept["seen"]), set(kept["seen"]), set(kept["pages"]), kept.get("expected")
+            w.ids, w.paid, w.pages, w.expected = set(kept["seen"]), set(kept.get("paid") or []), set(kept["pages"]), kept.get("expected")
             on = self._step(w)["active"]
             if on is not None and on != w.n:
                 self.turns.drop(key)
@@ -1020,7 +1046,7 @@ class Reader:
                 state, why = self._ended(w, step)
                 self._finished(w, state, why)
                 return state, why
-            if w.total["kind"] == "exact" and len(w.ids) + w.others >= w.total["n"] and go["how"] == "more":
+            if w.total["kind"] == "exact" and len(w.ids - w.paid) + w.others >= w.total["n"] and go["how"] == "more":
                 self._finished(w, "complete", "end")
                 return "complete", "end"
             if go["how"] != "more" and (self._opened() >= self.src.a_turn or not self.budget.take(key)):
@@ -1073,8 +1099,8 @@ class Reader:
             self.wait(1500)
             self._arrive(w, (), self.job.url, None, "number")
             return None
+        w.paid = (w.paid & set(kept.get("paid") or [])) | (w.paid - set(kept["seen"])) | (set(kept.get("paid") or []) - w.ids)
         w.ids |= set(kept["seen"])
-        w.known |= set(kept["seen"])
         w.pages |= set(kept["pages"])
         w.expected = kept.get("expected")
         return "ok"
@@ -1083,7 +1109,7 @@ class Reader:
         if w.scope:
             return
         self.turns.drop(self.job.key)  # nothing further on: the next pass starts from the first page
-        if why == "cap" and self.job.asks and self.src.robots_search:
+        if why == "cap" and self.job.divides and self.job.asks and self.src.robots_search:
             self.turns.split(self.job.key, self.job.asks, len(w.ids))
 
     # -- the old way, watched
@@ -1111,10 +1137,10 @@ class Reader:
         return self._job_end(walks, state, stop)
 
 
-def plain_record(job: Job, cards: int, items: list[dict], skipped: dict, ident: dict, now: float, saved: str | None, bad: int = 0) -> list[dict]:
+def plain_record(job: Job, cards: int, items: list[dict], skipped: dict, ident: dict, now: float, saved: str | None, bad: int = 0, twice: int = 0) -> list[dict]:
     """
     The page and job records of a list read as plain HTML (Craigslist's). It prints no total and has no next page: under
-    `cap` cards the list is over, its size not said by the page; at it, the page was cut short.
+    `cap` cards the list is over, its size not said by the page; at it, the page was cut short. `twice`: the same post again.
     """
     r = Reader(None, None, "", ident=ident, now=lambda: now)
     r.job, r.src = job, source_of(job.source)
@@ -1124,8 +1150,8 @@ def plain_record(job: Job, cards: int, items: list[dict], skipped: dict, ident: 
     ids = list(dict.fromkeys(offer_id(i["u"]) for i in items))
     cut = r.src.cap is not None and cards >= r.src.cap
     stop = "save-failed" if saved == "failed" else "cap" if cut else None
-    r._record(w, "feed", "partial" if stop else "ok" if ids else "empty", stop, filters=check_filters(job.asks or {}, [i.get("t") or "" for i in items], r.src.fields), cards=cards, extracted=len(items),
-              skipped=skipped, parseFailed=bad, distinct=len(ids), dupes=len(items) - len(ids), ids=ids, saved=saved)
+    r._record(w, "feed", "partial" if stop else "ok" if ids else "empty", stop, filters=check_filters(job.asks or {}, [i.get("t") or "" for i in items], r.src.fields), cards=cards, extracted=len(items) + twice,
+              skipped=skipped, parseFailed=bad, distinct=len(ids), dupes=len(items) + twice - len(ids), ids=ids, saved=saved)
     w.ids, w.cards, w.saved_at = set(ids), cards, now if saved == "ok" else None
     w.pages = {1}
     r._job_end([w], "partial" if stop else "end-unknown-total", stop or "end-no-total")
