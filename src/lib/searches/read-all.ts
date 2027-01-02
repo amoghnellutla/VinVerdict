@@ -48,17 +48,78 @@ export async function readFirst<T extends { id: number }>(page: (after: number |
   return { rows: rows.slice(0, max), error: null };
 }
 
+type Query = PromiseLike<Answer> & { select?: (cols: string) => Query; in?: (col: string, of: number[]) => Query };
 type Rpc = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<Answer> };
+type Kept = { id: number; last_seen?: string; vin?: string | null; track?: unknown };
+
+/**
+ * A long list read again (2027-01-02). A run reads his whole list some twenty times, and the free plan counts all that the
+ * database sends. Every change to a car's ad or price stamps `last_seen` (collector_add, store.ts); only its VIN and his
+ * notes change without it. So those four columns are read whole, every time, and the full rows only of the cars that are new or
+ * stamped since: the answer is the list as it is now, never an older one. Null: read it the plain way. In this server's
+ * memory only, and given only to a key the database has just answered for.
+ */
+const LISTS = new Map<string, Map<number, Kept>>();
+const LISTS_KEPT = 4;
+/** Ids asked for by name in one request (they go in its address); past it the whole page is read. */
+const BY_NAME = 300;
+const keep = (name: string, rows: Kept[]) => {
+  LISTS.delete(name);
+  if (rows.length < COLLECTOR_CUT || !rows.every((r) => r.last_seen)) return;
+  LISTS.set(name, new Map(rows.map((r) => [r.id, r])));
+  for (const k of LISTS.keys()) if (LISTS.size > LISTS_KEPT) LISTS.delete(k);
+};
+async function changedOnly<T extends Kept>(page: (after: number) => Query, had: Map<number, Kept>): Promise<T[] | null> {
+  const out: T[] = [];
+  for (let after = 0; ; ) {
+    const q = page(after);
+    if (!q.select) return null;
+    const thin = await q.select("id,last_seen,vin,track");
+    if (thin.error || !Array.isArray(thin.data)) return null;
+    const rows = thin.data as Kept[];
+    if (!rows.length) return out;
+    const stale = rows.filter((r) => had.get(r.id)?.last_seen !== r.last_seen).map((r) => r.id);
+    const full = new Map<number, T>();
+    if (stale.length) {
+      const ask = page(after);
+      const got = await (stale.length <= BY_NAME && ask.in ? ask.in("id", stale) : ask);
+      if (got.error || !Array.isArray(got.data)) return null;
+      for (const r of got.data as T[]) full.set(r.id, r);
+    }
+    const isStale = new Set(stale);
+    for (const r of rows) {
+      const fresh = full.get(r.id);
+      if (fresh) out.push(fresh);
+      // Taken off between the two requests: it isn't on the list any more.
+      else if (!isStale.has(r.id)) out.push({ ...(had.get(r.id) as T), vin: r.vin, track: r.track });
+    }
+    after = rows[rows.length - 1].id;
+  }
+}
+
 /**
  * A search's rows for the collector's key. `cut`: they may not be all of them, so another listing of a car, with bad
  * news, may be missing: nothing can be recommended from them (lib/searches/eligibility `records-unread`). Past 500 the
  * rest comes from `collector_found_page`, a page at a time, once its SQL has been run. Null when nothing could be read.
  */
 export async function collectorFound<T extends { id: number }>(db: Rpc, hash: string, search: number): Promise<{ rows: T[] | null; cut: boolean }> {
+  const page = (after: number | null) => db.rpc("collector_found_page", { p_key_hash: hash, p_search: search, p_after: after ?? 0 }) as Query;
+  const name = `${hash}|${search}`;
+  const had = LISTS.get(name);
+  if (had) {
+    const rows = await changedOnly<T & Kept>(page, had);
+    // A list that got short is read as short ones are, cheapest first.
+    if (rows && rows.length >= COLLECTOR_CUT) {
+      keep(name, rows);
+      return { rows: structuredClone(rows), cut: false };
+    }
+    LISTS.delete(name);
+  }
   const f = await db.rpc("collector_found", { p_key_hash: hash, p_search: search });
   if (f.error || !Array.isArray(f.data)) return { rows: null, cut: true };
   const first = f.data as T[];
   if (first.length < COLLECTOR_CUT) return { rows: first, cut: false };
-  const all = await readAll<T>((after) => db.rpc("collector_found_page", { p_key_hash: hash, p_search: search, p_after: after ?? 0 }));
-  return all.rows ? { rows: all.rows, cut: false } : { rows: first, cut: true };
+  const all = await readAll<T>(page);
+  if (all.rows) keep(name, all.rows);
+  return all.rows ? { rows: structuredClone(all.rows), cut: false } : { rows: first, cut: true };
 }

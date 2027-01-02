@@ -18,7 +18,6 @@ import { dealerCalls, dealerRun } from "@/lib/searches/dealer-run";
 import { baitFloor, leadsOf, newGoodDeals, openOrder, reviewFound, sightingsOf, trackedDrops, type Reviewed } from "@/lib/searches/review";
 import { collectorFound } from "@/lib/searches/read-all";
 import { deepAlternatives, deepCopies } from "@/lib/searches/deep-alt";
-import { trainPriceModels } from "@/lib/searches/price-model";
 import { collectorHash, foundFrom, fromRow, type FoundListing, type FoundRow } from "@/lib/searches/store";
 import { cleanFits, cleanRun, type RunFit } from "@/lib/searches/collector-run";
 import { reviewable, reviewLater } from "@/lib/searches/deep-ai";
@@ -63,7 +62,7 @@ import { historyReads, recheckPlan } from "@/lib/searches/listed-plan";
 import { backLine, lacksOf, RECOVER_NOTES_ON, recoverRows } from "@/lib/searches/recover";
 import { cleanWork, reconcile, unaccounted, workCounts, type WorkInput } from "@/lib/searches/work";
 import { cleanDigest, digestCheck } from "@/lib/searches/digest-check";
-import { reviewForUrls } from "@/lib/searches/review-urls";
+import { modelsFor, reviewForUrls } from "@/lib/searches/review-urls";
 import { marketRow } from "@/lib/market/rows";
 import { FEED_ON } from "@/lib/deal/client";
 import { FEED_CALLS, feedNote, feedRun } from "@/lib/searches/feed-run";
@@ -223,7 +222,7 @@ export async function POST(request: Request) {
   const dealsFor = async (s: SavedSearch) => {
     const { rows, cut } = await foundOf(s);
     if (!rows) return { leads: [], deals: [] };
-    const models = trainPriceModels(rows);
+    const models = modelsFor(s, rows);
     // The search's own listings are the sightings here (the same VIN on two sites), so a car whose miles went down
     // between sites never makes a phone alert.
     const sightings = sightingsOf(rows);
@@ -639,7 +638,7 @@ export async function POST(request: Request) {
     const items = await Promise.all(
       searches.map(async (s) => {
         const rows = (await foundOf(s)).rows ?? [];
-        const models = trainPriceModels(rows);
+        const models = modelsFor(s, rows);
         const sightings = sightingsOf(rows);
         const vins = await vinInfo(rows.map((x) => x.vin ?? x.car.vin).filter((v): v is string => !!v), 200, 8_000);
         return { search: { id: s.id, name: s.name }, reviewed: reviewFound(rows, s, { vins, sightings, lastDealerRun: s.lastDealerRun, ...models, buyer }) };
@@ -969,7 +968,7 @@ export async function POST(request: Request) {
     if (!urls.size) return NextResponse.json({ read: saved.read, matched: 0, added: saved.added, now: 0, later: 0, pushed: null });
     const { rows: all, cut } = await foundOf(s);
     const rows = all ?? [];
-    const models = trainPriceModels(rows);
+    const models = modelsFor(s, rows);
     const sightings = sightingsOf(rows);
     const first = reviewFound(rows, s, { vins: {}, sightings, lastDealerRun: s.lastDealerRun, ...models, breaks: breaksAskFor, listed: ledger, unread: cut, ...strict, buyer });
     // "Just listed" needs NHTSA to confirm the VIN is the car in the ad, as any phone alert does (free, cached).

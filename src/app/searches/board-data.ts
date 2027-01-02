@@ -14,7 +14,7 @@ import { gasNow, withWorth } from "@/lib/profile/worth";
 import { cleanDeepList, rulesUnder, withRules, type DeepShown } from "@/lib/searches/deep-result";
 import { deepByListing } from "@/lib/searches/car-options";
 import { newestAnswers } from "@/lib/searches/deep-lookup";
-import { generationPrice } from "@/lib/searches/generation-price";
+import { generationAsker } from "@/lib/searches/generation-price";
 import { homeZip, isProfileSearch, policyFor } from "@/lib/profile/policy";
 import { cleanLedger, ledgerOf, strictLedger } from "@/lib/searches/listed";
 import { matches, type SavedSearch } from "@/lib/searches/match";
@@ -96,7 +96,7 @@ async function reviewNow(searches: SavedSearch[]) {
   const mine = sightingsOf([...owns.flatMap((f) => (f.ok ? f.value : [])), ...pausedFound]);
   const read = new Set(mine.map((x) => listingKey(x.url)));
   // A generation with few cars in a search is judged against its own generation in the market table.
-  const gen = rows.ok ? (c: Parameters<typeof generationPrice>[1]) => generationPrice(rows.value, c) : undefined;
+  const gen = rows.ok ? generationAsker(rows.value) : undefined;
   const can = !!(await researcher());
   const known = can ? await allResearch() : null;
   // One moment for all of it: a price tried again later (`rule`) is judged as of the same one.

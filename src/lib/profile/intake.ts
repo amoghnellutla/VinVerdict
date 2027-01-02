@@ -11,7 +11,8 @@ import { priceReader, realPrices } from "@/lib/searches/real-price";
 /** Cars kept for the marker search at once (those seen in the last 21 days). */
 export const STORE_MAX = 6_000;
 const ROOMY = 4_500;
-export const RUN_NEW = 400;
+/** 400 until 2027-01-02: a run then read 7,847 cars and had no room for 5,109 that fit. Raised once a repeat review and a repeat read cost little (lib/searches/model-memory, lib/searches/read-all). */
+export const RUN_NEW = 1_200;
 /**
  * New cars this run may add. `cut`: the stored ones couldn't be read to their end (20261226_collector_reads.sql not run),
  * so how many there are isn't known and few are added.

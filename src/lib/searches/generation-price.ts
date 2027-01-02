@@ -153,3 +153,13 @@ export function genPriceText(p: GenPrice, b?: GenBasis): string {
 export function genPlace(price: number, p: Pick<GenPrice, "low" | "high">): "below" | "inside" | "above" {
   return price < p.low ? "below" : price > p.high ? "above" : "inside";
 }
+
+/** `generationPrice` on one set of rows, the same function each time: what was judged with it can be used again (./model-memory). */
+const ASKERS = new WeakMap<GenRow[], (car: Parameters<typeof generationPrice>[1]) => GenPrice | null>();
+export function generationAsker(rows: GenRow[]) {
+  const had = ASKERS.get(rows);
+  if (had) return had;
+  const ask = (car: Parameters<typeof generationPrice>[1]) => generationPrice(rows, car);
+  ASKERS.set(rows, ask);
+  return ask;
+}

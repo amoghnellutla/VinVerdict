@@ -55,7 +55,7 @@ describe("who gets the marker search", () => {
     expect([...new Set(m.profile.queries.filter((q: { kind: string }) => q.kind === "model").map((q: { make: string }) => q.make))].sort()).toEqual(["Honda", "Lexus", "Mazda", "Scion", "Toyota"]);
     expect(m.profile.queries.some((q: { kind: string }) => q.kind === "body")).toBe(false);
     expect(new Set(m.profile.regions.flatMap((r: { states: string[] }) => r.states)).size).toBe(51);
-    expect(m.profile).toMatchObject({ stored: 0, room: 400 });
+    expect(m.profile).toMatchObject({ stored: 0, room: 1_200 });
   });
   it("the Craigslist fast lane never reads for it", async () => {
     expect((await ask({ op: "fast_plan" })).pages.every((p: { search: number }) => p.search === 1)).toBe(true);
