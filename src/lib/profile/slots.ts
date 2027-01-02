@@ -46,7 +46,7 @@ const NOTE: Record<Exclude<Claimed, { ok: true }>["why"], string> = {
   "not-set-up": "The shared slots aren't set up (run supabase/migrations/20261228_slots.sql once): this PC works alone, and the cloud run does nothing.",
   unreachable: "The slots couldn't be read just now.",
   busy: "Another machine is working on this slot.",
-  done: "This slot's search is already done.",
+  done: "This slot's list has already been worked through.",
   partial: "The cloud part of this slot is already done.",
   newer: "A later slot has already started.",
   key: "Unknown collector key.",
