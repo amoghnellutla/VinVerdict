@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { START, type LookPrefs } from "@/lib/searches/look-state";
+import { firstRows, START, type LookPrefs } from "@/lib/searches/look-state";
 import { lookRow, lookView } from "@/lib/searches/fixtures/look";
 import type { LookView } from "@/lib/searches/look-types";
 import type { HeldLists } from "./HeldBoard";
@@ -214,5 +214,15 @@ describe("Have a look", () => {
     const all = draw(lookView([lookRow("A", old)]));
     expect(text(all)).toContain("These cars haven't been confirmed lately.");
     expect(all).not.toContain("cars.com");
+  });
+});
+
+describe("a long board's first draw", () => {
+  it("says how many cars there really are, and sends only the first of each list", () => {
+    const whole = lookView(Array.from({ length: 200 }, (_, k) => lookRow(`M${k}`)));
+    const html = renderToStaticMarkup(<LookBoard view={firstRows(whole)} rest={Promise.resolve({ own: whole, nation: null })} onWatch={vi.fn()} />);
+    expect(html).toContain("200 cars");
+    expect(html).toContain("Show all (200)");
+    expect(firstRows(whole).rows).toHaveLength(30);
   });
 });

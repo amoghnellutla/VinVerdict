@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { carsIn, entriesOf, firstOf, isLive, listOf, partOf, readPrefs, refreshed, START, STALE, watchShown, writePrefs, type LookFilter, type LookList, type LookPrefs, type Part } from "./look-state";
-import type { LookRow } from "./look-types";
+import { carsIn, entriesOf, firstOf, firstRows, isLive, listOf, partOf, readPrefs, refreshed, START, STALE, watchShown, writePrefs, type LookFilter, type LookList, type LookPrefs, type Part } from "./look-state";
+import { SENT, type LookRow } from "./look-types";
 import { lookRow, lookView } from "./fixtures/look";
 
 const NOW = new Date("2026-12-30T18:00:00Z");
@@ -153,5 +153,31 @@ describe("watching a price", () => {
   it("stopping can be undone, before and after the page is read again", () => {
     expect(watchShown({ on: false, over: T.at }, T)).toEqual({ on: false, stopped: true });
     expect(watchShown({ on: false, over: T.at }, null)).toEqual({ on: false, stopped: true });
+  });
+});
+
+describe("a long board sent in two goes", () => {
+  const many = [
+    ...Array.from({ length: 90 }, (_, k) => lookRow(`M${k}`)),
+    ...Array.from({ length: 70 }, (_, k) => lookRow(`U${k}`, { section: "investigating", group: "unconfirmed" })),
+    lookRow("LAST", { section: "waiting" }),
+  ];
+  const whole = lookView(many);
+  const first = firstRows(whole);
+  it("sends the first cars of every list, in order, and how many each one has", () => {
+    expect(first.rows.map((r) => r.key)).toEqual(whole.rows.filter((r) => Number(r.key.slice(1)) < SENT || r.key === "LAST").map((r) => r.key));
+    expect(first.sizes).toEqual({ main: 90, unconfirmed: 70, waiting: 1 });
+    expect({ ...first, rows: 0, sizes: 0 }).toEqual({ ...whole, rows: 0, sizes: 0 });
+  });
+  it("a short one is sent whole", () => {
+    const short = lookView(many.slice(0, 50));
+    expect(firstRows(short)).toBe(short);
+  });
+  it("when the rest arrives nothing is called new or gone, whatever he sorts by or has open", () => {
+    for (const sort of ["default", "cost"] as const) for (const open of [null, "M3"]) {
+      const next = refreshed(listOf(first, sort), whole, { ...START, sort, open });
+      expect(next).toEqual(listOf(whole, sort));
+      expect([next.said, next.gone.length, next.added]).toEqual(["", 0, 0]);
+    }
   });
 });

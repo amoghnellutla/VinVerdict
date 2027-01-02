@@ -23,6 +23,7 @@ import { YourPc } from "@/components/agent/YourPc";
 import { carsStarters } from "@/lib/assistant/cars";
 import { askedCars } from "@/lib/assistant/cars-from";
 import { emptyBest } from "@/lib/searches/look";
+import { firstRows } from "@/lib/searches/look-state";
 import { searchedView } from "@/lib/searches/run-lanes";
 import { genRowsOnce, runsOnce } from "./board-data";
 import { loadBoard, loadLastRun, loadProfile, LOOK_ON, lookParts } from "./load";
@@ -127,7 +128,10 @@ async function BestSoFar({ searches }: { searches: SavedSearch[] }) {
   const none = look && emptyBest({ counts: { ...look.own.counts, look: look.own.counts.look + (look.nation?.counts.look ?? 0) } });
   const ask = <AskCars starters={carsStarters(askedCars(board.view.groups.every, board.now, board.where))} onAsk={askCarsAction} />;
   // What he came for first, the question box under it.
-  const under = <>{look && <LookBoard view={look.own} nation={look.nation} onWatch={watchAction} />}{ask}</>;
+  // The first cars of each list are drawn at once; every car follows in the same answer, a moment behind them.
+  const first = look && { own: firstRows(look.own), nation: look.nation && firstRows(look.nation) };
+  const rest = look && first && (first.own !== look.own || first.nation !== look.nation) ? new Promise<typeof look>((done) => setTimeout(() => done(look), 30)) : null;
+  const under = <>{first && <LookBoard view={first.own} nation={first.nation} rest={rest} onWatch={watchAction} />}{ask}</>;
   if (profile) return <ProfileBoard b={profile.board} look={none ? { board: under, none } : undefined} />;
   return <div className="space-y-6"><BestBoard view={board.view} none={none} />{under}</div>;
 }

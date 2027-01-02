@@ -78,20 +78,33 @@ function useScrollKept(ready: boolean) {
   }, []);
 }
 
+export type Whole = { own: LookView; nation: LookView | null };
+
 /**
  * "Have a look": under Best so far, the verified cars at fair prices, lower miles first. When there are none it leads with
  * the few whose history is most worth his five minutes, and never lets those read as endorsed: "History unconfirmed" is on
  * every one. The server placed, ordered and worded every car (lib/searches/look-types); this lists them, and how they're
  * listed, filtered or opened changes nothing about them. `onWatch`: the server action that saves a watch. `start`: how the
  * board begins, before the tab's own memory of it. `nation`: the cars only his nationwide search of reliable cars found, in
- * a part of their own inside this one (the owner, 2027-01-02), with the same lists, filters and rules.
+ * a part of their own inside this one (the owner, 2027-01-02), with the same lists, filters and rules. `rest`: both parts whole, when
+ * `view` and `nation` are only the first cars of each list (lib/searches/look-state `firstRows`).
  */
-export function LookBoard({ view, nation = null, onWatch, start = START }: { view: LookView; nation?: LookView | null; onWatch: OnWatch; start?: LookPrefs }) {
+export function LookBoard({ view: first, nation: firstNation = null, onWatch, start = START, rest = null }: { view: LookView; nation?: LookView | null; onWatch: OnWatch; start?: LookPrefs; rest?: Promise<Whole> | null }) {
   const ready = useSyncExternalStore(never, () => true, () => false);
+  const [whole, setWhole] = useState<Whole | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let on = true;
+    rest?.then((w) => { if (on) { setWhole(w); setFailed(false); } }, () => { if (on) setFailed(true); });
+    return () => { on = false; };
+  }, [rest]);
+  // Read again under him: the whole list he had stays until the new one is whole too, so no car seems to have left.
+  const { own: view, nation } = rest && whole ? whole : { own: first, nation: firstNation };
   useFreshOnReturn();
-  useScrollKept(ready);
+  useScrollKept(ready && (!rest || !!whole || failed));
   return (
     <section className="card" aria-labelledby="have-a-look">
+      {failed && !whole && <p role="status" className="mb-3 text-sm text-warn">Only the first cars of each list loaded. Reload to see every one.</p>}
       <Lists view={view} onWatch={onWatch} start={start} ready={ready} nation={nation ? listedIn(nation) : null} />
       {nation && (
         <section id={NATION} aria-labelledby={`${NATION}-title`} className="mt-8 scroll-mt-20 border-t-2 border-border pt-5">
@@ -103,7 +116,7 @@ export function LookBoard({ view, nation = null, onWatch, start = START }: { vie
 }
 
 /** The cars a part lists, whatever list they're in. */
-const listedIn = (v: LookView) => v.rows.length;
+const listedIn = (v: LookView) => (v.sizes ? Object.values(v.sizes).reduce<number>((a, n) => a + (n ?? 0), 0) : v.rows.length);
 
 /** One part's lists: his own searches' cars, or (`nested`) the nationwide ones. `nation`: how many cars that part lists, for the link to it. */
 function Lists({ view, onWatch, start, ready, nested = false, nation = null }: { view: LookView; onWatch: OnWatch; start: LookPrefs; ready: boolean; nested?: boolean; nation?: number | null }) {
@@ -139,7 +152,10 @@ function Lists({ view, onWatch, start, ready, nested = false, nation = null }: {
   const main = entriesOf(list, filters, "main", now);
   const n = carsIn(main);
   const shown = prefs.all ? main : firstOf(main, TOP_LOOK);
-  const every = (...ps: Part[]) => ps.reduce((a, p) => a + carsIn(entriesOf(list, [], p, now)), 0);
+  /** The cars of a list: while only its first ones are here, as many as the server counted. */
+  const sizeOf = (p: Part, entries: Entry[]) => (view.sizes && !filters.length ? view.sizes[p] ?? 0 : carsIn(entries));
+  const every = (...ps: Part[]) => ps.reduce((a, p) => a + (view.sizes ? view.sizes[p] ?? 0 : carsIn(entriesOf(list, [], p, now))), 0);
+  const all = listedIn(view);
   const look = every("main");
   const pending = entriesOf(list, filters, "pending", now);
   const first = entriesOf(list, filters, "first", now);
@@ -191,7 +207,7 @@ function Lists({ view, onWatch, start, ready, nested = false, nation = null }: {
   const some = (entries: Entry[], part: Part, skip = 0) => {
     const limit = more[part] ?? MORE;
     const on = firstOf(entries, limit);
-    const rest = carsIn(entries) - carsIn(on);
+    const rest = sizeOf(part, entries) - carsIn(on);
     return (
       <>
         <ol className="pb-2">{rows(on.slice(skip), part)}</ol>
@@ -207,7 +223,7 @@ function Lists({ view, onWatch, start, ready, nested = false, nation = null }: {
   const drawer = (part: Part, o: { entries?: Entry[]; skip?: number; of?: readonly Part[]; note?: string | null; inside?: React.ReactNode } = {}) => {
     const entries = o.entries ?? entriesOf(list, filters, part, now);
     const of = o.of ?? [part];
-    const on = of.reduce((a, p) => a + carsIn(p === part ? entries : entriesOf(list, filters, p, now)), 0);
+    const on = of.reduce((a, p) => a + sizeOf(p, p === part ? entries : entriesOf(list, filters, p, now)), 0);
     const title = <><span className="font-semibold">{PART_TEXT[part]}</span> <span className="font-normal text-muted">{numbers(of, on)}{on > 0 && o.note && ` · ${o.note}`}</span></>;
     if ((!on && !entries.length) || (o.skip && entries.length <= o.skip && !o.inside)) return <p key={part} className={`border-t border-border ${PAD}`}>{title}</p>;
     return (
@@ -231,7 +247,7 @@ function Lists({ view, onWatch, start, ready, nested = false, nation = null }: {
     <>
       {nested ? (
         <>
-          <h3 id={`${NATION}-title`} className="text-lg font-semibold">Nationwide: best reliable cars <span className="nums text-base font-normal text-muted">{cars(view.rows.length)}</span></h3>
+          <h3 id={`${NATION}-title`} className="text-lg font-semibold">Nationwide: best reliable cars <span className="nums text-base font-normal text-muted">{cars(all)}</span></h3>
           <p className="mt-1 max-w-[70ch] text-sm text-muted">Only the models and years on your reliable list, 30 MPG or better, from anywhere in the country.</p>
         </>
       ) : <h2 id="have-a-look" className="text-xl font-semibold">Have a look {look > 0 && <span className="nums text-base font-normal text-muted">{cars(look)}</span>}</h2>}
@@ -272,7 +288,7 @@ function Lists({ view, onWatch, start, ready, nested = false, nation = null }: {
           </fieldset>
           {filters.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-              <p className="nums text-muted">{matching === 0 ? `No cars match. ${cars(view.rows.length)} hidden by:` : `${cars(matching)} of ${view.rows.length.toLocaleString("en-US")} match${matching === 1 ? "es" : ""}:`}</p>
+              <p className="nums text-muted">{view.sizes ? "Loading every car:" : matching === 0 ? `No cars match. ${cars(all)} hidden by:` : `${cars(matching)} of ${all.toLocaleString("en-US")} match${matching === 1 ? "es" : ""}:`}</p>
               {filters.map((f) => (
                 <button key={f} type="button" className={`${TARGET} gap-1.5 text-left hover:underline`} onClick={() => drop(filters.filter((x) => x !== f))}>
                   <span className="sr-only">Remove filter: </span>{FILTER_TEXT[f]} <span aria-hidden="true">×</span>
@@ -296,7 +312,7 @@ function Lists({ view, onWatch, start, ready, nested = false, nation = null }: {
           {list.added > 0 && <p className="nums pb-2 text-sm text-muted">{list.added === 1 ? "1 new car was" : `${list.added} new cars were`} added at the end, so the car you&apos;re reading stayed put.</p>}
           {n > TOP_LOOK && (
             <button type="button" className="btn btn-secondary min-h-11 text-sm" onClick={(e) => { const all = !prefs.all; if (all) change({ all }); else steady(e.currentTarget, () => change({ all })); }}>
-              {prefs.all ? `Show the first ${TOP_LOOK}` : `Show all (${n.toLocaleString("en-US")})`}
+              {prefs.all ? `Show the first ${TOP_LOOK}` : `Show all (${sizeOf("main", main).toLocaleString("en-US")})`}
             </button>
           )}
           {near.length > 0 && (

@@ -97,6 +97,8 @@ export type LookView = {
   /** "The next search is due about 7:48 PM", when known. */
   next: string | null;
   builtAt: string;
+  /** Only the first cars of each list are here, and the whole view follows (./look-state `firstRows`): how many each list really has. */
+  sizes?: Partial<Record<string, number>>;
 };
 
 /** What the closed board shows before "Show all" (the owner, 2027-01-02: always more cars in sight). */
@@ -107,3 +109,5 @@ export const TOP_PENDING = 10;
 /** The rows of each list that carry everything: the page would be megabytes with all of it for every car. */
 export const WHOLE = 40;
 export const TOP_BEST = 3;
+/** The cars of each list sent with the page; the others come right behind it. */
+export const SENT = MORE + 5;
