@@ -352,7 +352,8 @@ class LiveAudit:
                 self.wall(f"https://www.{site}.com/", str(r.get("stop") or "a bot check")) if "." not in site else None
             if str(r.get("filters") or "").startswith("mismatch"):
                 self.issue("filters-changed", site, str(r["filters"]).partition(":")[2])
-            if cards is not None and got is not None and cards != got + skipped + unread:
+            # Fewer is a car lost. More isn't: a listing outside the page's boxes was read too, or one more loaded meanwhile.
+            if cards is not None and got is not None and cards > got + skipped + unread:
                 self.issue("count-mismatch", site, f"{cards} on the page, {got + skipped + unread} accounted for")
             if unread and unread * 5 >= (cards or unread):
                 self.issue("cars-not-read", site, f"{unread} of {cards if cards is not None else '?'}")
