@@ -60,7 +60,8 @@ type Kept = { id: number; last_seen?: string; vin?: string | null; track?: unkno
  * memory only, and given only to a key the database has just answered for.
  */
 const LISTS = new Map<string, Map<number, Kept>>();
-const LISTS_KEPT = 4;
+const LISTS_KEPT = 8;
+export const THIN = "id,last_seen,vin,track";
 /** Ids asked for by name in one request (they go in its address); past it the whole page is read. */
 const BY_NAME = 300;
 const keep = (name: string, rows: Kept[]) => {
@@ -69,20 +70,21 @@ const keep = (name: string, rows: Kept[]) => {
   LISTS.set(name, new Map(rows.map((r) => [r.id, r])));
   for (const k of LISTS.keys()) if (LISTS.size > LISTS_KEPT) LISTS.delete(k);
 };
-async function changedOnly<T extends Kept>(page: (after: number) => Query, had: Map<number, Kept>): Promise<T[] | null> {
+/** `thin`: a page's four columns. `full`: that page's rows, or only the ones named. */
+type Pages = { thin: (after: number) => PromiseLike<Answer> | null; full: (after: number, ids: number[] | null) => PromiseLike<Answer> };
+async function changedOnly<T extends Kept>(page: Pages, had: Map<number, Kept>): Promise<T[] | null> {
   const out: T[] = [];
   for (let after = 0; ; ) {
-    const q = page(after);
-    if (!q.select) return null;
-    const thin = await q.select("id,last_seen,vin,track");
+    const q = page.thin(after);
+    if (!q) return null;
+    const thin = await q;
     if (thin.error || !Array.isArray(thin.data)) return null;
     const rows = thin.data as Kept[];
     if (!rows.length) return out;
     const stale = rows.filter((r) => had.get(r.id)?.last_seen !== r.last_seen).map((r) => r.id);
     const full = new Map<number, T>();
     if (stale.length) {
-      const ask = page(after);
-      const got = await (stale.length <= BY_NAME && ask.in ? ask.in("id", stale) : ask);
+      const got = await page.full(after, stale.length <= BY_NAME ? stale : null);
       if (got.error || !Array.isArray(got.data)) return null;
       for (const r of got.data as T[]) full.set(r.id, r);
     }
@@ -98,6 +100,24 @@ async function changedOnly<T extends Kept>(page: (after: number) => Query, had: 
 }
 
 /**
+ * A list read whole by `whole`, or, when this server read it before, only what changed since (`page`). `name` says whose list
+ * it is; what's kept is given only for the ids the database has just answered with. Null rows as `whole` says.
+ */
+export async function readAgain<T extends Kept>(name: string, page: Pages, whole: () => Promise<{ rows: T[]; error: null } | { rows: null; error: Err }>): Promise<{ rows: T[]; error: null } | { rows: null; error: Err }> {
+  const had = LISTS.get(name);
+  const rows = had ? await changedOnly<T>(page, had) : null;
+  if (rows) {
+    keep(name, rows);
+    return { rows: structuredClone(rows), error: null };
+  }
+  LISTS.delete(name);
+  const all = await whole();
+  if (!all.rows) return all;
+  keep(name, all.rows);
+  return { rows: structuredClone(all.rows), error: null };
+}
+
+/**
  * A search's rows for the collector's key. `cut`: they may not be all of them, so another listing of a car, with bad
  * news, may be missing: nothing can be recommended from them (lib/searches/eligibility `records-unread`). Past 500 the
  * rest comes from `collector_found_page`, a page at a time, once its SQL has been run. Null when nothing could be read.
@@ -107,7 +127,8 @@ export async function collectorFound<T extends { id: number }>(db: Rpc, hash: st
   const name = `${hash}|${search}`;
   const had = LISTS.get(name);
   if (had) {
-    const rows = await changedOnly<T & Kept>(page, had);
+    const pages: Pages = { thin: (after) => page(after).select?.(THIN) ?? null, full: (after, ids) => { const q = page(after); return ids && q.in ? q.in("id", ids) : q; } };
+    const rows = await changedOnly<T & Kept>(pages, had);
     // A list that got short is read as short ones are, cheapest first.
     if (rows && rows.length >= COLLECTOR_CUT) {
       keep(name, rows);
