@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
             a.step("Camry", "TrueCar")
             a.visit(u, u, 200, 900)
             a.record(self.record(la.site_name(u), got))
-            a.sent({"op": "add", "search": 14, "items": [{"u": u}] * got}, {"fits": [1], "added": 1}, 400)
+            a.sent({"op": "add", "search": 14, "items": [{"u": u}] * got}, {"matched": 1, "added": 1}, 400)
         return a
 
 
@@ -105,7 +105,8 @@ class Rules(Base):
             "cars-not-read": lambda a: a.record(self.record(cards=40, parseFailed=10)),
             "count-mismatch": lambda a: a.record(self.record(cards=40)),
             "filters-changed": lambda a: a.record(self.record(filters="mismatch:price")),
-            "nothing-fits": lambda a: a.sent({"op": "add", "search": 14, "items": [{"u": CG}] * 20}, {"fits": [], "added": 0}, 50),
+            "nothing-fits": lambda a: a.sent({"op": "add", "search": 14, "items": [{"u": CG}] * 20}, {"matched": 0, "over": 0, "added": 0}, 50),
+            "model-missed": lambda a: a.models({"autotempest": {"honda-civic": [300, 290], "scion-ia": [40, 0]}}),
             "not-saved": lambda a: a.sent({"op": "add", "search": 14, "items": [{"u": CG}]}, {"error": "HTTP 500"}, 50),
             "server-error": lambda a: a.sent({"op": "deep"}, {"error": "HTTP 504"}, 50),
             "slow-answer": lambda a: a.sent({"op": "deep"}, {}, 50_000),
@@ -183,7 +184,7 @@ class Kept(Base):
     def test_nothing_that_places_him_and_no_key_is_written(self):
         a = self.audit()
         a.visit("https://www.cargurus.com/search?zip=08540&maxPrice=15000&lat=40.1&location=Princeton", "", 200, 50)
-        a.sent({"op": "add", "key": "SECRET", "items": [{"u": CG, "t": "call 555-0100"}]}, {"fits": [1], "added": 1}, 50)
+        a.sent({"op": "add", "key": "SECRET", "items": [{"u": CG, "t": "call 555-0100"}]}, {"matched": 1, "added": 1}, 50)
         a.end()
         text = "".join(p.read_text(encoding="utf-8") for p in self.home.rglob("*") if p.is_file())
         self.assertIn("maxPrice=15000", text)

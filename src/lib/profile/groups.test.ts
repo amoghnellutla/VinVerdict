@@ -18,12 +18,12 @@ const found = (title: string, price: number, miles: number | null, more: Partial
 };
 const review = (rows: FoundListing[]) => reviewFound(rows, marker, { vins: {}, sightings: sightingsOf(rows), now });
 const VIN = "4T1BF1FK5GU123456";
-const FOUR = ["Toyota Corolla LE", "Honda Civic LX", "Mazda Mazda3 i", "Hyundai Elantra SE"];
+const FOUR = ["Toyota Corolla LE", "Honda Civic LX", "Mazda Mazda3 i", "Honda Accord Hybrid"];
 
 describe("the marker search's cars, priced by their own model", () => {
   it("a Corolla isn't priced by the pricier cars beside it", () => {
     const corollas = [70, 80, 90, 100, 110, 120, 130].map((m) => found("2015 Toyota Corolla LE", 12_000 - (m - 70) * 40, m * 1_000 + 11));
-    const lexus = [70, 80, 90, 100, 110, 120, 130].map((m) => found("2015 Lexus ES 350", 22_000 - (m - 70) * 60, m * 1_000 + 13));
+    const lexus = [70, 80, 90, 100, 110, 120, 130].map((m) => found("2015 Lexus ES 300h", 22_000 - (m - 70) * 60, m * 1_000 + 13));
     const out = review([...corollas, ...lexus]);
     expect(out).toHaveLength(14);
     const middle = out.find((r) => r.url === corollas[3].url)!;
@@ -36,21 +36,29 @@ describe("the marker search's cars, priced by their own model", () => {
     expect(modelGroups(rows).map((g) => g.rows.length)).toEqual([3]);
     expect(review(rows)).toHaveLength(1);
   });
+  it("an ad that doesn't say hybrid counts when another ad of the same car does, and alone it isn't his", () => {
+    const plain = found("2016 Toyota Camry LE", 10_500, 90_123, { vin: VIN, accident: "reported" });
+    expect(review([plain])).toHaveLength(0);
+    const [x, ...more] = review([found("2016 Toyota Camry Hybrid LE", 11_000, 90_123, { vin: VIN, hybrid: true }), plain]);
+    expect(more).toEqual([]);
+    expect([x, ...(x.merged ?? [])].map((r) => r.url)).toContain(plain.url);
+    expect([x, ...(x.merged ?? [])].some((r) => r.car.accident === "reported")).toBe(true);
+  });
   it("the same miles under two VINs are two cars", () => {
     const rows = [found("2016 Toyota Camry LE", 11_000, 90_123, { vin: VIN }), found("2016 Toyota Camry Hybrid LE", 11_000, 90_123, { vin: "4T1BF1FK5GU123457", hybrid: true })];
     expect(modelGroups(rows)).toHaveLength(2);
   });
   it("leaves out what the policy rules out and keeps a car of any price or miles", () => {
-    const out = review([found("2009 Honda Civic LX", 5_000, 100_001), found("2012 Toyota Prius Two", 9_000, 90_001), found("2018 Honda Civic LX", 31_000, 5_001), found("2011 Hyundai Sonata GLS", 3_900, 210_001)]);
-    expect(out.map((r) => r.car.year).sort()).toEqual([2011, 2018]);
+    const out = review([found("2009 Honda Civic LX", 5_000, 100_001), found("2012 Toyota Prius Two", 9_000, 90_001), found("2018 Honda Civic LX", 31_000, 5_001), found("2014 Toyota Corolla LE", 3_900, 210_001), found("2011 Hyundai Sonata GLS", 3_900, 110_001)]);
+    expect(out.map((r) => r.car.year).sort()).toEqual([2014, 2018]);
     expect(out.every((r) => !r.car.miss)).toBe(true);
   });
   it("another seller's live ad never vouches for a listing that was taken down", () => {
     const at = "2026-12-27T00:00:00.000Z";
-    const taken = found("2016 Toyota Camry LE", 11_000, 90_123, { vin: VIN, seller: "dealer", dealer: "Hill Auto" });
+    const taken = found("2016 Toyota Camry Hybrid LE", 11_000, 90_123, { vin: VIN, seller: "dealer", dealer: "Hill Auto" });
     const listed = ledgerOf([[{ key: `cars.com/vehicledetail/${taken.id}`, url: taken.url, state: "gone", at, goneAt: at, signal: "Cars.com: page not found (HTTP 404)" }]]);
     const look = (dealer: string | null) => {
-      const live = found("2016 Toyota Camry LE", 11_000, 90_123, { vin: VIN, seller: "dealer", dealer });
+      const live = found("2016 Toyota Camry Hybrid LE", 11_000, 90_123, { vin: VIN, seller: "dealer", dealer });
       const rows = [taken, live];
       const out = reviewFound(rows, marker, { vins: {}, sightings: sightingsOf(rows), now, listed });
       return { gone: out.filter((r) => r.gone).map((r) => r.url), open: out.filter((r) => !r.gone).map((r) => r.url), live: live.url };

@@ -13,7 +13,8 @@ import { parseListing, reviewsSayBranded, thisCarPart, withoutSellerReviews } fr
 import { pageHistory, readHistoryFacts } from "@/lib/evidence/history-facts";
 import { isStateCode } from "@/lib/geo/zip";
 import { checkVin } from "@/lib/vin";
-import { hybridFrom, type MarketCar } from "./market";
+import { HYBRID_BADGE, hybridFrom, type MarketCar } from "./market";
+import { seedNamed } from "@/lib/profile/seeds";
 import { feesIncluded, saysFeesIn } from "./offer";
 import { feeOnPage, feeOpenWords, readFee, settledFee } from "./page-fee";
 import { addressVin, pageCar } from "@/lib/evidence/page-car";
@@ -170,7 +171,7 @@ function fuelHybrid(text: string): boolean | undefined {
   const fuel = /^\s*(?:Fuel type|fuel):\s*(.+)$/im.exec(text)?.[1] ?? null;
   if (!fuel) return undefined;
   const title = text.split("\n").find((x) => /\b(?:19|20)\d\d\b/.test(x)) ?? "";
-  if (/\bhybrid\b/i.test(title) || /hybrid|electric/i.test(fuel)) return true;
+  if (/\bhybrid\b/i.test(title) || HYBRID_BADGE.test(title) || /hybrid|electric/i.test(fuel)) return true;
   return /gas|diesel|flex/i.test(fuel) ? false : undefined;
 }
 
@@ -222,7 +223,11 @@ export function pageWordsFixed<C extends Pick<MarketCar, "adText" | "hybrid" | "
   // Saved before the reader knew its make (Dec 25: four Lincoln MKZ Hybrids): with no name at all it was never shown.
   if (!car.make && !car.model) {
     const l = parseListing(car.adText.split(FB_NOT_THIS_CAR)[0]);
+    // Or one the ad reader has no name for, and the nationwide list does ("2016 Scion ia").
+    const line = car.adText.split(FB_NOT_THIS_CAR)[0].split("\n").slice(0, 8).find((x) => x.trim().startsWith(`${car.year} `));
+    const seed = line ? seedNamed(line) : null;
     if (l.make && l.model && l.year === car.year) out = { ...out, make: l.make, model: l.model };
+    else if (seed) out = { ...out, ...seed };
   }
   if (/facebook\.com/.test(url)) {
     const own = car.adText.split(FB_NOT_THIS_CAR)[0];

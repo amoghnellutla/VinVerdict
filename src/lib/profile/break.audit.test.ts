@@ -97,10 +97,10 @@ const accordHybrid = maker("1HGCR6F50EA", { year: 2014, make: "HONDA", model: "A
 
 describe("the 13 cases", () => {
   row(1, "a 2013 Camry's page that recommends a 2026 Subaru Outback", {}, async () => {
-    const camry = maker("4T1BF1FK0DU", { year: 2013, make: "TOYOTA", model: "Camry", displacementL: 2.5, cylinders: 4 });
+    const camry = maker("4T1BD1FK0DU", { year: 2013, make: "TOYOTA", model: "Camry", ...HYBRID, displacementL: 2.5, cylinders: 4 });
     const outback = maker("4S4BTGND0T3", { year: 2026, make: "SUBARU", model: "Outback", body: "Wagon", doors: 5, displacementL: 2.5, cylinders: 4 });
     const other = ["Recommended for you", "2026 Subaru Outback Premium", "$38,995", "12 miles", `VIN: ${outback(1)}`, "Rebuilt title", "Example Subaru - Marion, IL"];
-    const page = pageOf(U, { title: "2013 Toyota Camry LE Sedan", price: 8_900, miles: 98_000, vin: camry(1), more: other });
+    const page = pageOf(U, { title: "2013 Toyota Camry Hybrid LE Sedan", fuel: "Hybrid", price: 8_900, miles: 98_000, vin: camry(1), more: other });
     await find([page]);
     const c = w.found[0];
     expect(w.found).toHaveLength(1);
@@ -111,7 +111,7 @@ describe("the 13 cases", () => {
     expect(b.gates.title).not.toBe("fail");
     // The page's own VIN is the Outback's: two identities, kept apart, and nothing goes on.
     const V = "https://dealer2.example/used/2";
-    const mixed = pageOf(V, { title: "2013 Toyota Camry LE Sedan", price: 8_900, miles: 98_000, vin: outback(2) });
+    const mixed = pageOf(V, { title: "2013 Toyota Camry Hybrid LE Sedan", fuel: "Hybrid", price: 8_900, miles: 98_000, vin: outback(2) });
     await find([mixed]);
     const m = await same(V, mixed.t);
     const s = await surfaces(V);
@@ -215,8 +215,11 @@ describe("the 13 cases", () => {
     ];
     await find(pages);
     const gone = await find([pageOf(at(4), { title: "2013 Toyota Prius Two", vin: prius(4), price: 8_000, fuel: "Hybrid" })]);
-    const auto = await same(at(1), pages[0].t);
-    expect([auto.gates.transmission, auto.gates.mpg, auto.status]).toEqual(["pass", "fail", "excluded"]);
+    // Its year has no Corolla at 30, so it never reaches the list; pasted, his answer says why.
+    const auto = await surfaces(at(1));
+    expect(auto.board === null || auto.board.status === "excluded").toBe(true);
+    const said = await pasted(pages[0].t);
+    expect([said!.gates.transmission, said!.gates.mpg, said!.answer.status]).toEqual(["pass", "fail", "Ruled out"]);
     const man = await surfaces(at(2));
     // Known at the page: a manual never reaches the list, and the listing he pastes says why.
     expect(man.board === null || man.board.status === "excluded").toBe(true);

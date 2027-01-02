@@ -1048,6 +1048,26 @@ class HisCars(unittest.TestCase):
         self.assertEqual(t.unpriced([{"u": u, "t": x} for u, x in said.items()], START), 5)
         self.assertEqual(set(t.m["line"]), {"civic", "m3", "es", "hyb", "bare"})
 
+    def test_a_card_a_hybrid_search_gave_without_the_word_gets_its_page_opened_after_the_bargains(self):
+        with mock.patch.object(pj, "WIDE_MAIN", WIDE_MAIN):  # each model's own Craigslist search is the circles'
+            t = pj.Turns({}, HIS, START, 30, "s")
+        job = lambda site, q: next(j for j in t.all if j["site"] == site and j["q"]["id"] == q)  # noqa: E731
+        t.m["line"]["bargain"] = {"s": 0.7, "at": START}
+        self.assertEqual(t.unsaid(job("craigslist", "toyota-camry-hybrid"), ["a", "b", "bargain"], START), 2)
+        self.assertEqual(t.unsaid(job("craigslist", "honda-civic"), ["c"], START), 0)  # a gas car's search: nothing to settle
+        self.assertEqual(t.unsaid(job("facebook", "toyota-camry-hybrid"), ["d"], START), 0)
+        self.assertEqual(t.to_open(START, 1, set(), lambda u: u), ["bargain"])
+        self.assertEqual(set(t.m["line"]), {"bargain", "a", "b"})
+
+    def test_what_each_model_gave_is_counted_by_site(self):
+        t = pj.Turns({}, HIS, START, 30, "s")
+        for j in t.all:
+            if j["key"] == "autotempest|scion-ia":
+                t.found(j, 40, 0), t.found(j, 10, 2)
+            if j["site"] == "craigslist" and j["q"]["kind"] == "words":
+                t.found(j, 100, 50)
+        self.assertEqual(t.run["models"], {"autotempest": {"scion-ia": [50, 2]}})
+
     def test_the_lexus_is_asked_for_by_each_sites_own_name(self):
         by = {j["site"]: pj.url_of(j) for j in pj.jobs_of(HIS) if j["kind"] == "web" and j["q"]["id"] == "lexus-es-hybrid"}
         self.assertIn("/lexus/es-300h/", by["autotrader"])

@@ -439,7 +439,8 @@ function reviewEveryModel(found: FoundListing[], search: SearchInput, o: ReviewO
   // A listing that names a manual gearbox or a branded title is left out, but not when another listing of the same car is
   // here: what it says is about that car too, and dropping it would leave the good-looking ad alone.
   const here = new Set(read.flatMap((x) => (x.why === null ? carLinks(x.f) : [])));
-  const speaks = new Set<string>(["manual", "title"]);
+  // So is one that doesn't say hybrid when another ad of the same car does.
+  const speaks = new Set<string>(["manual", "title", "powertrain"]);
   const fits = read.flatMap(({ f, why }) => (why === null || (speaks.has(why) && carLinks(f).some((l) => here.has(l))) ? [{ ...f, car: { ...f.car, miss: undefined } }] : []));
   const seen = new Map<string, Sighting[]>();
   for (const s of o.sightings) {

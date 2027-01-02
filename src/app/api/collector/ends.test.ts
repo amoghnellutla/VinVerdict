@@ -61,7 +61,7 @@ describe("a saved search's page", () => {
 describe("the nationwide search's page", () => {
   it("tells apart new, known, no room, ruled out and not readable", async () => {
     st.rows = [{ ...stored(1, 9) }];
-    const items = [card(1, "2016 Toyota Camry LE"), card(2, "2016 Honda Civic LX", 8_000), card(3, "2016 Honda Civic LX", 9_500), card(4, "2009 Toyota Corolla LE"), { u: u(5), t: "Call us" }];
+    const items = [card(1, "2016 Toyota Camry Hybrid LE"), card(2, "2016 Honda Civic LX", 8_000), card(3, "2016 Honda Civic LX", 9_500), card(4, "2009 Toyota Corolla LE"), { u: u(5), t: "Call us" }];
     const r = await ask({ op: "add", search: 9, room: 1, items });
     expect(r.ends).toEqual(["known", "new", "room", "out:year", "unread"]);
     expect(r).toMatchObject({ over: 1, out: { year: 1 } });

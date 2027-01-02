@@ -27,6 +27,8 @@ const NEVER_SEDAN: Record<string, RegExp> = {
 };
 const OTHER_BODY = /\b(?:hatch(?:back)?|[35][- ]?(?:door|dr) hatch\w*|liftback|sport ?back|wagon|coupe|convertible|cabriolet|roadster|suv|sport utility|crossover|pick-?up|crew cab|minivan|mini-van|cargo van)\b/i;
 const SEDAN = /\b(?:sedan|saloon|4[- ]?d(?:r|oor)? sedan)\b/i;
+/** A hatchback sold under a sedan's name, which the ad reader reads as the sedan. */
+const NAMESAKE = /\bcorolla (?:im|cross|hatchback)\b/i;
 /** A gearbox the driver shifts. Not an automatic's "manual mode", nor the papers that come with the car. */
 const MANUAL = /\b(?:(?:[4-7][- ]?sp(?:ee)?d\.?|[4-7])[- ]?manual|manual (?:trans(?:mission)?|gearbox)|stick[- ]?shift|[56][- ]?mt|(?:transmission|trans)\s*:?\s*(?:[4-7][- ]?sp(?:ee)?d\.? )?manual)\b(?! (?:mode|shift mode|override|shifting mode))/i;
 const AUTO = /\b(?:automatic|auto(?:matic)?[- ]?(?:trans\w*|w\/|with)|cvt|e-?cvt|automated manual|dual[- ]clutch|dct|dsg|tiptronic|shiftronic|sportmatic)\b/i;
@@ -56,7 +58,7 @@ export function whyNotProfile(c: Pick<MarketCar, "year" | "make" | "model" | "tr
   if (c.adSays === "body") return "body";
   if (!SEDAN.test(say)) {
     const field = FIELD_BODY.exec(page)?.[1] ?? "";
-    if ((make && c.model && NEVER_SEDAN[make]?.test(model)) || OTHER_BODY.test(say) || (OTHER_BODY.test(field) && !SEDAN.test(field))) return "body";
+    if ((make && c.model && NEVER_SEDAN[make]?.test(model)) || OTHER_BODY.test(say) || NAMESAKE.test(say) || (OTHER_BODY.test(field) && !SEDAN.test(field))) return "body";
   }
   if (NATIONWIDE_SEDAN.requireCleanTitle && c.titleBranded) return "title";
   // Last, so a manual or a branded car is still said to be one.

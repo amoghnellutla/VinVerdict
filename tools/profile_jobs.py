@@ -681,6 +681,27 @@ class Turns:
                 n += 1
         return n
 
+    def found(self, job: dict, cards: int, mine: int) -> None:
+        """What a search for one model gave, on the big sites: cars read, and how many of them VinVerdict says are on his list."""
+        if job["kind"] == "web" and job["q"].get("kind") == "model":
+            row = self.run.setdefault("models", {}).setdefault(job["site"], {}).setdefault(job["q"]["id"], [0, 0])
+            row[0] += cards
+            row[1] += mine
+
+    def unsaid(self, job: dict, urls: list, now: float) -> int:
+        """Cars a hybrid search gave whose card doesn't say hybrid: the site found the word in the ad itself, or its filter did
+        (2027-01-02: most of Craigslist's own answers to "camry hybrid" were left out by their titles). Their pages are
+        opened after the priced bargains, and VinVerdict keeps only what the page says is a hybrid. Facebook's search mixes
+        in any car, so its cards must say it."""
+        if not job["q"].get("hybrid") or job["site"] == "facebook":
+            return 0
+        line, n = self.m["line"], 0
+        for u in urls:
+            if u not in line:
+                line[u] = {"s": 1.2, "at": now}
+                n += 1
+        return n
+
     def to_open(self, now: float, n: int, opened: set, key_of, skip=lambda u: False, site_of=None) -> list[str]:
         """The listings to open: first the budget lane's one in five (other models than the two he searches by name first,
         half by price (one under a fifth of its model's middle ask after the others) and half by wait, and one with no price on its card), then two in three of the whole the best priced,

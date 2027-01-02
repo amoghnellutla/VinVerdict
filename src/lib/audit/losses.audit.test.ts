@@ -33,10 +33,12 @@ const row = (o: { url?: string; price?: number; vin?: string | null; source?: st
     car: { id: u, source: "you", vin: v, year: 2014, make: "Toyota", model: "Corolla", trim: "LE", hybrid: null, price, miles: 90_123, feesIncluded: null, color: null, dealer: null, city: "Trenton", state: "NJ", lat: null, lng: null, url: u, carfaxUrl: null, cleanTitle: null, accident: null, daysListed: null, seller: "private", ...car } as unknown as FoundRow["car"],
   };
 };
-const board = (rows: FoundRow[], decodes: DecodedVin[] = []) => {
+// Another car's own search: the nationwide one keeps only the owner's models (lib/profile/seeds).
+const BMW = { ...MARKER, make: "BMW", model: "3 Series", minYear: 2010, maxYear: 2027 };
+const board = (rows: FoundRow[], decodes: DecodedVin[] = [], search: typeof MARKER = MARKER) => {
   const found = rows.map(foundFrom);
   const vins = Object.fromEntries(decodes.map((d): [string, VinInfo] => [d.vin!, { valid: true, status: "decoded", year: d.year, make: d.make, model: d.model, decoded: d }]));
-  const reviewed = reviewFound(found, MARKER, { vins, sightings: sightingsOf(found), now: NOW, lastDealerRun: null, strict: true, buyer: stampFor([MARKER]) });
+  const reviewed = reviewFound(found, search, { vins, sightings: sightingsOf(found), now: NOW, lastDealerRun: null, strict: true, buyer: stampFor([MARKER]) });
   return decideAll([{ search: { id: 9, name: "n" }, reviewed }], undefined, { now: NOW });
 };
 const identity = (x: ReturnType<typeof board>[number]) => gatesOf(x.decision)!.find((g) => g.id === "identity")!.state;
@@ -44,13 +46,13 @@ const identity = (x: ReturnType<typeof board>[number]) => gatesOf(x.decision)!.f
 describe("a make NHTSA names by the badge, and ads by the family", () => {
   it.each([["328d", "WBA3D3C5", { fuel: "Diesel", displacementL: 2 }], ["320i", "WBA3B1C5", { displacementL: 2 }], ["330e", "WBA8E1C3", { fuel: "Gasoline, Electric", electrification: "PHEV (Plug-in Hybrid Electric Vehicle)", displacementL: 2 }]] as const)("a BMW 3 Series whose VIN says %s is the car in the ad", (model, wmi, o) => {
     const v = vin(`${wmi}0EK`, 12_345);
-    const [x] = board([row({ make: "BMW", model: "3 Series", trim: null, vin: v })], [decoded(v, { make: "BMW", model, ...o })]);
+    const [x] = board([row({ make: "BMW", model: "3 Series", trim: null, vin: v })], [decoded(v, { make: "BMW", model, ...o })], BMW);
     expect([x.decision.code, x.decision.reason]).not.toContain("stop");
     expect(identity(x)).toBe("pass");
   });
   it.each([["528i", "a 5 Series"], ["X3", "an X3"], ["Camry", "a Camry"]])("a VIN that says %s in a 3 Series ad is still another car", (model) => {
     const v = vin("WBA3D3C50EK", 54_321);
-    const [x] = board([row({ make: "BMW", model: "3 Series", trim: null, vin: v })], [decoded(v, { make: "BMW", model })]);
+    const [x] = board([row({ make: "BMW", model: "3 Series", trim: null, vin: v })], [decoded(v, { make: "BMW", model })], BMW);
     expect(identity(x)).toBe("conflict");
   });
   it("a Mercedes is on EPA's list under its badge, never under another one", () => {
@@ -78,15 +80,15 @@ describe("one offer never swallows another", () => {
 });
 
 describe("a listing saved before the reader knew its name", () => {
-  const page = "Marketplace\n2017 Lincoln mkz Select Hybrid Sedan 4D\n$11,500\nListed 3 days ago in Trenton, NJ\nAbout this vehicle\nDriven 88,123 miles\nSeller's description\nRuns great.\n";
+  const page = "Marketplace\n2016 Scion ia Sedan 4D\n$11,500\nListed 3 days ago in Trenton, NJ\nAbout this vehicle\nDriven 88,123 miles\nSeller's description\nRuns great.\n";
   it("is named from its own saved page, and shown", () => {
-    const [x] = board([row({ make: null, model: null, trim: null, year: 2017, adText: page })]);
-    expect(x?.r.car).toMatchObject({ make: "Lincoln", model: "MKZ" });
+    const [x] = board([row({ make: null, model: null, trim: null, year: 2016, adText: page })]);
+    expect(x?.r.car).toMatchObject({ make: "Scion", model: "iA" });
     expect(x.decision.outcome).toBe("checking");
   });
   it("only from the same model year's words, and never over a name it has", () => {
     expect(board([row({ make: null, model: null, trim: null, year: 2013, adText: page })])).toHaveLength(0);
-    expect(board([row({ year: 2017, adText: page })])[0].r.car).toMatchObject({ make: "Toyota", model: "Corolla" });
+    expect(board([row({ year: 2016, adText: page })])[0].r.car).toMatchObject({ make: "Toyota", model: "Corolla" });
   });
 });
 
