@@ -985,6 +985,16 @@ class Bears(unittest.TestCase):
                 break
         self.assertLessEqual(k + 1, 5)  # it was 12 runs
 
+    def test_a_run_its_time_cut_short_plans_less_next_time(self):
+        """Or the market pages, which come last, would never be read again once the nationwide list fills a run."""
+        st = {}
+        t = pj.Turns(st, PLAN, NOW, 100_000, pj.slot_of(NOW))
+        mine = [j for j in t.todo if j["site"] == "autotrader"]
+        for j in mine[:len(mine) // 2]:
+            t.read(j, NOW, 20)
+        t.finish(NOW)
+        self.assertEqual(st["profile"]["bears"]["autotrader"], len(mine) // 2)
+
     def test_every_search_gets_its_turn_even_at_a_site_with_one_page_a_run(self):
         """With no page limit, two cheap TrueCar searches took turns at its only page and two others were never read."""
         st, now, seen = {}, NOW, set()

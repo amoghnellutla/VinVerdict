@@ -208,6 +208,7 @@ export async function POST(request: Request) {
   const savedAt = async (s: SavedSearch, urls: string[]) => {
     const some = [...new Set(urls)];
     if (!some.length) return { rows: [], cut: false };
+    if (some.length > 200) return foundOf(s); // the function answers nothing at all past 200
     const one = await db.rpc("collector_found_urls", { p_key_hash: hash, p_search: s.id, p_urls: some });
     if (one.error) return notSetUp(one.error) ? foundOf(s) : { rows: null, cut: false };
     return { rows: ((one.data ?? []) as FoundRow[]).map(foundFrom), cut: false };
@@ -452,11 +453,12 @@ export async function POST(request: Request) {
     const origin = new URL(request.url).origin;
     const url = `${origin}/reports#${reportAnchor(report.key)}`;
     const because = report.because ? { because: report.because } : {};
-    const lane = turn.why === "title" ? { lane: "title" as const } : {};
+    const lane = turn.why === "title" || turn.why === "miles" ? { lane: turn.why } : {};
     answers = [{ ...result, ...lane, report: { call: report.call, ...because, url } }, ...answers];
     if (!rules) await readRules();
     // Checked again when it's due, like every car note (a Pass, a record, a price rise since: withdrawn).
-    const saved = await pushItems(db, hash, (tz) => [reportNote(report, url, new Date(), tz)], withdrawStale);
+    // A lower-mileage car checked ahead of its turn sends no note: what it turns out to be is told like any other car's.
+    const saved = turn.why === "miles" ? null : await pushItems(db, hash, (tz) => [reportNote(report, url, new Date(), tz)], withdrawStale);
     // Kept in his inbox, where the Deep checks page reads it; else the next run report brings it (collector-run).
     const kept = (saved?.added ?? 0) > 0;
     return NextResponse.json({

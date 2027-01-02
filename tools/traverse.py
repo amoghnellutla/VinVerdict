@@ -403,6 +403,8 @@ class Turns:
             except (OSError, ValueError):
                 pass
         t = now()
+        # A search that was deleted or changed never asks for its place again.
+        self.data["jobs"] = {k: v for k, v in self.data["jobs"].items() if isinstance(v, dict) and t - float(v.get("expires") or 0) < 7 * 24 * HOUR}
         self.data["splits"] = {k: v for k, v in self.data["splits"].items() if isinstance(v, dict) and t - float(v.get("at") or 0) < SPLIT_HOURS * HOUR}
 
     def _save(self) -> None:

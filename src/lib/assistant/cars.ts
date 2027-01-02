@@ -299,7 +299,7 @@ export function readCars(question: string, pool: AskedCar[], was: CarsQuery | nu
   if (/\btitle\b/.test(q) && /\b(?:need|missing|waiting|unknown|unconfirmed|open|isn't|not|without|check)/.test(q)) set({ title: "open", onlyTitle: /\b(?:only|just|nothing (?:else|but))\b/.test(q) });
   if (take(/\b(?:one|1|single)[- ]owners?\b/)) set({ oneOwner: true });
   else { const owners = take(/\b(?:\d|two|three|four)[- ]owners?\b/); if (owners) other.push(owners[0]); }
-  if (take(/\b(?:no|zero|without|0) (?:reported )?(?:accidents?|damage|crash)|accident[- ]free|never (?:been )?(?:in an? )?(?:accident|crash)/)) set({ noAccidents: true });
+  if (take(/\b(?:no|zero|without|0) (?:reported )?(?:accidents?|damage|crash)|accident[- ]free|never (?:been )?(?:in an? )?(?:accident|crash)/)) set({ noAccidents: true, unconfirmed: null });
 
   if (!/\btitles?\b/.test(q) && (take(/\b(?:accident history|history|reports?) (?:is |are )?(?:un|not )confirmed\b/) || take(/\b(?:un|not )confirmed (?:(?:accident )?histor(?:y|ies)|leads?|cars?|ones?)\b/) || /^(?:show |and |include |the )*unconfirmed\b/.test(q))) {
     const too = /\b(?:too|also|as well|include|including|with|plus|add)\b/.test(q);
@@ -376,7 +376,7 @@ export function meaningOf(q: CarsQuery): string | null {
   const parts = [
     q.vin ? `VIN ${q.vin}` : null, years, q.models.join(" or ") || null, q.trims.join(" or ") || null, q.colors.join(" or ") || null, q.cities.map(titled).join(" or ") || null, q.states.map((s) => STATES[s as keyof typeof STATES]).join(" or ") || null,
     q.minPrice ? (q.maxPrice ? `${usd(q.minPrice)} to ${usd(q.maxPrice)}` : `${usd(q.minPrice)} or more`) : q.maxPrice ? `up to ${usd(q.maxPrice)}` : null, q.price ? usd(q.price) : null, q.maxMiles ? `up to ${n(q.maxMiles)} miles` : null, q.within ? `within ${n(q.within)} miles of home` : null,
-    q.title === "record" ? "clean title on record" : q.onlyTitle ? "held only by its title" : q.title === "open" ? "title not confirmed" : null, q.noAccidents ? "no accidents reported" : null, q.unconfirmed ? `${q.unconfirmed === "too" ? "and " : ""}history unconfirmed` : null, q.lowMiles ? `under ${n(HIGH_MILES)} miles` : null, q.oneOwner ? "one owner on record" : null, q.seller === "private" ? "private sellers" : q.seller === "dealer" ? "dealers" : null, q.not.length ? `not ${q.not.map(barredWord).join(" or ")}` : null,
+    q.title === "record" ? "clean title on record" : q.onlyTitle ? "held only by its title" : q.title === "open" ? "title not confirmed" : null, q.noAccidents && q.unconfirmed !== "only" ? "no accidents reported" : null, q.unconfirmed ? `${q.unconfirmed === "too" ? "and " : ""}history unconfirmed` : null, q.lowMiles ? `under ${n(HIGH_MILES)} miles` : null, q.oneOwner ? "one owner on record" : null, q.seller === "private" ? "private sellers" : q.seller === "dealer" ? "dealers" : null, q.not.length ? `not ${q.not.map(barredWord).join(" or ")}` : null,
     q.days ? `found in the last ${q.days === 1 ? "day" : `${q.days} days`}` : null, q.kind === "list" || q.kind === "why" || q.kind === "there" || q.kind === "title" ? sort[q.sort] : null,
   ].filter((t): t is string => !!t);
   return parts.length ? parts.join(", ") : null;
@@ -427,8 +427,8 @@ const BY: Record<Sort, (a: AskedCar, b: AskedCar) => number> = {
   newest: (a, b) => Date.parse(b.found) - Date.parse(a.found) || closest(a, b),
 };
 
-/** In that order, with what was seen in the last day first: a car last seen a week ago may be gone, whatever it cost. */
-const inOrder = (xs: AskedCar[], sort: Sort) => [...xs].sort((a, b) => (sort === "closest" && onBoard(a) && onBoard(b) ? closest(a, b) : 0) || (a.section === "best" || b.section === "best" ? 0 : Number(a.stale) - Number(b.stale)) || BY[sort](a, b));
+/** In that order, with what was seen in the last day first (but never a car the board doesn't list above one it does): a car last seen a week ago may be gone, whatever it cost. */
+const inOrder = (xs: AskedCar[], sort: Sort) => [...xs].sort((a, b) => (sort === "closest" && (onBoard(a) || onBoard(b)) ? closest(a, b) : 0) || (a.section === "best" || b.section === "best" ? 0 : Number(a.stale) - Number(b.stale)) || BY[sort](a, b));
 
 const stop = (t: string) => `${t.replace(/[.\s]+$/, "")}.`;
 /** "A clean title isn't on record" after a colon. A name or a code keeps its capital. */

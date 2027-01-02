@@ -1027,10 +1027,15 @@ def running(pid: int) -> bool:
     return not ok or code.value == 259  # STILL_ACTIVE
 
 
+RUN_DEAD = 12 * 3600  # no run lasts this long: a process with its number is some other program
+
+
 def take_lock() -> bool:
     """
     One run at a time (two would fight over the browser profile). A lock is a stopped run's when its process is gone
-    (the PC restarted mid-run: the next run would otherwise wait 3 hours), or when it's older than 3 hours.
+    (the PC restarted mid-run: the next run would otherwise wait). A run that's still going keeps its lock however long it
+    takes: pages are opened for `RUN_MOST`, and the last checks come after that. Only past `RUN_DEAD` is a process with that
+    number taken for another program's.
     """
     try:
         HOME.mkdir(parents=True, exist_ok=True)
@@ -1041,7 +1046,7 @@ def take_lock() -> bool:
             except (OSError, ValueError):
                 pid = 0
             # No number yet: a run that's writing it this second, unless the file is old.
-            if age > 3 * 3600 or (pid and not running(pid)) or (not pid and age > 60):
+            if age > RUN_DEAD or (pid and not running(pid)) or (not pid and age > 60):
                 LOCK.unlink()
         fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         os.write(fd, str(os.getpid()).encode())
@@ -1098,7 +1103,7 @@ def run_stopped(why: str | None = None) -> None:
     if not isinstance(m, dict) or not isinstance(m.get("at"), (int, float)):
         return
     pid = m.get("pid")
-    if why is None and isinstance(pid, int) and running(pid) and time.time() - m["at"] < 3 * 3600:
+    if why is None and isinstance(pid, int) and running(pid) and time.time() - m["at"] < RUN_DEAD:
         return
     try:
         save(RUN_MARK, {"at": m["at"], "why": why})
@@ -3270,6 +3275,19 @@ def send_checks(cfg: dict, state: dict, checks: list[dict], only: tuple | None =
 RUN_FITS_READ = 400  # as many of a run's listings as VinVerdict reviews (lib/searches/collector-run cleanFits)
 
 
+ROWS_SENT = 300  # what VinVerdict keeps of a run's pages (collector-run.ts PAGES_KEPT)
+
+
+def rows_to_send(rows: list[dict], most: int = ROWS_SENT) -> list[dict]:
+    """A run's pages for its report, in their order. Of more than fit, the plain Craigslist areas that read well go first: what
+    was refused or failed, and every other site, always gets there."""
+    if len(rows) <= most:
+        return rows
+    dull = lambda r: not r.get("error") and "craigslist.org" in str(r.get("url"))  # noqa: E731
+    keep = set(sorted(range(len(rows)), key=lambda i: (not rows[i].get("error"), dull(rows[i]), i))[:most])
+    return [r for i, r in enumerate(rows) if i in keep]
+
+
 def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, deep: list[dict] | None = None, state: dict | None = None, kind: str | None = None, coverage: dict | None = None, token: int | None = None) -> set[str] | None:
     """
     The run's report to VinVerdict, shown on the Auto search page ("Last collector run": every listing checked and
@@ -3282,7 +3300,7 @@ def send_run(cfg: dict, rows: list[dict], deals: dict, base: str, since: str, de
     it, and comes back with which picks the phone was told of, so none is said twice.
     """
     report = {
-        "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"], **({"error": str(r["error"])[:120]} if r.get("error") else {})} for r in rows],
+        "pages": [{"search": r["search"], "searchId": r["searchId"], "where": r["where"], "url": r["url"], "read": r["read"], "fit": r["fit"], "new": r["new"], **({"error": str(r["error"])[:120]} if r.get("error") else {})} for r in rows_to_send(rows)],
         "fits": run_fits(rows),
         "deals": len(deals),
         "deep": deep or [],
@@ -4052,6 +4070,9 @@ def run(view: str = "hidden") -> int:
         # The pages a bot check refused, once more: the site's home page first (as a person arrives), then its pages.
         tried: set[str] = set()
         for s, kind, hub, url in again:
+            if time.monotonic() - run_from > RUN_MOST:
+                LIVE.left(url, "the run's time is up")
+                continue
             if site_of(kind, hub) in told:
                 print(f"{s['name']}: {where_of(kind, hub)}: left for a later run, as the site asked")
                 continue

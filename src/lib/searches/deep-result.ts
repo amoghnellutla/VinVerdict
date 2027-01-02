@@ -48,7 +48,7 @@ export type DeepResult = {
   /** The car's facts for his rules, so the page can apply his own saved rules again (they always win). */
   fit: FitCar;
   /** The lane it was checked in, when that lane has a daily share of its own (./deep-plan). */
-  lane?: "title";
+  lane?: "title" | "miles";
   /** The price check ran (MarketCheck, Auto.dev); else why not. */
   priced: boolean;
   /** False when the price check was left out on purpose (a free check): it may run the same day. Absent on older answers. */
@@ -215,7 +215,7 @@ export function cleanDeep(raw: unknown): DeepResult | null {
     ...(d.photoSigns && typeof d.photoSigns === "object" ? { photoSigns: { hold: texts((d.photoSigns as Record<string, unknown>).hold, 4, 160), look: texts((d.photoSigns as Record<string, unknown>).look, 4, 160) } } : {}),
     ...(Array.isArray(d.open) ? { open: texts(d.open, 6, 200) } : {}),
     ...(text(d.rev, 120) ? { rev: text(d.rev, 120) } : {}),
-    ...(d.lane === "title" ? { lane: "title" as const } : {}),
+    ...(d.lane === "title" || d.lane === "miles" ? { lane: d.lane } : {}),
     ...(typeof d.priceTried === "boolean" ? { priceTried: d.priceTried } : {}),
   };
 }

@@ -309,6 +309,21 @@ describe("the answer", () => {
   });
 });
 
+describe("the board's lists, asked about", () => {
+  it("\"only ones with no accidents\" after the unconfirmed ones gives the cars with a record", () => {
+    const pool = [car("21", { group: "unconfirmed", rank: 1 }), car("22", { group: "pending", accidents: "none", rank: 0 })];
+    const first = readCars("show unconfirmed cars", pool).query;
+    expect(first).toMatchObject({ unconfirmed: "only" });
+    const a = answerCars(readCars("only ones with no accidents", pool, first).query!, pool, NOW);
+    expect(a.rows.map((r) => r.key)).toEqual(["22"]);
+    expect(a.meaning).not.toContain("unconfirmed");
+  });
+  it("which to look at first doesn't depend on how the cars were read: the board's own before any it doesn't list", () => {
+    const [x, y, z] = [car("31", { group: "pending", accidents: "none", stale: true, rank: 1 }), car("32", { group: "unconfirmed", rank: 2 }), car("33", { rank: 3 })];
+    for (const pool of [[x, y, z], [z, x, y], [y, z, x], [z, y, x]]) expect(answerCars(readCars("which car should I look at first?", pool).query!, pool, NOW).rows.map((r) => r.key)).toEqual(["31", "32", "33"]);
+  });
+});
+
 describe("the AI only says what was asked", () => {
   it("is sent the question and names to choose from: no price, address, place or VIN of a car", () => {
     const sent = JSON.stringify(carsMessages("something roomy", POOL, null));

@@ -46,6 +46,27 @@ class RunStopped(unittest.TestCase):
             if log:
                 log.close()
 
+    def test_a_search_still_going_keeps_its_lock_past_three_hours(self):
+        """It may open pages for three hours and then do its last checks: a second one must not start beside it, nor say it crashed."""
+        now = time.time()
+        for hours, pid, taken in ((3.5, os.getpid(), False), (5, os.getpid(), False), (13, os.getpid(), True), (0.1, 999_999, True)):
+            ac.LOCK.write_text(str(pid))
+            os.utime(ac.LOCK, (now - hours * 3600,) * 2)
+            self.assertEqual(ac.take_lock(), taken, hours)
+        ac.save(ac.RUN_MARK, {"at": now - 4 * 3600, "pid": os.getpid()})
+        ac.run_stopped()
+        self.assertTrue(ac.RUN_MARK.exists())
+        self.assertFalse(ac.STOPPED.exists())
+
+    def test_a_long_report_keeps_what_went_wrong(self):
+        cl = [{"url": f"https://a{n}.craigslist.org/search"} for n in range(400)]
+        web = [{"url": f"https://www.autotrader.com/{n}"} for n in range(60)]
+        bad = {"url": "https://z.craigslist.org/search", "error": "HTTP 403"}
+        got = ac.rows_to_send([*cl, *web, bad])
+        self.assertEqual(len(got), ac.ROWS_SENT)
+        self.assertTrue(all(w in got for w in web) and got[-1] is bad)
+        self.assertEqual(ac.rows_to_send(cl[:5]), cl[:5])
+
     def tell(self, now=None):
         with redirect_stdout(io.StringIO()):
             return ac.tell_stopped(CFG, now)

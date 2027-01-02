@@ -82,6 +82,26 @@ describe("Have a look", () => {
     expect(t).toContain("Have a look 2 cars ");
   });
 
+  it("a filter's count covers every list under the heading, so it never says 5 of 1", () => {
+    const u = (k: string, o: Parameters<typeof lookRow>[1] = {}) => lookRow(k, { section: "investigating", group: "unconfirmed", check: "done", cleanHistory: false, ...o });
+    const view = lookView([u("A", { first: true }), u("B", { first: true }), u("C"), u("D", { unpriced: true }), u("E", { high: true }), u("F", { titled: false })]);
+    expect(text(draw(view, { filters: ["titled"] }))).toContain("History unconfirmed 5 of 6 ");
+    expect(text(draw(view))).toContain("History unconfirmed 6 ");
+  });
+
+  it("a 269,000-mile car with a record and a fee missing isn't put forward: it's under Higher mileage, one tap away", () => {
+    const high = lookRow("H", { section: "investigating", group: "pending", sort: { miles: 269_000 } });
+    const html = draw(lookView([high]));
+    expect(text(html)).not.toContain("Not verified yet");
+    expect(text(html)).toMatch(/other checks pending 1 .*Higher mileage 1 · 200,000 miles or more.*Yaris iA H/);
+    expect(html.indexOf("<details")).toBeLessThan(html.indexOf("Yaris iA H"));
+    // Beside one with fewer miles, that one is in sight and this one isn't.
+    const both = text(draw(lookView([lookRow("P", { section: "investigating", group: "pending" }), high])));
+    expect(both).toContain("other checks pending 2 · 1 above");
+    expect(both.indexOf("Yaris iA P")).toBeLessThan(both.indexOf("Higher mileage"));
+    expect(both.indexOf("Higher mileage")).toBeLessThan(both.indexOf("Yaris iA H"));
+  });
+
   const lead = (k: string, o: Parameters<typeof lookRow>[1] = {}) => lookRow(k, { section: "investigating", group: "unconfirmed", check: "needed", cleanHistory: false, titled: false, words: [{ text: "History unconfirmed", tone: "warn" }, { text: "Check needed", tone: "plain" }], ...o });
   it("nothing verified: says so, then the ones to check first, each marked unconfirmed, with its report one tap away when there's a link", () => {
     const view = lookView([lead("F", { first: true, free: { url: "https://www.carfax.com/x", label: "Carfax" } }), lead("T", { first: true, closed: "TrueCar" }), lead("S", { first: true, ask: "Could you send the Carfax?" }), lead("U"), lead("H", { high: true, sort: { miles: 269_000 } })]);

@@ -102,4 +102,4 @@ export function cleanRun(raw: unknown, now = new Date(), recover: RecoverRow[] |
 export const REPORTS_KEPT = 8;
 const RUN_ROOM = 150_000;
 /** Pages a stored run lists. The collector puts the nationwide search's many pages in `coverage` and sends only a line per source. */
-export const PAGES_KEPT = 150;
+export const PAGES_KEPT = 300;

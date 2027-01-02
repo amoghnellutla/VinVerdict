@@ -41,15 +41,15 @@ function orderOf(rows: LookRow[], sort: LookSort): string[] {
 /**
  * The lists, from the top. A car is in one of them at most.
  *  - main         verified, under 200,000 miles; `high` the verified ones over it
- *  - pending      no accidents reported, something else missing
+ *  - pending      no accidents reported, something else missing; `pendingHigh` the ones over 200,000
  *  - first        "Check these first", when nothing is verified; taken out of the next one
  *  - unconfirmed  nobody has confirmed the history; `unpriced` the ones too few cars compare with, `worn` the ones over 200,000
  *  - waiting      costs too much for now
  */
-export type Part = "main" | "high" | "pending" | "first" | "unconfirmed" | "unpriced" | "worn" | "waiting";
-export const PARTS: Part[] = ["main", "high", "pending", "first", "unconfirmed", "unpriced", "worn", "waiting"];
+export type Part = "main" | "high" | "pending" | "pendingHigh" | "first" | "unconfirmed" | "unpriced" | "worn" | "waiting";
+export const PARTS: Part[] = ["main", "high", "pending", "pendingHigh", "first", "unconfirmed", "unpriced", "worn", "waiting"];
 export const PART_TEXT: Record<Part, string> = {
-  main: "Have a look", high: "Higher mileage", pending: "No accidents reported · other checks pending", first: "Check these first",
+  main: "Have a look", high: "Higher mileage", pending: "No accidents reported · other checks pending", pendingHigh: "Higher mileage", first: "Check these first",
   unconfirmed: "History unconfirmed", unpriced: "Price not judged yet", worn: "Higher mileage", waiting: SECTION_TEXT.waiting,
 };
 
@@ -85,7 +85,7 @@ export function partOf(r: LookRow, filters: LookFilter[]): Part | null {
   if (!filters.every((f) => PASS[f](r))) return null;
   if (r.section === "look") return r.high ? "high" : "main";
   if (r.section === "waiting") return "waiting";
-  if (r.group === "pending") return "pending";
+  if (r.group === "pending") return r.high ? "pendingHigh" : "pending";
   if (r.group === "unconfirmed") return r.first ? "first" : r.high ? "worn" : r.unpriced ? "unpriced" : "unconfirmed";
   return null;
 }

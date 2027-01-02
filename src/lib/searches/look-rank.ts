@@ -15,7 +15,7 @@ import { mi, usd } from "@/lib/format";
 import { capFor, feeIsExact } from "@/lib/deal/fees";
 import { kindOf } from "@/lib/patient/policy";
 import { lasting } from "@/lib/profile/reliability";
-import { asksTooMuch, cleanRecord, HIGH_MILES, lastSeen, mpgOf } from "./place";
+import { asksTooMuch, cleanRecord, HIGH_MILES, lastSeen, LEAD_MILES, mpgOf } from "./place";
 import type { Decision } from "./eligibility";
 import type { DeepShown } from "./deep-result";
 import type { Reviewed } from "./review";
@@ -32,6 +32,8 @@ export const SCALE = { miles: [60_000, HIGH_MILES], yearly: [6_000, 24_000], pri
 /** Assumed for the order only, where neither the dealer nor a state's law says the most it can be. Never shown as a fee. */
 const UNKNOWN_FEE = 1_000;
 const BAND = 25_000;
+/** Scores this close are as good as equal: in "Check these first" a car whose report is one tap away then comes first (./look). */
+export const NEAR_EQUAL = 3;
 const STEP = 50;
 
 export type RankIn = { r: Reviewed; decision: Decision; deep?: DeepShown };
@@ -165,8 +167,8 @@ export function flipAt(a: Ranked, b: Ranked): number | null {
   return null;
 }
 
-/** Why it's above the car under it, and what would change that: the open row's "Why this order?". */
-export function orderWords(rows: { rank: Ranked }[], k: number): string {
+/** Why it's above the car under it, and what would change that: the open row's "Why this order?". `report`: its history report has a link on the row. */
+export function orderWords(rows: { rank: Ranked }[], k: number, report = false): string {
   const a = rows[k].rank;
   const next = rows[k + 1]?.rank;
   const basis = a.parts ? `Ordered by miles (40%), price against cars like it (30%), miles a year (15%) and ${a.home != null ? "cost at home" : "total price"} (15%).`
@@ -181,7 +183,11 @@ export function orderWords(rows: { rank: Ranked }[], k: number): string {
     const flip = flipAt(a, next);
     return `${basis} It's above ${who}: no older, no more miles and no dearer.${flip ? ` A price ${usd(flip)} higher would swap them.` : ""}`;
   }
-  if (a.score != null && next.score != null && a.score < next.score) return `${basis} It and ${who}, score about the same: this one's history report is a tap away.`;
+  if (a.score != null && next.score != null && a.score < next.score) {
+    // Only "Check these first" puts a lower score above a higher one: for a report at hand, or because the other has too many miles for that list.
+    if (report && next.score - a.score <= NEAR_EQUAL) return `${basis} It and ${who}, score about the same: this one's history report is a tap away.`;
+    return a.miles! <= LEAD_MILES && next.miles! > LEAD_MILES ? `${basis} It's above ${who}, because that one has more than ${LEAD_MILES.toLocaleString("en-US")} miles.` : basis;
+  }
   const flip = flipAt(a, next);
   return `${basis} ${flip ? `If its price went up ${usd(flip)}, ${who}, would come first.` : `It's above ${who}.`}`;
 }

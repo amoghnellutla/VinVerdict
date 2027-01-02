@@ -13,7 +13,7 @@ import { aboutMiles } from "@/lib/geo/distance";
 import type { Grouped } from "./best";
 import { closedSite } from "./closed-pages";
 import { evidenceRev, freeReport, type Decision } from "./eligibility";
-import { inLookOrder, nextLike, orderWords, pairWords, rankAll, type Ranked } from "./look-rank";
+import { inLookOrder, NEAR_EQUAL, nextLike, orderWords, pairWords, rankAll, type Ranked } from "./look-rank";
 import type { HistoryCheck, LookRow, LookView, OtherOffer, RecordRow } from "./look-types";
 import { sourceOf } from "./match";
 import { asksTooMuch, cleanRecord, hasTitle, HIGH_MILES, LEAD_MILES, lastSeen, mpgOf, placeOf, strengthsOf, type Group, type Need, type Place, type PlaceCode, type Section } from "./place";
@@ -44,8 +44,6 @@ const GROUP: Record<Group, number> = { pending: 0, unconfirmed: 1 };
 const PRICE = { great: "Under a typical price", good: "Under a typical price", fair: "Fair price", overpay: "Overpriced" } as const;
 /** "Check these first": at most this many, and none with more miles than this. The deep-check line means the same cars (`LEAD_MILES` in ./place, `leadOffer` in ./deep-plan). */
 export const FIRST = 5;
-/** Scores this close are as good as equal: then a car whose report is one tap away comes first. */
-const NEAR_EQUAL = 3;
 const n = (x: number) => x.toLocaleString("en-US");
 const vinOf = (r: Reviewed) => (r.vin ?? r.car.vin ?? "").toUpperCase();
 const keyOf = (r: Reviewed) => vinOf(r) || listingKey(r.url).toUpperCase();
@@ -127,7 +125,7 @@ function checkOf(c: Placed, queued: ReadonlySet<string> | undefined): HistoryChe
 }
 const historyWords = ({ x }: Placed, check: HistoryCheck): string =>
   x.decision.accident.state === "stale" ? "Its report is too old" : x.decision.accident.state === "none" ? "Only your own check says no accidents"
-    : check === "done" ? (x.deep ? `Checked ${day(x.deep.at)}, no accident record found` : "No accident record found") : check === "queued" ? "Check queued" : "Check needed";
+    : check === "done" ? (x.deep ? `Checked ${day(x.deep.at)}, ${x.deep.done?.pageRead === true ? "no accident record found" : "its page couldn't be read"}` : "No accident record found") : check === "queued" ? "Check queued" : "Check needed";
 
 /** The row's one line: its price, its title, and the thing most worth knowing before opening it. */
 function wordsOf(c: Placed, check: HistoryCheck | null): LookRow["words"] {
@@ -311,7 +309,7 @@ export function lookView(i: LookInput): LookView {
   const unconfirmed = of((p) => p.group === "unconfirmed");
   const rowsOf = (xs: Ordered[]) => xs.map((c, k) => {
     const pair = nextLike(xs, k);
-    return rowOf(c, i, aims.get(c.offers[0].x) ?? null, { why: pair && pairWords(c.rank, pair.rank), order: xs.length > 1 ? orderWords(xs, k) : null, first: c.first === true });
+    return rowOf(c, i, aims.get(c.offers[0].x) ?? null, { why: pair && pairWords(c.rank, pair.rank), order: xs.length > 1 ? orderWords(xs, k, !!reportOf(c.offers)) : null, first: c.first === true });
   });
   // The ones waiting for a better price: a documented history first, then the nearest to its target, the ones without a target last.
   const gap = (r: LookRow) => (r.target ? r.price - r.target.price : Infinity);

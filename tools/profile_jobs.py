@@ -325,6 +325,10 @@ class Turns:
                 self.m["bears"][name] = max(1, now // 2)
             elif sum(e == "read" for e in ends) * 10 >= len(ends) * 9:
                 self.m["bears"][name] = min(now * 2, 1_000)
+            elif ends.count("left") * 4 >= len(ends):
+                # The run's time ended first. Less is planned next time, so what comes after the nationwide search (the market
+                # pages the price check learns from) gets its turn too. Nothing is dropped: these searches are the next in line.
+                self.m["bears"][name] = max(1, now // 2)
 
     def pick(self, now: float) -> list[dict]:
         """The run's jobs: Craigslist's areas (plain pages, one job each), then the browser's, two in three by need and the rest by promise. The budget lane's come first in both."""

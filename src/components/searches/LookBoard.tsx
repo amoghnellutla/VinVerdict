@@ -117,7 +117,7 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
   const main = entriesOf(list, filters, "main", now);
   const n = carsIn(main);
   const shown = prefs.all ? main : firstOf(main, TOP_LOOK);
-  const every = (p: Part) => (filters.length ? carsIn(entriesOf(list, [], p, now)) : carsIn(entriesOf(list, filters, p, now)));
+  const every = (...ps: Part[]) => ps.reduce((a, p) => a + carsIn(entriesOf(list, [], p, now)), 0);
   const look = every("main");
   const pending = entriesOf(list, filters, "pending", now);
   const first = entriesOf(list, filters, "first", now);
@@ -163,7 +163,7 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
     ));
   const matching = PARTS.reduce((a, p) => a + carsIn(entriesOf(list, filters, p, now)), 0);
   const clear = <button type="button" className={`link ${TARGET} text-sm`} onClick={() => drop([])}>Clear filters</button>;
-  const numbers = (p: Part, on: number) => (filters.length ? `${on.toLocaleString("en-US")} of ${every(p).toLocaleString("en-US")}` : on ? on.toLocaleString("en-US") : "none");
+  const numbers = (ps: readonly Part[], on: number) => (filters.length ? `${on.toLocaleString("en-US")} of ${every(...ps).toLocaleString("en-US")}` : on ? on.toLocaleString("en-US") : "none");
   /** The first of a long list, and a button for the next ones: never every car at once. */
   const some = (entries: Entry[], part: Part, skip = 0) => {
     const limit = more[part] ?? MORE;
@@ -180,12 +180,13 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
       </>
     );
   };
-  /** One list behind a tap, with its count in sight. `inside`: what goes under its cars. */
-  const drawer = (part: Part, o: { entries?: Entry[]; skip?: number; count?: number; note?: string | null; inside?: React.ReactNode } = {}) => {
+  /** One list behind a tap, with its count in sight. `inside`: what goes under its cars. `of`: every list its count covers, when that's more than its own. */
+  const drawer = (part: Part, o: { entries?: Entry[]; skip?: number; of?: readonly Part[]; note?: string | null; inside?: React.ReactNode } = {}) => {
     const entries = o.entries ?? entriesOf(list, filters, part, now);
-    const on = o.count ?? carsIn(entries);
-    const title = <><span className="font-semibold">{PART_TEXT[part]}</span> <span className="font-normal text-muted">{o.count && !filters.length ? on.toLocaleString("en-US") : numbers(part, on)}{on > 0 && o.note && ` · ${o.note}`}</span></>;
-    if ((!on && !entries.length) || (o.skip && entries.length <= o.skip)) return <p key={part} className={`border-t border-border ${PAD}`}>{title}</p>;
+    const of = o.of ?? [part];
+    const on = of.reduce((a, p) => a + carsIn(p === part ? entries : entriesOf(list, filters, p, now)), 0);
+    const title = <><span className="font-semibold">{PART_TEXT[part]}</span> <span className="font-normal text-muted">{numbers(of, on)}{on > 0 && o.note && ` · ${o.note}`}</span></>;
+    if ((!on && !entries.length) || (o.skip && entries.length <= o.skip && !o.inside)) return <p key={part} className={`border-t border-border ${PAD}`}>{title}</p>;
     return (
       <details key={part} className="border-t border-border" open={prefs.shown.includes(part)} onToggle={(e) => {
         const open = e.currentTarget.open;
@@ -200,7 +201,6 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
   const worn = `${view.highMiles.toLocaleString("en-US")} miles or more`;
   const unconfirmed = entriesOf(list, filters, "unconfirmed", now);
   const open = ["first", "unconfirmed", "unpriced", "worn"] as const;
-  const total = open.reduce((a, p) => a + carsIn(entriesOf(list, filters, p, now)), 0);
   const nested = (["unpriced", "worn"] as const).filter((p) => entriesOf(list, filters, p, now).length > 0);
   const checks = [view.groups.checked && `${view.groups.checked} checked`, view.groups.queued && `${view.groups.queued} queued`, view.groups.needed && `${view.groups.needed} not checked yet`].filter(Boolean).join(", ");
 
@@ -289,9 +289,12 @@ export function LookBoard({ view, onWatch, start = START }: { view: LookView; on
 
       <div className="nums mt-5 border-b border-border text-[0.95rem]">
         {entriesOf(list, filters, "high", now).length > 0 && drawer("high", { note: worn })}
-        {drawer("pending", { entries: pending, skip: near.length, note: near.length ? `${Math.min(carsIn(pending), TOP_PENDING)} above` : null })}
+        {drawer("pending", {
+          entries: pending, skip: near.length, of: ["pending", "pendingHigh"], note: near.length ? `${Math.min(carsIn(pending), TOP_PENDING)} above` : null,
+          inside: entriesOf(list, filters, "pendingHigh", now).length > 0 && <div className="mb-3 border-b border-border pl-3">{drawer("pendingHigh", { note: worn })}</div>,
+        })}
         {drawer("unconfirmed", {
-          entries: unconfirmed, count: total, note: [carsIn(first) > 0 && `${carsIn(first)} above`, checks].filter(Boolean).join(" · "),
+          entries: unconfirmed, of: open, note: [carsIn(first) > 0 && `${carsIn(first)} above`, checks].filter(Boolean).join(" · "),
           inside: (
             <>
               {nested.length > 0 && <div className="mb-3 border-b border-border pl-3">{nested.map((p) => drawer(p, { note: p === "worn" ? worn : "too few cars like them" }))}</div>}

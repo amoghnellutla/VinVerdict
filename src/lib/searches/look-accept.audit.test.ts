@@ -278,6 +278,26 @@ describe("what to check first", () => {
   });
 });
 
+describe("what a row says is on file", () => {
+  const order = (r: LookRow) => r.answers.find((a) => a.q === "Why this order?")!.a;
+  it("a car above a higher score never claims a report it has no link to, or a score as good", () => {
+    const b = show([{ n: 70, price: 9_900, miles: 125_000, typical: 9_900, history: TITLED }, { n: 71, price: 8_000, miles: 132_000, typical: 9_300, history: TITLED }]);
+    expect(b.rows.map((r) => [r.key, r.first, r.free])).toEqual([[v(70), true, null], [v(71), false, null]]);
+    expect(order(b.rows[0])).not.toMatch(/tap away|about the same/);
+    expect(order(b.rows[0])).toContain("because that one has more than 130,000 miles.");
+  });
+  it("and with a link and a near-equal score it still says so", () => {
+    const b = show([{ n: 72, price: 8_300, miles: 92_000, history: TITLED }, { n: 73, price: 8_300, miles: 93_000, history: TITLED, car: { carfaxUrl: `https://www.carfax.com/vehiclehistory/ar20/${v(73)}` } }]);
+    expect(b.rows[0].key).toBe(v(73));
+    expect(order(b.rows[0])).toContain("this one's history report is a tap away.");
+  });
+  it("a check that never read the page doesn't say no record was found", () => {
+    const said = (pageRead: boolean) => words(show([{ n: 74, price: 8_300, history: TITLED }], (r) => { const d = ready(r); return { ...d, done: { ...d.done!, pageRead } }; }).rows[0])[1];
+    expect(said(false)).toMatch(/^Checked .*, its page couldn't be read$/);
+    expect(said(true)).toMatch(/^Checked .*, no accident record found$/);
+  });
+});
+
 describe("the questions about them", () => {
   it("\"no reported accidents\" gives only cars with a record; the unconfirmed ones come only when asked for, as what they are", () => {
     const d = boardOf([{ n: 60, price: 8_300 }, { n: 61, price: 8_400, fee: null }, { n: 62, price: 8_000, history: TITLED }, { n: 63, price: 8_200, history: { ...CLEAN, accidents: 1 } }]);

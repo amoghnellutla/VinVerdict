@@ -84,7 +84,7 @@ export function LookCar({ row, part, open, panel, delivered, now, onToggle, onWa
   const [miles, ...rest] = delivered ? [...row.facts, row.sort.delivered == null ? "cost at home unknown" : `up to about ${usd(row.sort.delivered)} at home`] : row.facts;
   const lead = part === "first";
   // Under a heading of their own in two lists, right under the section's in the others.
-  const Name = lead || part === "pending" ? "h4" : "h3";
+  const Name = lead || part === "pending" || part === "pendingHigh" ? "h4" : "h3";
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">

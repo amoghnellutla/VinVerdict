@@ -260,10 +260,13 @@ export function deepTurns(i: DeepPlanInput): Turn[] {
   const asked = new Set<string>();
   const askingLine = asking.filter((r) => !!openable(r, now, i.ledger, i.walled) && wanted(r, false)).filter((r) => !asked.has(vinOfCar(r)) && !!asked.add(vinOfCar(r)));
   const leads = decided.filter(({ r, d }) => !isReady.has(r) && leadOffer(r, d)).map((x) => x.r);
-  // One place a VIN here too, and a car checked today has used its place.
+  // One place a VIN here too. Counted by the lane they ran in, like the title's: what a check settled still used a place.
   const leadVins = new Set<string>();
   const leadLine = leads.filter((r) => !!openable(r, now, i.ledger, i.walled) && wanted(r, false)).sort((a, b) => seenBefore(a) - seenBefore(b) || byLead(a, b)).filter((r) => !leadVins.has(vinOfCar(r)) && !!leadVins.add(vinOfCar(r)));
-  const leadsLeft = Math.max(0, LEADS_A_DAY - new Set(leads.filter((r) => checksOf(r).some((d) => d.at.slice(0, 10) === today)).map(vinOfCar)).size);
+  const leadsToday = leads.filter((r) => checksOf(r).some((d) => d.at.slice(0, 10) === today));
+  const stillLeads = new Set(leadsToday.flatMap(listingKeys));
+  const settledToday = new Set(i.answers.filter((d) => d.lane === "miles" && d.at.slice(0, 10) === today && !stillLeads.has(d.key)).map((d) => d.key));
+  const leadsLeft = Math.max(0, LEADS_A_DAY - new Set(leadsToday.map(vinOfCar)).size - settledToday.size);
   const openVins = new Set(i.board.filter((r) => vinOfCar(r) && !r.maybeSold && openable(r, now, i.ledger, i.walled)).map(vinOfCar));
   const seen = new Set<string>();
   /** The offer on a link that opens. With none, a Great deal is still checked without its page, unless another ad of the VIN can be read. */

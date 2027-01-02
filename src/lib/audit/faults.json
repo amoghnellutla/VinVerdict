@@ -996,15 +996,15 @@
   {
     "name": "cloud-says-done",
     "file": "src/lib/profile/coverage.ts",
-    "from": "state: c.state === \"done\" && c.by === \"pc\" && lost === 0",
-    "to": "state: c.state === \"done\" && lost === 0",
+    "from": "state: c.state === \"done\" && c.by === \"pc\" && allRead(jobs)",
+    "to": "state: c.state === \"done\" && allRead(jobs)",
     "about": "a cloud slot that only looked at a few pages passes for a finished one"
   },
   {
     "name": "lost-jobs-hidden",
     "file": "src/lib/profile/coverage.ts",
-    "from": "c.by === \"pc\" && lost === 0",
-    "to": "c.by === \"pc\"",
+    "from": "said === \"stopped\" || lostOf(jobs) !== 0 || ",
+    "to": "said === \"stopped\" || ",
     "about": "a run with searches nothing accounts for says it's done"
   },
   {
@@ -1080,7 +1080,7 @@
   {
     "name": "card-overwrites-opened-page",
     "file": "src/app/api/collector/route.ts",
-    "from": "if (all.cut && !c.adText && opened.has(c.url!) && !had.has(c.url!)) { held++; return []; }",
+    "from": "if (all.cut && !c.adText && opened.has(c.url!) && !had.has(c.url!)) { held++; fate.set(c.url!, \"held\"); return []; }",
     "to": "",
     "about": "a card is written over an opened listing's facts that couldn't be read back"
   },

@@ -107,4 +107,13 @@ describe("lower-mileage cars have a place in the line", () => {
     expect(ts.findIndex((t) => t.r.id === 90)).toBe(LEADS_A_DAY - 4);
     expect(new Set(ts.map((t) => listingKey(t.r.url))).size).toBe(ts.length);
   });
+
+  it("a car its check settled used its place too, so the run's own finds keep theirs", () => {
+    const xs = Array.from({ length: LEADS_A_DAY + 2 }, (_, k) => car(k + 1));
+    const found = car(90, { tier: "good", below: 900, car: { miles: 180_000 } });
+    // Checked today as leads, and no longer on the board's list of them.
+    const answers = [60, 61, 62].map((id) => ({ ...(deepOk(car(id), at) as DeepResult), lane: "miles" as const }));
+    const ts = plan([...xs, found], { run: [found], answers, done: new Map() });
+    expect(ts.findIndex((t) => t.r.id === 90)).toBe(LEADS_A_DAY - 3);
+  });
 });

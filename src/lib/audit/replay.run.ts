@@ -1,6 +1,6 @@
 /** Run by scripts/replay.mjs only (vitest gives it the app's own imports). Nothing here can reach anything outside. */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
 import { dirname } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -9,6 +9,16 @@ import { lookAudit } from "@/lib/searches/look-report";
 import { whereOf } from "@/lib/searches/look-where";
 import { codes, firstCodes, firstStop, offersOf, sample } from "./funnel";
 import { replay, type ReplayFile, type Rules } from "./replay";
+
+/** The last audit's numbers, or null when this is the first one. */
+const before = (file: string) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+};
 
 vi.mock("next/cache", () => ({ cacheLife: () => {}, cacheTag: () => {} }));
 const shut = (what: string) => () => { throw new Error(`The replay can't use ${what}`); };
@@ -53,7 +63,7 @@ it("replays a private file", async () => {
       const numbers = to.replace(/\.md$/i, ".json");
       const a = lookAudit({
         decided, now, where: whereOf(decided.map((x) => ({ search: x.search, zip: file.searches.find((s) => s.id === x.search.id)?.zip ?? zip })), NO_PREFS, now), code: env("CODE"), data: `${rules} rules, input ${versions.input}`,
-        was: existsSync(numbers) ? JSON.parse(text(numbers)) : null, tasks: file.line ?? null, recovered: null, budget: file.budget ?? null,
+        was: before(numbers), tasks: file.line ?? null, recovered: null, budget: file.budget ?? null,
       });
       mkdirSync(dirname(to), { recursive: true });
       writeFileSync(to, a.md);
